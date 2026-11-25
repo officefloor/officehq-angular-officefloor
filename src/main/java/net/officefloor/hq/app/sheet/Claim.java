@@ -7,8 +7,9 @@ package net.officefloor.hq.app.sheet;
  * fixed when it was settled (live if no rate applied then); the rate is the one in force on the claim's date, and status (DRAFT, OPEN,
  * SETTLED or VOID), number: given when opened, null for a draft or a voided claim, and openedBy: the user who
  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
- * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins).
+ * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
+ * period: the name of the sheet's period whose dates contain the claim's date, null when none does.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
-        boolean stated) {
+        boolean stated, String period) {
 }

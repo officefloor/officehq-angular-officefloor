@@ -1,0 +1,10 @@
+# Add a period to a sheet. Validate the body first so a bad name or dates is a 400.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidatePeriod
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

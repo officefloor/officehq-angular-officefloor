@@ -37,6 +37,10 @@ public class SheetAudit {
                 + (from == null ? "" : " from=" + from));
     }
 
+    public void periodAdded(String sheetId, String user, String name, LocalDate from, LocalDate to) {
+        record("PERIOD_ADDED", sheetId, user, "period=" + name + " from=" + from + " to=" + to);
+    }
+
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
     }

@@ -24,6 +24,8 @@ export interface Claim {
   openedBy: string | null;
   /** Bound by the person's last statement to the due it had then (shown and totalled instead of the live due). */
   stated: boolean;
+  /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
+  period: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -39,6 +41,17 @@ export interface Rate {
   rate: string;
   /** yyyy-MM-dd, or null for a rate that applies from the beginning of time. */
   from: string | null;
+}
+
+/** A period of the sheet: a unique name and from and to dates, inclusive; periods never overlap. */
+export interface Period {
+  name: string;
+  /** yyyy-MM-dd. */
+  from: string;
+  /** yyyy-MM-dd. */
+  to: string;
+  /** The dues of the counting claims dated in the period added up (n/a skipped), two decimals. */
+  dueTotal: string;
 }
 
 export interface Person {
@@ -85,6 +98,8 @@ export interface Sheet {
   dueTotal: string;
   /** Every rate set on the sheet, by grade then from-date (no from-date first). */
   rateHistory: Rate[];
+  /** The sheet's periods, in from-date order. */
+  periods: Period[];
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -225,6 +240,24 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct, from: fromDate },
         this.byUser()),
       'The rate could not be set.',
+    );
+  }
+
+  /**
+   * Add a period (name, from and to dates, inclusive; a blank from-date is the sheet's today) to the active
+   * sheet. Rejects with a message and changes nothing when refused (a name in use, bad dates, or an overlap
+   * with another period).
+   */
+  async addPeriod(name: string, from: string, to: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { name: name.trim(), from: from.trim() || sheet.today, to: to.trim() };
+    if (!body.name) throw new Error('Enter a name.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.from)) throw new Error('Enter a from-date as yyyy-mm-dd.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.to)) throw new Error('Enter a to-date as yyyy-mm-dd.');
+    if (body.from > body.to) throw new Error('The from-date must not be after the to-date.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, body, this.byUser()),
+      'The period could not be added.',
     );
   }
 

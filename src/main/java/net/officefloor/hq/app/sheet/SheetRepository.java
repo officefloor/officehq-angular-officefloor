@@ -42,7 +42,8 @@ public class SheetRepository {
             return null;
         }
         Rates rates = rates(id);
-        List<Person> people = people(id, rates, today);
+        List<StoredPeriod> stored = periods(id);
+        List<Person> people = people(id, rates, today, stored);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
@@ -51,8 +52,58 @@ public class SheetRepository {
                 dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
             }
         }
+        List<Period> periods = new ArrayList<>();
+        for (StoredPeriod sp : stored) {
+            BigDecimal sum = BigDecimal.ZERO.setScale(2);
+            for (Person p : people) {
+                for (Claim c : p.claims()) {
+                    if (sp.name().equals(c.period()) && ClaimStatus.valueOf(c.status()).counts() && !NA.equals(c.due())) {
+                        sum = sum.add(new BigDecimal(c.due()));
+                    }
+                }
+            }
+            periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString()));
+        }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
-                dueTotal.toPlainString(), rates.all());
+                dueTotal.toPlainString(), rates.all(), periods);
+    }
+
+    /** A period as stored. */
+    public record StoredPeriod(String name, LocalDate from, LocalDate to) {
+        boolean contains(LocalDate date) {
+            return !date.isBefore(from) && !date.isAfter(to);
+        }
+    }
+
+    /** The periods of the sheet, in from-date order. */
+    public List<StoredPeriod> periods(String sheetId) {
+        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date",
+                (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
+                        rs.getDate("to_date").toLocalDate()), sheetId);
+    }
+
+    /** Lock the sheet's row until the transaction ends. */
+    public void lockSheet(String id) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, id);
+    }
+
+    /** Whether a period of the sheet already has this name, ignoring case. */
+    public boolean periodNameInUse(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND name_key = LOWER(?)",
+                Integer.class, sheetId, name);
+        return n != null && n > 0;
+    }
+
+    /** The name of a period of the sheet sharing a date with from..to (inclusive), or null when none does. */
+    public String overlappingPeriod(String sheetId, LocalDate from, LocalDate to) {
+        List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND from_date <= ?"
+                + " AND to_date >= ? ORDER BY from_date", String.class, sheetId, Date.valueOf(to), Date.valueOf(from));
+        return names.isEmpty() ? null : names.get(0);
+    }
+
+    public void addPeriod(String sheetId, String name, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                sheetId, name, Date.valueOf(from), Date.valueOf(to));
     }
 
     public void setToday(String id, LocalDate today) {
@@ -117,7 +168,7 @@ public class SheetRepository {
      * rate on the sheet's today and no counting SETTLED claim keeps a frozen figure. Claimed and due-total count
      * only OPEN and SETTLED claims.
      */
-    public List<Person> people(String sheetId, Rates rates, LocalDate today) {
+    public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
         Map<Long, String> grades = new LinkedHashMap<>();
         jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
                 rs -> {
@@ -145,7 +196,9 @@ public class SheetRepository {
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
-                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated));
+                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
+                            periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
+                                    .orElse(null)));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {

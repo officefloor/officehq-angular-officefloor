@@ -22,7 +22,7 @@ public class ApplyStatement {
         repository.lockPerson(id, pid); // two statements of one person at once are taken one after the other
         Sheet before = repository.find(id);
         LocalDate today = repository.today(id);
-        Person person = repository.people(id, repository.rates(id), today).stream()
+        Person person = repository.people(id, repository.rates(id), today, repository.periods(id)).stream()
                 .filter(p -> p.id() == pid).findFirst()
                 .orElseThrow(() -> new PersonNotFoundException("No such person on this sheet"));
         int counted = 0;

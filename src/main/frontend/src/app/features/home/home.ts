@@ -1,12 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
+import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates],
+  imports: [People, Periods, Rates],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -42,6 +43,7 @@ import { Rates } from '../rates/rates';
             <p role="alert" data-testid="sheet-error">{{ err }}</p>
           }
           <app-rates />
+          <app-periods />
           <app-people />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
