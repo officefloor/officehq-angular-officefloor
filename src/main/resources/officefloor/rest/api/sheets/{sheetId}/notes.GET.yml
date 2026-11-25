@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/notes: the sheet's notes, newest first (as of a date when asked).
+list:
+  class: net.officefloor.hq.app.note.ListNotes
+  govern: [ readonly-transaction ]
