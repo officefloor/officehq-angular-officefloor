@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims';
@@ -15,6 +15,8 @@ export interface Plan {
   day: number | null;
   end: string;
   generated: number;
+  /** The first five plan dates after the sheet's today, on or before the end, comma and space separated. */
+  nextDates: string;
 }
 
 /** The values of the plan form, as typed. */
@@ -53,6 +55,12 @@ export class Plans {
       this.session.loads();
       this.list.set([]);
       void this.reload(id);
+    });
+    // Next dates follow the sheet's today: re-read the plans when it changes.
+    effect(() => {
+      const today = this.session.today();
+      const id = untracked(() => this.session.sheetId());
+      if (today) void this.reload(id);
     });
   }
 

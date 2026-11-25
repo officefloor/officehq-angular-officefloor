@@ -2,6 +2,7 @@ package net.officefloor.hq.app.plan;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,12 +23,39 @@ public class PlanStore {
 
     /** The sheet's plans, in the order they were added. */
     public List<Plan> list(String sheetId) {
-        return jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
+        List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+        LocalDate today = found.isEmpty() ? null : found.get(0).toLocalDate();
+        List<Plan> plans = jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
                         (Integer) rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(),
-                        rs.getInt(8)),
+                        rs.getInt(8), ""),
                 sheetId);
+        return plans.stream().map(p -> new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(),
+                p.end(), p.generated(), today == null ? "" : nextDates(p, today))).toList();
+    }
+
+    /** The first five plan dates after today and on or before the plan's end, comma and space separated. */
+    static String nextDates(Plan plan, LocalDate today) {
+        LocalDate end = LocalDate.parse(plan.end());
+        List<String> out = new java.util.ArrayList<>();
+        if (plan.day() != null) {
+            LocalDate start = LocalDate.parse(plan.start());
+            YearMonth m = YearMonth.from(start.isAfter(today) ? start : today);
+            for (; out.size() < 5 && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
+                LocalDate d = m.atDay(Math.min(plan.day(), m.lengthOfMonth()));
+                if (d.isBefore(start) || !d.isAfter(today) || d.isAfter(end)) continue;
+                out.add(d.toString());
+            }
+        } else if (plan.every() != null && plan.every() > 0) {
+            LocalDate d = LocalDate.parse(plan.start());
+            if (!d.isAfter(today)) {
+                long steps = java.time.temporal.ChronoUnit.DAYS.between(d, today) / plan.every() + 1;
+                d = d.plusDays(steps * plan.every());
+            }
+            for (; out.size() < 5 && !d.isAfter(end); d = d.plusDays(plan.every())) out.add(d.toString());
+        }
+        return String.join(", ", out);
     }
 
     /** Add a plan, every N days or monthly on a day of the month (the other null); its id. */
