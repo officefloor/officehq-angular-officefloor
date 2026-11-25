@@ -313,7 +313,17 @@ public class ClaimStore {
         return n != null && n > 0;
     }
 
-    /** True when the person is on the sheet. */
+    /** What remains of the person's settled claim {@code number} in cents: its amount plus the (negative) amounts of the
+     *  corrections made against it, VOID and DELETED ones and {@code exceptId} left out. */
+    public long remainingOf(String sheetId, long personId, String number, Long exceptId) {
+        Long target = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cents), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND number = ? AND status = 'SETTLED'", Long.class, sheetId, personId, number);
+        Long made = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cents), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND corrects_number = ? AND status NOT IN ('VOID', 'DELETED') AND (CAST(? AS BIGINT) IS NULL OR id <> ?)",
+                Long.class, sheetId, personId, number, exceptId, exceptId);
+        return (target == null ? 0 : target) + (made == null ? 0 : made);
+    }
+
     /** True when another claim on the sheet (not {@code exceptId}) carries {@code ref}, without regard to case. */
     public boolean refTaken(String sheetId, String ref, Long exceptId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?)"

@@ -30,8 +30,21 @@ final class ClaimGuard {
 
     /** A correction must name a SETTLED claim of the same person by its number. */
     static void corrects(ClaimStore store, String sheetId, long personId, ClaimInput in) throws InvalidClaimException {
-        if (in.corrects() != null && !store.settledOf(sheetId, personId, in.corrects()))
+        corrects(store, sheetId, personId, in, null);
+    }
+
+    /** As {@link #corrects(ClaimStore, String, long, ClaimInput)}, and a correction may not exceed what remains of the
+     *  claim it corrects (the corrections already made against it, not VOID or DELETED and not {@code exceptId}). */
+    static void corrects(ClaimStore store, String sheetId, long personId, ClaimInput in, Long exceptId)
+            throws InvalidClaimException {
+        if (in.corrects() == null)
+            return;
+        if (!store.settledOf(sheetId, personId, in.corrects()))
             throw new InvalidClaimException("Claim " + in.corrects() + " is not a settled claim of this person.");
+        long remaining = store.remainingOf(sheetId, personId, in.corrects(), exceptId);
+        if (-in.cents() > remaining)
+            throw new InvalidClaimException("A correction of claim " + in.corrects() + " may not exceed what remains of it ("
+                    + java.math.BigDecimal.valueOf(Math.max(remaining, 0), 2).toPlainString() + ").");
     }
 
     static void notAfterRetirement(PersonStore people, String sheetId, long personId, LocalDate date)

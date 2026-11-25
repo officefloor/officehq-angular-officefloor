@@ -205,7 +205,7 @@ public class PasteClaims {
                 if (!draft.lines().isEmpty() && in.cents() != ClaimLines.total(draft.lines()))
                     throw new InvalidClaimException("This claim's amount is the total of its lines (" + draft.amount()
                             + "); add a line instead.");
-                ClaimGuard.corrects(store, sheet, p.id(), in);
+                ClaimGuard.corrects(store, sheet, p.id(), in, draft.id());
                 ClaimGuard.refFree(store, sheet, in, draft.id());
             }
             return new Line(number, p, in, draft);
