@@ -379,12 +379,14 @@ public class SheetRepository {
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
-                    BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
+                    // a PENDING claim is not bound by a statement: it shows its live figure until approved or rejected
+                    boolean binding = stated && status != ClaimStatus.PENDING;
+                    BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
-                    String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor, mode);
+                    String figure = bound != null ? bound.toPlainString() : binding ? NA : due(amount, rate, floor, mode);
                     LocalDate dueBy = date.plusDays(terms);
-                    boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
+                    boolean overdue = status.live() && dueBy.isBefore(today);
                     String due = figure;
                     if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
                         // a correction (negative amount) takes no late charge
@@ -488,7 +490,7 @@ public class SheetRepository {
     /** Whether a claim in this status counts in the live totals, its person being held or not: a held person's
      *  OPEN claims do not count. */
     public static boolean counts(ClaimStatus status, boolean held) {
-        return status.counts() && !(held && status == ClaimStatus.OPEN);
+        return status.counts() && !(held && status.live());
     }
 
     /** Whether a person of the sheet is on hold. */
@@ -567,7 +569,12 @@ public class SheetRepository {
      * update, so two users racing cannot both move it); false when not moved.
      */
     public boolean moveClaim(String sheetId, long claimId, ClaimStatus status) {
-        List<String> from = status.allowedFrom().stream().map(Enum::name).toList();
+        return moveClaim(sheetId, claimId, status, status.allowedFrom());
+    }
+
+    /** Move a claim of the sheet to a status, only when it is now in one of {@code allowed}; false when not moved. */
+    public boolean moveClaim(String sheetId, long claimId, ClaimStatus status, Set<ClaimStatus> allowed) {
+        List<String> from = allowed.stream().map(Enum::name).toList();
         if (from.isEmpty()) {
             return false;
         }
@@ -625,6 +632,11 @@ public class SheetRepository {
         }
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
         return number;
+    }
+
+    /** Keep the reason a steward gave for rejecting a claim of the sheet. */
+    public void setRejectReason(String sheetId, long claimId, String reason) {
+        jdbc.update("UPDATE claim SET reject_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, sheetId);
     }
 
     /** Record the user who opened a just-opened claim of the sheet. */

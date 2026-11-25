@@ -36,7 +36,7 @@ public class ApplyBulkOpen {
             refused += selected.size() - listed.size(); // not a claim of this sheet
             for (long cid : listed) {
                 try {
-                    sheet = ApplyClaimStatus.change(id, cid, ClaimStatus.OPEN, user, audit, repository);
+                    sheet = ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.OPEN, null), user, audit, repository);
                     opened++;
                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
                     refused++;

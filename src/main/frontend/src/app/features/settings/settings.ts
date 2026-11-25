@@ -46,6 +46,7 @@ import { Session } from '../../core/session';
           data-testid="setting-policy-date"
           placeholder="yyyy-mm-dd"
           [value]="policyDateInput()"
+          (focus)="policyDateDirty = true"
           (input)="policyDateInput.set($any($event.target).value); policyDateDirty = true; settingsError.set(null)"
         />
         <label for="setting-period-numbering-from">Period numbering from (blank: off; claims opened from then are numbered within their period)</label>
@@ -54,6 +55,7 @@ import { Session } from '../../core/session';
           data-testid="setting-period-numbering-from"
           placeholder="yyyy-mm-dd"
           [value]="periodNumberingFromInput()"
+          (focus)="periodNumberingFromDirty = true"
           (input)="periodNumberingFromInput.set($any($event.target).value); periodNumberingFromDirty = true; settingsError.set(null)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
@@ -123,7 +125,8 @@ export class Settings {
   protected readonly latePctInput = signal('');
   protected latePctDirty = false;
   protected readonly policyDate = computed(() => this.session.sheet()?.policyDate ?? '');
-  /** Starts at the policy date in force, so clearing it is an edit. */
+  /** Starts at the policy date in force, so clearing it is an edit; focusing it marks it to be saved (it starts at
+   *  the value in force), so saving it blank when it already is still records the setting. */
   protected readonly policyDateInput = linkedSignal(() => this.policyDate());
   protected policyDateDirty = false;
   protected readonly periodNumberingFrom = computed(() => this.session.sheet()?.periodNumberingFrom ?? '');

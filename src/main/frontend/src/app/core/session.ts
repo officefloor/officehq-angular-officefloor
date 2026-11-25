@@ -16,7 +16,7 @@ export interface Claim {
   note: string;
   /** Amount times the person's grade's rate / 100, rounded half to even to two decimals; "n/a" without a rate. */
   due: string;
-  /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
+  /** DRAFT when added; only OPEN, PENDING and SETTLED claims count toward claimed, due-total and the totals. */
   status: ClaimStatus;
   /** Given when the claim is opened: 1, 2, ... per sheet, or <period>-<n> / X-<n> while period numbering is on;
    *  null for a draft (a voided claim keeps the one it had). */
@@ -29,7 +29,7 @@ export interface Claim {
   period: string | null;
   /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
   dueBy: string;
-  /** OPEN with its due-by before the sheet's today. */
+  /** OPEN or PENDING with its due-by before the sheet's today. */
   overdue: boolean;
   /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
   figure: string;
@@ -37,12 +37,16 @@ export interface Claim {
   corrects: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
-/** A change of a claim's status a person can ask for, and the status it moves the claim to. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+/** A change of a claim's status a person can ask for. */
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
-const ACTION_STATUS: Record<ClaimAction, ClaimStatus> = { open: 'OPEN', settle: 'SETTLED', void: 'VOID' };
+/** The action as the server names it. */
+const ACTION_STATUS: Record<ClaimAction, string> = {
+  open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT',
+};
 
 /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
 export interface Rate {
@@ -352,12 +356,14 @@ export class Session {
     }
   }
 
-  /** Open, settle or void a claim of the active sheet. Rejects with a message and changes nothing when refused. */
-  async changeClaimStatus(claimId: number, action: ClaimAction): Promise<void> {
+  /** Open, settle, void, approve or reject (with a reason) a claim of the active sheet. Rejects with a message and
+   *  changes nothing when refused. */
+  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();
+    if (action === 'reject' && !reason.trim()) throw new Error('Enter a reason to reject the claim.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
-        { status: ACTION_STATUS[action] }, this.byUser()),
+        { status: ACTION_STATUS[action], reason: reason.trim() }, this.byUser()),
       'The claim\'s status could not be changed.',
     );
   }

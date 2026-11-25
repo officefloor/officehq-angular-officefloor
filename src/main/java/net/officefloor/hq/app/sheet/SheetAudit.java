@@ -97,10 +97,17 @@ public class SheetAudit {
             case OPEN -> "CLAIM_OPENED";
             case SETTLED -> "CLAIM_SETTLED";
             case VOID -> "CLAIM_VOIDED";
+            case PENDING -> "CLAIM_PENDING";
             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
         };
         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number)
                 + (due == null ? "" : " due=" + due));
+    }
+
+    /** A claim line with the given event name; {@code extra} (e.g. " due=..." or " reason=...") goes at the end. */
+    public void claimEvent(String sheetId, String user, String event, String person, BigDecimal amount,
+            LocalDate date, String number, String extra) {
+        record(event, sheetId, user, claimFields(person, amount, date) + numberField(number) + extra);
     }
 
     /**

@@ -3,20 +3,30 @@ package net.officefloor.hq.app.sheet;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a status change: the status to move to is OPEN, SETTLED or VOID. */
+/** Validates a status change: OPEN, SETTLED, VOID, APPROVE, or REJECT with a reason. */
 public class ValidateClaimStatus {
-    public void validate(@RequestBody ClaimStatusRequest request, Out<ClaimStatus> status)
+    public void validate(@RequestBody ClaimStatusRequest request, Out<ClaimAction> action)
             throws InvalidClaimStatusException {
         String s = request == null || request.status() == null ? "" : request.status().trim();
-        ClaimStatus target;
-        try {
-            target = ClaimStatus.valueOf(s);
-        } catch (IllegalArgumentException e) {
-            target = null;
+        ClaimAction.Kind kind = switch (s) {
+            case "OPEN" -> ClaimAction.Kind.OPEN;
+            case "SETTLED" -> ClaimAction.Kind.SETTLE;
+            case "VOID" -> ClaimAction.Kind.VOID;
+            case "APPROVE" -> ClaimAction.Kind.APPROVE;
+            case "REJECT" -> ClaimAction.Kind.REJECT;
+            default -> null;
+        };
+        if (kind == null) {
+            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved or rejected",
+                    false);
         }
-        if (target == null || target == ClaimStatus.DRAFT) {
-            throw new InvalidClaimStatusException("A claim can only be opened, settled or voided", false);
+        String reason = request.reason() == null ? "" : request.reason().trim();
+        if (kind == ClaimAction.Kind.REJECT && reason.isEmpty()) {
+            throw new InvalidClaimStatusException("A reject needs a reason", false);
         }
-        status.set(target);
+        if (reason.length() > 200) {
+            throw new InvalidClaimStatusException("A reason is at most 200 characters", false);
+        }
+        action.set(new ClaimAction(kind, kind == ClaimAction.Kind.REJECT ? reason : null));
     }
 }

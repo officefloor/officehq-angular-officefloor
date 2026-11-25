@@ -3,24 +3,31 @@ package net.officefloor.hq.app.sheet;
 import java.util.Set;
 
 /**
- * A claim's status. A claim starts as DRAFT; DRAFT can be opened, OPEN settled, and DRAFT or OPEN
- * voided. SETTLED and VOID are final. Only OPEN and SETTLED claims count toward the totals.
+ * A claim's status. A claim starts as DRAFT; DRAFT can be opened, OPEN settled (by a clerk above the clerk limit it
+ * goes to PENDING instead), PENDING approved (to SETTLED) or rejected (back to OPEN), and DRAFT, OPEN or PENDING
+ * voided. SETTLED and VOID are final. Only OPEN, PENDING and SETTLED claims count toward the totals.
  */
 public enum ClaimStatus {
-    DRAFT, OPEN, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID;
 
     /** The statuses a claim may be in to move to this one. */
     public Set<ClaimStatus> allowedFrom() {
         return switch (this) {
-            case OPEN -> Set.of(DRAFT);
-            case SETTLED -> Set.of(OPEN);
-            case VOID -> Set.of(DRAFT, OPEN);
+            case OPEN -> Set.of(DRAFT, PENDING);
+            case PENDING -> Set.of(OPEN);
+            case SETTLED -> Set.of(OPEN, PENDING);
+            case VOID -> Set.of(DRAFT, OPEN, PENDING);
             case DRAFT -> Set.of();
         };
     }
 
     /** Whether a claim in this status counts toward claimed, due-total and the sheet's totals. */
     public boolean counts() {
-        return this == OPEN || this == SETTLED;
+        return this == OPEN || this == PENDING || this == SETTLED;
+    }
+
+    /** Whether a claim in this status is still open: OPEN or PENDING (it goes overdue, a hold takes it out). */
+    public boolean live() {
+        return this == OPEN || this == PENDING;
     }
 }

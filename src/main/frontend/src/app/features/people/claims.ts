@@ -70,6 +70,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
               [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+            <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+              [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+            <input type="text" data-testid="claim-reject-reason" [value]="reasons()[c.id] ?? ''"
+              (input)="setReason(c.id, $any($event.target).value)"
+              [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
+            <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
+              [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
             <button type="button" data-testid="claim-edit" (click)="edit(c)"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
             @if (editingId() === c.id) {
@@ -96,17 +103,25 @@ export class Claims {
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** The reason typed to reject each claim, by claim id. */
+  protected readonly reasons = signal<Record<number, string>>({});
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     this.clearRowError(c.id);
     try {
-      await this.session.changeClaimStatus(c.id, action);
+      await this.session.changeClaimStatus(c.id, action, action === 'reject' ? (this.reasons()[c.id] ?? '') : '');
+      if (action === 'reject') this.setReason(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
+  }
+
+  protected setReason(id: number, reason: string): void {
+    this.clearRowError(id);
+    this.reasons.update((r) => ({ ...r, [id]: reason }));
   }
 
   private clearRowError(id: number): void {
