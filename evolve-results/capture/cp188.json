@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe36cc1c54db8a4d0244e3dae1b37c1c29a42c72",
+  "reset_sha": "",
+  "preagent_sha": "8cbf109d29874aee6aafb5a19510b8e49ebc2308",
+  "prev_sha": "8cbf109d29874aee6aafb5a19510b8e49ebc2308",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5947768,
+    "input_tokens": 32,
+    "output_tokens": 6016,
+    "cache_read_tokens": 611604,
+    "cache_creation_tokens": 44001,
+    "num_turns": 17,
+    "duration_ms": 450957,
+    "duration_api_ms": 62695,
+    "model": "claude-opus-5-5",
+    "session_id": "faa64588-821a-47cf-a65d-c3dc6ad774da",
+    "stop_reason": "success",
+    "result_text": "A cloned sheet now falls back on the rates of the sheet it was cloned from. If a grade has no rate in force on a date on the clone or its parents, the app uses the source sheet's rate, then the source's parents, then the source's own source, and so on. `bin/e2e` passes all 4 acceptance tests.\n\n**What changed:**\n- **Stored data:** a new migration, `V99__sheet_cloned_from.sql`, adds a `cloned_from` column to `sheet`. Cloning now fills it with the source sheet's id (`SheetCloner.copy`).\n- **Server:** `RateStore.ancestorIds` builds the lookup order. It takes the sheet's parents first, still at most 3 levels up. Then, if the sheet was cloned, it adds the source sheet and repeats the same steps for that source. Any sheet already visited is skipped, so a loop of links can't make it run forever. Rate figures and the rates panel both use this method, so both get the fallback. That includes the \"as of a date\" views and statements.\n- **Front end:** no changes needed. It already shows whatever list of inherited rates the server returns.\n\n**Behaviour to know about:**\n- **Live, not copied:** the fallback reads the source's rates as they are now. A rate set on the source after the clone is made still applies to the clone, which is what the test expects.\n- **Only clones made from now on:** sheets cloned before this change have no source recorded, so they get no fallback.\n- **A parent's source is not followed:** the lookup follows the source of the sheet itself and of each source in turn, but not the source of a sheet's parent. That is my reading of \"that sheet's parents and source\"; the request doesn't settle it.\n\nI also updated the doc comments on `RateChain` and `ListInheritedRates` to describe the fallback.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5947768,
+        "num_turns": 17,
+        "duration_ms": 450957,
+        "duration_api_ms": 62695,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
