@@ -1,0 +1,236 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 67aa9708..4877ad5c 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -95,7 +95,7 @@ export class Session {
+     const sheet = this.requireSheet();
+     checkPerson(name, grade);
+     await this.putSheet(
+-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }),
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }, this.byUser()),
+       'The person could not be added.',
+     );
+   }
+@@ -105,7 +105,7 @@ export class Session {
+     const sheet = this.requireSheet();
+     checkPerson(name, grade);
+     await this.putSheet(
+-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }),
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }, this.byUser()),
+       'The person could not be saved.',
+     );
+   }
+@@ -115,7 +115,7 @@ export class Session {
+     const sheet = this.requireSheet();
+     const body = checkClaim(claim);
+     await this.putSheet(
+-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims`, body),
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims`, body, this.byUser()),
+       'The claim could not be added.',
+     );
+   }
+@@ -125,11 +125,16 @@ export class Session {
+     const sheet = this.requireSheet();
+     const body = checkClaim(claim);
+     await this.putSheet(
+-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body),
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
+       'The claim could not be saved.',
+     );
+   }
+ 
++  /** Request options naming the signed-in user, who is recorded as making the change. */
++  private byUser(): { headers: Record<string, string> } {
++    return { headers: { 'X-User': this.user() ?? '' } };
++  }
++
+   private requireSheet(): Sheet {
+     const sheet = this.sheet();
+     if (!sheet) throw new Error('Load a sheet first.');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 993aa211..44c390ef 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -4,19 +4,21 @@ import java.time.LocalDate;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.web.HttpHeaderParameter;
+ 
+ /** Stores the validated amount, date (blank: the sheet's today) and note on a claim of the sheet and publishes the sheet. */
+ public class ApplyClaim {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+-            @Val ValidClaim claim, SheetRepository repository, Out<Sheet> sheet)
++            @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, ClaimNotFoundException {
+         String id = SheetIds.valid(sheetId);
+         long cid = Ids.parse(claimId);
+         LocalDate today = repository.today(id);
+-        if (today == null || cid < 0
+-                || !repository.updateClaim(id, cid, claim.amount(), claim.date() == null ? today : claim.date(), claim.note())) {
++        LocalDate date = claim.date() == null ? today : claim.date();
++        if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
+             throw new ClaimNotFoundException("No such claim on this sheet");
+         }
++        audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date);
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 0a155e32..5fc5224f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -4,11 +4,12 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.dao.DuplicateKeyException;
+ import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.web.HttpHeaderParameter;
+ 
+ /** Stores the validated name and grade on an existing person of the sheet and publishes the sheet. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @Val PersonRequest person, SheetRepository repository, Out<Sheet> sheet)
++            @Val PersonRequest person, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
+         String id = SheetIds.valid(sheetId);
+         long pid;
+@@ -29,6 +30,7 @@ public class ApplyPerson {
+         if (!updated) {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
++        audit.personEdited(id, user, person.name(), person.grade());
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+index cb35ee89..3acbbc2a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+@@ -4,11 +4,12 @@ import java.time.LocalDate;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.web.HttpHeaderParameter;
+ 
+ /** Adds the validated claim to a person of the sheet (a blank date takes the sheet's today) and publishes the sheet. */
+ public class BuildClaim {
+     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @Val ValidClaim claim, SheetRepository repository, Out<Sheet> sheet)
++            @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, PersonNotFoundException {
+         String id = SheetIds.valid(sheetId);
+         long pid = Ids.parse(personId);
+@@ -16,7 +17,9 @@ public class BuildClaim {
+         if (today == null || pid < 0 || !repository.personExists(id, pid)) {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
+-        repository.addClaim(id, pid, claim.amount(), claim.date() == null ? today : claim.date(), claim.note());
++        LocalDate date = claim.date() == null ? today : claim.date();
++        repository.addClaim(id, pid, claim.amount(), date, claim.note());
++        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+index 14740657..05b17513 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+@@ -4,10 +4,11 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.dao.DuplicateKeyException;
+ import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.web.HttpHeaderParameter;
+ 
+ /** Adds the validated person to the sheet (creating the sheet when never loaded) and publishes the sheet. */
+ public class BuildPerson {
+-    public void build(@PathVariable("sheetId") String sheetId, @Val PersonRequest person, SheetRepository repository,
++    public void build(@PathVariable("sheetId") String sheetId, @Val PersonRequest person, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+             Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException {
+         String id = SheetIds.valid(sheetId);
+         repository.ensure(id);
+@@ -19,6 +20,7 @@ public class BuildPerson {
+         } catch (DuplicateKeyException e) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
++        audit.personAdded(id, user, person.name(), person.grade());
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+new file mode 100644
+index 00000000..3e4e572c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -0,0 +1,48 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import org.springframework.stereotype.Service;
++
++/**
++ * Writes the audit record of each change to a sheet: the event, then {@code sheet=} and {@code by=},
++ * then the event's fields. Called only once a change has been stored, so a refused change writes nothing.
++ */
++@Service
++public class SheetAudit {
++
++    /** The request header carrying the signed-in user's name. */
++    public static final String USER_HEADER = "X-User";
++
++    private final Audit audit;
++
++    public SheetAudit(Audit audit) {
++        this.audit = audit;
++    }
++
++    public void personAdded(String sheetId, String user, String name, String grade) {
++        record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade);
++    }
++
++    public void personEdited(String sheetId, String user, String name, String grade) {
++        record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade);
++    }
++
++    public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
++        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
++    }
++
++    public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
++        record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date));
++    }
++
++    private static String claimFields(String person, BigDecimal amount, LocalDate date) {
++        return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
++    }
++
++    private void record(String event, String sheetId, String user, String fields) {
++        String by = user == null ? "" : user.trim();
++        audit.record(event + " sheet=" + sheetId + " by=" + by + " " + fields);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 7f151dfb..b038a9b8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -78,6 +78,19 @@ public class SheetRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** The name of a person of the sheet. */
++    public String personName(String sheetId, long personId) {
++        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
++                personId, sheetId);
++    }
++
++    /** The name of the person a claim of the sheet belongs to. */
++    public String claimPersonName(String sheetId, long claimId) {
++        return jdbc.queryForObject(
++                "SELECT p.name FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
++                String.class, claimId, sheetId);
++    }
++
+     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+         jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                 sheetId, personId, amount, Date.valueOf(date), note);
