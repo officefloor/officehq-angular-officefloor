@@ -153,6 +153,44 @@ export class DueTotals {
     return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
   }
 
+  /** Each period's classic due-total in cents: the due figures (as shown now) of the claims whose
+   *  due-by falls in it and that count by their status now (OPEN, PENDING or SETTLED); a claim with
+   *  no figure adds nothing. Every period has an entry (0 with none). */
+  readonly byPeriodClassic = computed(() => {
+    const periods = this.periods.list();
+    const rates = this.rates.chain();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const people = new Map(this.people.list().map((p) => [p.id, p]));
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const today = this.session.today();
+    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    for (const c of this.claims.list()) {
+      const period = periodOf(periods, c.dueBy);
+      const person = people.get(c.personId);
+      if (!period || person === undefined) continue;
+      if (!counts(c, held, today, retired)) continue;
+      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
+      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
+    }
+    return out;
+  });
+
+  /** The classic due-total a period shows: the total fixed when it was closed or soft-closed, else
+   *  its classic live total. */
+  periodClassicShown(p: Period): string {
+    return fixed(p) && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodClassic().get(p.name) ?? 0);
+  }
+
+  /** The sheet's classic due-total in cents: everyone's due-total added up, skipping those shown as
+   *  n/a, with no trimming. */
+  readonly sheetClassicCents = computed(() => {
+    let sum = 0;
+    for (const v of this.byPerson().values()) if (v !== null) sum += v;
+    return sum;
+  });
+
   /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a,
    *  trimmed (see {@link trimmedSum}). */
   readonly sheetDueCents = computed(() => {

@@ -126,6 +126,27 @@ import { VoidReasons } from '../settings/void-reasons';
         </table>
       }
     </section>
+    <section aria-labelledby="classic-summary-heading" data-testid="classic-summary">
+      <h2 id="classic-summary-heading">Classic summary</h2>
+      <table>
+        <caption>By period (claims counted by their status now)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">Due total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of periods.list(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ dueTotals.periodClassicShown(p) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p>Sheet due total (not trimmed): <span data-testid="classic-due-total">{{ money(dueTotals.sheetClassicCents()) }}</span></p>
+    </section>
   `,
 })
 export class SummaryPanel {
