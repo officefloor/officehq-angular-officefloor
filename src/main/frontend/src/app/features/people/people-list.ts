@@ -49,6 +49,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">Tags</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
             <th scope="col">Settled total</th>
@@ -98,6 +99,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
               <td data-testid="person-settled-total">{{ money(splitOf(p.id).settled) }}</td>

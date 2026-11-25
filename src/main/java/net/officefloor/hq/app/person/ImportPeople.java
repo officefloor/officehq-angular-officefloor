@@ -55,7 +55,7 @@ public class ImportPeople {
             try {
                 if (f.length > 4) throw new InvalidPersonException("Give at most name,grade,terms,contact.");
                 PersonInput in = PersonInput.of(new PersonRequest(f[0], f.length > 1 ? f[1] : "", user, null, null,
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""));
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null));
                 if (!names.add(in.name().toLowerCase(Locale.ROOT)))
                     throw new InvalidPersonException("The name " + in.name() + " is repeated in the paste.");
                 if (in.contact() != null && !contacts.add(in.contact()))
@@ -69,7 +69,8 @@ public class ImportPeople {
                         throw new InvalidPersonException("The person " + existing.name() + " is repeated in the paste.");
                     PersonInput edit = new PersonInput(existing.name(), in.grade(), user, null,
                             in.terms() != null ? in.terms() : existing.terms(),
-                            in.contact() != null ? in.contact() : existing.contact());
+                            in.contact() != null ? in.contact() : existing.contact(),
+                            PersonInput.stored(existing.tags()));
                     store.checkEdit(sheet, existing, edit);
                     lines.add(new Line(edit, existing));
                 }

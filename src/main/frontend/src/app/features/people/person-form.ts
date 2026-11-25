@@ -48,6 +48,13 @@ import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
         [value]="contact()"
         (input)="onContact($event)"
       />
+      <label for="person-form-tags">Tags</label>
+      <input
+        id="person-form-tags"
+        data-testid="person-form-tags"
+        [value]="tags()"
+        (input)="onTags($event)"
+      />
       <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save' : 'Add' }}
       </button>
@@ -72,6 +79,8 @@ export class PersonForm {
   protected readonly terms = signal('');
   /** The person's contact; blank for none. */
   protected readonly contact = signal('');
+  /** The person's tags, comma separated; blank for none. */
+  protected readonly tags = signal('');
   protected readonly editing = signal<number | null>(null);
   /** The version of the person the editor loaded; a save is refused if it is no longer current. */
   private version = 0;
@@ -87,6 +96,7 @@ export class PersonForm {
     this.gradeFrom.set('');
     this.terms.set(p.terms == null ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.tags.set((p.tags ?? []).join(', '));
     this.error.set('');
   }
 
@@ -97,6 +107,7 @@ export class PersonForm {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set('');
   }
 
@@ -114,6 +125,11 @@ export class PersonForm {
 
   protected onContact(e: Event): void {
     this.contact.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onTags(e: Event): void {
+    this.tags.set((e.target as HTMLInputElement).value);
     this.error.set('');
   }
 
@@ -150,8 +166,9 @@ export class PersonForm {
     this.busy.set(true);
     try {
       const contact = this.contact().trim();
-      if (id === null) await this.people.add(name, this.grade(), terms, contact);
-      else await this.people.edit(id, this.version, name, this.grade(), this.gradeFrom().trim(), terms, contact);
+      const tags = this.tags().trim();
+      if (id === null) await this.people.add(name, this.grade(), terms, contact, tags);
+      else await this.people.edit(id, this.version, name, this.grade(), this.gradeFrom().trim(), terms, contact, tags);
       this.reset();
     } catch (err) {
       if (err instanceof PersonConflict && this.editing() === err.current.id) {
@@ -161,6 +178,7 @@ export class PersonForm {
         this.grade.set(gradeOn(err.current, this.session.today()));
         this.terms.set(err.current.terms == null ? '' : String(err.current.terms));
         this.contact.set(err.current.contact ?? '');
+        this.tags.set((err.current.tags ?? []).join(', '));
         this.error.set(err.message);
         return;
       }

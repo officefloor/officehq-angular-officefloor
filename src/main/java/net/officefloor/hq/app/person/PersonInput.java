@@ -4,8 +4,9 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 
-/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank) own terms in days (null when blank) and contact (trimmed, lower-cased; null when blank). */
-public record PersonInput(String name, String grade, String user, LocalDate gradeFrom, Integer terms, String contact) {
+/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank) own terms in days (null when blank) and contact (trimmed, lower-cased; null when blank) and tags (trimmed, lower-cased, without repeats, sorted and comma joined; null when none). */
+public record PersonInput(String name, String grade, String user, LocalDate gradeFrom, Integer terms, String contact,
+        String tags) {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -36,6 +37,27 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
         }
         String c = request == null || request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
         if (c.length() > 200) throw new InvalidPersonException("The contact is too long.");
-        return new PersonInput(name, grade, user, gradeFrom, terms, c.isEmpty() ? null : c);
+        String tags = tags(request == null ? null : request.tags());
+        if (tags != null && tags.length() > 1000) throw new InvalidPersonException("The tags are too long.");
+        return new PersonInput(name, grade, user, gradeFrom, terms, c.isEmpty() ? null : c, tags);
+    }
+
+    /** Comma separated tags, each trimmed and lower-cased, repeats and blanks dropped, sorted and
+     *  comma joined; null when there are none. */
+    static String tags(String raw) throws InvalidPersonException {
+        if (raw == null || raw.isBlank()) return null;
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String t : raw.split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) continue;
+            if (tag.length() > 100) throw new InvalidPersonException("A tag is too long.");
+            out.add(tag);
+        }
+        return out.isEmpty() ? null : String.join(",", out);
+    }
+
+    /** The tags as stored ("a,b"; null for none). */
+    static String stored(java.util.List<String> tags) {
+        return tags == null || tags.isEmpty() ? null : String.join(",", tags);
     }
 }

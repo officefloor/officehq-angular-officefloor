@@ -83,7 +83,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     }
 
     /** Stored tags ("a,b"; null or blank for none) as a sorted list. */
-    static java.util.List<String> tagList(String stored) {
+    public static java.util.List<String> tagList(String stored) {
         if (stored == null || stored.isBlank()) return java.util.List.of();
         return java.util.List.of(stored.split(","));
     }

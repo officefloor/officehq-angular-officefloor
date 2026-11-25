@@ -10,11 +10,11 @@ package net.officefloor.hq.app.person;
  *  (trimmed, sorted as names are compared), and whether their name or an alias is a name or alias
  *  on another sheet of the sheet's tree (people who clashed before the rule came in), and the id of
  *  the sheet they were transferred from (null for anyone not transferred), and their past
- *  retirements (each ended by unretiring them), oldest first. */
+ *  retirements (each ended by unretiring them), oldest first, and their tags (sorted; empty when none). */
 public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
         java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms,
         String contact, java.util.List<String> aliases, boolean clashing, String origin,
-        java.util.List<Retirement> retirements) implements java.io.Serializable {
+        java.util.List<Retirement> retirements, java.util.List<String> tags) implements java.io.Serializable {
 
     /** The grade in force on {@code date} (yyyy-mm-dd). */
     public String gradeOn(String date) {

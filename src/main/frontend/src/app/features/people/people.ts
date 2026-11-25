@@ -57,6 +57,8 @@ export interface Person {
   origin?: string | null;
   /** The person's past retirements, each ended by unretiring them, oldest first. */
   retirements?: Retirement[];
+  /** The person's tags (trimmed, lower-cased, without repeats), sorted; empty when they have none. */
+  tags?: string[];
 }
 
 /** A past retirement: from the date retired from to the day unretired (yyyy-mm-dd). */
@@ -142,11 +144,12 @@ export class People {
     }
   }
 
-  /** Add a person; `terms` is their own terms in days, blank for none; `contact` blank for none. */
-  async add(name: string, grade: string, terms: string, contact: string): Promise<void> {
+  /** Add a person; `terms` is their own terms in days, blank for none; `contact` blank for none;
+   *  `tags` comma separated, blank for none. */
+  async add(name: string, grade: string, terms: string, contact: string, tags = ''): Promise<void> {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
-      this.http.post<Person>(this.url(sheet), { name, grade, terms, contact, user: this.session.user() ?? '' }),
+      this.http.post<Person>(this.url(sheet), { name, grade, terms, contact, tags, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
@@ -155,7 +158,7 @@ export class People {
 
   /** Save the edit of the person at the version its editor loaded; a stale version is refused
    *  with a PersonConflict carrying the person as now stored, which the list then shows. */
-  async edit(id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string): Promise<void> {
+  async edit(id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string, tags = ''): Promise<void> {
     const sheet = this.requireSheet();
     let p: Person;
     try {
@@ -166,6 +169,7 @@ export class People {
           gradeFrom,
           terms,
           contact,
+          tags,
           version,
           user: this.session.user() ?? '',
         }),

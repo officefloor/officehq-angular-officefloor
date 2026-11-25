@@ -37,14 +37,15 @@ public class BulkGradePeople {
         java.time.LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         // Validate the grade and from-date once, before anything is written.
-        PersonInput.of(new PersonRequest("x", request.grade(), user, null, request.gradeFrom(), null, null));
+        PersonInput.of(new PersonRequest("x", request.grade(), user, null, request.gradeFrom(), null, null, null));
         List<Person> ordered = new ArrayList<>();
         for (Person p : store.list(sheet)) if (selected.contains(p.id())) ordered.add(p);
         if (ordered.size() != selected.size()) throw new InvalidPersonException("No such person on this sheet.");
         List<Person> changed = new ArrayList<>();
         for (Person p : ordered) {
             PersonInput in = PersonInput.of(new PersonRequest(p.name(), request.grade(), user, p.version(),
-                    request.gradeFrom(), p.terms() == null ? null : String.valueOf(p.terms()), p.contact()));
+                    request.gradeFrom(), p.terms() == null ? null : String.valueOf(p.terms()), p.contact(),
+                    PersonInput.stored(p.tags())));
             Rollup.Snapshot before = rollup.snapshot(sheet);
             Person saved = store.update(sheet, p.id(), p.version(), in, today);
             if (saved == null) throw new InvalidPersonException("No such person on this sheet.");

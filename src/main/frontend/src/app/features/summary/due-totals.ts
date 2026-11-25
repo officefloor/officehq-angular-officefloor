@@ -261,7 +261,8 @@ export class DueTotals {
   });
 
   /** For every tag ever used on the sheet (sorted), the due figures in cents of the claims that
-   *  count and carry it; a claim with two tags counts in both, one with no figure adds nothing. */
+   *  count and carry it, or whose person carries it (counted once); a claim with two tags counts in
+   *  both, one with no figure adds nothing. */
   readonly byTag = computed(() => {
     const rates = this.rates.chain();
     const floor = this.settings.floorOn();
@@ -271,12 +272,14 @@ export class DueTotals {
     const retired = this.people.retiredById();
     const people = new Map(this.people.list().map((p) => [p.id, p]));
     const sums = new Map<string, number>(this.claims.tagsUsed().map((t) => [t, 0]));
+    for (const p of people.values()) for (const t of p.tags ?? []) if (!sums.has(t)) sums.set(t, 0);
     for (const c of this.claims.list()) {
-      if (!c.tags?.length) continue;
       const p = people.get(c.personId);
-      if (!p || !counts(c, held, today, retired)) continue;
+      if (!p) continue;
+      const tags = new Set([...(c.tags ?? []), ...(p.tags ?? [])]);
+      if (!tags.size || !counts(c, held, today, retired)) continue;
       const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
-      for (const t of c.tags) sums.set(t, (sums.get(t) ?? 0) + cents);
+      for (const t of tags) sums.set(t, (sums.get(t) ?? 0) + cents);
     }
     return [...sums.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, cents]) => ({ tag, cents }));
   });
