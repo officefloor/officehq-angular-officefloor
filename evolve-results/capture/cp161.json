@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e187d52e650c40034adca2eca8a0f0414342a706",
+  "reset_sha": "",
+  "preagent_sha": "1ef40a70e79b5ce6a422ea87b5fdf31cd4fc8a68",
+  "prev_sha": "1ef40a70e79b5ce6a422ea87b5fdf31cd4fc8a68",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8963852,
+    "input_tokens": 54,
+    "output_tokens": 9683,
+    "cache_read_tokens": 1154786,
+    "cache_creation_tokens": 58944,
+    "num_turns": 27,
+    "duration_ms": 738120,
+    "duration_api_ms": 99860,
+    "model": "claude-opus-5-5",
+    "session_id": "0eb06411-fb8c-4924-a8c5-de8d115cee2a",
+    "stop_reason": "success",
+    "result_text": "The people, claims and pools exports now use the as-of figures while an as-of date is set. `bin/e2e` passes all 4 tests in the spec.\n\nThere were two problems:\n\n1. **People and claims exports came out empty or showed today's figures.** Setting or clearing an as-of date clears every panel's data and reloads it in the background. The export buttons were reading whatever was on hand at the moment of the click. I added a small shared service, `core/sheet-reads.ts`, that keeps track of those reloads. The people, claims, rates (including rates inherited from a parent sheet), periods, settings and pools services now register their reloads with it. The three export buttons wait for it to report nothing still loading before building the CSV.\n\n2. **The pools export used today's pot.** The pool cuts are worked out on the server from the pot currently set, even when an as-of date was asked for. The sheet history saved for each date already holds the pot as it was then. `pool/ListPools.java` now takes the pot from there when an as-of date is given and passes it to a new `PoolStore.list(sheet, on, pot)`. Requests without an as-of date, and the add-pool and add-member actions, behave as before.\n\nBecause the pool fix is on the server, the pools panel on screen also shows the as-of cuts while an as-of date is set, not just the export. The run logs from `bin/e2e` are in `.run/`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8963852,
+        "num_turns": 27,
+        "duration_ms": 738120,
+        "duration_api_ms": 99860,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

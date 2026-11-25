@@ -1,0 +1,329 @@
+diff --git a/src/main/frontend/src/app/core/sheet-reads.ts b/src/main/frontend/src/app/core/sheet-reads.ts
+new file mode 100644
+index 00000000..61e68386
+--- /dev/null
++++ b/src/main/frontend/src/app/core/sheet-reads.ts
+@@ -0,0 +1,28 @@
++import { Injectable } from '@angular/core';
++
++/**
++ * The sheet reads in flight: each panel's re-read of the active sheet (on a load, or on setting or
++ * clearing the as-of date) is tracked here, so an export can wait for the figures it is built from
++ * to be the ones of the sheet as now shown — as of the date while one is set.
++ */
++@Injectable({ providedIn: 'root' })
++export class SheetReads {
++  private readonly pending = new Set<Promise<unknown>>();
++
++  /** Track a read until it settles; returns it unchanged. */
++  track<T>(read: Promise<T>): Promise<T> {
++    this.pending.add(read);
++    const done = () => this.pending.delete(read);
++    read.then(done, done);
++    return read;
++  }
++
++  /** Resolves once no read is in flight, including reads started by others settling (such as the
++   *  ancestors' rates, read once the settings are). */
++  async settled(): Promise<void> {
++    do {
++      await Promise.allSettled([...this.pending]);
++      await new Promise((r) => setTimeout(r, 25));
++    } while (this.pending.size > 0);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index d92caf19..0f137fcf 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -192,6 +193,7 @@ export function money(cents: number): string {
+ export class Claims {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private readonly people = inject(People);
+   private seq = 0;
+ 
+@@ -237,7 +239,7 @@ export class Claims {
+     effect(() => {
+       const id = this.session.sheetId();
+       this.session.loads();
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 51b21543..530fbe8c 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { FigPipe } from '../../core/locale';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { Component, computed, inject, signal } from '@angular/core';
+@@ -1105,8 +1106,10 @@ export class PeopleList {
+   }
+ 
+   /** Download everyone (retired included), in list order, as CSV: name, grade in force today,
+-   *  retired-from date or nothing, and due-total as shown. */
+-  protected exportCsv(): void {
++   *  retired-from date or nothing, and due-total as shown; taken once the sheet's reads have
++   *  settled, so while an as-of date is set the figures are the as-of ones. */
++  protected async exportCsv(): Promise<void> {
++    await this.reads.settled();
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of this.people.list()) {
+       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueTotal(p.id)].map(csvField).join(','));
+@@ -1116,10 +1119,13 @@ export class PeopleList {
+ 
+   private readonly rates = inject(Rates);
+   private readonly settings = inject(Settings);
++  private readonly reads = inject(SheetReads);
+ 
+   /** Download every claim as CSV: people in list order (retired included), each person's claims
+-   *  oldest first, with number, date, amount, due, status and period as the screen shows them. */
+-  protected exportClaims(): void {
++   *  oldest first, with number, date, amount, due, status and period as the screen shows them;
++   *  taken once the sheet's reads have settled, so while an as-of date is set they are as of it. */
++  protected async exportClaims(): Promise<void> {
++    await this.reads.settled();
+     const lines = ['person,number,date,amount,due,status,period'];
+     const byPerson = this.claims.byPerson();
+     const chain = this.rates.chain();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index eeb3ccc7..46d85f3d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -100,6 +101,7 @@ export class PersonConflict extends Error {
+ export class People {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private seq = 0;
+ 
+   readonly list = signal<Person[]>([]);
+@@ -121,7 +123,7 @@ export class People {
+     effect(() => {
+       const id = this.session.sheetId();
+       this.session.loads();
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 00aaf957..69b3e819 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -45,6 +46,7 @@ export function fiscalYearOf(date: string, startMonth: number): string {
+ export class Periods {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private seq = 0;
+ 
+   readonly list = signal<Period[]>([]);
+@@ -53,7 +55,7 @@ export class Periods {
+     effect(() => {
+       const id = this.session.sheetId();
+       this.session.loads();
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pool-panel.ts b/src/main/frontend/src/app/features/pools/pool-panel.ts
+index f6b0e828..0022b12e 100644
+--- a/src/main/frontend/src/app/features/pools/pool-panel.ts
++++ b/src/main/frontend/src/app/features/pools/pool-panel.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { Component, inject, signal } from '@angular/core';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { errorMessage } from '../../core/session';
+@@ -30,6 +31,7 @@ import { Pools } from './pools';
+ })
+ export class PoolPanel {
+   protected readonly pools = inject(Pools);
++  private readonly reads = inject(SheetReads);
+   protected readonly name = signal('');
+   protected readonly error = signal('');
+   protected readonly busy = signal(false);
+@@ -40,8 +42,10 @@ export class PoolPanel {
+   }
+ 
+   /** Download the pools as CSV, re-read first so cuts are current: one line per member, pools and
+-   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none). */
++   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none);
++   *  while an as-of date is set, the pools and cuts are those as of it. */
+   protected async exportCsv(): Promise<void> {
++    await this.reads.settled();
+     await this.pools.reload();
+     const lines = ['pool,member,share,cut'];
+     for (const p of this.pools.list()) {
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 5d36187b..600bd385 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -35,6 +36,7 @@ export interface Pool {
+ export class Pools {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private seq = 0;
+ 
+   readonly list = signal<Pool[]>([]);
+@@ -44,7 +46,7 @@ export class Pools {
+       const id = this.session.sheetId();
+       this.session.loads();
+       this.list.set([]);
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 25f32525..6c55f9ec 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -187,6 +188,7 @@ export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn
+ export class Rates {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private readonly settings = inject(Settings);
+   private seq = 0;
+ 
+@@ -219,7 +221,7 @@ export class Rates {
+     effect(() => {
+       const id = this.session.sheetId();
+       this.session.loads();
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+     // The ancestors' rates are re-read on every load and whenever the parent sheet changes.
+     effect(() => {
+@@ -232,7 +234,7 @@ export class Rates {
+         this.inherited.set([]);
+         return;
+       }
+-      void this.reloadInherited(id);
++      void this.reads.track(this.reloadInherited(id));
+     });
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 5a67aba7..1eb146de 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,3 +1,4 @@
++import { SheetReads } from '../../core/sheet-reads';
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+@@ -102,6 +103,7 @@ function cents(two: string): number {
+ export class Settings {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly reads = inject(SheetReads);
+   private seq = 0;
+ 
+   /** Every value recorded per dated key; null until read. */
+@@ -237,7 +239,7 @@ export class Settings {
+     effect(() => {
+       const id = this.session.sheetId();
+       this.session.loads();
+-      void this.reload(id);
++      void this.reads.track(this.reload(id));
+     });
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListPools.java b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+index 50b79b0e..5754399e 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListPools.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+@@ -1,15 +1,28 @@
+ package net.officefloor.hq.app.pool;
+ 
++import java.math.BigDecimal;
++import java.time.LocalDate;
+ import java.util.List;
++import net.officefloor.hq.app.statement.SheetHistory;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** GET /api/sheets/{sheetId}/pools: the sheet's pools, in the order added, with members and totals. */
++/** GET /api/sheets/{sheetId}/pools: the sheet's pools, in the order added, with members and totals.
++ *  As of a date, the cuts split the pot as it stood then. */
+ public class ListPools {
+     public void list(@PathVariable("sheetId") String sheetId,
+-            @org.springframework.web.bind.annotation.RequestParam(value = "asOf", required = false) String asOf,
+-            PoolStore store, ObjectResponse<List<Pool>> response) {
+-        java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
+-        response.send(store.list(sheetId == null ? "" : sheetId.trim(), on));
++            @RequestParam(value = "asOf", required = false) String asOf,
++            SheetHistory history, PoolStore store, ObjectResponse<List<Pool>> response) {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        LocalDate on = SheetHistory.asOfParam(asOf);
++        if (on == null) {
++            response.send(store.list(sheet, null));
++            return;
++        }
++        var settings = history.view(sheet, on).settings();
++        String pot = settings == null ? null : settings.pot();
++        BigDecimal sheetPot = pot == null || pot.isBlank() ? null : new BigDecimal(pot).setScale(2);
++        response.send(store.list(sheet, on, sheetPot));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+index 5d6e36ba..e6d3f347 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+@@ -35,6 +35,12 @@ public class PoolStore {
+     /** The sheet's pools as {@link #list(String)}, with membership dates and holds judged on
+      *  {@code on} (the as-of date shown) instead of the sheet's today; null for the sheet's today. */
+     public List<Pool> list(String sheetId, java.time.LocalDate on) {
++        return list(sheetId, on, pot(sheetId));
++    }
++
++    /** The sheet's pools as {@link #list(String, java.time.LocalDate)}, split from {@code sheetPot}
++     *  (two decimals; null for none) in place of the pot set now: the pot as it stood on the as-of date. */
++    public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
+         Map<Long, String> names = new LinkedHashMap<>();
+         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
+                 rs -> {
+@@ -69,7 +75,6 @@ public class PoolStore {
+                     }
+                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
+                 }, sheetId);
+-        BigDecimal sheetPot = pot(sheetId);
+         Set<Long> held = held(sheetId, today);
+         Map<Long, String> totals = new HashMap<>();
+         Map<Long, List<PoolMember>> split = new HashMap<>();
