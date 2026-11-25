@@ -10,7 +10,7 @@ import { PasteClaims } from '../claims/paste-claims';
 import { PersonPlans } from '../plans/person-plans';
 import { GeneratePlans } from '../plans/generate-plans';
 import { ImportPeople } from './import-people';
-import { GRADES, People, Person, gradeOn } from './people';
+import { GRADES, People, Person, flagShownOn, gradeOn } from './people';
 import { Statements } from './statements';
 import { PeopleColumns } from './people-columns';
 import { DueTotals } from '../summary/due-totals';
@@ -331,6 +331,24 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Hold
                 </button>
+                <span data-testid="person-flag-shown">{{ flagShown(p) }}</span>
+                <label>
+                  <span class="visually-hidden">Flag reason for {{ p.name }}</span>
+                  <input type="text" data-testid="person-flag-reason" #flagReason placeholder="Flag reason" (input)="clearRowError(p.id)" />
+                </label>
+                <label>
+                  <span class="visually-hidden">Flag {{ p.name }} until</span>
+                  <input type="date" data-testid="person-flag-until" #flagUntil (input)="clearRowError(p.id)" />
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-flag"
+                  [attr.aria-label]="'Flag ' + p.name"
+                  [disabled]="flagging() === p.id"
+                  (click)="flag(p.id, flagReason.value, flagUntil.value)"
+                >
+                  Flag
+                </button>
                 <label>
                   <span class="visually-hidden">Patron for {{ p.name }}</span>
                   <select data-testid="person-patron-select" #patronSelect (change)="clearPatronError(p.id)">
@@ -599,6 +617,7 @@ export class PeopleList {
   protected readonly merging = signal<number | null>(null);
   protected readonly transferring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
+  protected readonly flagging = signal<number | null>(null);
   protected readonly watching = signal<number | null>(null);
   protected readonly moving = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -918,6 +937,26 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not change watching the person.') });
     } finally {
       this.watching.set(null);
+    }
+  }
+
+  /** The reason of the person's flag while it is in force on the sheet's today; '' otherwise. */
+  protected flagShown(p: Person): string {
+    return flagShownOn(p, this.session.today());
+  }
+
+  /** Flag the person with the reason entered until the date entered; a refusal is shown on their row. */
+  protected async flag(personId: number, reason: string, until: string): Promise<void> {
+    if (this.flagging() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.flagging.set(personId);
+    try {
+      await this.people.flag(personId, reason.trim(), until.trim());
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not flag the person.') });
+    } finally {
+      this.flagging.set(null);
     }
   }
 

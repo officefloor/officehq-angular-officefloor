@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -74,7 +74,7 @@ public class PersonStore {
         boolean clash = clashes(p.name(), p.aliases(), treeNames);
         return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), p.patrons(),
                 p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash, p.origin(), p.retirements(), p.tags(),
-                p.termsDated());
+                p.termsDated(), p.flagReason(), p.flagUntil());
     }
 
     private static boolean clashes(String name, List<String> aliases, java.util.Set<String> treeNames) {
@@ -147,7 +147,7 @@ public class PersonStore {
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
                 !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), TermsFrom.on(terms, today), p.contact(),
                 List.copyOf(aliases), false, p.origin(), List.copyOf(retirements), p.tags(),
-                java.util.Collections.unmodifiableList(terms));
+                java.util.Collections.unmodifiableList(terms), p.flagReason(), p.flagUntil());
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -301,7 +301,8 @@ public class PersonStore {
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
                 rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false,
                 rs.getString("origin_sheet"), List.of(), net.officefloor.hq.app.claim.Claim.tagList(rs.getString("tags")),
-                List.of());
+                List.of(), rs.getString("flag_reason"),
+                rs.getDate("flag_until") == null ? null : rs.getDate("flag_until").toLocalDate().toString());
     }
 
     /** Record that the person arrived on the sheet by transfer on {@code day} (the sheet's today then). */
@@ -320,7 +321,7 @@ public class PersonStore {
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -328,11 +329,11 @@ public class PersonStore {
     /** The person on the sheet with this name or alias, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         if (found.isEmpty())
             found = jdbc.query(
-                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact, p.origin_sheet, p.tags FROM person p"
+                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact, p.origin_sheet, p.tags, p.flag_reason, p.flag_until FROM person p"
                     + " JOIN person_alias a ON a.person_id = p.id WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)",
                     PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
@@ -482,6 +483,14 @@ public class PersonStore {
         jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
                 sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to), user);
         return find(sheetId, id);
+    }
+
+    /** Flag the person with {@code reason} until {@code until} (inclusive), replacing any flag they
+     *  had; null when no such person is on the sheet. */
+    public Person flag(String sheetId, long id, String reason, java.time.LocalDate until) {
+        int n = jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?",
+                reason, java.sql.Date.valueOf(until), id, sheetId);
+        return n == 0 ? null : find(sheetId, id);
     }
 
     /** The date the person is retired from; null when not retired or not on the sheet. */

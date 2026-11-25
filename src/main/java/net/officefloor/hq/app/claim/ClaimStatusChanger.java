@@ -51,6 +51,11 @@ final class ClaimStatusChanger {
             case "open" -> {
                 permitted(sheet, user, "open", "open a claim", settings);
                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
+                // While the person's flag is in force only a steward may open their claims.
+                java.time.LocalDate flagged = store.flaggedUntil(sheet, claim.personId(), store.today(sheet));
+                if (flagged != null && !Role.STEWARD.equals(settings.role(sheet, user)))
+                    throw new InvalidClaimException("This person is flagged until " + flagged
+                            + "; only a steward can open their claims.");
                 needsNote(sheet, claim, settings, rollup);
                 withinCap(sheet, claim, store, periods);
                 boolean review = aboveReviewThreshold(sheet, claim, settings, rollup);

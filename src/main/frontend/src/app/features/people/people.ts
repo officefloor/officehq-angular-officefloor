@@ -62,6 +62,16 @@ export interface Person {
   retirements?: Retirement[];
   /** The person's tags (trimmed, lower-cased, without repeats), sorted; empty when they have none. */
   tags?: string[];
+  /** The reason of a steward's flag on the person; null when never flagged. */
+  flagReason?: string | null;
+  /** The last day (yyyy-mm-dd, inclusive) the flag is in force; null when never flagged. */
+  flagUntil?: string | null;
+}
+
+/** The reason of the person's flag when it is in force on the date (yyyy-mm-dd); '' otherwise. */
+export function flagShownOn(p: Person, date: string | null | undefined): string {
+  if (!p.flagReason || !p.flagUntil || !date) return '';
+  return date <= p.flagUntil ? p.flagReason : '';
 }
 
 /** One snapshot line of a person: the day being left (yyyy-mm-dd) and their due-total on it. */
@@ -228,6 +238,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { from, to, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Flag the person with a reason until a date (a steward only). */
+  async flag(id: number, reason: string, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.put<Person>(`${this.url(sheet)}/${id}/flag`, { reason, until, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }

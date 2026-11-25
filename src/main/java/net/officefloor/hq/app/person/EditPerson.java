@@ -35,7 +35,9 @@ public class EditPerson {
         java.util.List<TermsFrom> had = was == null ? null : was.termsDated();
         java.util.List<String> fields = new java.util.ArrayList<>(
                 java.util.List.of("name=" + saved.name(), "grade=" + saved.grade()));
-        if (!java.util.Objects.equals(had, saved.termsDated()))
+        // terms= when the stored terms changed, or terms were entered other than those the row showed
+        boolean termsEntered = was != null && in.termsFrom() == null && !java.util.Objects.equals(in.terms(), was.terms());
+        if (!java.util.Objects.equals(had, saved.termsDated()) || termsEntered)
             fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
         String hadContact = was == null ? null : was.contact();
         if (!java.util.Objects.equals(hadContact, in.contact()))

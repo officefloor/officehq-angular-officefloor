@@ -12,12 +12,13 @@ package net.officefloor.hq.app.person;
  *  the sheet they were transferred from (null for anyone not transferred), and their past
  *  retirements (each ended by unretiring them), oldest first, and their tags (sorted; empty when none),
  *  and every record of their own terms with its from-date (the one from the beginning of time first,
- *  null from-date). {@code terms} is the record in force on the sheet's today. */
+ *  null from-date). {@code terms} is the record in force on the sheet's today. And the reason and
+ *  until-date (yyyy-mm-dd) of a steward's flag on them (both null when never flagged). */
 public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
         java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms,
         String contact, java.util.List<String> aliases, boolean clashing, String origin,
         java.util.List<Retirement> retirements, java.util.List<String> tags,
-        java.util.List<TermsFrom> termsDated) implements java.io.Serializable {
+        java.util.List<TermsFrom> termsDated, String flagReason, String flagUntil) implements java.io.Serializable {
 
     /** The grade in force on {@code date} (yyyy-mm-dd). */
     public String gradeOn(String date) {
@@ -28,6 +29,11 @@ public record Person(long id, String name, String grade, long version, String re
     /** The person's own terms in force on {@code date} (yyyy-mm-dd); null when none. */
     public Integer termsOn(String date) {
         return termsDated == null ? terms : TermsFrom.on(termsDated, date);
+    }
+
+    /** True when the person's flag is in force on {@code date} (yyyy-mm-dd): on or before its until-date. */
+    public boolean flaggedOn(String date) {
+        return flagReason != null && flagUntil != null && date != null && date.compareTo(flagUntil) <= 0;
     }
 
     /** True when one of the person's holds covers {@code date} (yyyy-mm-dd). */

@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/flag: a steward flags the person with a reason until a date.
+flag:
+  class: net.officefloor.hq.app.person.FlagPerson
+  govern: [ transaction ]

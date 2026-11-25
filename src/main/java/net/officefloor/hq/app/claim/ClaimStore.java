@@ -119,6 +119,16 @@ public class ClaimStore {
         return found.isEmpty() ? null : found.get(0).toLocalDate();
     }
 
+    /** The until-date of the person's flag (the reason set) when it is in force on {@code on}: on or
+     *  before that date; null otherwise. */
+    public java.time.LocalDate flaggedUntil(String sheetId, long personId, java.time.LocalDate on) {
+        List<Date> found = jdbc.queryForList("SELECT flag_until FROM person WHERE sheet_id = ? AND id = ?"
+                + " AND flag_reason IS NOT NULL AND flag_until IS NOT NULL", Date.class, sheetId, personId);
+        if (found.isEmpty() || found.get(0) == null || on == null) return null;
+        java.time.LocalDate until = found.get(0).toLocalDate();
+        return on.isAfter(until) ? null : until;
+    }
+
     /** The claim on the sheet; null when no such claim is on it. */
     public Claim find(String sheetId, long id) {
         List<Claim> found = withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?", ROW,
