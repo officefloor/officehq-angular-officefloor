@@ -431,6 +431,29 @@ public class SheetRepository {
         return (floor != null && amount.signum() >= 0 && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
     }
 
+    /** An amount times a percent rate divided by 100, rounded to two decimals by the claim's rounding (no floor);
+     *  n/a without a rate. This is the rate figure a statement binds. */
+    static String figure(BigDecimal amount, BigDecimal rate, RoundingMode mode) {
+        if (rate == null) {
+            return NA;
+        }
+        return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, mode).toPlainString();
+    }
+
+    /** A claim's live due from its figure (rate figure or the one a statement bound): the figure plus its late
+     *  charge, raised to the floor when below it — the floor applied last. A correction (negative amount) takes
+     *  neither floor nor charge; n/a stays n/a. */
+    static String liveDue(String figure, BigDecimal amount, BigDecimal floor, BigDecimal lateCharge) {
+        if (NA.equals(figure) || amount.signum() < 0) {
+            return figure;
+        }
+        BigDecimal due = new BigDecimal(figure).setScale(2);
+        if (lateCharge != null) {
+            due = due.add(lateCharge);
+        }
+        return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
+    }
+
     /** The due a claim of the sheet shows now (its figure plus any late charge), or n/a; null when no such claim. */
     public String currentDue(String sheetId, long claimId) {
         LocalDate today = today(sheetId);
@@ -464,15 +487,13 @@ public class SheetRepository {
                     BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
-                    String figure = due(amount, rate, settings.floor(date), mode);
+                    String figure = figure(amount, rate, mode);
                     Date storedDueBy = rs.getDate("due_by");
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
                             : date.plusDays(settings.terms(date));
-                    if (dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0) {
-                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings,
-                                dueBy, today, mode)).toPlainString();
-                    }
-                    return figure;
+                    BigDecimal late = dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0
+                            ? lateCharge(new BigDecimal(figure), settings, dueBy, today, mode) : null;
+                    return liveDue(figure, amount, settings.floor(date), late);
                 }, claimId, sheetId);
         return due.isEmpty() ? NA : due.get(0);
     }
@@ -542,7 +563,7 @@ public class SheetRepository {
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
-                    String figure = bound != null ? bound.toPlainString() : binding ? NA : due(amount, rate, settings.floor(date), mode);
+                    String figure = bound != null ? bound.toPlainString() : binding ? NA : figure(amount, rate, mode);
                     Date storedDueBy = rs.getDate("due_by");
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
                             : date.plusDays(settings.terms(date));
@@ -551,11 +572,13 @@ public class SheetRepository {
                     boolean deferred = deferred(status, deferredUntil, today);
                     boolean overdue = status.live() && !deferred && dueBy.isBefore(today);
                     String due = figure;
-                    if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
-                        // a correction (negative amount) takes no late charge
-                        // the late charge is never bound: it follows the sheet's today until settling freezes it in
-                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings,
-                                dueBy, today, mode)).toPlainString();
+                    if (fixed == null) {
+                        // the late charge is worked out on the figure alone (rate figure or the one a statement
+                        // bound) and is never bound: it follows the sheet's today until settling freezes it in;
+                        // the floor in force on the claim's date is applied last; a correction takes neither
+                        BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
+                                ? lateCharge(new BigDecimal(figure), settings, dueBy, today, mode) : null;
+                        due = liveDue(figure, amount, settings.floor(date), late);
                     }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),

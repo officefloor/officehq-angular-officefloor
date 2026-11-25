@@ -32,7 +32,7 @@ export interface Claim {
   dueBy: string;
   /** OPEN or PENDING with its due-by before the sheet's today. */
   overdue: boolean;
-  /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
+  /** The rate figure under the due (bound by a statement, else live; n/a), before the late charge and the floor. */
   figure: string;
   /** A correction (negative amount): the number of the SETTLED claim of the same person it corrects; else null. */
   corrects: string | null;
