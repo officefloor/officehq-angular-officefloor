@@ -381,6 +381,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
         />
+        <label for="setting-pending-sla">Pending SLA in days (blank: none; a claim pending longer than this is late)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          (focus)="focused = 'pending-sla'"
+          type="text"
+          inputmode="numeric"
+          [value]="pendingSla()"
+          (input)="onPendingSla($event)"
+        />
         <label for="setting-max-open">Maximum open claims per person (whole number; blank: none; open and pending claims count)</label>
         <input
           id="setting-max-open"
@@ -592,6 +602,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
       </p>
 
       <p>
+        Pending SLA in days (blank: none):
+        <span data-testid="setting-pending-sla-current">{{
+          settings.pending() ? '' : (settings.pendingSla() ?? '')
+        }}</span>
+      </p>
+
+      <p>
         Maximum open claims per person (blank: none):
         <span data-testid="setting-max-open-current">{{
           settings.pending() ? '' : (settings.maxOpen() ?? '')
@@ -748,6 +765,7 @@ export class SettingsPanel {
   protected readonly escalateAfter = linkedSignal(() => this.settings.escalateAfter() ?? '');
   /** The review SLA typed; shows the one set until typed into. */
   protected readonly reviewSla = linkedSignal(() => this.settings.reviewSla() ?? '');
+  protected readonly pendingSla = linkedSignal(() => this.settings.pendingSla() ?? '');
   /** The maximum of open claims typed; shows the one set until typed into. */
   protected readonly maxOpen = linkedSignal(() => this.settings.maxOpen() ?? '');
   /** The score thresholds typed; each shows the one set until typed into. */
@@ -925,6 +943,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onPendingSla(e: Event): void {
+    this.pendingSla.set((e.target as HTMLInputElement).value);
+    this.edited.add('pending-sla');
+    this.settingsError.set('');
+  }
+
   protected onMaxOpen(e: Event): void {
     this.maxOpen.set((e.target as HTMLInputElement).value);
     this.edited.add('max-open');
@@ -981,7 +1005,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'max-open', 'score-mid', 'score-high', 'score-log', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'pending-sla', 'max-open', 'score-mid', 'score-high', 'score-log', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -1096,6 +1120,11 @@ export class SettingsPanel {
       this.settingsError.set('Enter a review SLA as a whole number of days, 0 or more, or leave it blank.');
       return;
     }
+    const pendingSla = this.pendingSla().trim();
+    if (keys.includes('pending-sla') && pendingSla && !DAYS.test(pendingSla)) {
+      this.settingsError.set('Enter a pending SLA as a whole number of days, 0 or more, or leave it blank.');
+      return;
+    }
     const maxOpen = this.maxOpen().trim();
     if (keys.includes('max-open') && maxOpen && !DAYS.test(maxOpen)) {
       this.settingsError.set('Enter a maximum of open claims as a whole number, 0 or more, or leave it blank.');
@@ -1161,6 +1190,7 @@ export class SettingsPanel {
       'grace-days': graceDays,
       'escalate-after': escalateAfter,
       'review-sla': reviewSla,
+      'pending-sla': pendingSla,
       'max-open': maxOpen,
       'score-mid': scoreMid,
       'score-high': scoreHigh,

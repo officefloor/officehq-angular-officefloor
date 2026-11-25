@@ -69,6 +69,9 @@ export interface SheetSettings {
   /** The review SLA in whole days, blank when none (not dated): a REVIEW claim whose review day
    *  plus this many days is before the sheet's today is review-late. */
   reviewSla: string;
+  /** The pending SLA in whole days, blank when none (not dated): a PENDING claim whose pending day
+   *  plus this many days is before the sheet's today is pending-late. */
+  pendingSla: string;
   /** The proof kinds (comma separated: receipt, photo), blank when none (not dated): while set, a
    *  claim above the proof threshold needs a proof of each listed kind. */
   proofKinds: string;
@@ -251,6 +254,8 @@ export class Settings {
   readonly escalateAfter = signal<string | null>(null);
   /** The review SLA in days as set; '' when none, null until read. */
   readonly reviewSla = signal<string | null>(null);
+  /** The pending SLA in days as set; '' when none, null until read. */
+  readonly pendingSla = signal<string | null>(null);
   /** The proof kinds as set; '' when none, null until read. */
   readonly proofKinds = signal<string | null>(null);
   readonly defaultGrade = signal<string | null>(null);
@@ -316,6 +321,7 @@ export class Settings {
     this.alertThreshold.set(s.alertThreshold ?? '');
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
+    this.pendingSla.set(s.pendingSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');
     this.scoreMid.set(s.scoreMid ?? '');
@@ -340,6 +346,7 @@ export class Settings {
     this.alertThreshold.set(null);
     this.escalateAfter.set(null);
     this.reviewSla.set(null);
+    this.pendingSla.set(null);
     this.proofKinds.set(null);
     this.defaultGrade.set(null);
     this.scoreMid.set(null);

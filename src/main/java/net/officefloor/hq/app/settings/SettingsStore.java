@@ -25,7 +25,8 @@ public class SettingsStore {
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
                 escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId),
-                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "", intSet(sheetId, "max_open"));
+                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "", intSet(sheetId, "max_open"),
+                intSet(sheetId, "pending_sla"));
         return on(base, dated, today);
     }
 
@@ -62,7 +63,8 @@ public class SettingsStore {
                 base.scoreMid() == null ? "" : base.scoreMid(),
                 base.scoreHigh() == null ? "" : base.scoreHigh(),
                 base.scoreLog() == null ? "" : base.scoreLog(),
-                base.maxOpen() == null ? "" : base.maxOpen());
+                base.maxOpen() == null ? "" : base.maxOpen(),
+                base.pendingSla() == null ? "" : base.pendingSla());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -334,6 +336,11 @@ public class SettingsStore {
             return rs.wasNull() ? null : v;
         }, sheetId);
         return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toString();
+    }
+
+    /** Set the pending SLA in days; null for none. */
+    public void setPendingSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET pending_sla = ? WHERE id = ?", days, sheetId);
     }
 
     /** Set the review SLA in days; null for none. */

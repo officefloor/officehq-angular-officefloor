@@ -20,6 +20,16 @@ export function reviewLate(c: Claim, sla: string | null, today: string | null): 
   return day !== null && addDays(day, Number(sla)) < today;
 }
 
+/** True when the claim is PENDING and its pending day (the sheet's today when it last went to
+ *  PENDING, from its status log) plus the pending SLA in days is before {@code today}; false when
+ *  there is no SLA ('' or null). */
+export function pendingLate(c: Claim, sla: string | null, today: string | null): boolean {
+  if (c.status !== 'PENDING' || !sla || !today) return false;
+  let day: string | null = null;
+  for (const l of c.log ?? []) if (l.status === 'PENDING') day = l.on;
+  return day !== null && addDays(day, Number(sla)) < today;
+}
+
 /** The due-totals the screen shows, computed once so the people list, the periods and the summary
  *  always agree. */
 @Injectable({ providedIn: 'root' })
@@ -495,6 +505,13 @@ export class DueTotals {
     const sla = this.settings.reviewSla();
     const today = this.session.today();
     return this.claims.list().filter((c) => reviewLate(c, sla, today)).length;
+  });
+
+  /** How many claims are pending-late on the sheet's today (see pendingLate). */
+  readonly pendingLateCount = computed(() => {
+    const sla = this.settings.pendingSla();
+    const today = this.session.today();
+    return this.claims.list().filter((c) => pendingLate(c, sla, today)).length;
   });
 
   readonly byStatus = computed(() => {

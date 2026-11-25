@@ -8,7 +8,7 @@ import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, money, overdue } from './claims';
 import { VoidReasons } from '../settings/void-reasons';
 import { Templates } from './templates';
-import { reviewLate } from '../summary/due-totals';
+import { pendingLate, reviewLate } from '../summary/due-totals';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
@@ -170,6 +170,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           }}</span>
           <span data-testid="claim-review-late" [attr.aria-label]="isReviewLate(c) ? 'Review late' : 'Not review late'">{{
             isReviewLate(c) ? 'yes' : 'no'
+          }}</span>
+          <span data-testid="claim-pending-late" [attr.aria-label]="isPendingLate(c) ? 'Pending late' : 'Not pending late'">{{
+            isPendingLate(c) ? 'yes' : 'no'
           }}</span>
           <span
             data-testid="claim-review-assigned"
@@ -627,6 +630,10 @@ export class PersonClaims {
   private readonly rates = inject(Rates);
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
+  /** True when the claim has been in REVIEW past the sheet's review SLA. */
+  protected isPendingLate(c: Claim): boolean {
+    return pendingLate(c, this.settings.pendingSla(), this.session.today());
+  }
   /** True when the claim has been in REVIEW past the sheet's review SLA. */
   protected isReviewLate(c: Claim): boolean {
     return reviewLate(c, this.settings.reviewSla(), this.session.today());
