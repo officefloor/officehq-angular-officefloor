@@ -108,6 +108,7 @@ import { Session, errorMessage } from '../../core/session';
             @if (col('retired')) { <th scope="col">Retired</th> }
             <th scope="col">Retired from</th>
             <th scope="col">Past retirements</th>
+            <th scope="col">Timeline</th>
             <th scope="col">Snapshots</th>
             @if (col('hold')) { <th scope="col">On hold</th> }
             @if (col('overdue-count')) { <th scope="col">Overdue</th> }
@@ -190,6 +191,17 @@ import { Session, errorMessage } from '../../core/session';
                       <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
                     }
                   </ul>
+                }
+              </td>
+              <td>
+                @if (timelineOf(p); as lines) {
+                  @if (lines.length) {
+                    <ol class="person-timeline" [attr.aria-label]="'Timeline of ' + p.name">
+                      @for (l of lines; track $index) {
+                        <li data-testid="person-timeline-line">{{ l }}</li>
+                      }
+                    </ol>
+                  }
                 }
               </td>
               <td>
@@ -732,6 +744,27 @@ export class PeopleList {
   protected readonly aliasing = signal<number | null>(null);
 
   /** The person's aliases, sorted as names are compared, comma and space separated. */
+  /** The person's timeline: one line per dated thing about them, by date, and on one date their
+   *  grade changes, then claims, then holds, then retirements, then unretirements (ties by text). */
+  protected timelineOf(p: Person): string[] {
+    const items: { date: string; rank: number; text: string }[] = [];
+    const add = (date: string | null | undefined, rank: number, text: string) => {
+      if (date) items.push({ date, rank, text: `${date} ${text}` });
+    };
+    for (const g of p.grades ?? []) add(g.from, 0, `grade ${g.grade}`);
+    for (const c of this.claims.byPerson().get(p.id) ?? []) add(c.date, 1, `claim ${c.amount} ${c.status}`);
+    for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
+    for (const r of p.retirements ?? []) {
+      add(r.from, 3, 'retired');
+      add(r.to, 4, 'unretired');
+    }
+    add(p.retiredFrom, 3, 'retired');
+    items.sort((a, b) =>
+      a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank !== b.rank ? a.rank - b.rank : a.text < b.text ? -1 : a.text > b.text ? 1 : 0,
+    );
+    return items.map((i) => i.text);
+  }
+
   protected aliasNames(p: Person): string {
     return [...(p.aliases ?? [])]
       .sort((a, b) => {

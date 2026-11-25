@@ -1367,7 +1367,15 @@ export class PersonClaims {
       else await this.claims.edit(id, values);
       this.reset();
     } catch (err) {
-      this.error.set(errorMessage(err, 'Could not save the claim.'));
+      const message = errorMessage(err, 'Could not save the claim.');
+      // A claim with lines takes its amount from them: a new amount can never be saved in its
+      // editor, so the editor closes (releasing the lock) and the form is back to adding.
+      const edited = id === null ? undefined : this.list().find((c) => c.id === id);
+      if (id !== null && edited && edited.lines?.length && edited.amount !== amount) {
+        this.reset();
+        void this.claims.unlock(id).catch(() => undefined);
+      }
+      this.error.set(message);
     } finally {
       this.busy.set(false);
     }
