@@ -555,7 +555,9 @@ public class SheetRepository {
                     BigDecimal rate = rates.on(claimGrade, date);
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
-                    BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
+                    // a SETTLED claim keeps its frozen figure, and so does one voided after settling
+                    BigDecimal fixed = (status == ClaimStatus.SETTLED || status == ClaimStatus.VOID)
+                            && settledDue != null ? settledDue.setScale(2) : null;
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     // a PENDING claim is not bound by a statement: it shows its live figure until approved or rejected
@@ -885,6 +887,14 @@ public class SheetRepository {
             }
         }
         return status;
+    }
+
+    /** The sheet's today on which a claim of the sheet was (last) settled, as its status log records it; null when
+     *  its log records no settling. */
+    public LocalDate settledOn(String sheetId, long claimId) {
+        List<Date> on = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
+                + " AND status = 'SETTLED' ORDER BY id DESC", (rs, n) -> rs.getDate("log_date"), sheetId, claimId);
+        return on.isEmpty() ? null : on.get(0).toLocalDate();
     }
 
     /** Log the status a claim of the sheet now has, by a user, on the sheet's today, with the due it shows now. */

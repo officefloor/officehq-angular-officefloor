@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /** Applies the validated action to a claim of the sheet when its current status allows it, and publishes the sheet. */
 public class ApplyClaimStatus {
+    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
+    static final int VOID_SETTLED_DAYS = 7;
+
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimAction action, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
             SheetRepository repository, Out<Sheet> sheet)
@@ -45,6 +48,7 @@ public class ApplyClaimStatus {
         }
         ClaimStatus target;
         Set<ClaimStatus> from;
+        String reversed = null; // the frozen figure a voided SETTLED claim takes out of the totals
         switch (action.kind()) {
             case OPEN -> {
                 target = ClaimStatus.OPEN;
@@ -95,6 +99,22 @@ public class ApplyClaimStatus {
             default -> {
                 target = ClaimStatus.VOID;
                 from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
+                if (current == ClaimStatus.SETTLED) {
+                    // a steward may void a SETTLED claim within 7 days of its settlement by the sheet's today
+                    if (!steward) {
+                        throw new InvalidClaimStatusException("Only a steward can void a SETTLED claim", true);
+                    }
+                    java.time.LocalDate settledOn = repository.settledOn(id, cid);
+                    java.time.LocalDate today = repository.today(id);
+                    if (settledOn == null || today == null || today.isBefore(settledOn)
+                            || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                        throw new InvalidClaimStatusException("A SETTLED claim can only be voided within "
+                                + VOID_SETTLED_DAYS + " days of its settlement", true);
+                    }
+                    String frozen = repository.currentDue(id, cid);
+                    reversed = frozen == null ? SheetRepository.NA : frozen;
+                    from = Set.of(ClaimStatus.SETTLED);
+                }
             }
         }
         String settling = target == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
@@ -125,7 +145,8 @@ public class ApplyClaimStatus {
             case RESETTLE -> "CLAIM_RESETTLED";
         };
         String extra = due != null ? " due=" + due
-                : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
+                : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason()
+                : reversed != null ? " reversed=" + reversed : "";
         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
         if (target == ClaimStatus.SETTLED) {
             notifyWatchers(id, cid, user, claim.person(), number, audit, repository);

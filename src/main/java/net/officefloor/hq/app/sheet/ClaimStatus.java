@@ -5,7 +5,8 @@ import java.util.Set;
 /**
  * A claim's status. A claim starts as DRAFT; DRAFT can be opened, OPEN settled (by a clerk above the clerk limit it
  * goes to PENDING instead), PENDING approved (to SETTLED) or rejected (back to OPEN), and DRAFT, OPEN or PENDING
- * voided. SETTLED and VOID are final. Only OPEN, PENDING and SETTLED claims count toward the totals.
+ * voided; a steward may also void a SETTLED claim within 7 days of its settlement. VOID is final. Only OPEN,
+ * PENDING and SETTLED claims count toward the totals.
  */
 public enum ClaimStatus {
     DRAFT, OPEN, PENDING, SETTLED, VOID;
