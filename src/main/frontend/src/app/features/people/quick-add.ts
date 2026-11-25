@@ -72,7 +72,7 @@ export class QuickAdd {
           user: this.session.user() ?? '',
         }),
       );
-      this.people.stored(sheet, r.person);
+      this.people.stored(sheet, r.person, r.personAdded);
       this.claims.added(sheet, r.claim);
       this.name.set('');
       this.amount.set('');

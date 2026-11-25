@@ -107,6 +107,7 @@ import { Session, errorMessage } from '../../core/session';
             @if (col('hold')) { <th scope="col">On hold</th> }
             @if (col('overdue-count')) { <th scope="col">Overdue</th> }
             @if (col('overdue-total')) { <th scope="col">Overdue total</th> }
+            @if (col('score')) { <th scope="col">Score</th> }
             @if (col('aliases')) { <th scope="col">Aliases</th> }
             <th scope="col">Clashing</th>
             @if (col('patrons')) { <th scope="col">Patrons</th> }
@@ -209,6 +210,7 @@ import { Session, errorMessage } from '../../core/session';
               }
               @if (col('overdue-count')) { <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td> }
               @if (col('overdue-total')) { <td data-testid="person-overdue-total">{{ (money(overdueOf(p.id).cents)) | fig }}</td> }
+              @if (col('score')) { <td data-testid="person-score">{{ scoreOf(p.id) }}</td> }
               @if (col('aliases')) { <td data-testid="person-aliases">{{ aliasNames(p) }}</td> }
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               @if (col('patrons')) { <td data-testid="person-patrons">{{ patronNames(p) }}</td> }
@@ -645,6 +647,7 @@ export class PeopleList {
     { key: 'statement-date', label: 'Stated on' },
     { key: 'overdue-count', label: 'Overdue' },
     { key: 'overdue-total', label: 'Overdue total' },
+    { key: 'score', label: 'Score' },
     { key: 'patrons', label: 'Patrons' },
     { key: 'backing', label: 'Backing' },
     { key: 'hold', label: 'On hold' },
@@ -802,7 +805,8 @@ export class PeopleList {
   });
 
   /** The ids a restricted user may see on the list (their own person, found by name or alias, and
-   *  the leads and members of the crews that person leads or belongs to); null when the user sees
+   *  the leads and members of the crews that person leads or belongs to, plus anyone they added on
+   *  this screen since the sheet was loaded); null when the user sees
    *  everyone. While the user's role is not yet known no row is shown. */
   private readonly visibleIds = computed<ReadonlySet<number> | null>(() => {
     const restricted = this.settings.restricted();
@@ -810,6 +814,8 @@ export class PeopleList {
     const out = new Set<number>();
     const user = this.session.user();
     if (restricted === null || !user) return out;
+    // Someone this user just added stays on their screen until the sheet is loaded again.
+    this.people.addedHere().forEach((id) => out.add(id));
     const key = user.trim().toLowerCase();
     const named = (n: string) => n.trim().toLowerCase() === key;
     const me = this.people.list().find((p) => named(p.name) || (p.aliases ?? []).some(named));
@@ -1299,6 +1305,17 @@ export class PeopleList {
 
   protected splitOf(personId: number): { settled: number; open: number } {
     return this.splits().get(personId) ?? { settled: 0, open: 0 };
+  }
+
+  /** The person's score: their settled figures (due of SETTLED claims that count) divided by 100,
+   *  minus 5 for every overdue claim that counts, rounded half to even to a whole number. */
+  protected scoreOf(personId: number): string {
+    // In units of 1/10000 of the score: settled cents minus 5 * 100 * 100 per overdue claim.
+    const n = this.splitOf(personId).settled - 50000 * this.overdueOf(personId).count;
+    let q = Math.floor(n / 10000);
+    const r = n - q * 10000;
+    if (r > 5000 || (r === 5000 && q % 2 !== 0)) q++;
+    return String(q === 0 ? 0 : q);
   }
 
   protected overdueOf(personId: number): { count: number; cents: number } {

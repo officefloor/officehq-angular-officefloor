@@ -132,6 +132,9 @@ export class People {
   readonly showRetired = signal(false);
   /** The ids of the people ticked for a bulk grade; cleared on every sheet load. */
   readonly selected = signal<ReadonlySet<number>>(new Set());
+  /** The ids of the people the signed-in user added on this screen since the sheet was loaded; a
+   *  restricted user still sees these until the next load. Cleared on every sheet load. */
+  readonly addedHere = signal<ReadonlySet<number>>(new Set());
 
   constructor() {
     effect(() => {
@@ -151,6 +154,7 @@ export class People {
     this.watched.set(new Set());
     this.snapshots.set(new Map());
     this.selected.set(new Set());
+    this.addedHere.set(new Set());
     if (!sheet) return;
     try {
       const [people, watched, snapshots] = await Promise.all([
@@ -181,6 +185,7 @@ export class People {
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
+      this.addedHere.update((ids) => new Set([...ids, p.id]));
     }
   }
 
@@ -412,10 +417,12 @@ export class People {
     return r.retired;
   }
 
-  /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */
-  stored(sheet: string, p: Person): void {
+  /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on;
+   *  `added` when that store created them. */
+  stored(sheet: string, p: Person, added = false): void {
     if (this.session.sheetId() !== sheet) return;
     this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
+    if (added) this.addedHere.update((ids) => new Set([...ids, p.id]));
   }
 
   private replace(p: Person): void {
