@@ -165,6 +165,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           <span data-testid="claim-review-late" [attr.aria-label]="isReviewLate(c) ? 'Review late' : 'Not review late'">{{
             isReviewLate(c) ? 'yes' : 'no'
           }}</span>
+          <span data-testid="claim-waived" [attr.aria-label]="c.waived ? 'Late charge waived' : 'Late charge not waived'">{{
+            c.waived ? 'yes' : 'no'
+          }}</span>
           <span
             data-testid="claim-reminded"
             [attr.aria-label]="c.remindedOn === null ? 'Never reminded' : 'Last reminded on ' + c.remindedOn"
@@ -316,6 +319,15 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             (click)="remind(c)"
           >
             Remind
+          </button>
+          <button
+            type="button"
+            data-testid="claim-waive"
+            [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="waive(c)"
+          >
+            Waive late charge
           </button>
           <button
             type="button"
@@ -614,6 +626,20 @@ export class PersonClaims {
       this.timelines.update((m) => new Map(m).set(c.id, lines));
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not show the claim timeline.') });
+    }
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (a steward only); a refusal is shown on the row. */
+  protected async waive(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    this.acting.set(c.id);
+    try {
+      await this.claims.waive(c.id);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not waive the late charge.') });
+    } finally {
+      this.acting.set(null);
     }
   }
 

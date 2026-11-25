@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/waive: a steward waives an OPEN or PENDING claim's late charge.
+waive:
+  class: net.officefloor.hq.app.claim.WaiveClaim
+  govern: [ transaction ]

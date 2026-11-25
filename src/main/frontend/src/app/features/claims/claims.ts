@@ -60,6 +60,8 @@ export interface Claim {
   /** When it was added (the id it was first added under): a forward-only rate applies only to
    *  claims added after it was saved. */
   added: number;
+  /** Whether a steward waived its late charge: a waived claim bears no late charge from then on. */
+  waived: boolean;
 }
 
 /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
@@ -404,6 +406,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/remind`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (a steward only): it then shows as waived. */
+  async waive(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/waive`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

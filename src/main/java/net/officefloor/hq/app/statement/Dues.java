@@ -44,11 +44,11 @@ final class Dues {
      *  percent in force on that boundary date (the due-by plus 30, 60, 90 ... days; hundredths of a
      *  percent) of the figure plus the charges of the boundaries before it (compounding), each rounded
      *  as the policy date says, the charges added up; else 0. The due-by
-     *  here is the one the late rules go by (see {@link #lateFrom}). */
+     *  here is the one the late rules go by (see {@link #lateFrom}). A waived claim bears none. */
     static long late(Claim c, String grade, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
         if (correction(c)) return 0;
         if (figure == null || today == null || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
-        if (c.deferredOn(today)) return 0;
+        if (c.deferredOn(today) || c.waived()) return 0;
         LocalDate dueBy = lateFrom(c, grade, dated);
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
