@@ -208,6 +208,8 @@ import { Claims } from './claims';
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <button type="button" data-testid="person-unstate" (click)="unstate(p)"
+                    [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
                   <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
                   <input
                     [id]="'person-retire-date-' + p.id"
@@ -489,6 +491,16 @@ export class People {
     this.clearRowError(p.id);
     try {
       await this.session.takeStatement(p.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async unstate(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.cancelStatement(p.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

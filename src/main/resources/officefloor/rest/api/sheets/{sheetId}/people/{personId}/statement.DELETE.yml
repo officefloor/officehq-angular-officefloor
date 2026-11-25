@@ -1,0 +1,12 @@
+# Cancel a person's last statement (stewards only): unbind the claims it bound and show the one before it. A missing
+# person is a 404; a non-steward, or a person with no statement, is refused (409).
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: cancel
+cancel:
+  class: net.officefloor.hq.app.sheet.CancelStatement
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

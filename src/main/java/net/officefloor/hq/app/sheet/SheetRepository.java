@@ -1297,5 +1297,43 @@ public class SheetRepository {
     public void recordStatement(String sheetId, long personId, String dueTotal, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, statement_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", dueTotal, Date.valueOf(date), personId, sheetId);
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
+                + " SELECT sheet_id, id, statement_count, statement_total, statement_date FROM person"
+                + " WHERE id = ? AND sheet_id = ?", personId, sheetId);
+    }
+
+    /** How many statements have been taken of a person of the sheet (0 with none, or no such person). */
+    public int statementCount(String sheetId, long personId) {
+        List<Integer> n = jdbc.queryForList("SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, personId, sheetId);
+        return n.isEmpty() ? 0 : n.get(0);
+    }
+
+    /** The due-total of a person's last statement (as shown), or null with none. */
+    public String statementTotal(String sheetId, long personId) {
+        List<String> t = jdbc.queryForList("SELECT statement_total FROM person WHERE id = ? AND sheet_id = ?",
+                String.class, personId, sheetId);
+        return t.isEmpty() ? null : t.get(0);
+    }
+
+    /**
+     * Cancel a person's last statement: every claim of theirs it bound is unbound (live again; a figure bound by an
+     * earlier statement is not restored), the count goes down by one and the person shows the statement before it
+     * (or none).
+     */
+    public void cancelStatement(String sheetId, long personId) {
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?",
+                personId, sheetId);
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ? AND sheet_id = ?"
+                + " AND seq >= (SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?)",
+                personId, sheetId, personId, sheetId);
+        jdbc.update("UPDATE person SET statement_count = statement_count - 1 WHERE id = ? AND sheet_id = ?"
+                + " AND statement_count > 0", personId, sheetId);
+        List<Object[]> prior = jdbc.query("SELECT s.due_total, s.statement_date FROM person_statement s"
+                + " JOIN person p ON p.id = s.person_id WHERE s.person_id = ? AND s.sheet_id = ?"
+                + " AND s.seq = p.statement_count",
+                (rs, n) -> new Object[] { rs.getString("due_total"), rs.getDate("statement_date") }, personId, sheetId);
+        jdbc.update("UPDATE person SET statement_total = ?, statement_date = ? WHERE id = ? AND sheet_id = ?",
+                prior.isEmpty() ? null : prior.get(0)[0], prior.isEmpty() ? null : prior.get(0)[1], personId, sheetId);
     }
 }

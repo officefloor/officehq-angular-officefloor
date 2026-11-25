@@ -351,6 +351,16 @@ export class Session {
     );
   }
 
+  /** Cancel a person's last statement on the active sheet. Rejects with a message and changes nothing when refused. */
+  async cancelStatement(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.delete<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`,
+        this.byUser()),
+      'The statement could not be cancelled.',
+    );
+  }
+
   /** Retire a person of the active sheet from a date (blank: the sheet's today). Rejects with a message when refused. */
   async retirePerson(personId: number, from: string): Promise<void> {
     const sheet = this.requireSheet();

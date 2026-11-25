@@ -128,6 +128,11 @@ public class SheetAudit {
         record("STATEMENT", sheetId, user, "name=" + name + " due-total=" + dueTotal + " claims=" + claims);
     }
 
+    /** STATEMENT_CANCELLED: the person's last statement was cancelled; due-total is the cancelled one's. */
+    public void statementCancelled(String sheetId, String user, String name, String dueTotal) {
+        record("STATEMENT_CANCELLED", sheetId, user, "name=" + name + " due-total=" + dueTotal);
+    }
+
     /**
      * CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when
      * voided: the one it had); due (CLAIM_SETTLED only, else null) is the due fixed on settling, or n/a.
