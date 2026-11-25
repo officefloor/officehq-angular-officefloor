@@ -73,7 +73,7 @@ public class SheetRepository {
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
-                terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
+                terms(id), gradeTerms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString());
     }
@@ -119,6 +119,36 @@ public class SheetRepository {
     }
 
     public static final int DEFAULT_TERMS = 14;
+
+    /** The terms set for grades of the sheet, by grade (a grade without its own terms is left out). */
+    public Map<String, Integer> gradeTerms(String sheetId) {
+        Map<String, Integer> terms = new java.util.TreeMap<>();
+        jdbc.query("SELECT grade, terms FROM sheet_grade_terms WHERE sheet_id = ?",
+                rs -> {
+                    terms.put(rs.getString("grade"), rs.getInt("terms"));
+                }, sheetId);
+        return terms;
+    }
+
+    /** Set a grade's own terms on the sheet; null clears them (the grade then uses the sheet's terms). */
+    public void setGradeTerms(String sheetId, String grade, Integer terms) {
+        if (terms == null) {
+            jdbc.update("DELETE FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
+            return;
+        }
+        int updated = jdbc.update("UPDATE sheet_grade_terms SET terms = ? WHERE sheet_id = ? AND grade = ?",
+                terms, sheetId, grade);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO sheet_grade_terms (sheet_id, grade, terms) VALUES (?, ?, ?)", sheetId, grade,
+                    terms);
+        }
+    }
+
+    /** The terms in force for a grade: its own, else the sheet's. */
+    public int termsFor(String sheetId, String grade) {
+        Integer own = grade == null ? null : gradeTerms(sheetId).get(grade);
+        return own != null ? own : terms(sheetId);
+    }
 
     /** The sheet's late percent, two decimals (0.00 unless changed). */
     public BigDecimal latePct(String sheetId) {
@@ -366,7 +396,7 @@ public class SheetRepository {
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects FROM claim"
+                + " stated_due, corrects, due_by FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -385,7 +415,8 @@ public class SheetRepository {
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
                     String figure = bound != null ? bound.toPlainString() : binding ? NA : due(amount, rate, floor, mode);
-                    LocalDate dueBy = date.plusDays(terms);
+                    Date storedDueBy = rs.getDate("due_by");
+                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate() : date.plusDays(terms);
                     boolean overdue = status.live() && dueBy.isBefore(today);
                     String due = figure;
                     if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
@@ -530,9 +561,11 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
-        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed)"
-                + " VALUES (?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))",
-                sheetId, personId, amount, Date.valueOf(date), note, corrects, sheetId);
+        // the due-by is fixed now: the claim's date plus the terms of the person's grade in force on that date
+        LocalDate dueBy = date.plusDays(termsFor(sheetId, grades(sheetId).on(personId, date)));
+        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, listed)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))",
+                sheetId, personId, amount, Date.valueOf(date), note, corrects, Date.valueOf(dueBy), sheetId);
     }
 
     /** The sheet's next place in the claim lists: after every claim of the sheet listed so far. */

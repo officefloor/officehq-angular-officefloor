@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { Session } from '../../core/session';
+import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms, the late percent, the policy date, period numbering from, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, and the roles assigned to user names (clerk by default, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -32,6 +32,16 @@ import { Session } from '../../core/session';
           [value]="termsInput()"
           (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTermsInput()[g]"
+            (input)="setGradeTermsInput(g, $any($event.target).value)"
+          />
+        }
         <label for="setting-late-pct">Late percent (per full 30 days overdue)</label>
         <input
           id="setting-late-pct"
@@ -66,6 +76,10 @@ import { Session } from '../../core/session';
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
+      @for (g of grades; track g) {
+        <p>Terms for grade {{ g }} (blank: the sheet's terms):
+          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] }}</strong></p>
+      }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
@@ -121,6 +135,22 @@ export class Settings {
   protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
   protected readonly termsInput = signal('');
   protected termsDirty = false;
+  protected readonly grades = GRADES;
+  protected readonly gradeTerms = computed(() => {
+    const own = this.session.sheet()?.gradeTerms ?? {};
+    const shown: Record<string, string> = {};
+    for (const g of GRADES) shown[g] = own[g]?.toString() ?? '';
+    return shown;
+  });
+  protected readonly gradeTermsInput = signal<Record<string, string>>({ A: '', B: '', C: '' });
+  /** The grades whose terms were edited since the last save. */
+  private readonly gradeTermsDirty = new Set<Grade>();
+
+  protected setGradeTermsInput(grade: Grade, value: string): void {
+    this.gradeTermsInput.update((v) => ({ ...v, [grade]: value }));
+    this.gradeTermsDirty.add(grade);
+    this.settingsError.set(null);
+  }
   protected readonly latePct = computed(() => this.session.sheet()?.latePct ?? '');
   protected readonly latePctInput = signal('');
   protected latePctDirty = false;
@@ -157,8 +187,10 @@ export class Settings {
       const saveLatePct = this.latePctDirty;
       const savePolicyDate = this.policyDateDirty;
       const savePeriodNumbering = this.periodNumberingFromDirty;
+      const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering);
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering
+          && saveGradeTerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit());
         this.limitDirty = false;
@@ -170,6 +202,10 @@ export class Settings {
       if (saveTerms) {
         await this.session.setTerms(this.termsInput());
         this.termsDirty = false;
+      }
+      for (const g of saveGradeTerms) {
+        await this.session.setGradeTerms(g, this.gradeTermsInput()[g]);
+        this.gradeTermsDirty.delete(g);
       }
       if (saveLatePct) {
         await this.session.setLatePct(this.latePctInput());

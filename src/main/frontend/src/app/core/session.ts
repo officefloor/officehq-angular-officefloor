@@ -27,7 +27,8 @@ export interface Claim {
   stated: boolean;
   /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
   period: string | null;
-  /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
+  /** The claim's date plus the terms of its person's grade on that date (the sheet's terms when the grade has
+   *  none), fixed when the claim was created (yyyy-MM-dd). */
   dueBy: string;
   /** OPEN or PENDING with its due-by before the sheet's today. */
   overdue: boolean;
@@ -145,6 +146,8 @@ export interface Sheet {
   floor: string;
   /** Days after its date a claim is due by (14 unless changed). */
   terms: number;
+  /** The terms set for grades, by grade; a grade left out uses the sheet's terms. */
+  gradeTerms: Partial<Record<Grade, number>>;
   /** Everyone's overdue count added up. */
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals. */
@@ -482,6 +485,19 @@ export class Session {
     if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set a grade's own terms on the active sheet (blank: the grade uses the sheet's terms). Rejects with a message
+   *  when refused. */
+  async setGradeTerms(grade: Grade, value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `terms-${grade}`, value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

@@ -22,6 +22,9 @@ public class ApplySetting {
             repository.setFloor(id, setting.value());
         } else if (ValidateSetting.LATE_PCT.equals(setting.key())) {
             repository.setLatePct(id, setting.value());
+        } else if (GradeTerms.gradeOf(setting.key()) != null) {
+            repository.setGradeTerms(id, GradeTerms.gradeOf(setting.key()),
+                    setting.value() == null ? null : setting.value().intValueExact());
         } else if (ValidateSetting.TERMS.equals(setting.key())) {
             repository.setTerms(id, setting.value().intValueExact());
         } else {

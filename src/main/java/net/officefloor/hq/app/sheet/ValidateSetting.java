@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
- * (0 to 9999, never blank); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
+ * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
+ * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
  * period-numbering-from, blank or a date (yyyy-mm-dd).
  */
 public class ValidateSetting {
@@ -25,6 +26,17 @@ public class ValidateSetting {
         if (TERMS.equals(key)) {
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
+            }
+            setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
+            return;
+        }
+        if (GradeTerms.gradeOf(key) != null) {
+            if (text.isEmpty()) {
+                setting.set(new ValidSetting(key, null));
+                return;
+            }
+            if (!text.matches("\\d{1,4}")) {
+                throw new InvalidSettingException("Terms must be blank or a whole number of days, 0 to 9999");
             }
             setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
             return;
