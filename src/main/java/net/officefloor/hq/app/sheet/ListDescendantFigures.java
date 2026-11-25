@@ -40,6 +40,9 @@ public class ListDescendantFigures {
         for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
         for (String st : STATUSES) statusCounts.put(st, 0);
+        Map<String, Integer> descendantStatusCounts = new LinkedHashMap<>();
+        for (String st : STATUSES) descendantStatusCounts.put(st, 0);
+        int descendantOverdue = 0;
         int sheets = 0;
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
@@ -54,8 +57,9 @@ public class ListDescendantFigures {
                 queue.add(child);
                 Rollup.Snapshot s = on == null ? rollup.snapshot(child) : rollup.snapshotAsOf(child, on, history);
                 sheets++;
-                descendantPeople.addAll(
-                        breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts));
+                descendantPeople.addAll(breakdown(child, s, on, history, personStore, claimStore, sheetStore,
+                        gradeCents, statusCounts, descendantStatusCounts));
+                descendantOverdue += on == null ? rollup.overdueCount(child) : rollup.overdueCountAsOf(child, on, history);
                 people += s.people().size();
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
@@ -64,12 +68,12 @@ public class ListDescendantFigures {
         // the sheet's own figures, as they stand now or as of the date asked for
         Rollup.Snapshot own = on == null ? rollup.snapshot(root) : rollup.snapshotAsOf(root, on, history);
         List<DescendantFigures.PersonFigures> ownPeople =
-                breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
+                breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts, null);
         Map<String, String> gradeDue = new LinkedHashMap<>();
         gradeCents.forEach((g, c) -> gradeDue.put(g, c.setScale(2).toPlainString()));
         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal(), gradeDue,
-                statusCounts, descendantPeople, ownPeople));
+                statusCounts, descendantPeople, ownPeople, descendantStatusCounts, descendantOverdue));
     }
 
     private static final List<String> GRADES = List.of("A", "B", "C");
@@ -79,7 +83,8 @@ public class ListDescendantFigures {
      *  and per-status claim counts into the tree's; returns each of its people's figures. */
     private static List<DescendantFigures.PersonFigures> breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
             net.officefloor.hq.app.person.PersonStore personStore, net.officefloor.hq.app.claim.ClaimStore claimStore,
-            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts) {
+            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts,
+            Map<String, Integer> alsoStatusCounts) {
         List<Person> people;
         List<Claim> claims;
         LocalDate today;
@@ -111,6 +116,8 @@ public class ListDescendantFigures {
         }
         for (Claim c : claims) {
             if (statusCounts.containsKey(c.status())) statusCounts.merge(c.status(), 1, Integer::sum);
+            if (alsoStatusCounts != null && alsoStatusCounts.containsKey(c.status()))
+                alsoStatusCounts.merge(c.status(), 1, Integer::sum);
         }
         return figures;
     }

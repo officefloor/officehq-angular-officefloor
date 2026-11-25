@@ -58,7 +58,12 @@ public class PoolCuts {
             shown = periods.list(sheetId);
         } else {
             SheetHistory.State view = history.view(sheetId, on);
-            pools = store.list(sheetId, on, pot(view.settings()));
+            // the pools, the pot and the holds as they stood then
+            PoolStore.PoolData data = view.pools() == null ? store.data(sheetId) : view.pools();
+            String day = on.toString();
+            Set<Long> held = new HashSet<>();
+            for (Person p : view.people()) if (p.heldOn(day)) held.add(p.id());
+            pools = PoolStore.compute(data, on, pot(view.settings()), held);
             shown = view.periods();
         }
         if (today == null) return pools;

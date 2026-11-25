@@ -72,6 +72,30 @@ public class Rollup {
         return snapshot(then.people(), then.claims(), chain, then.dated(), then.policyDate(date), date);
     }
 
+    /** How many of the sheet's claims are overdue and count (as the dashboard counts them), now. */
+    public int overdueCount(String sheetId) {
+        return overdueCount(people.list(sheetId), claims.list(sheetId), settings.dated(sheetId), sheets.today(sheetId));
+    }
+
+    /** How many of the sheet's claims were overdue and counted at the end of {@code date}, with that date as today. */
+    public int overdueCountAsOf(String sheetId, LocalDate date, SheetHistory history) {
+        SheetHistory.State then = history.view(sheetId, date);
+        return overdueCount(then.people(), then.claims(), then.dated(), date);
+    }
+
+    private static int overdueCount(List<Person> peopleList, List<Claim> claimList, DatedSettings dated,
+            LocalDate today) {
+        Map<Long, Person> byId = new HashMap<>();
+        for (Person p : peopleList) byId.put(p.id(), p);
+        int n = 0;
+        for (Claim c : claimList) {
+            Person p = byId.get(c.personId());
+            if (p == null || !counts(c, p, today)) continue;
+            if (overdue(c, p.gradeOn(c.date()), dated, today)) n++;
+        }
+        return n;
+    }
+
     /** The figures of the given people and claims, going by the rates, dated settings and policy date
      *  given, on {@code today}. */
     private static Snapshot snapshot(List<Person> peopleList, List<Claim> claimList, RateChain rateList,
