@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf, toCents } from '../claims/claims';
+import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, ownPart, sharePart, statusAsOf, toCents } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
@@ -59,18 +59,51 @@ export class DueTotals {
     const today = this.session.today();
     const out = new Map<number, number | null>();
     const held = this.people.holdsById();
+    const parts = this.sharedParts();
     for (const p of this.people.list()) {
       let sum = 0;
       let figured = false;
+      const part = parts.get(p.id);
+      if (part) {
+        sum += part.settled + part.open;
+        figured = true;
+      }
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held, today, this.people.retiredById())) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
         if (cents === undefined) continue;
-        sum += cents;
+        sum += ownPart(c, cents);
         // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
         figured = true;
       }
       out.set(p.id, current.has(gradeOn(p, today)) || figured ? sum : null);
+    }
+    return out;
+  });
+
+  /** The parts of shared claims (that count and have a figure) each holder holds, in cents, split by
+   *  the claim's status: settled (SETTLED) and open (OPEN and PENDING). Only holders with a part have an entry. */
+  readonly sharedParts = computed(() => {
+    const rates = this.rates.chain();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const byPerson = this.claims.byPerson();
+    const today = this.session.today();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const out = new Map<number, { settled: number; open: number }>();
+    for (const p of this.people.list()) {
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!c.shares?.length || !counts(c, held, today, retired)) continue;
+        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
+        if (cents === undefined) continue;
+        for (const s of c.shares) {
+          const part = out.get(s.personId) ?? { settled: 0, open: 0 };
+          if (c.status === 'SETTLED') part.settled += sharePart(s, cents);
+          else part.open += sharePart(s, cents);
+          out.set(s.personId, part);
+        }
+      }
     }
     return out;
   });
@@ -87,16 +120,19 @@ export class DueTotals {
     const today = this.session.today();
     const held = this.people.holdsById();
     const retired = this.people.retiredById();
+    const parts = this.sharedParts();
     const out = new Map<number, { settled: number; open: number; scored: number }>();
     for (const p of this.people.list()) {
-      const split = { settled: 0, open: 0, scored: 0 };
+      const part = parts.get(p.id);
+      const split = { settled: part?.settled ?? 0, open: part?.open ?? 0, scored: 0 };
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held, today, retired)) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+        const own = ownPart(c, cents);
         if (c.status === 'SETTLED') {
-          split.settled += cents;
+          split.settled += own;
           if (c.corrects == null) split.scored += cents;
-        } else split.open += cents;
+        } else split.open += own;
       }
       out.set(p.id, split);
     }

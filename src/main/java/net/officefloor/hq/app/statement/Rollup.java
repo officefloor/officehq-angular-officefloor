@@ -79,6 +79,16 @@ public class Rollup {
         Long cap = dated.capOn(today);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claimList) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+        // the parts of shared claims their holders hold: each holder's due counts their part, the
+        // claim's own person's the rest
+        Map<Long, Long> parts = new HashMap<>();
+        for (Person p : peopleList)
+            for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                if (c.shares() == null || c.shares().isEmpty() || !counts(c, p, today)) continue;
+                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+                if (cents == null) continue;
+                for (var s : c.shares()) parts.merge(s.personId(), s.partOf(cents), Long::sum);
+            }
         Map<Long, Figures> out = new LinkedHashMap<>();
         long claimedTotal = 0;
         List<Long> dueFigures = new ArrayList<>();
@@ -96,8 +106,13 @@ public class Rollup {
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;
-                due += cents;
+                due += ownPart(c, cents);
                 // a claim with a figure (its grade on its date had a rate, or it is fixed) shows the total
+                figured = true;
+            }
+            Long held = parts.get(p.id());
+            if (held != null) {
+                due += held;
                 figured = true;
             }
             boolean rated = today != null && Dues.rateOn(rateList, p.grade(), today.toString()) != null;
@@ -114,6 +129,13 @@ public class Rollup {
         }
         return new Snapshot(out, TakeStatement.money(claimedTotal),
                 TakeStatement.money(trimmedSum(dueFigures)), TakeStatement.money(trimmedSum(overdueFigures)));
+    }
+
+    /** The part of a claim's due (in cents) its own person holds: the due less its holders' parts. */
+    public static long ownPart(Claim c, long cents) {
+        long own = cents;
+        if (c.shares() != null) for (var s : c.shares()) own -= s.partOf(cents);
+        return own;
     }
 
     /** Each person's score as the screen shows it now, by name in list order (the order added): the due of

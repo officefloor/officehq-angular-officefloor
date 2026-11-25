@@ -69,6 +69,34 @@ export interface Claim {
   waived: boolean;
   /** Whether the claim is held: a held OPEN or PENDING claim, unless a statement binds it, counts in no live total. */
   held: boolean;
+  /** The claim's shares held by other people on the sheet, in the order added; empty when none. */
+  shares?: ClaimShare[];
+}
+
+/** A share of a claim held by another person: the holder's id and name, and the share (a percent, two decimals). */
+export interface ClaimShare {
+  personId: number;
+  name: string;
+  share: string;
+}
+
+/** A holder's part of a claim's due of {@code cents}: the due times the share divided by 100,
+ *  rounded half to even. */
+export function sharePart(s: ClaimShare, cents: number): number {
+  const n = cents * toCents(s.share);
+  const neg = n < 0;
+  const a = Math.abs(n);
+  let q = Math.floor(a / 10000);
+  const r = a - q * 10000;
+  if (r > 5000 || (r === 5000 && q % 2 === 1)) q++;
+  return neg ? -q : q;
+}
+
+/** The part of a claim's due its own person holds: the due less its holders' parts. */
+export function ownPart(c: Claim, cents: number): number {
+  let own = cents;
+  for (const s of c.shares ?? []) own -= sharePart(s, cents);
+  return own;
 }
 
 /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
@@ -433,6 +461,21 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/remind`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Share a claim with another person on the sheet at a percent: it then shows the holder. */
+  async share(id: number, personId: number, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/shares`, {
+        user: this.session.user() ?? '',
+        personId: String(personId),
+        share,
+      }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

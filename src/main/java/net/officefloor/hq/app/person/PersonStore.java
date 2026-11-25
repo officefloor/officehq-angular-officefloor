@@ -827,7 +827,10 @@ public class PersonStore {
             jdbc.update("DELETE FROM claim_log WHERE claim_id = ?", claimId);
             jdbc.update("DELETE FROM claim_comment WHERE claim_id = ?", claimId);
             jdbc.update("DELETE FROM claim_line WHERE claim_id = ?", claimId);
+            jdbc.update("DELETE FROM claim_share WHERE claim_id = ?", claimId);
         }
+        // shares this person held of other people's claims end with them leaving the sheet
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);

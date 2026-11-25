@@ -157,6 +157,13 @@ public class SheetCloner {
                 jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_cents)"
                         + " SELECT ?, ?, label, qty, unit_cents FROM claim_line WHERE sheet_id = ? AND claim_id = ?"
                         + " ORDER BY id", to, newId, from, oldId);
+                for (Map<String, Object> sh : jdbc.queryForList("SELECT person_id, share_bp FROM claim_share"
+                        + " WHERE sheet_id = ? AND claim_id = ? ORDER BY id", from, oldId)) {
+                    Long holder = people.get(((Number) sh.get("PERSON_ID")).longValue());
+                    if (holder != null)
+                        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share_bp) VALUES (?, ?, ?, ?)",
+                                to, newId, holder, sh.get("SHARE_BP"));
+                }
                 String number = (String) c.get("NUMBER");
                 if (number == null) continue;
                 List<java.sql.Date> opened = jdbc.queryForList("SELECT on_date FROM claim_log WHERE sheet_id = ?"

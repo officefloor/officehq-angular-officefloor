@@ -174,6 +174,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           <span data-testid="claim-held" [attr.aria-label]="c.held ? 'Held' : 'Not held'">{{
             c.held ? 'yes' : 'no'
           }}</span>
+          <span data-testid="claim-shares" [attr.aria-label]="c.shares?.length ? 'Shared with ' + shareText(c) : 'Not shared'">{{
+            shareText(c)
+          }}</span>
           <span data-testid="claim-waived" [attr.aria-label]="c.waived ? 'Late charge waived' : 'Late charge not waived'">{{
             c.waived ? 'yes' : 'no'
           }}</span>
@@ -502,6 +505,38 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             Restore
           </button>
           <label>
+            <span class="visually-hidden">Person to share claim of {{ c.amount }} on {{ c.date }} with</span>
+            <select
+              data-testid="claim-share-select"
+              [value]="shareWith().get(c.id) ?? ''"
+              (change)="setShareWith(c.id, selected($event))"
+            >
+              <option value="">Share with…</option>
+              @for (p of everyone(); track p.id) {
+                <option [value]="p.id">{{ p.name }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            <span class="visually-hidden">Share percent of claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-share-pct"
+              inputmode="decimal"
+              placeholder="Share %"
+              [value]="sharePcts().get(c.id) ?? ''"
+              (input)="setSharePct(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-share-add"
+            [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="share(c)"
+          >
+            Share
+          </button>
+          <label>
             <span class="visually-hidden">Person to move claim of {{ c.amount }} on {{ c.date }} to</span>
             <select
               data-testid="claim-reassign-to"
@@ -633,6 +668,47 @@ export class PersonClaims {
       });
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not move the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Everyone on the sheet a claim can be shared with (its own person is refused on sharing). */
+  protected readonly everyone = computed(() => this.people.list());
+  /** The person chosen to share each claim with, by claim id. */
+  protected readonly shareWith = signal<ReadonlyMap<number, string>>(new Map());
+  /** The share percent typed for each claim, by claim id. */
+  protected readonly sharePcts = signal<ReadonlyMap<number, string>>(new Map());
+
+  /** A claim's holders as shown: <name> <share>, comma and space separated. */
+  protected shareText(c: Claim): string {
+    return (c.shares ?? []).map((s) => `${s.name} ${s.share}`).join(', ');
+  }
+
+  protected setShareWith(id: number, personId: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.shareWith.update((m) => new Map(m).set(id, personId));
+  }
+
+  protected setSharePct(id: number, pct: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.sharePcts.update((m) => new Map(m).set(id, pct));
+  }
+
+  /** Share a claim with the person and percent chosen for it; a refusal is shown on the row. */
+  protected async share(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const to = Number(this.shareWith().get(c.id) ?? '');
+    if (!to) {
+      this.rowError.set({ id: c.id, message: 'Choose the person to share the claim with.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.share(c.id, to, (this.sharePcts().get(c.id) ?? '').trim());
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not share the claim.') });
     } finally {
       this.acting.set(null);
     }

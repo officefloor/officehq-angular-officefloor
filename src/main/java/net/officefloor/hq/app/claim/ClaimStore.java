@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"), rs.getInt("photo_proofs"), rs.getBoolean("held"));
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -72,10 +72,23 @@ public class ClaimStore {
                     lines.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
                             .add(new ClaimLine(rs.getString("label"), rs.getInt("qty"), Claim.money(rs.getLong("unit_cents"))));
                 }, args);
+        java.util.Map<Long, List<ClaimShare>> shares = new java.util.HashMap<>();
+        String ssql = "SELECT s.claim_id, s.person_id, p.name, s.share_bp FROM claim_share s JOIN person p ON p.id = s.person_id"
+                + " WHERE s.sheet_id = ?" + (one ? " AND s.claim_id = ?" : "") + " ORDER BY s.id";
+        jdbc.query(ssql, rs -> {
+                    shares.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(new ClaimShare(rs.getLong("person_id"), rs.getString("name"), Claim.money(rs.getLong("share_bp"))));
+                }, args);
         for (Claim c : claims)
             out.add(c.withLog(logs.getOrDefault(c.id(), List.of())).withComments(comments.getOrDefault(c.id(), List.of()))
-                    .withLines(lines.getOrDefault(c.id(), List.of())));
+                    .withLines(lines.getOrDefault(c.id(), List.of())).withShares(shares.getOrDefault(c.id(), List.of())));
         return out;
+    }
+
+    /** Add a share of a claim held by another person, in hundredths of a percent. */
+    public void share(String sheetId, long id, long personId, long bp) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share_bp) VALUES (?, ?, ?, ?)",
+                sheetId, id, personId, bp);
     }
 
     /** Add a comment to a claim, kept with who wrote it and the sheet's today. */

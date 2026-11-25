@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/shares: share a claim with another person on the sheet.
+share:
+  class: net.officefloor.hq.app.claim.ShareClaim
+  govern: [ transaction ]
