@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived, c.stated_whole, c.photo_proofs, c.held,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived, c.stated_whole, c.photo_proofs, c.held, c.review_user,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of());
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"), rs.getInt("photo_proofs"), rs.getBoolean("held"), List.of(), rs.getString("review_user"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -199,6 +199,12 @@ public class ClaimStore {
                 + " AND held = ?", held, id, sheetId, !held) == 1;
     }
 
+    /** Assign a REVIEW claim's review to the user; false when it is not in REVIEW. */
+    public boolean assignReview(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET review_user = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'",
+                user, id, sheetId) == 1;
+    }
+
     /** Waive an OPEN or PENDING claim's late charge; false when it is in another status or already waived. */
     public boolean waive(String sheetId, long id) {
         return jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')"
@@ -262,6 +268,13 @@ public class ClaimStore {
     public boolean settleSplit(String sheetId, long id, Long dueCents) {
         return jdbc.update("UPDATE claim SET status = 'SETTLED', due_cents = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
                 dueCents, id, sheetId) == 1;
+    }
+
+    /** The number of the sheet's last settle batch; null when there has been none. It stays when the
+     *  claims it settled leave the sheet. */
+    public Integer lastBatch(String sheetId) {
+        List<Integer> found = jdbc.queryForList("SELECT settle_batches FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return found.isEmpty() || found.get(0) == null || found.get(0) == 0 ? null : found.get(0);
     }
 
     /** Start the sheet's next settle batch: its number (1, 2, ... in the order the batches happen). */

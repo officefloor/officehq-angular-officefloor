@@ -1,7 +1,7 @@
 import { FigPipe } from '../../core/locale';
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { money } from '../claims/claims';
+import { Claims, money } from '../claims/claims';
 import { People } from '../people/people';
 import { DueTotals } from './due-totals';
 import { Crews, crewDueCents } from '../crews/crews';
@@ -10,7 +10,8 @@ import { Crews, crewDueCents } from '../crews/crews';
  *  its due-total and its overdue-total — the same figures the summary and the totals show — and
  *  the signed-in user's own figures when a person on the sheet has the user's name (by name or
  *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise — and, when that person leads a
- *  crew, the due-totals of the crews they lead added up; nothing otherwise. */
+ *  crew, the due-totals of the crews they lead added up; nothing otherwise — and the count of REVIEW
+ *  claims whose review is assigned to the signed-in user. */
 @Component({
   selector: 'app-sheet-header',
   imports: [FigPipe],
@@ -47,6 +48,10 @@ import { Crews, crewDueCents } from '../crews/crews';
           <dt>My crew due total</dt>
           <dd data-testid="my-crew-due-total">{{ (myCrewDue() ?? '') | fig }}</dd>
         </div>
+        <div>
+          <dt>My reviews</dt>
+          <dd data-testid="my-reviews-count">{{ myReviews() }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -63,6 +68,14 @@ export class SheetHeader {
   protected readonly money = money;
   private readonly session = inject(Session);
   private readonly crews = inject(Crews);
+  private readonly claims = inject(Claims);
+
+  /** How many of the sheet's REVIEW claims are assigned to the signed-in user. */
+  protected readonly myReviews = computed(() => {
+    const user = this.session.user()?.trim();
+    if (!user) return 0;
+    return this.claims.list().filter((c) => c.status === 'REVIEW' && c.reviewUser === user).length;
+  });
 
   /** The person on the sheet who has the signed-in user's name, by name or alias (trimmed, case
    *  ignored); undefined when there is none. */

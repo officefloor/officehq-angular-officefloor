@@ -22,7 +22,8 @@ package net.officefloor.hq.app.claim;
  * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
  * floor included; a statement binds that now) rather than a rate figure its late charge is added to,
  * and how many of its proofs are photos (the rest are receipts), and whether it is held (a held claim
- * still counts in every total), and its shares held by other people (in the order added; empty when none).
+ * still counts in every total), and its shares held by other people (in the order added; empty when none),
+ * and the user a steward assigned its review to (null when never assigned).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
@@ -30,33 +31,33 @@ public record Claim(long id, long personId, String amount, String date, String n
         String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
         java.util.List<String> tags, java.util.List<ClaimComment> comments, Integer batch,
         java.util.List<ClaimLine> lines, long added, boolean waived, boolean statedWhole, int photoProofs, boolean held,
-        java.util.List<ClaimShare> shares) implements java.io.Serializable {
+        java.util.List<ClaimShare> shares, String reviewUser) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held, shares);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held, shares, reviewUser);
     }
 
     /** This claim with its comments, oldest first. */
     Claim withComments(java.util.List<ClaimComment> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole, photoProofs, held, shares);
+                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole, photoProofs, held, shares, reviewUser);
     }
 
     /** This claim with its shares, in the order added. */
     Claim withShares(java.util.List<ClaimShare> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                comments, batch, lines, added, waived, statedWhole, photoProofs, held, java.util.List.copyOf(entries));
+                comments, batch, lines, added, waived, statedWhole, photoProofs, held, java.util.List.copyOf(entries), reviewUser);
     }
 
     /** This claim with its lines, in the order added. */
     Claim withLines(java.util.List<ClaimLine> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole, photoProofs, held, shares);
+                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole, photoProofs, held, shares, reviewUser);
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -72,7 +73,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held, shares);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held, shares, reviewUser);
     }
 
     /** How many of the claim's proofs are of the kind: photo, or receipt (every proof not a photo). */

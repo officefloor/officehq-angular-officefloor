@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/review-user: a steward assigns a REVIEW claim's review to a user.
+assign:
+  class: net.officefloor.hq.app.claim.AssignReview
+  govern: [ transaction ]

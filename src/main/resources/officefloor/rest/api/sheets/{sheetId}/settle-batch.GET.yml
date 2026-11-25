@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/settle-batch: the number of the sheet's last settle batch.
+show:
+  class: net.officefloor.hq.app.claim.ShowSettleBatch
+  govern: [ readonly-transaction ]

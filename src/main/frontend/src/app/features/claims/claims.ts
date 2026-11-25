@@ -71,6 +71,8 @@ export interface Claim {
   held: boolean;
   /** The claim's shares held by other people on the sheet, in the order added; empty when none. */
   shares?: ClaimShare[];
+  /** The user a steward assigned the claim's review to; null when never assigned. */
+  reviewUser?: string | null;
 }
 
 /** A share of a claim held by another person: the holder's id and name, and the share (a percent, two decimals). */
@@ -265,8 +267,14 @@ export class Claims {
 
   /** The number of the sheet's last settle batch; null when there has been none. */
   readonly lastBatch = computed(() =>
-    this.list().reduce<number | null>((n, c) => (c.batch != null && (n === null || c.batch > n) ? c.batch : n), null),
+    this.list().reduce<number | null>(
+      (n, c) => (c.batch != null && (n === null || c.batch > n) ? c.batch : n),
+      this.storedBatch(),
+    ),
   );
+  /** The sheet's last settle batch as the store last read it: it stays when the claims it settled
+   *  have left the sheet. */
+  private readonly storedBatch = signal<number | null>(null);
 
   /** Each person's claims, newest first. */
   readonly byPerson = computed(() => {
@@ -307,14 +315,17 @@ export class Claims {
     const seq = ++this.seq;
     this.list.set([]);
     this.tagsUsed.set([]);
+    this.storedBatch.set(null);
     this.selected.set(new Set());
     if (!sheet) return;
     try {
-      const [claims, tags] = await Promise.all([
+      const [claims, tags, batch] = await Promise.all([
         firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`)),
         firstValueFrom(this.http.get<string[]>(`${this.url(sheet)}/tags`)),
+        firstValueFrom(this.http.get<{ batch: number | null }>(`${this.url(sheet)}/settle-batch`)),
       ]);
       if (seq === this.seq) {
+        this.storedBatch.set(batch.batch);
         this.list.set(claims);
         this.tagsUsed.set(tags);
         this.loaded.update((n) => n + 1);
@@ -487,6 +498,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/hold`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Assign a REVIEW claim's review to a user (a steward only): it then shows the assigned user. */
+  async assignReview(id: number, assignee: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/review-user`, { user: this.session.user() ?? '', assignee }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
@@ -669,8 +691,12 @@ export class Claims {
   /** Re-read the sheet's claims without clearing the list first. */
   async refetch(sheet: string): Promise<void> {
     const seq = ++this.seq;
-    const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
+    const [claims, batch] = await Promise.all([
+      firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`)),
+      firstValueFrom(this.http.get<{ batch: number | null }>(`${this.url(sheet)}/settle-batch`)),
+    ]);
     if (seq === this.seq && this.session.sheetId() === sheet) {
+      this.storedBatch.set(batch.batch);
       this.list.set(claims);
       this.loaded.update((n) => n + 1);
     }

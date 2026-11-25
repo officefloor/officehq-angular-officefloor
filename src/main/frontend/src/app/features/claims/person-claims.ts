@@ -171,6 +171,11 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           <span data-testid="claim-review-late" [attr.aria-label]="isReviewLate(c) ? 'Review late' : 'Not review late'">{{
             isReviewLate(c) ? 'yes' : 'no'
           }}</span>
+          <span
+            data-testid="claim-review-assigned"
+            [attr.aria-label]="c.reviewUser ? 'Review assigned to ' + c.reviewUser : 'Review not assigned'"
+            >{{ c.reviewUser ?? '' }}</span
+          >
           <span data-testid="claim-held" [attr.aria-label]="c.held ? 'Held' : 'Not held'">{{
             c.held ? 'yes' : 'no'
           }}</span>
@@ -313,6 +318,24 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             (click)="act(c, 'resettle')"
           >
             Re-settle
+          </button>
+          <label>
+            <span class="visually-hidden">User to assign the review of claim of {{ c.amount }} on {{ c.date }} to</span>
+            <input
+              data-testid="claim-review-user"
+              placeholder="Review by"
+              [value]="reviewUsers().get(c.id) ?? ''"
+              (input)="setReviewUser(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-review-assign"
+            [attr.aria-label]="'Assign review of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="assignReview(c)"
+          >
+            Assign review
           </button>
           <label>
             <span class="visually-hidden">Reason to reject claim of {{ c.amount }} on {{ c.date }}</span>
@@ -736,6 +759,33 @@ export class PersonClaims {
       await this.claims.defer(c.id, until);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setReviewUser(id: number, user: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.reviewUsers.update((m) => new Map(m).set(id, user));
+  }
+
+  /** Assign a REVIEW claim's review to the user typed for it (a steward only); a refusal is shown on the row. */
+  protected async assignReview(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const user = (this.reviewUsers().get(c.id) ?? '').trim();
+    if (!user) {
+      this.rowError.set({ id: c.id, message: 'Enter the user to assign the review to.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.assignReview(c.id, user);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not assign the review.') });
     } finally {
       this.acting.set(null);
     }
