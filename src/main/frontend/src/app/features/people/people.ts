@@ -73,7 +73,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -91,6 +91,7 @@ import { Claims } from './claims';
                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
                 </td>
+                <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -106,6 +107,8 @@ import { Claims } from './claims';
                   />
                   <button type="button" data-testid="person-retire" (click)="retire(p)"
                     [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                  <button type="button" data-testid="person-hold-toggle" (click)="hold(p)"
+                    [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name">{{ p.held ? 'Release' : 'Hold' }}</button>
                   @if (rowErrors()[p.id]; as err) {
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
@@ -195,6 +198,16 @@ export class People {
         const { [p.id]: _, ...rest } = d;
         return rest;
       });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async hold(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.holdPerson(p.id, !p.held);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

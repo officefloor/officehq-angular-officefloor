@@ -27,7 +27,7 @@ public class ApplyStatement {
                 .orElseThrow(() -> new PersonNotFoundException("No such person on this sheet"));
         int counted = 0;
         for (Claim c : person.claims()) {
-            boolean counts = ClaimStatus.valueOf(c.status()).counts();
+            boolean counts = SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.held());
             BigDecimal due = counts && !SheetRepository.NA.equals(c.due()) ? new BigDecimal(c.due()) : null;
             repository.bindClaim(id, c.id(), counts, due);
             if (counts) {

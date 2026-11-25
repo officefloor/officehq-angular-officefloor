@@ -10,9 +10,10 @@ import java.util.List;
  * are listed newest first; {@code version} moves on with every edit of the person; {@code statementCount} is how
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
- * that date (null when not retired).
+ * that date (null when not retired); {@code held} is whether they are on hold: while held, their OPEN claims count in
+ * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
-        boolean retired, String retiredFrom) {
+        boolean retired, String retiredFrom, boolean held) {
 }

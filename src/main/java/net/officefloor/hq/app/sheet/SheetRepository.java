@@ -57,7 +57,8 @@ public class SheetRepository {
             BigDecimal sum = BigDecimal.ZERO.setScale(2);
             for (Person p : people) {
                 for (Claim c : p.claims()) {
-                    if (sp.name().equals(c.period()) && ClaimStatus.valueOf(c.status()).counts() && !NA.equals(c.due())) {
+                    if (sp.name().equals(c.period()) && counts(ClaimStatus.valueOf(c.status()), p.held())
+                            && !NA.equals(c.due())) {
                         sum = sum.add(new BigDecimal(c.due()));
                     }
                 }
@@ -188,9 +189,13 @@ public class SheetRepository {
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
         Map<Long, String> grades = new LinkedHashMap<>();
-        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+        Set<Long> held = new HashSet<>();
+        jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.put(rs.getLong("id"), rs.getString("grade"));
+                    if (rs.getBoolean("held")) {
+                        held.add(rs.getLong("id"));
+                    }
                 }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
@@ -217,7 +222,7 @@ public class SheetRepository {
                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null)));
-                    if (status.counts()) {
+                    if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -228,7 +233,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from FROM person WHERE sheet_id = ? ORDER BY id",
+                + " retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = rs.getString("grade");
@@ -241,8 +246,27 @@ public class SheetRepository {
                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
                             rs.getInt("statement_count"), rs.getString("statement_total"),
                             statementDate == null ? null : statementDate.toLocalDate().toString(),
-                            retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString());
+                            retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
+                            rs.getBoolean("held"));
                 }, sheetId);
+    }
+
+    /** Whether a claim in this status counts in the live totals, its person being held or not: a held person's
+     *  OPEN claims do not count. */
+    public static boolean counts(ClaimStatus status, boolean held) {
+        return status.counts() && !(held && status == ClaimStatus.OPEN);
+    }
+
+    /** Whether a person of the sheet is on hold. */
+    public boolean held(String sheetId, long personId) {
+        Boolean h = jdbc.queryForObject("SELECT held FROM person WHERE id = ? AND sheet_id = ?", Boolean.class,
+                personId, sheetId);
+        return Boolean.TRUE.equals(h);
+    }
+
+    /** Put a person of the sheet on hold, or take them off it. */
+    public void setHeld(String sheetId, long personId, boolean held) {
+        jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, personId, sheetId);
     }
 
     public boolean personExists(String sheetId, long personId) {

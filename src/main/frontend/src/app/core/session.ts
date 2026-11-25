@@ -78,6 +78,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
   retiredFrom: string | null;
+  /** On hold: their OPEN claims count in no live total (claimed, due-total, the sheet's or a period's); SETTLED ones still do. */
+  held: boolean;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -209,6 +211,16 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/retire`, { from: date },
         this.byUser()),
       'The person could not be retired.',
+    );
+  }
+
+  /** Put a person of the active sheet on hold (`held` true) or take them off it. Rejects with a message when refused. */
+  async holdPerson(personId: number, held: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { held },
+        this.byUser()),
+      held ? 'The person could not be put on hold.' : 'The person could not be taken off hold.',
     );
   }
 
