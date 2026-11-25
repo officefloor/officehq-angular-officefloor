@@ -1,8 +1,8 @@
 import { FigPipe } from '../../core/locale';
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { errorMessage } from '../../core/session';
+import { errorMessage, Session } from '../../core/session';
 import { money } from '../claims/claims';
-import { People } from '../people/people';
+import { People, gradeOn } from '../people/people';
 import { DueTotals } from '../summary/due-totals';
 import { Crew, Crews, crewDueCents } from './crews';
 
@@ -15,7 +15,7 @@ import { Crew, Crews, crewDueCents } from './crews';
   template: `
     <h3 [id]="'crew-heading-' + uid">{{ crew().name }}</h3>
     <p>
-      Lead <span data-testid="crew-lead">{{ crew().lead?.name ?? '' }}</span>
+      Lead <span data-testid="crew-lead">{{ leadName() }}</span>
       · Due total <span data-testid="crew-due-total">{{ dueTotal() | fig }}</span>
     </p>
     <ul [attr.aria-labelledby]="'crew-heading-' + uid">
@@ -49,6 +49,16 @@ export class CrewRow {
   protected readonly personId = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+
+  private readonly session = inject(Session);
+
+  /** The lead as "<name> (<grade in force today>)"; the plain name when the lead is not on the sheet. */
+  protected readonly leadName = computed(() => {
+    const lead = this.crew().lead;
+    if (!lead) return '';
+    const p = this.people.list().find((x) => x.id === lead.personId);
+    return p ? `${lead.name} (${gradeOn(p, this.session.today())})` : lead.name;
+  });
 
   /** The lead's and the members' due-totals added up, those shown as n/a skipped. */
   protected readonly dueTotal = computed(() => {

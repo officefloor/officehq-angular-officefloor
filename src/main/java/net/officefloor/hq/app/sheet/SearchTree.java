@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * GET /api/sheets/{sheetId}/search?text=: over the sheet and every other sheet of its tree (up the
  * parent links to the root, then the root and all its descendants), every person whose name or an
- * alias contains the text, ignoring case; one line per person as {@code <sheet id> <name> <due-total>}
+ * alias contains the text, ignoring case; one line per person as {@code <sheet id> <name> (<grade in force on that sheet's today>) <due-total>}
  * (the due-total as that sheet shows it now), the sheet's own people first in list order, then the
  * other sheets' by sheet id, each sheet's in list order.
  */
@@ -30,26 +30,29 @@ public class SearchTree {
 
     public void search(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "text", required = false) String text, JdbcTemplate jdbc, PersonStore people,
-            Rollup rollup, ObjectResponse<SearchResult> response) {
+            Rollup rollup, SheetStore sheets, ObjectResponse<SearchResult> response) {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String needle = text == null ? "" : text.toLowerCase(Locale.ROOT);
         List<String> lines = new ArrayList<>();
-        addMatches(sheet, needle, people, rollup, lines);
+        addMatches(sheet, needle, people, rollup, sheets, lines);
         for (String other : new TreeSet<>(treeOf(sheet, jdbc))) {
             if (other.equals(sheet)) continue;
-            addMatches(other, needle, people, rollup, lines);
+            addMatches(other, needle, people, rollup, sheets, lines);
         }
         response.send(new SearchResult(lines));
     }
 
-    private static void addMatches(String sheet, String needle, PersonStore people, Rollup rollup, List<String> out) {
+    private static void addMatches(String sheet, String needle, PersonStore people, Rollup rollup, SheetStore sheets,
+            List<String> out) {
         List<Person> list = people.list(sheet);
         if (list.isEmpty()) return;
+        java.time.LocalDate today = sheets.today(sheet);
+        String on = today == null ? null : today.toString();
         Rollup.Snapshot snapshot = rollup.snapshot(sheet);
         for (Person p : list) {
             if (!matches(p, needle)) continue;
             Rollup.Figures f = snapshot.people().get(p.id());
-            out.add(sheet + " " + p.name() + " " + (f == null ? "n/a" : f.dueTotal()));
+            out.add(sheet + " " + p.name() + " (" + p.gradeOn(on) + ") " + (f == null ? "n/a" : f.dueTotal()));
         }
     }
 

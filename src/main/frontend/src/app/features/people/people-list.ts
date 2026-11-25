@@ -125,7 +125,7 @@ import { Session, errorMessage } from '../../core/session';
                   (change)="people.select(p.id, checked($event)); bulkGradeError.set(''); bulkRetireError.set('')"
                 />
               </td>
-              <td data-testid="person-name">{{ p.name }}</td>
+              <td data-testid="person-name">{{ p.name }} ({{ gradeToday(p) }})</td>
               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               @if (col('terms')) { <td data-testid="person-terms">{{ p.terms ?? '' }}</td> }
@@ -710,15 +710,16 @@ export class PeopleList {
     return this.people.list().filter((o) => o.id !== p.id && !p.patrons.includes(o.id));
   }
 
-  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+  /** The person's patrons as "<name> (<grade in force today>) <share>", sorted by name, comma and
+   *  space separated. */
   protected patronNames(p: Person): string {
     const byId = this.byId();
     const shares = patronShares(p.patrons.length);
     return p.patrons
-      .map((id, i) => ({ name: byId.get(id)?.name, share: shares[i] }))
-      .filter((x): x is { name: string; share: number } => !!x.name)
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .map((x) => `${x.name} ${money(x.share)}`)
+      .map((id, i) => ({ patron: byId.get(id), share: shares[i] }))
+      .filter((x): x is { patron: Person; share: number } => !!x.patron?.name)
+      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
+      .map((x) => `${x.patron.name} (${this.gradeToday(x.patron)}) ${money(x.share)}`)
       .join(', ');
   }
 
