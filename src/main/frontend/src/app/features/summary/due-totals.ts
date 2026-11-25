@@ -221,6 +221,19 @@ export class DueTotals {
     return out;
   });
 
+  /** Each period's claim count: how many claims have their due-by in it, VOID and DELETED claims
+   *  left out. Every period has an entry (0 with none). */
+  readonly claimCountByPeriod = computed(() => {
+    const periods = this.periods.list();
+    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    for (const c of this.claims.list()) {
+      if (c.status === 'VOID' || c.status === 'DELETED') continue;
+      const period = periodOf(periods, c.dueBy);
+      if (period) out.set(period.name, (out.get(period.name) ?? 0) + 1);
+    }
+    return out;
+  });
+
   /** Each period's carried figure per person in cents: the due figures (as shown now) of the
    *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
    *  PENDING (by their status log) at the end of this period's last day, plus the person's opening

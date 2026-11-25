@@ -65,6 +65,7 @@ import { RolloverYear } from './rollover-year';
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
             <th scope="col">Locked</th>
+            <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -79,6 +80,7 @@ import { RolloverYear } from './rollover-year';
               <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
               <td data-testid="period-cap">{{ (p.cap ?? '') | fig }}</td>
               <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
+              <td data-testid="period-claims-count">{{ dueTotals.claimCountByPeriod().get(p.name) ?? 0 }}</td>
               <td>
                 @if (!p.closed) {
                   <button
