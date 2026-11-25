@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/hold: toggle an OPEN or PENDING claim's hold — hold it
- * when it is not held, release it when it is. A held claim, unless a statement binds it, counts in no
- * live total (as a claim dated within its person's hold). A claim in any other status, a viewer, a
+ * when it is not held, release it when it is. A held claim still counts in every total; the hold
+ * only shows on the claim. A claim in any other status, a viewer, a
  * claim in a closed period or an archived sheet is refused and writes nothing. Writes CLAIM_HELD or
  * CLAIM_RELEASED (the claim's fields) and the figures that moved.
  */

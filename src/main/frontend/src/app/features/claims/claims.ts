@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Hold, People, heldOn } from '../people/people';
+import { Hold, People } from '../people/people';
 
 export interface Claim {
   id: number;
@@ -113,12 +113,12 @@ export function deferred(c: Claim, today: string | null): boolean {
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
- *  OPEN claim counts in none, nor does a held OPEN or PENDING claim, nor an OPEN or PENDING claim dated within one of its person's
- *  holds, nor an OPEN or PENDING claim of a person retired on or before the sheet's today, unless a
- *  statement binds it. */
+ *  OPEN claim counts in none, nor does an OPEN or PENDING claim of a person retired on or before the
+ *  sheet's today, unless a statement binds it. A hold (the claim's own or its person's) takes a claim
+ *  out of no total; holds only matter to pool cuts. */
 export function counts(
   c: Claim,
-  holds: ReadonlyMap<number, readonly Hold[]>,
+  _holds: ReadonlyMap<number, readonly Hold[]>,
   today: string | null,
   retired: ReadonlyMap<number, string | null> = new Map(),
 ): boolean {
@@ -126,9 +126,7 @@ export function counts(
   if (!isOpen(c)) return false;
   if (deferred(c, today)) return false;
   if (bound(c)) return true;
-  if (c.held) return false;
-  if (retiredOn(retired.get(c.personId), today)) return false;
-  return !heldOn(holds.get(c.personId), c.date);
+  return !retiredOn(retired.get(c.personId), today);
 }
 
 /** True when the claim counts toward claimed and the claimed-total: as {@link counts}, but a hold

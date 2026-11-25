@@ -23,8 +23,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
- * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
- * OPEN ones dated within a hold and not yet bound) to the
+ * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, held or not, but not
+ * OPEN ones deferred and not yet bound) to the
  * due it shows now, late charge and floor included (while bound, the claim shows and totals that
  * figure and its late charge no longer follows the sheet's today; a settled claim keeps its frozen figure), and unbinds those that do not count.
  *
@@ -98,7 +98,7 @@ public class TakeStatement {
             int counted = 0;
             boolean figured = false;
             for (Claim c : theirs) {
-                // A deferred OPEN claim, like an OPEN claim dated within a hold, counts in nothing, so a statement neither counts nor
+                // A deferred OPEN claim counts in nothing, so a statement neither counts nor
                 // binds it — unless an earlier statement already binds it.
                 if (!Rollup.counts(c, person, on)) continue;
                 counted++;

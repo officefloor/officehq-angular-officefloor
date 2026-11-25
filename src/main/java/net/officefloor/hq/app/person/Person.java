@@ -4,8 +4,8 @@ package net.officefloor.hq.app.person;
  *  sheet's today, the version of it that is stored (raised by one on every edit) and the date they
  *  are retired from (yyyy-mm-dd; null when not retired), whether they have any hold, the ids of the
  *  people they have named as patrons, in the order named, every grade recorded for them with its
- *  from-date (the first one null), and their holds in the order placed (their OPEN claims dated
- *  within a hold, unless bound by a statement, count in no live total), and their own terms in days
+ *  from-date (the first one null), and their holds in the order placed (while held on a day they get
+ *  no pool cut; their claims still count in every total), and their own terms in days
  *  (null for none), and their contact (trimmed, lower-cased; null for none), and their aliases
  *  (trimmed, sorted as names are compared), and whether their name or an alias is a name or alias
  *  on another sheet of the sheet's tree (people who clashed before the rule came in), and the id of

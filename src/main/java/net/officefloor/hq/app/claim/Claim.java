@@ -21,8 +21,8 @@ package net.officefloor.hq.app.claim;
  * added after it was saved), and whether a steward waived its late charge (a waived claim bears no
  * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
  * floor included; a statement binds that now) rather than a rate figure its late charge is added to,
- * and how many of its proofs are photos (the rest are receipts), and whether it is held (an OPEN or
- * PENDING held claim, unless a statement binds it, counts in no live total).
+ * and how many of its proofs are photos (the rest are receipts), and whether it is held (a held claim
+ * still counts in every total).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,

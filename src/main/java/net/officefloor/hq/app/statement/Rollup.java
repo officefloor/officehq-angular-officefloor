@@ -89,7 +89,7 @@ public class Rollup {
             boolean figured = false;
             long overdue = 0;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
-                // a hold leaves a claim in claimed; only its due leaves the totals while held
+                // a hold takes a claim out of no total (only out of pool cuts)
                 // claimed leaves out corrections; their due still counts
                 if (c.corrects() == null && countsClaimed(c, p, today)) claimed += Dues.cents(c.amount());
                 if (!counts(c, p, today)) continue;
@@ -253,19 +253,17 @@ public class Rollup {
     }
 
     /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN one
-     *  deferred past the sheet's {@code today}, nor a held OPEN or PENDING one, nor an OPEN or PENDING one dated within one of its
-     *  person's holds, nor an OPEN or PENDING one of a person retired on or before {@code today},
-     *  unless a statement binds it. */
+     *  deferred past the sheet's {@code today}, nor an OPEN or PENDING one of a person retired on or before
+     *  {@code today}, unless a statement binds it. A hold (the claim's own or its person's) takes it out of no
+     *  total; holds only matter to pool cuts. */
     static boolean counts(Claim c, Person p, LocalDate today) {
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
         boolean bound = Dues.bound(c);
         if (bound) return true;
-        if (c.held()) return false;
         if (p == null) return true;
-        if (p.retiredOn(today)) return false;
-        return !p.heldOn(c.date());
+        return !p.retiredOn(today);
     }
 
     /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
