@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 20676404..5d60f181 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -137,9 +137,11 @@ export function isOpen(c: Claim): boolean {
+ }
+ 
+ /** True when the claim is OPEN and deferred until a date after the sheet's today: it then counts in
+- *  no total, is not overdue and cannot be settled. */
++ *  no total, is not overdue and cannot be settled. A claim a statement binds is not deferred while
++ *  bound: it counts and can be settled; the deferral takes effect only once the binding ends,
++ *  when it holds the claim (OPEN, PENDING or SETTLED) out of every total until its date. */
+ export function deferred(c: Claim, today: string | null): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
++  return (c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED') && !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+ }
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+@@ -152,9 +154,9 @@ export function counts(
+   today: string | null,
+   retired: ReadonlyMap<number, string | null> = new Map(),
+ ): boolean {
++  if (deferred(c, today)) return false;
+   if (c.status === 'SETTLED') return true;
+   if (!isOpen(c)) return false;
+-  if (deferred(c, today)) return false;
+   if (bound(c)) return true;
+   return !retiredOn(retired.get(c.personId), today);
+ }
+@@ -167,9 +169,9 @@ export function countsClaimed(
+   today: string | null,
+   retired: ReadonlyMap<number, string | null> = new Map(),
+ ): boolean {
++  if (deferred(c, today)) return false;
+   if (c.status === 'SETTLED') return true;
+   if (!isOpen(c)) return false;
+-  if (deferred(c, today)) return false;
+   if (bound(c)) return true;
+   return !retiredOn(retired.get(c.personId), today);
+ }
+@@ -196,6 +198,7 @@ export function countsAsOf(
+ ): boolean {
+   const status = statusAsOf(c, end);
+   if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
++  if (deferred(c, today)) return false;
+   return !isOpen(c) || counts(c, holds, today, retired);
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 8c8a8995..3f7b54e0 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1141,10 +1141,11 @@ export class PersonClaims {
+   }
+ 
+   /** True when the claim was last deferred until a date after the sheet's today (whatever its
+-   *  status now); only an OPEN one is held out of the totals (see `deferred` in claims.ts). */
++   *  status now) and no statement binds it (the deferral takes effect once the binding ends); only
++   *  an OPEN one is held out of the totals (see `deferred` in claims.ts). */
+   protected isDeferred(c: Claim): boolean {
+     const today = this.session.today();
+-    return c.deferredUntil !== null && today !== null && today < c.deferredUntil;
++    return !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+   }
+ 
+   protected readonly voidReasons = inject(VoidReasons);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 7a0b2ed9..3adb0b26 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -82,9 +82,13 @@ public record Claim(long id, long personId, String amount, String date, String n
+     }
+ 
+     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
+-     *  total, is not overdue, cannot be settled and is left unbound by a statement. */
++     *  total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
++     *  binds is not deferred while bound: it counts and can be settled (or sent on to PENDING); the
++     *  deferral takes effect only once the binding ends, when it holds that claim (OPEN, PENDING or
++     *  SETTLED) out of every total until its date. */
+     public boolean deferredOn(java.time.LocalDate today) {
+-        return "OPEN".equals(status) && deferredUntil != null && today != null
++        return ("OPEN".equals(status) || "PENDING".equals(status) || "SETTLED".equals(status))
++                && !stated && deferredUntil != null && today != null
+                 && java.time.LocalDate.parse(deferredUntil).isAfter(today);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 373da1e5..f21f585d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -284,6 +284,7 @@ public class Rollup {
+             // the live rules for deferred and held claims leave out only a claim OPEN or PENDING now
+             String asOf = c.statusAsOf(to);
+             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf) && !"SETTLED".equals(asOf)) continue;
++            if (c.deferredOn(today)) continue;
+             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+             if (openNow && !counts(c, p, today)) continue;
+             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+@@ -316,6 +317,7 @@ public class Rollup {
+             if (!home) continue;
+             String asOf = c.statusAsOf(end);
+             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
++            if (c.deferredOn(today)) continue;
+             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+             if (openNow && !counts(c, p, today)) continue;
+             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+@@ -349,6 +351,7 @@ public class Rollup {
+             if (home == null || home.to().compareTo(period.from()) >= 0) continue;
+             String asOf = c.statusAsOf(period.to());
+             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
++            if (c.deferredOn(today)) continue;
+             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+             if (openNow && !counts(c, p, today)) continue;
+             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+@@ -404,9 +407,9 @@ public class Rollup {
+      *  {@code today}, unless a statement binds it. A hold (the claim's own or its person's) takes it out of no
+      *  total; holds only matter to pool cuts. */
+     static boolean counts(Claim c, Person p, LocalDate today) {
++        if (c.deferredOn(today)) return false;
+         if ("SETTLED".equals(c.status())) return true;
+         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+-        if (c.deferredOn(today)) return false;
+         boolean bound = Dues.bound(c);
+         if (bound) return true;
+         if (p == null) return true;
+@@ -416,9 +419,9 @@ public class Rollup {
+     /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
+      *  (the claim's own or its person's) does not take it out. */
+     static boolean countsClaimed(Claim c, Person p, LocalDate today) {
++        if (c.deferredOn(today)) return false;
+         if ("SETTLED".equals(c.status())) return true;
+         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+-        if (c.deferredOn(today)) return false;
+         if (Dues.bound(c)) return true;
+         return p == null || !p.retiredOn(today);
+     }
