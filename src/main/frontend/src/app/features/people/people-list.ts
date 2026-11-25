@@ -131,7 +131,7 @@ import { Session, errorMessage } from '../../core/session';
                   data-testid="person-select"
                   [attr.aria-label]="'Select ' + p.name"
                   [checked]="people.selected().has(p.id)"
-                  (change)="people.select(p.id, checked($event)); bulkGradeError.set(''); bulkRetireError.set('')"
+                  (change)="people.select(p.id, checked($event)); bulkGradeError.set(''); bulkRetireError.set(''); bulkHoldError.set('')"
                 />
               </td>
               <td data-testid="person-name">{{ p.name }} ({{ gradeToday(p) }})</td>
@@ -525,6 +525,38 @@ import { Session, errorMessage } from '../../core/session';
         }
         @if (bulkRetireError()) {
           <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
+        }
+      </div>
+      <div class="bulk-hold">
+        <label for="bulk-hold-from">Hold from</label>
+        <input
+          id="bulk-hold-from"
+          type="date"
+          data-testid="bulk-hold-from"
+          #bulkHoldFrom
+          (input)="bulkHoldError.set('')"
+        />
+        <label for="bulk-hold-to">to</label>
+        <input
+          id="bulk-hold-to"
+          type="date"
+          data-testid="bulk-hold-to"
+          #bulkHoldTo
+          (input)="bulkHoldError.set('')"
+        />
+        <button
+          type="button"
+          data-testid="bulk-hold"
+          [disabled]="bulkHolding()"
+          (click)="bulkHold(bulkHoldFrom.value, bulkHoldTo.value)"
+        >
+          Hold selected people
+        </button>
+        @if (bulkHeld() !== null) {
+          <p role="status">Held: <strong data-testid="bulk-held">{{ bulkHeld() }}</strong></p>
+        }
+        @if (bulkHoldError()) {
+          <p role="alert" data-testid="person-error">{{ bulkHoldError() }}</p>
         }
       </div>
       <div class="bulk-open">
@@ -1142,6 +1174,7 @@ export class PeopleList {
     this.bulkGraded.set(null);
     this.bulkGradeError.set('');
     this.bulkRetireError.set('');
+    this.bulkHoldError.set('');
     this.rowError.set(null);
     this.bulkGrading.set(true);
     try {
@@ -1164,6 +1197,7 @@ export class PeopleList {
     this.bulkRetired.set(null);
     this.bulkRetireError.set('');
     this.bulkGradeError.set('');
+    this.bulkHoldError.set('');
     this.rowError.set(null);
     this.bulkRetiring.set(true);
     try {
@@ -1172,6 +1206,29 @@ export class PeopleList {
       this.bulkRetireError.set(errorMessage(err, 'Could not retire the people.'));
     } finally {
       this.bulkRetiring.set(false);
+    }
+  }
+
+  /** How many people the last bulk hold held; null while it runs or before the first. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  protected readonly bulkHoldError = signal('');
+  protected readonly bulkHolding = signal(false);
+
+  /** Hold the ticked people from a from-date to an optional to-date together; shows how many were held. */
+  protected async bulkHold(from: string, to: string): Promise<void> {
+    if (this.bulkHolding()) return;
+    this.bulkHeld.set(null);
+    this.bulkHoldError.set('');
+    this.bulkGradeError.set('');
+    this.bulkRetireError.set('');
+    this.rowError.set(null);
+    this.bulkHolding.set(true);
+    try {
+      this.bulkHeld.set(await this.people.bulkHold(from.trim(), to.trim()));
+    } catch (err) {
+      this.bulkHoldError.set(errorMessage(err, 'Could not hold the people.'));
+    } finally {
+      this.bulkHolding.set(false);
     }
   }
 

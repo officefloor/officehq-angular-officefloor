@@ -433,6 +433,25 @@ export class People {
     return r.retired;
   }
 
+  /** Hold the ticked people from a from-date (blank: the sheet's today) to an optional to-date
+   *  together, in list order, as each row's hold would; how many were held. */
+  async bulkHold(from: string, to: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ held: number; people: Person[] }>(`${this.url(sheet)}/bulk-hold`, {
+        personIds: [...this.selected()],
+        from,
+        to,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      for (const p of r.people) this.replace(p);
+      this.selected.set(new Set());
+    }
+    return r.held;
+  }
+
   /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on;
    *  `added` when that store created them. */
   stored(sheet: string, p: Person, added = false): void {

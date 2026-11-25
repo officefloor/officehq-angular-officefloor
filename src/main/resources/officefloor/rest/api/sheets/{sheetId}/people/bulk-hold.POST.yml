@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/bulk-hold: hold the selected people together, in list order.
+hold:
+  class: net.officefloor.hq.app.person.BulkHoldPeople
+  govern: [ transaction ]
