@@ -1,0 +1,427 @@
+diff --git a/src/main/frontend/src/app/features/periods/import-openings.ts b/src/main/frontend/src/app/features/periods/import-openings.ts
+new file mode 100644
+index 00000000..67655b8c
+--- /dev/null
++++ b/src/main/frontend/src/app/features/periods/import-openings.ts
+@@ -0,0 +1,58 @@
++import { Component, inject, signal } from '@angular/core';
++import { errorMessage } from '../../core/session';
++import { Periods } from './periods';
++
++/** Paste box for opening balances: lines of name,period,amount (a person by name or alias, a period
++ *  on the sheet, an amount of two decimals, 0.00 or more), each adding to the person's carried figure
++ *  for the period. Every line is checked first; one bad line refuses the whole paste. Shows how many
++ *  lines went through. */
++@Component({
++  selector: 'app-import-openings',
++  template: `
++    <form (submit)="submit($event)" aria-label="Paste opening balances">
++      <label for="opening-import">Opening balances (name,period,amount — one per line)</label>
++      <textarea
++        id="opening-import"
++        data-testid="opening-import"
++        rows="3"
++        [value]="text()"
++        (input)="onText($event)"
++      ></textarea>
++      <button type="submit" data-testid="opening-import-submit" [disabled]="busy()">Add opening balances</button>
++      @if (done() !== null) {
++        <p aria-live="polite">Lines added: <span data-testid="opening-import-done">{{ done() }}</span></p>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="opening-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class ImportOpenings {
++  private readonly periods = inject(Periods);
++  protected readonly text = signal('');
++  protected readonly error = signal('');
++  protected readonly done = signal<number | null>(null);
++  protected readonly busy = signal(false);
++
++  protected onText(e: Event): void {
++    this.text.set((e.target as HTMLTextAreaElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    this.done.set(null);
++    this.busy.set(true);
++    try {
++      this.done.set(await this.periods.importOpenings(this.text()));
++      this.text.set('');
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not add the opening balances.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 61bc5007..12e64d3c 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -4,11 +4,12 @@ import { errorMessage } from '../../core/session';
+ import { DueTotals } from '../summary/due-totals';
+ import { Settings } from '../settings/settings';
+ import { Periods, fiscalYearOf } from './periods';
++import { ImportOpenings } from './import-openings';
+ 
+ /** The sheet's periods with each one's due-total, and the form that adds a period. */
+ @Component({
+   selector: 'app-period-panel',
+-  imports: [FigPipe],
++  imports: [FigPipe, ImportOpenings],
+   template: `
+     <section aria-labelledby="periods-heading">
+       <h2 id="periods-heading">Periods</h2>
+@@ -44,6 +45,7 @@ import { Periods, fiscalYearOf } from './periods';
+       @if (genError()) {
+         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+       }
++      <app-import-openings />
+       <table data-testid="period-list">
+         <caption>Periods and the due of the claims that count in each</caption>
+         <thead>
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 69b3e819..a1a64932 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -17,6 +17,8 @@ export interface Period {
+   closedPeople: Record<string, string>;
+   /** Each person's carried figure fixed when it was closed or soft-closed (by person id); empty while open. */
+   closedCarried?: Record<string, string>;
++  /** Each person's opening balance for the period (by person id; absent for none): adds to their live carried figure. */
++  openings?: Record<string, string>;
+   /** Soft-closed: its figures are fixed while its claims can still change. */
+   soft: boolean;
+   /** The most OPEN or PENDING claims a person may have in the period; null when none. */
+@@ -113,6 +115,21 @@ export class Periods {
+     return r.made;
+   }
+ 
++  /** Paste opening balances (lines of name,period,amount), each adding to a person's carried figure
++   *  for a period; the whole paste is refused on any bad line. Resolves to how many lines went through. */
++  async importOpenings(text: string): Promise<number> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('No sheet loaded.');
++    const r = await firstValueFrom(
++      this.http.post<{ count: number; periods: Period[] }>(
++        `/api/sheets/${encodeURIComponent(sheet)}/openings/import`,
++        { text, user: this.session.user() ?? '' },
++      ),
++    );
++    for (const p of r.periods) this.put(sheet, p);
++    return r.count;
++  }
++
+   /** Close a period, fixing its due-total; refused when it is already closed. */
+   close(name: string): Promise<void> {
+     return this.act(name, 'close');
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 19ec0408..447d999a 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
++import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf, toCents } from '../claims/claims';
+ import { People, gradeOn } from '../people/people';
+ import { Period, Periods, fixed, periodOf } from '../periods/periods';
+ import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
+@@ -142,7 +142,8 @@ export class DueTotals {
+ 
+   /** Each period's carried figure per person in cents: the due figures (as shown now) of the
+    *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
+-   *  PENDING (by their status log) at the end of this period's last day. Every person has an entry
++   *  PENDING (by their status log) at the end of this period's last day, plus the person's opening
++   *  balance for the period. Every person has an entry
+    *  (0 with none) for every period. */
+   readonly carriedByPeriodPerson = computed(() => {
+     const periods = this.periods.list();
+@@ -172,6 +173,15 @@ export class DueTotals {
+         if (byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
+       }
+     }
++    // each person's opening balance for a period adds to their carried figure for it
++    for (const period of periods) {
++      const byPerson = out.get(period.name);
++      if (!byPerson) continue;
++      for (const [id, amount] of Object.entries(period.openings ?? {})) {
++        const personId = Number(id);
++        if (byPerson.has(personId)) byPerson.set(personId, (byPerson.get(personId) ?? 0) + toCents(amount));
++      }
++    }
+     return out;
+   });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/ImportOpenings.java b/src/main/java/net/officefloor/hq/app/period/ImportOpenings.java
+new file mode 100644
+index 00000000..45a3f6c7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ImportOpenings.java
+@@ -0,0 +1,72 @@
++package net.officefloor.hq.app.period;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * POST /api/sheets/{sheetId}/openings/import: lines of name,period,amount (blank lines skipped). The
++ * name is a person on the sheet by name or alias (ignoring case), the period a period on the sheet,
++ * the amount two decimals, 0.00 or more. Every line is checked first; one failing line refuses the
++ * whole paste and nothing is written. Otherwise each line, in order, adds its amount to the person's
++ * opening balance for the period (and so to their carried figure for it), writing OPENING_SET.
++ * Responds with how many lines went through and the sheet's periods now.
++ */
++public class ImportOpenings {
++
++    private static final Pattern AMOUNT = Pattern.compile("\\d{1,12}\\.\\d{2}");
++
++    private record Line(Person person, Period period, BigDecimal amount) {
++    }
++
++    public void importOpenings(@PathVariable("sheetId") String sheetId, @RequestBody OpeningImportRequest request,
++            SheetStore sheets, PeriodStore store, PersonStore people, Audit audit, SettingsStore roles,
++            ObjectResponse<ImportedOpenings> response) throws InvalidPeriodException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String text = request == null || request.text() == null ? "" : request.text();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
++        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
++        if (roles.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
++
++        List<Line> lines = new ArrayList<>();
++        String[] raw = text.split("\\r?\\n|\\r");
++        for (int i = 0; i < raw.length; i++) {
++            if (raw[i].isBlank()) continue;
++            String prefix = "Line " + (i + 1) + ": ";
++            String[] f = raw[i].split(",", -1);
++            if (f.length != 3) throw new InvalidPeriodException(prefix + "Give name,period,amount.");
++            String name = f[0].trim();
++            String periodName = f[1].trim();
++            String amount = f[2].trim();
++            if (name.isEmpty()) throw new InvalidPeriodException(prefix + "Give a name.");
++            Person person = people.findByName(sheet, name);
++            if (person == null) throw new InvalidPeriodException(prefix + "No one on this sheet is called " + name + ".");
++            if (periodName.isEmpty()) throw new InvalidPeriodException(prefix + "Give a period.");
++            Period period = store.find(sheet, periodName);
++            if (period == null) throw new InvalidPeriodException(prefix + "There is no period " + periodName + " on this sheet.");
++            if (!AMOUNT.matcher(amount).matches())
++                throw new InvalidPeriodException(prefix + "The amount must have two decimals and be 0.00 or more.");
++            lines.add(new Line(person, period, new BigDecimal(amount)));
++        }
++        if (lines.isEmpty()) throw new InvalidPeriodException("Paste at least one line of name,period,amount.");
++
++        for (Line l : lines) {
++            store.addOpening(sheet, l.period().name(), l.person().id(), l.amount().movePointRight(2).longValueExact(), user);
++            audit.change("OPENING_SET", sheet, user, "name=" + l.person().name(), "period=" + l.period().name(),
++                    "amount=" + l.amount().toPlainString());
++        }
++        response.send(new ImportedOpenings(lines.size(), store.list(sheet)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ImportedOpenings.java b/src/main/java/net/officefloor/hq/app/period/ImportedOpenings.java
+new file mode 100644
+index 00000000..8f4e14aa
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ImportedOpenings.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.period;
++
++import java.util.List;
++
++/** The result of an opening-balance paste: how many lines went through, and the sheet's periods now. */
++public record ImportedOpenings(int count, List<Period> periods) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/OpeningImportRequest.java b/src/main/java/net/officefloor/hq/app/period/OpeningImportRequest.java
+new file mode 100644
+index 00000000..9139edea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/OpeningImportRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** The body of an opening-balance paste: lines of name,period,amount and who makes the change. */
++public record OpeningImportRequest(String text, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index a1aa4783..d5e9c8d1 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -5,9 +5,11 @@ package net.officefloor.hq.app.period;
+  * inclusive), whether it is closed and, once closed or soft-closed, the due-total fixed at closing
+  * (else null) and each person's figure, and whether it is soft-closed (its figures fixed while its
+  * claims can still change), and its cap on open claims per person (null when none); and, once closed
+- * or soft-closed, each person's carried figure fixed at closing (closedCarried).
++ * or soft-closed, each person's carried figure fixed at closing (closedCarried); and each person's
++ * opening balance for it (the sum of the pasted openings, by person id; absent for none), which adds
++ * to their live carried figure.
+  */
+ public record Period(String name, String from, String to, boolean closed, String closedTotal,
+         java.util.Map<Long, String> closedPeople, boolean soft, Integer cap,
+-        java.util.Map<Long, String> closedCarried) implements java.io.Serializable {
++        java.util.Map<Long, String> closedCarried, java.util.Map<Long, String> openings) implements java.io.Serializable {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+index 681f8d55..be60f469 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+@@ -26,13 +26,19 @@ public class PeriodStore {
+     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
+             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
+             rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
+-            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class), Map.of()));
++            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class), Map.of(), Map.of()));
+ 
+     /** The periods with each closed one's per-person due-totals filled in. */
+     private List<Period> withPeople(List<Row> rows) {
+         List<Period> out = new ArrayList<>();
+         for (Row r : rows) {
+             Period p = r.period();
++            Map<Long, String> openings = new LinkedHashMap<>();
++            jdbc.query("SELECT person_id, SUM(cents) AS cents FROM opening_balance WHERE period_id = ?"
++                    + " GROUP BY person_id ORDER BY person_id",
++                    rs -> { openings.put(rs.getLong("person_id"), money(rs.getLong("cents"))); }, r.id());
++            p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), p.closedPeople(), p.soft(), p.cap(),
++                    p.closedCarried(), openings);
+             if (p.closed() || p.soft()) {
+                 Map<Long, String> people = new LinkedHashMap<>();
+                 Map<Long, String> carried = new LinkedHashMap<>();
+@@ -42,7 +48,7 @@ public class PeriodStore {
+                             carried.put(rs.getLong("person_id"), money(rs.getLong("carried_cents")));
+                         }, r.id());
+                 p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft(), p.cap(),
+-                        carried);
++                        carried, openings);
+             }
+             out.add(p);
+         }
+@@ -55,6 +61,25 @@ public class PeriodStore {
+         return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
+     }
+ 
++    /** Each person's opening balance for the sheet's named period in cents (by person id); empty when
++     *  none or no such period. */
++    public Map<Long, Long> openingCents(String sheetId, String name) {
++        Map<Long, Long> out = new LinkedHashMap<>();
++        jdbc.query("SELECT o.person_id, SUM(o.cents) AS cents FROM opening_balance o JOIN period p ON p.id = o.period_id"
++                + " WHERE p.sheet_id = ? AND p.name = ? GROUP BY o.person_id", rs -> {
++                    out.put(rs.getLong("person_id"), rs.getLong("cents"));
++                }, sheetId, name);
++        return out;
++    }
++
++    /** Add an opening balance of {@code cents} for the person to the sheet's named period. */
++    public void addOpening(String sheetId, String name, long personId, long cents, String user) {
++        Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
++                sheetId, name);
++        jdbc.update("INSERT INTO opening_balance (period_id, person_id, cents, added_by) VALUES (?, ?, ?, ?)",
++                periodId, personId, cents, user);
++    }
++
+     /** The sheet's periods, by from-date. */
+     public List<Period> list(String sheetId) {
+         return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft, claim_cap FROM period"
+@@ -138,7 +163,7 @@ public class PeriodStore {
+             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
+         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, claim_cap) VALUES (?, ?, ?, ?, ?, ?)",
+                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user(), in.cap());
+-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap(), Map.of());
++        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap(), Map.of(), Map.of());
+     }
+ 
+     /** Add one period per month from the first to the last month (each its first to last day,
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 72be32fc..3cd57375 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -562,6 +562,8 @@ public class PersonStore {
+                         periodId, intoId, cents, carried);
+         }
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
++        // opening balances go on for the other person
++        jdbc.update("UPDATE opening_balance SET person_id = ? WHERE person_id = ?", intoId, fromId);
+         joinStatements(sheetId, fromId, sheetId, intoId);
+         // dropped with the merged person
+         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+@@ -802,6 +804,7 @@ public class PersonStore {
+         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
+         jdbc.update("DELETE FROM crew_member WHERE person_id = ?", personId);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
++        jdbc.update("DELETE FROM opening_balance WHERE person_id = ?", personId);
+         joinStatements(from, personId, to, newId);
+         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", from, personId);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 9bb567f1..da042b95 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -179,7 +179,8 @@ public class Rollup {
+     /** Each person's carried figure for {@code period} in cents, for every person on the sheet (0 with
+      *  none), in the order added: the due figures (as shown now) of the person's claims that count,
+      *  belong to one of {@code periods} (the one containing their due-by) ending before this one starts,
+-     *  and were OPEN or PENDING (by their status log) at the end of this period's last day. */
++     *  and were OPEN or PENDING (by their status log) at the end of this period's last day, plus the
++     *  person's opening balance for it. */
+     public Map<Long, Long> carriedCentsByPerson(String sheetId, List<Period> periods, Period period) {
+         RateChain rateList = rates.chain(sheetId);
+         DatedSettings dated = settings.dated(sheetId);
+@@ -205,6 +206,11 @@ public class Rollup {
+             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+             if (cents != null) out.merge(p.id(), cents, Long::sum);
+         }
++        // each person's opening balance for the period adds to their carried figure
++        if (period.openings() != null)
++            for (Map.Entry<Long, String> e : period.openings().entrySet())
++                if (out.containsKey(e.getKey()))
++                    out.merge(e.getKey(), new java.math.BigDecimal(e.getValue()).movePointRight(2).longValueExact(), Long::sum);
+         return out;
+     }
+ 
+diff --git a/src/main/resources/db/migration/V90__opening_balance.sql b/src/main/resources/db/migration/V90__opening_balance.sql
+new file mode 100644
+index 00000000..2f799cfb
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__opening_balance.sql
+@@ -0,0 +1,11 @@
++-- Opening balances pasted onto a sheet: each pasted line adds its amount (in cents, 0 or more) to a
++-- person's carried figure for a period. Several lines for the same person and period add up.
++CREATE TABLE opening_balance (
++  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++  period_id  BIGINT       NOT NULL REFERENCES period (id),
++  person_id  BIGINT       NOT NULL REFERENCES person (id),
++  cents      BIGINT       NOT NULL,
++  added_by   VARCHAR(200) NOT NULL,
++  added_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  CONSTRAINT opening_balance_cents CHECK (cents >= 0)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/openings/import.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/openings/import.POST.yml
+new file mode 100644
+index 00000000..4d912193
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/openings/import.POST.yml
+@@ -0,0 +1,5 @@
++# POST /api/sheets/{sheetId}/openings/import: add opening balances per pasted line of
++# name,period,amount; every line is checked first and one bad line refuses the whole paste.
++import:
++  class: net.officefloor.hq.app.period.ImportOpenings
++  govern: [ transaction ]
