@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Validates a rate: the grade is A, B or C, the rate a percent from 0 to 100 with at most two decimals, and the
- * from-date, when given, a real date yyyy-MM-dd (blank: the rate applies from the beginning of time).
+ * from-date, when given, a real date yyyy-MM-dd (blank: the rate applies from the beginning of time), and the
+ * to-date, when given, a real date not before the from-date (blank: no end).
  */
 public class ValidateRate {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -43,6 +44,18 @@ public class ValidateRate {
                 throw new InvalidRateException("Enter a from-date as yyyy-mm-dd");
             }
         }
-        rate.set(new ValidRate(grade, value, from));
+        String toText = request.to() == null ? "" : request.to().trim();
+        LocalDate to = null;
+        if (!toText.isEmpty()) {
+            try {
+                to = LocalDate.parse(toText, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("Enter a to-date as yyyy-mm-dd");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new InvalidRateException("A to-date cannot be before the from-date");
+            }
+        }
+        rate.set(new ValidRate(grade, value, from, to));
     }
 }

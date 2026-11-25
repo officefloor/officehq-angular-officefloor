@@ -44,9 +44,9 @@ public class SheetAudit {
     }
 
     /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
-    public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from) {
+    public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
         record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString()
-                + (from == null ? "" : " from=" + from));
+                + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
     }
 
     public void roleSet(String sheetId, String user, String name, String role) {

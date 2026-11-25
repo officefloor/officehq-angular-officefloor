@@ -13,8 +13,8 @@ public class ApplyRate {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
         Sheet before = repository.find(id);
-        repository.setRate(id, rate.grade(), rate.rate(), rate.from());
-        audit.rateSet(id, user, rate.grade(), rate.rate(), rate.from());
+        repository.setRate(id, rate.grade(), rate.rate(), rate.from(), rate.to());
+        audit.rateSet(id, user, rate.grade(), rate.rate(), rate.from(), rate.to());
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

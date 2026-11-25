@@ -300,23 +300,26 @@ public class SheetRepository {
     /** The rates set on the sheet, each a percent with two decimals, by grade and from-date. */
     public Rates rates(String sheetId) {
         Rates rates = new Rates();
-        jdbc.query("SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?",
+        jdbc.query("SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?",
                 rs -> {
                     Date from = rs.getDate("from_date");
+                    Date to = rs.getDate("to_date");
                     rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
-                            rs.getBigDecimal("rate").setScale(2));
+                            rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate());
                 }, sheetId);
         return rates;
     }
 
-    /** Set the rate of a grade from a date (null: from the beginning), replacing the one already set for both. */
-    public void setRate(String sheetId, String grade, BigDecimal rate, LocalDate from) {
+    /** Set the rate of a grade from a date (null: from the beginning) through a date (null: no end), replacing the
+     *  one already set for the grade and from-date. */
+    public void setRate(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
         Date fromDate = from == null ? null : Date.valueOf(from);
-        int updated = jdbc.update("UPDATE rate SET rate = ? WHERE sheet_id = ? AND grade = ?"
-                + " AND from_date IS NOT DISTINCT FROM ?", rate, sheetId, grade, fromDate);
+        Date toDate = to == null ? null : Date.valueOf(to);
+        int updated = jdbc.update("UPDATE rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", rate, toDate, sheetId, grade, fromDate);
         if (updated == 0) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
-                    sheetId, grade, rate, fromDate);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, grade, rate, fromDate, toDate);
         }
     }
 
@@ -372,7 +375,7 @@ public class SheetRepository {
      * dues. A claim's due uses the rate in force on its date (a SETTLED claim keeps its frozen figure); due-total
      * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade in force on
      * the sheet's today has no rate then, no counting SETTLED claim keeps a frozen figure and no counting claim has a
-     * due under another grade of theirs. A claim uses the person's grade in force on its date. Claimed and due-total count
+     * due under another grade of theirs or under a rate that has since ended (a claim dated on or before today). A claim uses the person's grade in force on its date. Claimed and due-total count
      * only OPEN and SETTLED claims.
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
@@ -437,6 +440,9 @@ public class SheetRepository {
                         }
                         if (!NA.equals(due) && !claimGrade.equals(grades.on(pid, today))) {
                             frozen.add(pid); // priced under an earlier (or later) grade of theirs that has a rate
+                        }
+                        if (!NA.equals(due) && !date.isAfter(today)) {
+                            frozen.add(pid); // priced under a rate of theirs that has since reached its to-date
                         }
                         if (overdue) {
                             overdueCounts.merge(pid, 1, Integer::sum);

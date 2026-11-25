@@ -66,6 +66,8 @@ export interface Rate {
   rate: string;
   /** yyyy-MM-dd, or null for a rate that applies from the beginning of time. */
   from: string | null;
+  /** yyyy-MM-dd the rate applies through, or null when it has no end. */
+  to: string | null;
 }
 
 /** A period of the sheet: a unique name and from and to dates, inclusive; periods never overlap. */
@@ -410,18 +412,21 @@ export class Session {
    * Set a grade's rate from a date (blank: from the beginning) on the active sheet, replacing any rate of that
    * grade and from-date. Rejects with a message and changes nothing when refused.
    */
-  async setRate(grade: string, rate: string, from: string): Promise<void> {
+  async setRate(grade: string, rate: string, from: string, to = ''): Promise<void> {
     const sheet = this.requireSheet();
     const pct = rate.trim();
     const fromDate = from.trim();
+    const toDate = to.trim();
     if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
     if (!pct) throw new Error('Enter a rate.');
     if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
       throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
     }
     if (fromDate && !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) throw new Error('Enter a from-date as yyyy-mm-dd.');
+    if (toDate && !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new Error('Enter a to-date as yyyy-mm-dd.');
+    if (fromDate && toDate && toDate < fromDate) throw new Error('A to-date cannot be before the from-date.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct, from: fromDate },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct, from: fromDate, to: toDate },
         this.byUser()),
       'The rate could not be set.',
     );

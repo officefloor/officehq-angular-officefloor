@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { GRADES, Session } from '../../core/session';
 
-// The sheet's rates: each grade's rate in force on the sheet's today, every rate set (by grade and from-date),
+// The sheet's rates: each grade's rate in force on the sheet's today, every rate set (by grade and from-date, with its to-date),
 // and the form that sets one.
 @Component({
   selector: 'app-rates',
@@ -36,6 +36,14 @@ import { GRADES, Session } from '../../core/session';
           [value]="from()"
           (input)="from.set($any($event.target).value); error.set(null)"
         />
+        <label for="rate-form-to">To (blank: no end)</label>
+        <input
+          id="rate-form-to"
+          type="date"
+          data-testid="rate-form-to"
+          [value]="to()"
+          (input)="to.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -58,13 +66,14 @@ import { GRADES, Session } from '../../core/session';
       <table>
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
           @for (r of history(); track r.grade + '-' + (r.from ?? 'start')) {
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
+              <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
@@ -86,6 +95,7 @@ export class Rates {
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
@@ -96,9 +106,10 @@ export class Rates {
     this.busy = true;
     this.error.set(null);
     try {
-      await this.session.setRate(this.grade(), this.pct(), this.from());
+      await this.session.setRate(this.grade(), this.pct(), this.from(), this.to());
       this.pct.set('');
       this.from.set('');
+      this.to.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {

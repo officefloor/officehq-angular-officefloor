@@ -10,30 +10,47 @@ import java.util.TreeMap;
 
 /**
  * The rates set on a sheet: per grade, each rate keyed by its from-date ({@link LocalDate#MIN} for a rate with
- * no from-date, which applies from the beginning of time).
+ * no from-date, which applies from the beginning of time), optionally ending on a to-date it applies through.
  */
 public final class Rates {
-    private final Map<String, NavigableMap<LocalDate, BigDecimal>> byGrade = new TreeMap<>();
-
-    void put(String grade, LocalDate from, BigDecimal rate) {
-        byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from, rate);
+    private record Entry(BigDecimal rate, LocalDate to) {
     }
 
-    /** The rate of the grade in force on the date: the one with the latest from-date on or before it; null when none. */
-    public BigDecimal on(String grade, LocalDate date) {
-        NavigableMap<LocalDate, BigDecimal> rates = byGrade.get(grade);
+    private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
+
+    void put(String grade, LocalDate from, BigDecimal rate, LocalDate to) {
+        byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
+                new Entry(rate, to));
+    }
+
+    /** The rate in force on the date: the one with the latest from-date on or before it, unless it ended before. */
+    private static Map.Entry<LocalDate, Entry> inForce(NavigableMap<LocalDate, Entry> rates, LocalDate date) {
         if (rates == null) {
             return null;
         }
-        Map.Entry<LocalDate, BigDecimal> e = rates.floorEntry(date);
-        return e == null ? null : e.getValue();
+        Map.Entry<LocalDate, Entry> e = rates.floorEntry(date);
+        if (e == null || (e.getValue().to() != null && date.isAfter(e.getValue().to()))) {
+            return null;
+        }
+        return e;
+    }
+
+    private static Rate toRate(String grade, LocalDate from, Entry entry) {
+        return new Rate(grade, entry.rate().toPlainString(), LocalDate.MIN.equals(from) ? null : from.toString(),
+                entry.to() == null ? null : entry.to().toString());
+    }
+
+    /** The rate of the grade in force on the date: the one with the latest from-date on or before it, when the date
+     *  is not after its to-date; null when none. */
+    public BigDecimal on(String grade, LocalDate date) {
+        Map.Entry<LocalDate, Entry> e = inForce(byGrade.get(grade), date);
+        return e == null ? null : e.getValue().rate();
     }
 
     /** Every rate, in grade then from-date order (no from-date first). */
     public List<Rate> all() {
         List<Rate> list = new ArrayList<>();
-        byGrade.forEach((grade, rates) -> rates.forEach((from, rate) -> list.add(
-                new Rate(grade, rate.toPlainString(), LocalDate.MIN.equals(from) ? null : from.toString()))));
+        byGrade.forEach((grade, rates) -> rates.forEach((from, entry) -> list.add(toRate(grade, from, entry))));
         return list;
     }
 
@@ -41,10 +58,9 @@ public final class Rates {
     public List<Rate> current(LocalDate date) {
         List<Rate> list = new ArrayList<>();
         byGrade.forEach((grade, rates) -> {
-            Map.Entry<LocalDate, BigDecimal> e = rates.floorEntry(date);
+            Map.Entry<LocalDate, Entry> e = inForce(rates, date);
             if (e != null) {
-                list.add(new Rate(grade, e.getValue().toPlainString(),
-                        LocalDate.MIN.equals(e.getKey()) ? null : e.getKey().toString()));
+                list.add(toRate(grade, e.getKey(), e.getValue()));
             }
         });
         return list;
