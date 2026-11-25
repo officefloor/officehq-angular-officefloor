@@ -1,0 +1,205 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1ef2886a..6e955815 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -18,6 +18,8 @@ export interface Claim {
+   due: string;
+   /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
+   status: ClaimStatus;
++  /** Given when the claim is opened (1, 2, ... per sheet); null for a draft or a voided claim. */
++  number: number | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 91af1799..32e379ff 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -41,6 +41,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+       <ul [attr.aria-label]="'Claims of ' + person().name">
+         @for (c of person().claims; track c.id) {
+           <li [attr.data-testid]="'claim-row-' + c.id">
++            <span>No. <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
+             <span data-testid="claim-amount">{{ c.amount }}</span>
+             <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 44c390ef..0049776e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -18,7 +18,8 @@ public class ApplyClaim {
+         if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
+             throw new ClaimNotFoundException("No such claim on this sheet");
+         }
+-        audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date);
++        audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
++                repository.claim(id, cid).number());
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index ff412357..55c33090 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -21,7 +21,13 @@ public class ApplyClaimStatus {
+             throw new InvalidClaimStatusException(refusal(current, status), true);
+         }
+         StoredClaim claim = repository.claim(id, cid);
+-        audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date());
++        Integer number = claim.number();
++        if (status == ClaimStatus.OPEN) {
++            number = repository.numberClaim(id, cid);
++        } else if (status == ClaimStatus.VOID && number != null) {
++            repository.clearClaimNumber(id, cid); // the audit still carries the number it had
++        }
++        audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number);
+         sheet.set(repository.find(id));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 6596d99b..11c8bbee 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -4,7 +4,7 @@ package net.officefloor.hq.app.sheet;
+  * A claim of a person, as sent to the screen: amount with two decimals, date as yyyy-MM-dd, note (may be
+  * empty), and due: amount times the rate of the person's grade divided by 100, rounded half up to two
+  * decimals, or "n/a" when the grade has no rate (shown whatever the status), and status (DRAFT, OPEN,
+- * SETTLED or VOID).
++ * SETTLED or VOID), and number: given when opened, null for a draft or a voided claim.
+  */
+-public record Claim(long id, String amount, String date, String note, String due, String status) {
++public record Claim(long id, String amount, String date, String note, String due, String status, Integer number) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 95318957..eb84abf1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -37,26 +37,32 @@ public class SheetAudit {
+         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
+     }
+ 
+-    public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
+-        record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date));
++    public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,
++            Integer number) {
++        record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date) + numberField(number));
+     }
+ 
+-    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status. */
++    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when voided: the one it had). */
+     public void claimStatus(String sheetId, String user, ClaimStatus status, String person, BigDecimal amount,
+-            LocalDate date) {
++            LocalDate date, Integer number) {
+         String event = switch (status) {
+             case OPEN -> "CLAIM_OPENED";
+             case SETTLED -> "CLAIM_SETTLED";
+             case VOID -> "CLAIM_VOIDED";
+             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
+         };
+-        record(event, sheetId, user, claimFields(person, amount, date));
++        record(event, sheetId, user, claimFields(person, amount, date) + numberField(number));
+     }
+ 
+     private static String claimFields(String person, BigDecimal amount, LocalDate date) {
+         return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
+     }
+ 
++    /** " number=<n>" at the end of a line about a claim that has (or, when voided, had) a number. */
++    private static String numberField(Integer number) {
++        return number == null ? "" : " number=" + number;
++    }
++
+     private void record(String event, String sheetId, String user, String fields) {
+         String by = user == null ? "" : user.trim();
+         audit.record(event + " sheet=" + sheetId + " by=" + by + " " + fields);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 50d5e7fd..dc08893b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -97,7 +97,7 @@ public class SheetRepository {
+                 }, sheetId);
+         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
++        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+@@ -105,7 +105,8 @@ public class SheetRepository {
+                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
+-                            rs.getString("note"), due(amount, rate), status.name()));
++                            rs.getString("note"), due(amount, rate), status.name(),
++                            (Integer) rs.getObject("number")));
+                     if (status.counts()) {
+                         claimed.merge(pid, amount, BigDecimal::add);
+                     }
+@@ -155,10 +156,11 @@ public class SheetRepository {
+     /** A claim of the sheet as stored, with its person's name. */
+     public StoredClaim claim(String sheetId, long claimId) {
+         return jdbc.queryForObject(
+-                "SELECT p.name, c.amount, c.claim_date, c.status FROM claim c JOIN person p ON p.id = c.person_id"
++                "SELECT p.name, c.amount, c.claim_date, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id"
+                         + " WHERE c.id = ? AND c.sheet_id = ?",
+                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
+-                        rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status"))),
++                        rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
++                        (Integer) rs.getObject("number")),
+                 claimId, sheetId);
+     }
+ 
+@@ -178,6 +180,23 @@ public class SheetRepository {
+                 args.toArray()) == 1;
+     }
+ 
++    /**
++     * Give a just-opened claim of the sheet the sheet's next number. The counter is taken and bumped in one
++     * statement (and its row stays locked until the transaction ends), so two claims opened at once get
++     * different numbers, with no gaps.
++     */
++    public int numberClaim(String sheetId, long claimId) {
++        Integer number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE"
++                + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class, sheetId);
++        jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
++        return number;
++    }
++
++    /** Clear the number of a claim of the sheet (when voided); the number is never given again. */
++    public void clearClaimNumber(String sheetId, long claimId) {
++        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, sheetId);
++    }
++
+     /** Change a claim of the sheet; false when the sheet has no such claim. */
+     public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note) {
+         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java b/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
+index 32c9e873..562e1569 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
+@@ -3,6 +3,6 @@ package net.officefloor.hq.app.sheet;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ 
+-/** A claim as stored, with the name of its person. */
+-public record StoredClaim(String person, BigDecimal amount, LocalDate date, ClaimStatus status) {
++/** A claim as stored, with the name of its person and its number (null when it has none). */
++public record StoredClaim(String person, BigDecimal amount, LocalDate date, ClaimStatus status, Integer number) {
+ }
+diff --git a/src/main/resources/db/migration/V8__claim_number.sql b/src/main/resources/db/migration/V8__claim_number.sql
+new file mode 100644
+index 00000000..958e7730
+--- /dev/null
++++ b/src/main/resources/db/migration/V8__claim_number.sql
+@@ -0,0 +1,11 @@
++-- A claim's number: given when it is opened, the sheet's next number (1, 2, ... with no gaps, never
++-- reused). A DRAFT has none; voiding clears it. sheet.last_claim_number is the last number given.
++ALTER TABLE claim ADD COLUMN number INT;
++ALTER TABLE sheet ADD COLUMN last_claim_number INT NOT NULL DEFAULT 0;
++-- Claims already OPEN or SETTLED are numbered in the order they were added.
++MERGE INTO claim c USING (
++    SELECT id, ROW_NUMBER() OVER (PARTITION BY sheet_id ORDER BY id) AS n
++    FROM claim WHERE status IN ('OPEN', 'SETTLED')) s
++ON c.id = s.id
++WHEN MATCHED THEN UPDATE SET c.number = s.n;
++UPDATE sheet SET last_claim_number = COALESCE((SELECT MAX(number) FROM claim WHERE claim.sheet_id = sheet.id), 0);
