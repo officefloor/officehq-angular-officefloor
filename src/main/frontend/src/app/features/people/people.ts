@@ -255,13 +255,13 @@ import { Claims } from './claims';
             }
           </tbody>
         </table>
-        <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
-        <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
-        <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
-          totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       } @else {
         <p data-testid="people-none">No people yet.</p>
       }
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
     </section>
   `,
 })
@@ -507,13 +507,15 @@ export class People {
     this.clearRowError(p.id);
     try {
       await this.session.takeStatement(p.id, this.statementAsOfs()[p.id] ?? '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    } finally {
+      // the as-of date typed is for this statement only, taken or refused: the next one starts blank
       this.statementAsOfs.update((d) => {
         const { [p.id]: _, ...rest } = d;
         return rest;
       });
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
     }
   }
 

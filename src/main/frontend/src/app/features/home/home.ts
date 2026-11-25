@@ -48,6 +48,22 @@ import { Summary } from '../summary/summary';
           @if (sheetActionError(); as err) {
             <p role="alert" data-testid="sheet-error">{{ err }}</p>
           }
+          <form (submit)="setAsOf($event)" aria-label="As of">
+            <label for="asof-date">Show as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="asOfInput.set($any($event.target).value); asOfError.set(null)"
+            />
+            <button type="submit" data-testid="asof-set">Set as-of</button>
+            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as-of</button>
+            <p>As of: <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
+          </form>
+          @if (asOfError(); as err) {
+            <p role="alert" data-testid="asof-error">{{ err }}</p>
+          }
           <app-settings />
           <app-rates />
           <app-periods />
@@ -82,6 +98,27 @@ export class Home {
   protected readonly sheetError = signal<string | null>(null);
   protected readonly todayInput = signal('');
   protected readonly sheetActionError = signal<string | null>(null);
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
+
+  protected async setAsOf(event: Event): Promise<void> {
+    event.preventDefault();
+    this.asOfError.set(null);
+    try {
+      await this.session.setAsOf(this.asOfInput());
+    } catch (e) {
+      this.asOfError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  protected async clearAsOf(): Promise<void> {
+    this.asOfError.set(null);
+    try {
+      await this.session.clearAsOf();
+    } catch (e) {
+      this.asOfError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   protected signIn(event: Event): void {
     event.preventDefault();

@@ -1,0 +1,7 @@
+# Read the sheet as it stood at the end of a date (?date=yyyy-MM-dd): every change made while the sheet's today was
+# on or before it counts, the date stands in for the sheet's today. Read only: rebuilt in a rolled back transaction.
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheetAsOf
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

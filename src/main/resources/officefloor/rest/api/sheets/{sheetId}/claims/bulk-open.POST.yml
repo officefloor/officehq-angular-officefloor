@@ -1,4 +1,7 @@
 # Open the selected claims together, in list order; each that cannot be opened is left as it is.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
+  next: apply
 apply:
   class: net.officefloor.hq.app.sheet.ApplyBulkOpen
   govern: [ transaction ]

@@ -249,6 +249,9 @@ export class Session {
   readonly today = computed(() => this.sheet()?.today ?? null);
   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
   readonly showRetired = signal(false);
+  /** The date (yyyy-MM-dd) this screen shows the sheet as of, or null for the sheet as it is now. It belongs to this
+   *  screen alone, is kept by loading a sheet, and while it is set every change is refused. */
+  readonly asOf = signal<string | null>(null);
   /** The ids of the claims selected (ticked) for a bulk action; emptied when a sheet is loaded. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
 
@@ -264,14 +267,45 @@ export class Session {
     const trimmed = id.trim();
     if (!trimmed) throw new Error('Enter a sheet id.');
     try {
-      const sheet = await firstValueFrom(
+      let sheet = await firstValueFrom(
         this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(trimmed)}`, null),
       );
+      const asOf = this.asOf();
+      if (asOf !== null) {
+        sheet = await firstValueFrom(
+          this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(trimmed)}/as-of`, { params: { date: asOf } }),
+        );
+      }
       this.sheet.set(sheet);
       this.selectedClaims.set(new Set());
     } catch (e) {
       throw new Error(errorMessage(e, 'The sheet could not be loaded.'));
     }
+  }
+
+  /** Show the active sheet as it stood at the end of a date (yyyy-MM-dd), on this screen only. Rejects with a
+   *  message and leaves the screen as it was when the date is not one or the sheet cannot be read. */
+  async setAsOf(date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const trimmed = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error('Enter an as-of date as yyyy-mm-dd.');
+    try {
+      const shown = await firstValueFrom(
+        this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/as-of`, { params: { date: trimmed } }),
+      );
+      this.asOf.set(trimmed);
+      if (this.sheet()?.id === shown.id) this.sheet.set(shown);
+      this.selectedClaims.set(new Set());
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The sheet could not be shown as of that date.'));
+    }
+  }
+
+  /** Show the active sheet as it is now again. */
+  async clearAsOf(): Promise<void> {
+    const sheet = this.requireSheet();
+    this.asOf.set(null);
+    await this.loadSheet(sheet.id);
   }
 
   /** Change the active sheet's today. Rejects with a message and changes nothing when refused. */
@@ -881,7 +915,10 @@ export class Session {
 
   /** Request options naming the signed-in user, who is recorded as making the change. */
   private byUser(): { headers: Record<string, string> } {
-    return { headers: { 'X-User': this.user() ?? '' } };
+    const headers: Record<string, string> = { 'X-User': this.user() ?? '' };
+    const asOf = this.asOf();
+    if (asOf !== null) headers['X-As-Of'] = asOf;   // the server refuses a change from an as-of view
+    return { headers };
   }
 
   private requireSheet(): Sheet {
