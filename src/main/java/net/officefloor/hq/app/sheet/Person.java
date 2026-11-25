@@ -13,9 +13,11 @@ import java.util.List;
  * that date (null when not retired); {@code held} is whether they are on hold: while held, their OPEN claims count in
  * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
- * skipped), two decimals.
+ * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
+ * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
-        boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal) {
+        boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+        List<String> patrons, String backing) {
 }

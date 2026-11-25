@@ -1,0 +1,11 @@
+# Name another person of the sheet as a patron of this person. Validate the body first so a bad body is a 400 before
+# a missing person's 404.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidatePatron
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyPatron
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

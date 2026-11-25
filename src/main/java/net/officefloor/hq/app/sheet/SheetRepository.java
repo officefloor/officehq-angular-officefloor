@@ -354,7 +354,7 @@ public class SheetRepository {
                         }
                     }
                 }, sheetId);
-        return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+        List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
@@ -370,8 +370,55 @@ public class SheetRepository {
                             statementDate == null ? null : statementDate.toLocalDate().toString(),
                             retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
                             rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
-                            overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
+                            overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                            List.of(), BigDecimal.ZERO.setScale(2).toPlainString());
                 }, sheetId);
+        return withPatrons(sheetId, people);
+    }
+
+    /** The people with their patrons (names, sorted) and backing (the patrons' due-totals, n/a skipped). */
+    private List<Person> withPatrons(String sheetId, List<Person> people) {
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        people.forEach(p -> byId.put(p.id(), p));
+        Map<Long, List<Long>> patrons = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, patron_id FROM patron WHERE sheet_id = ?",
+                rs -> {
+                    patrons.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getLong("patron_id"));
+                }, sheetId);
+        List<Person> result = new ArrayList<>();
+        for (Person p : people) {
+            List<String> names = new ArrayList<>();
+            BigDecimal backing = BigDecimal.ZERO.setScale(2);
+            for (Long patronId : patrons.getOrDefault(p.id(), List.of())) {
+                Person patron = byId.get(patronId);
+                if (patron == null) {
+                    continue;
+                }
+                names.add(patron.name());
+                if (!NA.equals(patron.dueTotal())) {
+                    backing = backing.add(new BigDecimal(patron.dueTotal()));
+                }
+            }
+            names.sort(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()));
+            result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
+                    p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
+                    p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString()));
+        }
+        return result;
+    }
+
+    /** Whether a person of the sheet already names another as patron. */
+    public boolean isPatron(String sheetId, long personId, long patronId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM patron WHERE sheet_id = ? AND person_id = ? AND patron_id = ?", Integer.class,
+                sheetId, personId, patronId);
+        return n != null && n > 0;
+    }
+
+    /** Name another person of the sheet as a patron of a person. */
+    public void addPatron(String sheetId, long personId, long patronId) {
+        jdbc.update("INSERT INTO patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", sheetId, personId,
+                patronId);
     }
 
     /** Whether a claim in this status counts in the live totals, its person being held or not: a held person's

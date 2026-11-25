@@ -35,6 +35,10 @@ public class SheetAudit {
         record("PERSON_RETIRED", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    public void patronAdded(String sheetId, String user, String name, String patron) {
+        record("PATRON_ADDED", sheetId, user, "name=" + name + " patron=" + patron);
+    }
+
     public void personHeld(String sheetId, String user, String name) {
         record("PERSON_HELD", sheetId, user, "name=" + name);
     }

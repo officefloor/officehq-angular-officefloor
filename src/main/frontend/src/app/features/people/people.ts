@@ -73,7 +73,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -96,6 +96,27 @@ import { Claims } from './claims';
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
                 </td>
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                <td>
+                  <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
+                  <span> backing <span data-testid="person-backing">{{ p.backing }}</span></span>
+                  <label [attr.for]="'person-patron-select-' + p.id" class="visually-hidden">Patron for {{ p.name }}</label>
+                  <select
+                    [id]="'person-patron-select-' + p.id"
+                    data-testid="person-patron-select"
+                    [value]="patronChoices()[p.id] ?? ''"
+                    (change)="setPatronChoice(p.id, $any($event.target).value)"
+                  >
+                    <option value="">Choose a patron</option>
+                    @for (o of allPeople(); track o.id) {
+                      <option [value]="'' + o.id">{{ o.name }}</option>
+                    }
+                  </select>
+                  <button type="button" data-testid="person-patron-add" (click)="addPatron(p)"
+                    [attr.aria-label]="'Add patron for ' + p.name">Add patron</button>
+                  @if (patronErrors()[p.id]; as err) {
+                    <p role="alert" data-testid="person-patron-error">{{ err }}</p>
+                  }
+                </td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -191,7 +212,37 @@ export class People {
     this.clearRowError(id);
   }
 
+  /** The patron chosen on each person's row (a person id as text), by person id. */
+  protected readonly patronChoices = signal<Record<number, string>>({});
+  /** The error of the last refused patron on each person's row, by person id. */
+  protected readonly patronErrors = signal<Record<number, string>>({});
+
+  protected setPatronChoice(id: number, value: string): void {
+    this.patronChoices.update((c) => ({ ...c, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected async addPatron(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    const choice = this.patronChoices()[p.id] ?? '';
+    try {
+      if (!choice) throw new Error('Choose a person to name as patron.');
+      await this.session.addPatron(p.id, Number(choice));
+      this.patronChoices.update((c) => {
+        const { [p.id]: _, ...rest } = c;
+        return rest;
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.patronErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
   private clearRowError(id: number): void {
+    this.patronErrors.update((errs) => {
+      const { [id]: _, ...rest } = errs;
+      return rest;
+    });
     this.rowErrors.update((errs) => {
       const { [id]: _, ...rest } = errs;
       return rest;

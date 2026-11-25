@@ -96,6 +96,10 @@ export interface Person {
   overdueCount: number;
   /** The dues of those overdue claims added up (n/a skipped), two decimals. */
   overdueTotal: string;
+  /** The names of the people they named as patrons, sorted. */
+  patrons: string[];
+  /** Their patrons' due-totals added up (n/a skipped), two decimals; 0.00 with no patrons. */
+  backing: string;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -251,6 +255,16 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { held },
         this.byUser()),
       held ? 'The person could not be put on hold.' : 'The person could not be taken off hold.',
+    );
+  }
+
+  /** Name another person of the active sheet as a patron of a person. Rejects with a message when refused. */
+  async addPatron(personId: number, patronId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/patrons`, { patronId },
+        this.byUser()),
+      'The patron could not be added.',
     );
   }
 
