@@ -1224,6 +1224,11 @@ public class SheetRepository {
                 name, terms, personId, sheetId, version, version) == 1;
     }
 
+    /** Move a person's version on, as a save of the person form does, leaving its values as they are. */
+    public void touchPerson(String sheetId, long personId) {
+        jdbc.update("UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?", personId, sheetId);
+    }
+
     /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */
     public Grades grades(String sheetId) {
         Grades grades = new Grades();

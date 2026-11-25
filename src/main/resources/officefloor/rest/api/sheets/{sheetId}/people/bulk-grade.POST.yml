@@ -1,0 +1,15 @@
+# Give the selected people a grade together from a date (blank: the sheet's today), in list order, each exactly as
+# the person form would. Validate the body first so a bad grade or date is a 400 that changes nothing.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateBulkGrade
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyBulkGrade
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithBulkGrade

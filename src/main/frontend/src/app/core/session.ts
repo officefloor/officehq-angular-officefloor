@@ -254,6 +254,8 @@ export class Session {
   readonly asOf = signal<string | null>(null);
   /** The ids of the claims selected (ticked) for a bulk action; emptied when a sheet is loaded. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+  /** The ids of the people selected (ticked) for a bulk action; emptied when a sheet is loaded. */
+  readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -278,6 +280,7 @@ export class Session {
       }
       this.sheet.set(sheet);
       this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
     } catch (e) {
       throw new Error(errorMessage(e, 'The sheet could not be loaded.'));
     }
@@ -296,6 +299,7 @@ export class Session {
       this.asOf.set(trimmed);
       if (this.sheet()?.id === shown.id) this.sheet.set(shown);
       this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
     } catch (e) {
       throw new Error(errorMessage(e, 'The sheet could not be shown as of that date.'));
     }
@@ -529,6 +533,38 @@ export class Session {
     });
   }
 
+  /** Tick or untick a person for a bulk action. */
+  selectPerson(personId: number, selected: boolean): void {
+    this.selectedPeople.update((ids) => {
+      const next = new Set(ids);
+      if (selected) next.add(personId);
+      else next.delete(personId);
+      return next;
+    });
+  }
+
+  /**
+   * Give the selected people of the active sheet a grade together from a date (blank: the sheet's today), in list
+   * order, each exactly as the person form would. Resolves with how many were changed, and clears the selection.
+   * Rejects with a message, changing nothing, when refused.
+   */
+  async bulkGrade(grade: string, from: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const personIds = [...this.selectedPeople()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; graded: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-grade`,
+          { personIds, grade, from: from.trim() }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.graded;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The grades could not be set.'));
+    }
+  }
+
   /**
    * Open the selected claims of the active sheet together, in list order; each that cannot be opened is left as it
    * is. Resolves with how many were opened and refused, and clears the selection. Rejects with a message when the
@@ -544,6 +580,7 @@ export class Session {
       );
       if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
       this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
       return { opened: result.opened, refused: result.refused };
     } catch (e) {
       throw new Error(errorMessage(e, 'The claims could not be opened.'));
@@ -566,6 +603,7 @@ export class Session {
       );
       if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
       this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
       return { settled: result.settled, refused: result.refused };
     } catch (e) {
       throw new Error(errorMessage(e, 'The claims could not be settled.'));

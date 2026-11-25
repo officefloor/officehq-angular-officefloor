@@ -126,14 +126,48 @@ import { Claims } from './claims';
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
+        <label for="bulk-grade">Grade for selected people</label>
+        <select
+          id="bulk-grade"
+          data-testid="bulk-grade"
+          [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set($any($event.target).value); bulkGradeError.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">from (blank: today)</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set($any($event.target).value); bulkGradeError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-grade-apply">Grade selected people</button>
+        @if (bulkGraded() !== null) {
+          <span role="status">Changed <span data-testid="bulk-graded">{{ bulkGraded() }}</span></span>
+        }
+        @if (bulkGradeError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id">
+                <td>
+                  <input type="checkbox" data-testid="person-select"
+                    [checked]="session.selectedPeople().has(p.id)"
+                    (change)="session.selectPerson(p.id, $any($event.target).checked)"
+                    [attr.aria-label]="'Select ' + p.name" />
+                </td>
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
@@ -304,6 +338,28 @@ export class People {
       this.bulkSettleError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkSettleBusy = false;
+    }
+  }
+  /** The bulk grade form: the grade, its from-date (blank: the sheet's today), what the last one changed (cleared
+   *  while the next one runs) and why it was refused. */
+  protected readonly bulkGradeValue = signal<string>(GRADES[0]);
+  protected readonly bulkGradeFrom = signal('');
+  protected readonly bulkGraded = signal<number | null>(null);
+  protected readonly bulkGradeError = signal<string | null>(null);
+  private bulkGradeBusy = false;
+
+  protected async bulkGrade(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkGradeBusy) return;
+    this.bulkGradeBusy = true;
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set(null);
+    try {
+      this.bulkGraded.set(await this.session.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom()));
+    } catch (e) {
+      this.bulkGradeError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkGradeBusy = false;
     }
   }
   /** The people listed: retired people only while "show retired" is on. */
