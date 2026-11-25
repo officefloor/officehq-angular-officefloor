@@ -11,7 +11,7 @@ public class ApplyClaim {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, ClaimNotFoundException, ClosedPeriodException,
-            InvalidClaimStatusException {
+            InvalidClaimStatusException, InvalidClaimException {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
@@ -24,6 +24,7 @@ public class ApplyClaim {
         if (today != null && current != null) {
             repository.checkOpenPeriod(id, repository.claim(id, cid).date());
             repository.checkOpenPeriod(id, date);
+            repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
         }
         if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
             throw new ClaimNotFoundException("No such claim on this sheet");

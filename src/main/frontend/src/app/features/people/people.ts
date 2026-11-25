@@ -60,10 +60,20 @@ import { Claims } from './claims';
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
-      @if (people().length) {
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="showRetired()"
+          (change)="showRetired.set($any($event.target).checked)"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
+      @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -78,10 +88,24 @@ import { Claims } from './claims';
                   <span> on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></span>
                 </td>
                 <td>
+                  <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+                  <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
+                </td>
+                <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
+                  <input
+                    [id]="'person-retire-date-' + p.id"
+                    type="date"
+                    data-testid="person-retire-date"
+                    [value]="retireDates()[p.id] ?? ''"
+                    (input)="setRetireDate(p.id, $any($event.target).value)"
+                  />
+                  <button type="button" data-testid="person-retire" (click)="retire(p)"
+                    [attr.aria-label]="'Retire ' + p.name">Retire</button>
                   @if (rowErrors()[p.id]; as err) {
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
@@ -102,7 +126,11 @@ import { Claims } from './claims';
 export class People {
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
-  protected readonly people = computed(() => this.session.sheet()?.people ?? []);
+  protected readonly allPeople = computed(() => this.session.sheet()?.people ?? []);
+  protected readonly showRetired = this.session.showRetired;
+  /** The people listed: retired people only while "show retired" is on. */
+  protected readonly people = computed(() =>
+    this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));
   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
@@ -144,11 +172,37 @@ export class People {
   /** The error of the last refused action on each person's row, by person id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
 
-  protected async statement(p: Person): Promise<void> {
+  /** The retirement date typed on each person's row, by person id. */
+  protected readonly retireDates = signal<Record<number, string>>({});
+
+  protected setRetireDate(id: number, value: string): void {
+    this.retireDates.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  private clearRowError(id: number): void {
     this.rowErrors.update((errs) => {
-      const { [p.id]: _, ...rest } = errs;
+      const { [id]: _, ...rest } = errs;
       return rest;
     });
+  }
+
+  protected async retire(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.retirePerson(p.id, this.retireDates()[p.id] ?? '');
+      this.retireDates.update((d) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async statement(p: Person): Promise<void> {
+    this.clearRowError(p.id);
     try {
       await this.session.takeStatement(p.id);
     } catch (e) {
@@ -184,7 +238,7 @@ export class People {
       this.reset();
     } catch (e) {
       if (e instanceof ConflictError && id !== null) {
-        const current = this.people().find((p) => p.id === id);
+        const current = this.allPeople().find((p) => p.id === id);
         if (current) this.edit(current);
         else this.reset();
       }

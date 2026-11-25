@@ -74,6 +74,10 @@ export interface Person {
   statedTotal: string | null;
   /** The last statement's date (yyyy-MM-dd, the sheet's today then); null with none. */
   statementDate: string | null;
+  /** A retirement date is set (whatever the date): left out of the list unless "show retired" is on. */
+  retired: boolean;
+  /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
+  retiredFrom: string | null;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -113,6 +117,8 @@ export class Session {
   readonly sheet = signal<Sheet | null>(null);
   /** The active sheet's today: use this, never the real clock, for dates and date defaults. */
   readonly today = computed(() => this.sheet()?.today ?? null);
+  /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
+  readonly showRetired = signal(false);
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -191,6 +197,18 @@ export class Session {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`, null,
         this.byUser()),
       'The statement could not be taken.',
+    );
+  }
+
+  /** Retire a person of the active sheet from a date (blank: the sheet's today). Rejects with a message when refused. */
+  async retirePerson(personId: number, from: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const date = from.trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a retirement date as yyyy-mm-dd.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/retire`, { from: date },
+        this.byUser()),
+      'The person could not be retired.',
     );
   }
 

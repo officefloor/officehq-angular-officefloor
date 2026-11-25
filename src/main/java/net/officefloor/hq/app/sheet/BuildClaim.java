@@ -10,7 +10,7 @@ import net.officefloor.web.HttpHeaderParameter;
 public class BuildClaim {
     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
-            throws InvalidSheetIdException, PersonNotFoundException, ClosedPeriodException {
+            throws InvalidSheetIdException, PersonNotFoundException, ClosedPeriodException, InvalidClaimException {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         long pid = Ids.parse(personId);
@@ -20,6 +20,7 @@ public class BuildClaim {
         }
         LocalDate date = claim.date() == null ? today : claim.date();
         repository.checkOpenPeriod(id, date);
+        repository.checkNotRetired(id, pid, date);
         repository.addClaim(id, pid, claim.amount(), date, claim.note());
         audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
         Sheet after = repository.find(id);

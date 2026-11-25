@@ -17,7 +17,7 @@ public class BuildQuickAdd {
 
     public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd quickAdd,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
-            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException, ClosedPeriodException {
+            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException, ClosedPeriodException, InvalidClaimException {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
@@ -36,6 +36,7 @@ public class BuildQuickAdd {
             pid = repository.personIdByName(id, quickAdd.name());
             mid = repository.find(id);
         }
+        repository.checkNotRetired(id, pid, today);
         repository.addClaim(id, pid, quickAdd.amount(), today, "");
         String name = repository.personName(id, pid);
         Sheet after = repository.find(id);

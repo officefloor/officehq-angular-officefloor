@@ -9,8 +9,10 @@ import java.util.List;
  * sheet's today, unless a counting settled claim keeps a frozen due; {@code claims}
  * are listed newest first; {@code version} moves on with every edit of the person; {@code statementCount} is how
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
- * with none).
+ * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
+ * that date (null when not retired).
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
-        int statementCount, String statedTotal, String statementDate) {
+        int statementCount, String statedTotal, String statementDate,
+        boolean retired, String retiredFrom) {
 }

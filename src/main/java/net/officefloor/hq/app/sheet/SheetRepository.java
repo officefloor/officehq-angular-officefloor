@@ -227,19 +227,21 @@ public class SheetRepository {
                         }
                     }
                 }, sheetId);
-        return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date"
-                + " FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+                + " retired_from FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = rs.getString("grade");
                     Date statementDate = rs.getDate("statement_date");
+                    Date retiredFrom = rs.getDate("retired_from");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
                     String dueTotal = rates.on(grade, today) == null && !frozen.contains(pid) ? NA
                             : dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
                             rs.getInt("statement_count"), rs.getString("statement_total"),
-                            statementDate == null ? null : statementDate.toLocalDate().toString());
+                            statementDate == null ? null : statementDate.toLocalDate().toString(),
+                            retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString());
                 }, sheetId);
     }
 
@@ -352,6 +354,35 @@ public class SheetRepository {
         return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
                 name, grade, personId, sheetId, version, version) == 1;
+    }
+
+    /** Retire a person of the sheet from a date. */
+    public void retirePerson(String sheetId, long personId, LocalDate from) {
+        jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), personId,
+                sheetId);
+    }
+
+    /** The date a person of the sheet is retired from, or null when they are not retired. */
+    public LocalDate retiredFrom(String sheetId, long personId) {
+        List<Date> d = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?", Date.class,
+                personId, sheetId);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** Refuse a claim dated after the retirement date of its person. */
+    public void checkNotRetired(String sheetId, long personId, LocalDate date) throws InvalidClaimException {
+        LocalDate from = retiredFrom(sheetId, personId);
+        if (from != null && date.isAfter(from)) {
+            throw new InvalidClaimException("This person is retired from " + from
+                    + "; a claim cannot be dated after that");
+        }
+    }
+
+    /** The id of the person a claim of the sheet belongs to, or null when the sheet has no such claim. */
+    public Long claimPersonId(String sheetId, long claimId) {
+        List<Long> ids = jdbc.queryForList("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?", Long.class,
+                claimId, sheetId);
+        return ids.isEmpty() ? null : ids.get(0);
     }
 
     /** Lock a person of the sheet's row until the transaction ends. */

@@ -31,6 +31,10 @@ public class SheetAudit {
         record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade);
     }
 
+    public void personRetired(String sheetId, String user, String name, LocalDate from) {
+        record("PERSON_RETIRED", sheetId, user, "name=" + name + " from=" + from);
+    }
+
     /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
     public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from) {
         record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString()
