@@ -1,0 +1,282 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 7b1f1a9a..f0432a94 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -368,6 +368,18 @@ export class Session {
+     );
+   }
+ 
++  /** Move a DRAFT, OPEN or PENDING claim of the active sheet to another person of it (a steward only). Rejects with a
++   *  message and changes nothing when refused. */
++  async reassignClaim(claimId: number, personId: number | null): Promise<void> {
++    const sheet = this.requireSheet();
++    if (personId === null) throw new Error('Choose the person to move the claim to.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/person`,
++        { personId }, this.byUser()),
++      'The claim could not be moved.',
++    );
++  }
++
+   /**
+    * Set a grade's rate from a date (blank: from the beginning) on the active sheet, replacing any rate of that
+    * grade and from-date. Rejects with a message and changes nothing when refused.
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index e9c2755b..2d47ba50 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -1,4 +1,4 @@
+-import { Component, inject, input, signal } from '@angular/core';
++import { Component, computed, inject, input, signal } from '@angular/core';
+ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+ 
+ // A person's claims, newest first, and the one form that adds a claim to them or, once a claim's
+@@ -77,6 +77,16 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
+             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
+               [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
++            <label [for]="'claim-reassign-to-' + c.id">Move to</label>
++            <select [id]="'claim-reassign-to-' + c.id" data-testid="claim-reassign-to"
++              (change)="setTarget(c.id, $any($event.target).value)">
++              <option value="" [selected]="!targets()[c.id]">Choose a person</option>
++              @for (o of others(); track o.id) {
++                <option [value]="o.id" [selected]="targets()[c.id] === o.id">{{ o.name }}</option>
++              }
++            </select>
++            <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
++              [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
+             <button type="button" data-testid="claim-edit" (click)="edit(c)"
+               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
+             @if (editingId() === c.id) {
+@@ -105,6 +115,11 @@ export class Claims {
+   protected readonly rowErrors = signal<Record<number, string>>({});
+   /** The reason typed to reject each claim, by claim id. */
+   protected readonly reasons = signal<Record<number, string>>({});
++  /** The person chosen to move each claim to, by claim id. */
++  protected readonly targets = signal<Record<number, number>>({});
++  /** The other people of the sheet a claim of this person can be moved to. */
++  protected readonly others = computed(() =>
++    (this.session.sheet()?.people ?? []).filter((p) => p.id !== this.person().id));
+   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+   private busy = false;
+ 
+@@ -119,6 +134,25 @@ export class Claims {
+     }
+   }
+ 
++  protected setTarget(id: number, value: string): void {
++    this.clearRowError(id);
++    this.targets.update((t) => {
++      const { [id]: _, ...rest } = t;
++      return value ? { ...rest, [id]: Number(value) } : rest;
++    });
++  }
++
++  protected async reassign(c: Claim): Promise<void> {
++    this.clearRowError(c.id);
++    try {
++      await this.session.reassignClaim(c.id, this.targets()[c.id] ?? null);
++      this.setTarget(c.id, '');
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
++    }
++  }
++
+   protected setReason(id: number, reason: string): void {
+     this.clearRowError(id);
+     this.reasons.update((r) => ({ ...r, [id]: reason }));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+new file mode 100644
+index 00000000..c8c2f263
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+@@ -0,0 +1,66 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Moves a DRAFT, OPEN or PENDING claim of the sheet to another person of the sheet (a steward only) and publishes the
++ * sheet. The claim keeps its number and date, loses any figure a statement bound it to (live again until its new
++ * person's next statement) and is listed as its new person's newest claim. A SETTLED or VOID claim cannot move.
++ */
++public class ApplyReassign {
++
++    private static final Set<ClaimStatus> MOVABLE = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
++
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @Val ValidReassign reassign, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<Sheet> sheet)
++            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
++            ClosedPeriodException {
++        String id = SheetIds.valid(sheetId);
++        long cid = Ids.parse(claimId);
++        Long fromId = cid < 0 ? null : repository.claimPersonId(id, cid);
++        if (fromId == null) {
++            throw new ClaimNotFoundException("No such claim on this sheet");
++        }
++        repository.lockSheet(id);
++        String by = user == null ? "" : user.trim();
++        if (!"steward".equals(repository.role(id, by))) {
++            throw new InvalidClaimStatusException("Only a steward can move a claim to another person", true);
++        }
++        StoredClaim claim = repository.claim(id, cid);
++        if (!MOVABLE.contains(claim.status())) {
++            throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be moved", true);
++        }
++        long toId = reassign.personId();
++        if (toId < 0 || !repository.personExists(id, toId)) {
++            throw new InvalidClaimStatusException("No such person on this sheet to move the claim to", true);
++        }
++        if (toId == fromId) {
++            throw new InvalidClaimStatusException("The claim is already this person's", true);
++        }
++        if (repository.claimCorrects(id, cid) != null) {
++            throw new InvalidClaimStatusException("A correction stays with the person of the claim it corrects", true);
++        }
++        repository.checkOpenPeriod(id, claim.date());
++        try {
++            repository.checkNotRetired(id, toId, claim.date());
++        } catch (InvalidClaimException e) {
++            throw new InvalidClaimStatusException(e.getMessage(), true);
++        }
++        Sheet before = repository.find(id);
++        if (!repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
++            throw new InvalidClaimStatusException("The claim could not be moved", true);
++        }
++        String fromName = repository.personName(id, fromId);
++        String toName = repository.personName(id, toId);
++        audit.claimEvent(id, user, "CLAIM_REASSIGNED", toName, claim.amount(), claim.date(), claim.number(),
++                " from=" + fromName + " to=" + toName);
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ReassignRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ReassignRequest.java
+new file mode 100644
+index 00000000..6a9d14e7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ReassignRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of moving a claim to another person: the id of the person of the sheet to move it to. */
++public record ReassignRequest(Long personId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 0be4c6bf..56af1221 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -367,7 +367,7 @@ public class SheetRepository {
+         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+                 + " stated_due, corrects FROM claim"
+-                + " WHERE sheet_id = ? ORDER BY id DESC",
++                + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+@@ -530,8 +530,35 @@ public class SheetRepository {
+ 
+     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
+     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
+-        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+-                sheetId, personId, amount, Date.valueOf(date), note, corrects);
++        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed)"
++                + " VALUES (?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))",
++                sheetId, personId, amount, Date.valueOf(date), note, corrects, sheetId);
++    }
++
++    /** The sheet's next place in the claim lists: after every claim of the sheet listed so far. */
++    private static final String NEXT_LISTED =
++            "SELECT COALESCE(MAX(COALESCE(listed, id)), 0) + 1 FROM claim WHERE sheet_id = ?";
++
++    /**
++     * Move a claim of the sheet from one person to another, only while it is still theirs and in one of
++     * {@code allowed} (checked in the same update): it is unbound from any statement and listed as the new person's
++     * newest claim. False when not moved.
++     */
++    public boolean reassignClaim(String sheetId, long claimId, long fromId, long toId, Set<ClaimStatus> allowed) {
++        List<String> from = allowed.stream().map(Enum::name).toList();
++        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
++        List<Object> args = new ArrayList<>(List.of(toId, sheetId, claimId, sheetId, fromId));
++        args.addAll(from);
++        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++                + " listed = (" + NEXT_LISTED + ")"
++                + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
++    }
++
++    /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */
++    public String claimCorrects(String sheetId, long claimId) {
++        List<String> c = jdbc.queryForList("SELECT corrects FROM claim WHERE id = ? AND sheet_id = ?", String.class,
++                claimId, sheetId);
++        return c.isEmpty() ? null : c.get(0);
+     }
+ 
+     /** Refuse a correction unless the person of the sheet has a SETTLED claim with the number it corrects. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ValidReassign.java
+new file mode 100644
+index 00000000..c1ca4d38
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidReassign.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A validated reassign: the id of the person the claim moves to. */
++public record ValidReassign(long personId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateReassign.java
+new file mode 100644
+index 00000000..0967fec2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateReassign.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a reassign: it names the person to move the claim to. */
++public class ValidateReassign {
++    public void validate(@RequestBody ReassignRequest request, Out<ValidReassign> reassign)
++            throws InvalidClaimStatusException {
++        if (request == null || request.personId() == null) {
++            throw new InvalidClaimStatusException("Choose the person to move the claim to", false);
++        }
++        reassign.set(new ValidReassign(request.personId()));
++    }
++}
+diff --git a/src/main/resources/db/migration/V28__claim_listed.sql b/src/main/resources/db/migration/V28__claim_listed.sql
+new file mode 100644
+index 00000000..7399972f
+--- /dev/null
++++ b/src/main/resources/db/migration/V28__claim_listed.sql
+@@ -0,0 +1,5 @@
++-- Reassigning claims: a claim's place in its person's list (newest first) is kept in `listed`, so a claim moved
++-- to another person is listed as that person's newest claim whatever its id or date. A new claim, and a claim
++-- just moved, takes the sheet's next value.
++ALTER TABLE claim ADD COLUMN listed BIGINT;
++UPDATE claim SET listed = id;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml
+new file mode 100644
+index 00000000..8a7c6012
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/person.PUT.yml
+@@ -0,0 +1,11 @@
++# Move (reassign) a claim to another person of the sheet. Validate the body first so a bad body is a 400;
++# a move not allowed (not a steward, a settled or voided claim, the same person) is a 409, a missing claim a 404.
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateReassign
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyReassign
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
