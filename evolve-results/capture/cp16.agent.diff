@@ -1,0 +1,239 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 786273b8..f6299ed6 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -126,7 +126,7 @@ export class Session {
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error('Enter a date as yyyy-mm-dd.');
+     try {
+       const updated = await firstValueFrom(
+-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today: trimmed }),
++        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today: trimmed }, this.byUser()),
+       );
+       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+     } catch (e) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 0049776e..6dc993ac 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -12,6 +12,7 @@ public class ApplyClaim {
+             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, ClaimNotFoundException {
+         String id = SheetIds.valid(sheetId);
++        Sheet before = repository.find(id);
+         long cid = Ids.parse(claimId);
+         LocalDate today = repository.today(id);
+         LocalDate date = claim.date() == null ? today : claim.date();
+@@ -20,6 +21,8 @@ public class ApplyClaim {
+         }
+         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
+                 repository.claim(id, cid).number());
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 4d092920..9df91ce8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -13,6 +13,7 @@ public class ApplyClaimStatus {
+             SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
+         String id = SheetIds.valid(sheetId);
++        Sheet before = repository.find(id);
+         long cid = Ids.parse(claimId);
+         ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
+         if (current == null) {
+@@ -43,7 +44,9 @@ public class ApplyClaimStatus {
+             repository.clearClaimNumber(id, cid); // the audit still carries the number it had
+         }
+         audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number, due);
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ 
+     private static String refusal(ClaimStatus current, ClaimStatus target) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 3421a2a4..21260c9f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -15,6 +15,7 @@ public class ApplyPerson {
+             @Val PersonRequest person, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException, PersonConflictException {
+         String id = SheetIds.valid(sheetId);
++        Sheet before = repository.find(id);
+         long pid;
+         try {
+             pid = Long.parseLong(personId);
+@@ -37,6 +38,8 @@ public class ApplyPerson {
+             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
+         }
+         audit.personEdited(id, user, person.name(), person.grade());
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+index 8dbcc8d0..a59ac1a7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+@@ -12,8 +12,11 @@ public class ApplyRate {
+             Out<Sheet> sheet) throws InvalidSheetIdException {
+         String id = SheetIds.valid(sheetId);
+         repository.ensure(id);
++        Sheet before = repository.find(id);
+         repository.setRate(id, rate.grade(), rate.rate(), rate.from());
+         audit.rateSet(id, user, rate.grade(), rate.rate(), rate.from());
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+index 33649979..b1b1773f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+@@ -20,6 +20,7 @@ public class ApplyStatement {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
+         repository.lockPerson(id, pid); // two statements of one person at once are taken one after the other
++        Sheet before = repository.find(id);
+         LocalDate today = repository.today(id);
+         Person person = repository.people(id, repository.rates(id), today).stream()
+                 .filter(p -> p.id() == pid).findFirst()
+@@ -35,6 +36,8 @@ public class ApplyStatement {
+         }
+         repository.recordStatement(id, pid, person.dueTotal(), today);
+         audit.statement(id, user, person.name(), person.dueTotal(), counted);
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 16f9c82d..98ad38ca 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -3,15 +3,20 @@ package net.officefloor.hq.app.sheet;
+ import java.time.LocalDate;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** Stores the sheet's new today (creating the sheet when never loaded) and publishes the sheet. */
+ public class ApplyToday {
+-    public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today, SheetRepository repository,
++    public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+             Out<Sheet> sheet) throws InvalidSheetIdException {
+         String id = SheetIds.valid(sheetId);
++        Sheet before = repository.find(id);
+         repository.ensure(id);
+         repository.setToday(id, today);
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+index 3acbbc2a..42f5b22c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+@@ -12,6 +12,7 @@ public class BuildClaim {
+             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+             throws InvalidSheetIdException, PersonNotFoundException {
+         String id = SheetIds.valid(sheetId);
++        Sheet before = repository.find(id);
+         long pid = Ids.parse(personId);
+         LocalDate today = repository.today(id);
+         if (today == null || pid < 0 || !repository.personExists(id, pid)) {
+@@ -20,6 +21,8 @@ public class BuildClaim {
+         LocalDate date = claim.date() == null ? today : claim.date();
+         repository.addClaim(id, pid, claim.amount(), date, claim.note());
+         audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+index 05b17513..fe0e51f2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+@@ -12,6 +12,7 @@ public class BuildPerson {
+             Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException {
+         String id = SheetIds.valid(sheetId);
+         repository.ensure(id);
++        Sheet before = repository.find(id);
+         if (repository.nameInUse(id, person.name(), null)) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+@@ -21,6 +22,8 @@ public class BuildPerson {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+         audit.personAdded(id, user, person.name(), person.grade());
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 48e25239..e955caac 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -2,6 +2,8 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.Map;
+ import net.officefloor.hq.app.Audit;
+ import org.springframework.stereotype.Service;
+ 
+@@ -65,6 +67,35 @@ public class SheetAudit {
+                 + (due == null ? "" : " due=" + due));
+     }
+ 
++    /**
++     * After a change's own lines: one ROLLUP line per person whose claimed or due-total moved (a person new to
++     * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total or
++     * due-total moved. {@code before} is the sheet as it was before the change (null: it did not exist).
++     */
++    public void rollup(String sheetId, String user, Sheet before, Sheet after) {
++        if (after == null) {
++            return;
++        }
++        Map<Long, Person> was = new HashMap<>();
++        if (before != null) {
++            before.people().forEach(p -> was.put(p.id(), p));
++        }
++        for (Person p : after.people()) {
++            Person old = was.get(p.id());
++            if (old == null || !old.claimed().equals(p.claimed()) || !old.dueTotal().equals(p.dueTotal())) {
++                record("ROLLUP", sheetId, user, "person=" + p.name() + " claimed=" + p.claimed()
++                        + " due-total=" + p.dueTotal());
++            }
++        }
++        String claimedBefore = before == null ? ZERO : before.claimedTotal();
++        String dueBefore = before == null ? ZERO : before.dueTotal();
++        if (!claimedBefore.equals(after.claimedTotal()) || !dueBefore.equals(after.dueTotal())) {
++            record("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal() + " due-total=" + after.dueTotal());
++        }
++    }
++
++    private static final String ZERO = "0.00";
++
+     private static String claimFields(String person, BigDecimal amount, LocalDate date) {
+         return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
+     }
