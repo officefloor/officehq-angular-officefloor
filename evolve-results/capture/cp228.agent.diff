@@ -1,0 +1,36 @@
+diff --git a/src/main/java/net/officefloor/hq/app/period/RolloverYear.java b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+index 1e002f61..80a1329f 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
++++ b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+@@ -23,7 +23,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * at that period's end) is added to their opening balance for the new year's first period (OPENING_SET),
+  * and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt; is written. Rolling over a year already rolled over
+  * (and not undone) carries nothing again. A year with no periods, anyone but a
+- * steward, or a bad year is refused.
++ * steward, or a bad year is refused. After ROLLOVER, every period of the old year still open is
++ * soft-closed in start-date order, each as a soft close would (PERIOD_SOFT_CLOSED).
+  */
+ public class RolloverYear {
+ 
+@@ -31,7 +32,7 @@ public class RolloverYear {
+ 
+     public void rollover(@PathVariable("sheetId") String sheetId, @RequestBody RolloverRequest request,
+             SheetStore sheets, PeriodStore store, PersonStore people, Rollup rollup, Audit audit,
+-            SettingsStore settings, ObjectResponse<RolledOver> response) throws InvalidPeriodException {
++            SettingsStore settings, PeriodCloser closer, ObjectResponse<RolledOver> response) throws InvalidPeriodException {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
+         String sheet = sheetId == null ? "" : sheetId.trim();
+@@ -73,6 +74,12 @@ public class RolloverYear {
+             }
+         }
+         audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size());
++        List<Period> stillOpen = store.list(sheet).stream()
++                .filter(p -> p.from().compareTo(oldFrom) >= 0 && p.from().compareTo(oldTo) <= 0)
++                .filter(p -> !p.closed() && !p.soft())
++                .sorted(java.util.Comparator.comparing(Period::from))
++                .toList();
++        for (Period p : stillOpen) closer.softClose(sheet, p, user);
+         response.send(new RolledOver(made.size(), store.list(sheet)));
+     }
+ 
