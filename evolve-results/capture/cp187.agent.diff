@@ -1,0 +1,594 @@
+diff --git a/src/main/frontend/src/app/features/pools/pool-row.ts b/src/main/frontend/src/app/features/pools/pool-row.ts
+index 0622c3f0..ebf6c3ac 100644
+--- a/src/main/frontend/src/app/features/pools/pool-row.ts
++++ b/src/main/frontend/src/app/features/pools/pool-row.ts
+@@ -25,6 +25,9 @@ import { Pool, PoolMember, Pools } from './pools';
+           @if (m.from || m.to) { · {{ m.from ?? '…' }} to {{ m.to ?? '…' }} }
+           @if (!m.current) { (not current, left out) }
+           · Cut <span data-testid="pool-cut">{{ (m.cut) | fig }}</span>
++          @for (pc of m.periodCuts ?? []; track pc.period) {
++            · {{ pc.period }} <span [attr.data-testid]="'pool-cut-' + pc.period">{{ (pc.cut) | fig }}</span>
++          }
+         </li>
+       }
+     </ul>
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 2fbedd08..6e445734 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -20,6 +20,15 @@ export interface PoolMember {
+   to: string | null;
+   /** Whether the dates include the sheet's today; a member that is not current is left out of the pool. */
+   current: boolean;
++  /** For every period whose to-date is on or before the sheet's today, the member's cut as it stood at
++   *  the end of that period (two decimals; '' when there was none). */
++  periodCuts: PeriodCut[];
++}
++
++/** A member's cut as it stood at the end of a period. */
++export interface PeriodCut {
++  period: string;
++  cut: string;
+ }
+ 
+ /** A pool: its name, members in the order added, the total of their shares, and whether that total
+diff --git a/src/main/java/net/officefloor/hq/app/pool/AddPool.java b/src/main/java/net/officefloor/hq/app/pool/AddPool.java
+index 53cd65b6..c4707647 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/AddPool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/AddPool.java
+@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  the sheet is refused. Writes POOL_ADDED; returns the sheet's pools. */
+ public class AddPool {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PoolRequest request, SheetStore sheets,
+-            SettingsStore settings, PoolStore store, Audit audit, ObjectResponse<List<Pool>> response)
++            SettingsStore settings, PoolStore store, PoolCuts cuts, Audit audit, ObjectResponse<List<Pool>> response)
+             throws InvalidPoolException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String name = request == null || request.name() == null ? "" : request.name().trim();
+@@ -22,6 +22,6 @@ public class AddPool {
+         if (name.length() > 200) throw new InvalidPoolException("A pool name is at most 200 characters.");
+         if (!store.add(sheet, name, user)) throw new InvalidPoolException(name + " is already a pool.");
+         audit.change("POOL_ADDED", sheet, user, "name=" + name);
+-        response.send(store.list(sheet));
++        response.send(cuts.list(sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/AddPoolMember.java b/src/main/java/net/officefloor/hq/app/pool/AddPoolMember.java
+index f338f90c..83da6433 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/AddPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/AddPoolMember.java
+@@ -25,7 +25,7 @@ public class AddPoolMember {
+ 
+     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
+             @RequestBody PoolMemberRequest request, SheetStore sheets, SettingsStore settings, PersonStore people,
+-            PoolStore store, Audit audit, ObjectResponse<List<Pool>> response) throws InvalidPoolException {
++            PoolStore store, PoolCuts cuts, Audit audit, ObjectResponse<List<Pool>> response) throws InvalidPoolException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String pool = name == null ? "" : name.trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+@@ -74,6 +74,6 @@ public class AddPoolMember {
+         if (from != null) fields.add("from=" + from);
+         if (to != null) fields.add("to=" + to);
+         audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0]));
+-        response.send(store.list(sheet));
++        response.send(cuts.list(sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListPools.java b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+index 5754399e..b8dcde40 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListPools.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListPools.java
+@@ -1,28 +1,19 @@
+ package net.officefloor.hq.app.pool;
+ 
+-import java.math.BigDecimal;
+-import java.time.LocalDate;
+ import java.util.List;
+ import net.officefloor.hq.app.statement.SheetHistory;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** GET /api/sheets/{sheetId}/pools: the sheet's pools, in the order added, with members and totals.
++/** GET /api/sheets/{sheetId}/pools: the sheet's pools, in the order added, with members and totals,
++ *  and each member's cut at the end of every period ending on or before the sheet's today.
+  *  As of a date, the cuts split the pot as it stood then. */
+ public class ListPools {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "asOf", required = false) String asOf,
+-            SheetHistory history, PoolStore store, ObjectResponse<List<Pool>> response) {
++            PoolCuts pools, ObjectResponse<List<Pool>> response) {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+-        LocalDate on = SheetHistory.asOfParam(asOf);
+-        if (on == null) {
+-            response.send(store.list(sheet, null));
+-            return;
+-        }
+-        var settings = history.view(sheet, on).settings();
+-        String pot = settings == null ? null : settings.pot();
+-        BigDecimal sheetPot = pot == null || pot.isBlank() ? null : new BigDecimal(pot).setScale(2);
+-        response.send(store.list(sheet, on, sheetPot));
++        response.send(pools.list(sheet, SheetHistory.asOfParam(asOf)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PeriodCut.java b/src/main/java/net/officefloor/hq/app/pool/PeriodCut.java
+new file mode 100644
+index 00000000..9203de65
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PeriodCut.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.pool;
++
++/** A pool member's cut as it stood at the end of a period (two decimals; blank when there was none). */
++public record PeriodCut(String period, String cut) implements java.io.Serializable {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/Pool.java b/src/main/java/net/officefloor/hq/app/pool/Pool.java
+index 66d24a45..8f28d2e2 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/Pool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/Pool.java
+@@ -7,5 +7,6 @@ import java.util.List;
+  * member's share counts as given; one whose dates do not include the sheet's today, counts as 0.00) and whether that total is exactly 100.00.
+  * {@code crew} is true for a crew shown as a pool: its lead and members at equal shares, kept by the crew.
+  */
+-public record Pool(String name, List<PoolMember> members, String totalShare, boolean balanced, boolean crew) {
++public record Pool(String name, List<PoolMember> members, String totalShare, boolean balanced, boolean crew)
++        implements java.io.Serializable {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java b/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java
+new file mode 100644
+index 00000000..a3923925
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java
+@@ -0,0 +1,113 @@
++package net.officefloor.hq.app.pool;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.settings.Settings;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.SheetHistory;
++import org.springframework.stereotype.Service;
++
++/**
++ * The sheet's pools as the screen shows them: their cuts now, and each member's cut as it stood at
++ * the end of every period whose to-date is on or before the sheet's today — the pools, their members,
++ * the pot and the holds as they were then (from the sheet's history), with that day as the sheet's today.
++ */
++@Service
++public class PoolCuts {
++
++    private final PoolStore store;
++    private final SheetHistory history;
++    private final SheetStore sheets;
++    private final PeriodStore periods;
++    private final SettingsStore settings;
++
++    public PoolCuts(PoolStore store, SheetHistory history, SheetStore sheets, PeriodStore periods,
++            SettingsStore settings) {
++        this.store = store;
++        this.history = history;
++        this.sheets = sheets;
++        this.periods = periods;
++        this.settings = settings;
++    }
++
++    /** The sheet's pools now, with each member's cut at the end of each past period. */
++    public List<Pool> list(String sheetId) {
++        return list(sheetId, null);
++    }
++
++    /** The sheet's pools as of {@code on} (null: now), with each member's cut at the end of each period
++     *  ending on or before that day. */
++    public List<Pool> list(String sheetId, LocalDate on) {
++        LocalDate today = on != null ? on : sheets.today(sheetId);
++        List<Pool> pools;
++        List<Period> shown;
++        if (on == null) {
++            pools = store.list(sheetId, null);
++            shown = periods.list(sheetId);
++        } else {
++            SheetHistory.State view = history.view(sheetId, on);
++            pools = store.list(sheetId, on, pot(view.settings()));
++            shown = view.periods();
++        }
++        if (today == null) return pools;
++        Map<String, Map<String, Map<String, String>>> byPeriod = new java.util.LinkedHashMap<>();
++        for (Period p : shown) {
++            if (p.to() == null) continue;
++            LocalDate end = LocalDate.parse(p.to());
++            if (end.isAfter(today) || byPeriod.containsKey(p.name())) continue;
++            byPeriod.put(p.name(), cutsAt(sheetId, end, on == null && end.equals(today) ? pools : null));
++        }
++        List<Pool> out = new ArrayList<>();
++        for (Pool pool : pools) {
++            List<PoolMember> members = new ArrayList<>();
++            for (PoolMember m : pool.members()) {
++                List<PeriodCut> cuts = new ArrayList<>();
++                byPeriod.forEach((period, then) -> {
++                    String cut = then.getOrDefault(pool.name(), Map.of()).get(m.key());
++                    cuts.add(new PeriodCut(period, cut == null ? "" : cut));
++                });
++                members.add(m.withPeriodCuts(List.copyOf(cuts)));
++            }
++            out.add(new Pool(pool.name(), members, pool.totalShare(), pool.balanced(), pool.crew()));
++        }
++        return out;
++    }
++
++    /** Each pool's members' cuts (by pool name, then member key) as they stood at the end of {@code end};
++     *  {@code live} the pools as they stand now when {@code end} is the sheet's today. */
++    private Map<String, Map<String, String>> cutsAt(String sheetId, LocalDate end, List<Pool> live) {
++        List<Pool> then;
++        if (live != null) {
++            then = live;
++        } else {
++            SheetHistory.State state = history.view(sheetId, end);
++            PoolStore.PoolData data = state.pools() == null ? PoolStore.PoolData.empty() : state.pools();
++            String on = end.toString();
++            Set<Long> held = new HashSet<>();
++            for (Person p : state.people()) if (p.heldOn(on)) held.add(p.id());
++            then = PoolStore.compute(data, end, pot(state.settings()), held);
++        }
++        Map<String, Map<String, String>> out = new HashMap<>();
++        for (Pool pool : then) {
++            Map<String, String> cuts = new HashMap<>();
++            for (PoolMember m : pool.members()) cuts.put(m.key(), m.cut());
++            out.put(pool.name(), cuts);
++        }
++        return out;
++    }
++
++    private static BigDecimal pot(Settings settings) {
++        String pot = settings == null ? null : settings.pot();
++        return pot == null || pot.isBlank() ? null : new BigDecimal(pot).setScale(2);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolMember.java b/src/main/java/net/officefloor/hq/app/pool/PoolMember.java
+index a27299e8..2381488a 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolMember.java
+@@ -1,15 +1,33 @@
+ package net.officefloor.hq.app.pool;
+ 
++import java.util.List;
++
+ /** A member of a pool: a person (id and name) or another pool ({@code pool} its name, personId 0 and
+  *  name the pool's name), its share percent (two decimals), whether it is retired (a person with a
+  *  retirement date set, whatever the date; a pool never is), and its cut of the pool's pot (two
+  *  decimals; blank when the pool is unbalanced or has no pot, or the member is not current); its
+  *  membership's from-date and to-date (yyyy-mm-dd, null when open) and whether those dates include
+- *  the sheet's today ({@code current}; a member that is not current is left out of the pool). */
++ *  the sheet's today ({@code current}; a member that is not current is left out of the pool); and,
++ *  for every period whose to-date is on or before the sheet's today (by from-date), the member's cut
++ *  as it stood at the end of that period ({@code periodCuts}; blank when there was none). */
+ public record PoolMember(long personId, String name, String share, boolean retired, String cut, String pool,
+-        String from, String to, boolean current) {
++        String from, String to, boolean current, List<PeriodCut> periodCuts) implements java.io.Serializable {
++
++    public PoolMember(long personId, String name, String share, boolean retired, String cut, String pool,
++            String from, String to, boolean current) {
++        this(personId, name, share, retired, cut, pool, from, to, current, List.of());
++    }
+ 
+     PoolMember withCut(String cut) {
+-        return new PoolMember(personId, name, share, retired, cut, pool, from, to, current);
++        return new PoolMember(personId, name, share, retired, cut, pool, from, to, current, periodCuts);
++    }
++
++    PoolMember withPeriodCuts(List<PeriodCut> periodCuts) {
++        return new PoolMember(personId, name, share, retired, cut, pool, from, to, current, periodCuts);
++    }
++
++    /** The member's key among its pool's members: the person's id, or pool-<name> for a member pool. */
++    String key() {
++        return pool != null ? "pool-" + pool : "" + personId;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+index 1967eca6..22bc5321 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+@@ -38,87 +38,129 @@ public class PoolStore {
+         return list(sheetId, on, pot(sheetId));
+     }
+ 
++    /** A pool's member as stored: the pool's name, the person (id, name, whether retired) or the member
++     *  pool's name, the share (two decimals) and the membership's dates (yyyy-mm-dd; null when open). */
++    public record MemberData(String pool, long personId, String name, boolean retired, String memberPool,
++            String share, String from, String to) implements java.io.Serializable {
++    }
++
++    /** A crew as stored: its name and its people (lead first, then members in the order added), each
++     *  as {id, name, retired}. */
++    public record CrewData(String name, List<MemberData> people) implements java.io.Serializable {
++    }
++
++    /** The sheet's pools and crews as stored, without cuts: what the sheet's history keeps. */
++    public record PoolData(List<String> pools, List<MemberData> members, List<CrewData> crews)
++            implements java.io.Serializable {
++
++        public static PoolData empty() {
++            return new PoolData(List.of(), List.of(), List.of());
++        }
++    }
++
+     /** The sheet's pools as {@link #list(String, java.time.LocalDate)}, split from {@code sheetPot}
+      *  (two decimals; null for none) in place of the pot set now: the pot as it stood on the as-of date. */
+     public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
+-        Map<Long, String> names = new LinkedHashMap<>();
+-        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
+-                rs -> {
+-                    names.put(rs.getLong(1), rs.getString(2));
+-                }, sheetId);
+-        Map<Long, List<PoolMember>> members = new LinkedHashMap<>();
+-        Map<Long, Long> parent = new HashMap<>();
+         List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                 (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
+         java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : todays.get(0);
+-        jdbc.query("SELECT m.pool_id, p.id, p.name, m.share, p.retired_from, m.member_pool_id, s.name,"
+-                + " m.from_date, m.to_date"
++        return compute(data(sheetId), today, sheetPot, held(sheetId, today));
++    }
++
++    /** The sheet's pools and crews as stored now. */
++    public PoolData data(String sheetId) {
++        List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY id", String.class,
++                sheetId);
++        List<MemberData> members = new ArrayList<>();
++        jdbc.query("SELECT o.name, p.id, p.name, m.share, p.retired_from, s.name, m.from_date, m.to_date"
+                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
+                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool s ON s.id = m.member_pool_id"
+                 + " WHERE o.sheet_id = ? ORDER BY m.id", rs -> {
+-                    long poolId = rs.getLong(1);
+                     String share = rs.getBigDecimal(4).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
+-                    java.time.LocalDate from = rs.getObject(8, java.time.LocalDate.class);
+-                    java.time.LocalDate to = rs.getObject(9, java.time.LocalDate.class);
+-                    boolean current = today == null
+-                            || ((from == null || !from.isAfter(today)) && (to == null || !to.isBefore(today)));
++                    java.time.LocalDate from = rs.getObject(7, java.time.LocalDate.class);
++                    java.time.LocalDate to = rs.getObject(8, java.time.LocalDate.class);
+                     String f = from == null ? null : from.toString();
+                     String t = to == null ? null : to.toString();
+-                    long sub = rs.getLong(6);
+-                    PoolMember m;
+-                    if (rs.wasNull()) {
+-                        m = new PoolMember(rs.getLong(2), rs.getString(3), share, rs.getDate(5) != null, "", null,
+-                                f, t, current);
++                    String sub = rs.getString(6);
++                    if (sub == null) {
++                        members.add(new MemberData(rs.getString(1), rs.getLong(2), rs.getString(3),
++                                rs.getDate(5) != null, null, share, f, t));
+                     } else {
+-                        parent.put(sub, poolId);
+-                        m = new PoolMember(0, rs.getString(7), share, false, "", rs.getString(7), f, t, current);
++                        members.add(new MemberData(rs.getString(1), 0, sub, false, sub, share, f, t));
+                     }
+-                    members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
+                 }, sheetId);
+-        Set<Long> held = held(sheetId, today);
+-        Map<Long, String> totals = new HashMap<>();
+-        Map<Long, List<PoolMember>> split = new HashMap<>();
+-        for (Long id : names.keySet()) {
++        Map<Long, String> crewNames = new LinkedHashMap<>();
++        Map<Long, List<MemberData>> people = new LinkedHashMap<>();
++        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c"
++                + " LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
++                    long id = rs.getLong(1);
++                    crewNames.put(id, rs.getString(2));
++                    List<MemberData> list = people.computeIfAbsent(id, k -> new ArrayList<>());
++                    if (rs.getString(4) != null)
++                        list.add(new MemberData(rs.getString(2), rs.getLong(3), rs.getString(4), rs.getDate(5) != null,
++                                null, null, null, null));
++                }, sheetId);
++        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m"
++                + " JOIN crew c ON c.id = m.crew_id JOIN person p ON p.id = m.person_id"
++                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
++                    List<MemberData> list = people.get(rs.getLong(1));
++                    if (list != null)
++                        list.add(new MemberData(crewNames.get(rs.getLong(1)), rs.getLong(2), rs.getString(3),
++                                rs.getDate(4) != null, null, null, null, null));
++                }, sheetId);
++        List<CrewData> crews = new ArrayList<>();
++        crewNames.forEach((id, name) -> crews.add(new CrewData(name, List.copyOf(people.get(id)))));
++        return new PoolData(List.copyOf(names), List.copyOf(members), List.copyOf(crews));
++    }
++
++    /** The pools and crews of {@code data} with their cuts, judged on {@code today} (null: every member
++     *  current), split from {@code sheetPot} (null for none), {@code held} the people on a hold then. */
++    public static List<Pool> compute(PoolData data, java.time.LocalDate today, BigDecimal sheetPot,
++            Set<Long> held) {
++        Map<String, List<PoolMember>> members = new LinkedHashMap<>();
++        Map<String, String> parent = new HashMap<>();
++        for (MemberData d : data.members()) {
++            java.time.LocalDate from = d.from() == null ? null : java.time.LocalDate.parse(d.from());
++            java.time.LocalDate to = d.to() == null ? null : java.time.LocalDate.parse(d.to());
++            boolean current = today == null
++                    || ((from == null || !from.isAfter(today)) && (to == null || !to.isBefore(today)));
++            PoolMember m;
++            if (d.memberPool() == null) {
++                m = new PoolMember(d.personId(), d.name(), d.share(), d.retired(), "", null, d.from(), d.to(),
++                        current);
++            } else {
++                parent.put(d.memberPool(), d.pool());
++                m = new PoolMember(0, d.memberPool(), d.share(), false, "", d.memberPool(), d.from(), d.to(),
++                        current);
++            }
++            members.computeIfAbsent(d.pool(), k -> new ArrayList<>()).add(m);
++        }
++        Map<String, String> totals = new HashMap<>();
++        Map<String, List<PoolMember>> split = new HashMap<>();
++        for (String name : data.pools()) {
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+-            for (PoolMember m : members.getOrDefault(id, List.of())) {
++            for (PoolMember m : members.getOrDefault(name, List.of())) {
+                 if (m.current()) total = total.add(new BigDecimal(m.share()));
+             }
+-            totals.put(id, total.toPlainString());
++            totals.put(name, total.toPlainString());
+         }
+         List<Pool> out = new ArrayList<>();
+-        names.forEach((id, name) -> {
+-            List<PoolMember> list = resolve(id, names, members, parent, totals, sheetPot, held, split);
+-            boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;
+-            out.add(new Pool(name, list, totals.get(id), balanced, false));
+-        });
+-        out.addAll(crewPools(sheetId, sheetPot, held));
++        for (String name : data.pools()) {
++            List<PoolMember> list = resolve(name, members, parent, totals, sheetPot, held, split);
++            boolean balanced = new BigDecimal(totals.get(name)).compareTo(HUNDRED) == 0;
++            out.add(new Pool(name, list, totals.get(name), balanced, false));
++        }
++        out.addAll(crewPools(data.crews(), sheetPot, held));
+         return out;
+     }
+ 
+     /** The sheet's crews as pools, in the order added, after the pools: the lead and the members (in
+      *  the order added) at equal shares of 100.00 (each 100.00 over their count rounded half to even,
+      *  the remainder on the lead), cut from the sheet's pot like a pool that is a member of none. */
+-    private List<Pool> crewPools(String sheetId, BigDecimal sheetPot, Set<Long> held) {
+-        Map<Long, String> names = new LinkedHashMap<>();
+-        Map<Long, List<Object[]>> people = new LinkedHashMap<>();
+-        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c"
+-                + " LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+-                    long id = rs.getLong(1);
+-                    names.put(id, rs.getString(2));
+-                    List<Object[]> list = people.computeIfAbsent(id, k -> new ArrayList<>());
+-                    if (rs.getString(4) != null)
+-                        list.add(new Object[] { rs.getLong(3), rs.getString(4), rs.getDate(5) != null });
+-                }, sheetId);
+-        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m"
+-                + " JOIN crew c ON c.id = m.crew_id JOIN person p ON p.id = m.person_id"
+-                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
+-                    List<Object[]> list = people.get(rs.getLong(1));
+-                    if (list != null)
+-                        list.add(new Object[] { rs.getLong(2), rs.getString(3), rs.getDate(4) != null });
+-                }, sheetId);
++    private static List<Pool> crewPools(List<CrewData> crews, BigDecimal sheetPot, Set<Long> held) {
+         List<Pool> out = new ArrayList<>();
+-        names.forEach((id, name) -> {
+-            List<Object[]> found = people.get(id);
++        for (CrewData crew : crews) {
++            List<MemberData> found = crew.people();
+             List<PoolMember> list = new ArrayList<>();
+             int count = found.size();
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -126,10 +168,9 @@ public class PoolStore {
+                 BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_EVEN);
+                 BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(count - 1)));
+                 for (int i = 0; i < count; i++) {
+-                    Object[] f = found.get(i);
++                    MemberData f = found.get(i);
+                     String share = (i == 0 ? first : each).setScale(2).toPlainString();
+-                    list.add(new PoolMember((Long) f[0], (String) f[1], share, (Boolean) f[2], "", null, null, null,
+-                            true));
++                    list.add(new PoolMember(f.personId(), f.name(), share, f.retired(), "", null, null, null, true));
+                 }
+                 total = HUNDRED;
+             }
+@@ -137,8 +178,8 @@ public class PoolStore {
+             boolean anyActive = false;
+             for (PoolMember m : list) if (!m.retired()) anyActive = true;
+             if (balanced && sheetPot != null && anyActive) list = cuts(list, sheetPot, held);
+-            out.add(new Pool(name, list, total.toPlainString(), balanced, true));
+-        });
++            out.add(new Pool(crew.name(), list, total.toPlainString(), balanced, true));
++        }
+         return out;
+     }
+ 
+@@ -150,20 +191,19 @@ public class PoolStore {
+     }
+ 
+     /** The pool's members with their cuts, resolving the pools above it first. */
+-    private static List<PoolMember> resolve(long id, Map<Long, String> names, Map<Long, List<PoolMember>> members,
+-            Map<Long, Long> parent, Map<Long, String> totals, BigDecimal sheetPot, Set<Long> held,
+-            Map<Long, List<PoolMember>> split) {
++    private static List<PoolMember> resolve(String id, Map<String, List<PoolMember>> members,
++            Map<String, String> parent, Map<String, String> totals, BigDecimal sheetPot, Set<Long> held,
++            Map<String, List<PoolMember>> split) {
+         List<PoolMember> done = split.get(id);
+         if (done != null) return done;
+         List<PoolMember> list = members.getOrDefault(id, List.of());
+         split.put(id, list); // guards against a stored cycle
+         BigDecimal pot = sheetPot;
+-        Long above = parent.get(id);
+-        if (above != null) {
++        String above = parent.get(id);
++        if (above != null && totals.containsKey(above)) {
+             pot = null;
+-            String name = names.get(id);
+-            for (PoolMember m : resolve(above, names, members, parent, totals, sheetPot, held, split)) {
+-                if (name.equals(m.pool()) && !m.cut().isEmpty()) pot = new BigDecimal(m.cut());
++            for (PoolMember m : resolve(above, members, parent, totals, sheetPot, held, split)) {
++                if (id.equals(m.pool()) && !m.cut().isEmpty()) pot = new BigDecimal(m.cut());
+             }
+         }
+         boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+index 3e193438..c14600e0 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+@@ -40,15 +40,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
+ public class SheetHistory {
+ 
+     /** The sheet as it stood: its people (with their grades, holds and retirement), its claims (with
+-     *  their status, figures and bindings), its rates, its dated settings and its policy date. */
++     *  their status, figures and bindings), its rates, its dated settings and its policy date, and its
++     *  pools and crews as stored (null in a record made before they were kept). */
+     public record State(List<Person> people, List<Claim> claims, List<Rate> rates, DatedSettings dated,
+             String policy, List<Period> periods, Settings settings, List<StatementSummary> statements,
+-            Map<String, List<Long>> watches, boolean archived) implements Serializable {
++            Map<String, List<Long>> watches, boolean archived,
++            net.officefloor.hq.app.pool.PoolStore.PoolData pools) implements Serializable {
+ 
+         /** A sheet with nothing on it: how every sheet stood before its first change. */
+         public static State empty() {
+             return new State(List.of(), List.of(), List.of(), new DatedSettings(Map.of()), null, List.of(),
+-                    null, List.of(), Map.of(), false);
++                    null, List.of(), Map.of(), false,
++                    net.officefloor.hq.app.pool.PoolStore.PoolData.empty());
+         }
+ 
+         /** The ids of the people the user watched. */
+@@ -82,10 +85,12 @@ public class SheetHistory {
+     private final PeriodStore periods;
+     private final StatementStore statements;
+     private final WatchStore watches;
++    private final net.officefloor.hq.app.pool.PoolStore pools;
+ 
+     public SheetHistory(JdbcTemplate jdbc, SheetStore sheets, PersonStore people, ClaimStore claims,
+             RateStore rates, SettingsStore settings, PeriodStore periods, StatementStore statements,
+-            WatchStore watches) {
++            WatchStore watches, net.officefloor.hq.app.pool.PoolStore pools) {
++        this.pools = pools;
+         this.periods = periods;
+         this.statements = statements;
+         this.watches = watches;
+@@ -133,7 +138,7 @@ public class SheetHistory {
+         State state = new State(List.copyOf(people.list(sheetId)), List.copyOf(claims.list(sheetId)),
+                 List.copyOf(rates.list(sheetId)), settings.dated(sheetId), setPolicy,
+                 List.copyOf(periods.list(sheetId)), settings.get(sheetId), List.copyOf(statements.list(sheetId)),
+-                new java.util.TreeMap<>(watches.all(sheetId)), sheets.archived(sheetId));
++                new java.util.TreeMap<>(watches.all(sheetId)), sheets.archived(sheetId), pools.data(sheetId));
+         byte[] bytes = write(state);
+         int n = jdbc.update("UPDATE sheet_as_of SET state = ? WHERE sheet_id = ? AND made_on = ?", bytes, sheetId,
+                 Date.valueOf(today));
+@@ -175,7 +180,7 @@ public class SheetHistory {
+                 : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of(), "", "", "", 1, "", "", "", "");
+         DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
+         return new State(shown, s.claims(), s.rates(), dated, s.policy(), s.periods(),
+-                SettingsStore.on(base, dated, date), s.statements(), s.watches(), s.archived());
++                SettingsStore.on(base, dated, date), s.statements(), s.watches(), s.archived(), s.pools());
+     }
+ 
+     private static byte[] write(State state) {
