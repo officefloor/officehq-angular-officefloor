@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/app/core/csv.ts b/src/main/frontend/src/app/core/csv.ts
+new file mode 100644
+index 00000000..42540168
+--- /dev/null
++++ b/src/main/frontend/src/app/core/csv.ts
+@@ -0,0 +1,17 @@
++/** Hand the lines to the browser as a downloaded CSV file, each line ending in a line feed. */
++export function downloadCsv(lines: string[], fileName: string): void {
++  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++  const url = URL.createObjectURL(blob);
++  const a = document.createElement('a');
++  a.href = url;
++  a.download = fileName;
++  document.body.appendChild(a);
++  a.click();
++  a.remove();
++  setTimeout(() => URL.revokeObjectURL(url), 1000);
++}
++
++/** A CSV field, quoted when it holds a comma, quote or line break. */
++export function csvField(v: string): string {
++  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
++}
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 0c730db3..9d86f809 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,3 +1,4 @@
++import { csvField, downloadCsv } from '../../core/csv';
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { Claims, money, toCents } from '../claims/claims';
+ import { PersonClaims } from '../claims/person-claims';
+@@ -1025,23 +1026,6 @@ function divHalfEven(n: bigint, d: bigint): number {
+   return Number(r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q);
+ }
+ 
+-/** Hand the lines to the browser as a downloaded CSV file, each line ending in a line feed. */
+-function downloadCsv(lines: string[], fileName: string): void {
+-  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+-  const url = URL.createObjectURL(blob);
+-  const a = document.createElement('a');
+-  a.href = url;
+-  a.download = fileName;
+-  document.body.appendChild(a);
+-  a.click();
+-  a.remove();
+-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+-}
+-
+-function csvField(v: string): string {
+-  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+-}
+-
+ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+ 
+ /** The people in the order of the key; equal keys keep list order (the sort is stable). Names
+diff --git a/src/main/frontend/src/app/features/pools/pool-panel.ts b/src/main/frontend/src/app/features/pools/pool-panel.ts
+index 0d5dae04..f6b0e828 100644
+--- a/src/main/frontend/src/app/features/pools/pool-panel.ts
++++ b/src/main/frontend/src/app/features/pools/pool-panel.ts
+@@ -1,4 +1,5 @@
+ import { Component, inject, signal } from '@angular/core';
++import { csvField, downloadCsv } from '../../core/csv';
+ import { errorMessage } from '../../core/session';
+ import { PoolRow } from './pool-row';
+ import { Pools } from './pools';
+@@ -18,6 +19,7 @@ import { Pools } from './pools';
+           <p role="alert" data-testid="pool-form-error">{{ error() }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
+       <div role="list" aria-labelledby="pools-heading">
+         @for (p of pools.list(); track p.name) {
+           <app-pool-row [pool]="p" />
+@@ -37,6 +39,20 @@ export class PoolPanel {
+     this.error.set('');
+   }
+ 
++  /** Download the pools as CSV, re-read first so cuts are current: one line per member, pools and
++   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none). */
++  protected async exportCsv(): Promise<void> {
++    await this.pools.reload();
++    const lines = ['pool,member,share,cut'];
++    for (const p of this.pools.list()) {
++      for (const m of p.members) {
++        const member = m.pool !== null ? 'pool:' + m.pool : m.name;
++        lines.push([p.name, member, m.share, m.cut ?? ''].map(csvField).join(','));
++      }
++    }
++    downloadCsv(lines, 'pools.csv');
++  }
++
+   protected async add(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy()) return;
