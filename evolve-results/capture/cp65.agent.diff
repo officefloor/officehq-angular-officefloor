@@ -1,0 +1,99 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 70461a81..83045020 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** Applies the validated action to a claim of the sheet when its current status allows it, and publishes the sheet. */
+ public class ApplyClaimStatus {
++    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
++    static final int VOID_SETTLED_DAYS = 7;
++
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @Val ClaimAction action, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+             SheetRepository repository, Out<Sheet> sheet)
+@@ -45,6 +48,7 @@ public class ApplyClaimStatus {
+         }
+         ClaimStatus target;
+         Set<ClaimStatus> from;
++        String reversed = null; // the frozen figure a voided SETTLED claim takes out of the totals
+         switch (action.kind()) {
+             case OPEN -> {
+                 target = ClaimStatus.OPEN;
+@@ -95,6 +99,22 @@ public class ApplyClaimStatus {
+             default -> {
+                 target = ClaimStatus.VOID;
+                 from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
++                if (current == ClaimStatus.SETTLED) {
++                    // a steward may void a SETTLED claim within 7 days of its settlement by the sheet's today
++                    if (!steward) {
++                        throw new InvalidClaimStatusException("Only a steward can void a SETTLED claim", true);
++                    }
++                    java.time.LocalDate settledOn = repository.settledOn(id, cid);
++                    java.time.LocalDate today = repository.today(id);
++                    if (settledOn == null || today == null || today.isBefore(settledOn)
++                            || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                        throw new InvalidClaimStatusException("A SETTLED claim can only be voided within "
++                                + VOID_SETTLED_DAYS + " days of its settlement", true);
++                    }
++                    String frozen = repository.currentDue(id, cid);
++                    reversed = frozen == null ? SheetRepository.NA : frozen;
++                    from = Set.of(ClaimStatus.SETTLED);
++                }
+             }
+         }
+         String settling = target == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
+@@ -125,7 +145,8 @@ public class ApplyClaimStatus {
+             case RESETTLE -> "CLAIM_RESETTLED";
+         };
+         String extra = due != null ? " due=" + due
+-                : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
++                : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason()
++                : reversed != null ? " reversed=" + reversed : "";
+         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
+         if (target == ClaimStatus.SETTLED) {
+             notifyWatchers(id, cid, user, claim.person(), number, audit, repository);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
+index 3e68b7ff..90002438 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
+@@ -5,7 +5,8 @@ import java.util.Set;
+ /**
+  * A claim's status. A claim starts as DRAFT; DRAFT can be opened, OPEN settled (by a clerk above the clerk limit it
+  * goes to PENDING instead), PENDING approved (to SETTLED) or rejected (back to OPEN), and DRAFT, OPEN or PENDING
+- * voided. SETTLED and VOID are final. Only OPEN, PENDING and SETTLED claims count toward the totals.
++ * voided; a steward may also void a SETTLED claim within 7 days of its settlement. VOID is final. Only OPEN,
++ * PENDING and SETTLED claims count toward the totals.
+  */
+ public enum ClaimStatus {
+     DRAFT, OPEN, PENDING, SETTLED, VOID;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 4c5fa8fa..56030474 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -555,7 +555,9 @@ public class SheetRepository {
+                     BigDecimal rate = rates.on(claimGrade, date);
+                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
+                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
+-                    BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
++                    // a SETTLED claim keeps its frozen figure, and so does one voided after settling
++                    BigDecimal fixed = (status == ClaimStatus.SETTLED || status == ClaimStatus.VOID)
++                            && settledDue != null ? settledDue.setScale(2) : null;
+                     boolean stated = rs.getBoolean("stated");
+                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
+                     // a PENDING claim is not bound by a statement: it shows its live figure until approved or rejected
+@@ -887,6 +889,14 @@ public class SheetRepository {
+         return status;
+     }
+ 
++    /** The sheet's today on which a claim of the sheet was (last) settled, as its status log records it; null when
++     *  its log records no settling. */
++    public LocalDate settledOn(String sheetId, long claimId) {
++        List<Date> on = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
++                + " AND status = 'SETTLED' ORDER BY id DESC", (rs, n) -> rs.getDate("log_date"), sheetId, claimId);
++        return on.isEmpty() ? null : on.get(0).toLocalDate();
++    }
++
+     /** Log the status a claim of the sheet now has, by a user, on the sheet's today, with the due it shows now. */
+     public void logClaimStatus(String sheetId, long claimId, String user) {
+         String due = currentDue(sheetId, claimId);
