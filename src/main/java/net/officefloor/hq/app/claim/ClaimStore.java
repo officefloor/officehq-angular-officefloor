@@ -119,6 +119,13 @@ public class ClaimStore {
         return found.isEmpty() ? null : found.get(0).toLocalDate();
     }
 
+    /** The user name of the person's approver; null when they have none. */
+    public String approver(String sheetId, long personId) {
+        List<String> found = jdbc.queryForList("SELECT approver FROM person WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, personId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** The until-date of the person's flag (the reason set) when it is in force on {@code on}: on or
      *  before that date; null otherwise. */
     public java.time.LocalDate flaggedUntil(String sheetId, long personId, java.time.LocalDate on) {

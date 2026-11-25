@@ -66,6 +66,8 @@ export interface Person {
   flagReason?: string | null;
   /** The last day (yyyy-mm-dd, inclusive) the flag is in force; null when never flagged. */
   flagUntil?: string | null;
+  /** The user name who may approve or reject the person's PENDING claims as a steward may; null for none. */
+  approver?: string | null;
 }
 
 /** The reason of the person's flag when it is in force on the date (yyyy-mm-dd); '' otherwise. */
@@ -247,6 +249,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.put<Person>(`${this.url(sheet)}/${id}/flag`, { reason, until, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Name the user who may approve or reject the person's pending claims (blank clears it). */
+  async setApprover(id: number, approver: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.put<Person>(`${this.url(sheet)}/${id}/approver`, { approver, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }

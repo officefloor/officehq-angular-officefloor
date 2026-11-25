@@ -358,6 +358,20 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Flag
                 </button>
+                <span data-testid="person-approver">{{ p.approver ?? '' }}</span>
+                <label>
+                  <span class="visually-hidden">Approver for {{ p.name }}</span>
+                  <input type="text" data-testid="person-approver-input" #approverInput placeholder="Approver" (input)="clearRowError(p.id)" />
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-approver-save"
+                  [attr.aria-label]="'Set approver for ' + p.name"
+                  [disabled]="approving() === p.id"
+                  (click)="setApprover(p.id, approverInput.value)"
+                >
+                  Set approver
+                </button>
                 <label>
                   <span class="visually-hidden">Patron for {{ p.name }}</span>
                   <select data-testid="person-patron-select" #patronSelect (change)="clearPatronError(p.id)">
@@ -653,6 +667,7 @@ export class PeopleList {
   protected readonly transferring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
   protected readonly flagging = signal<number | null>(null);
+  protected readonly approving = signal<number | null>(null);
   protected readonly watching = signal<number | null>(null);
   protected readonly moving = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -993,6 +1008,21 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not flag the person.') });
     } finally {
       this.flagging.set(null);
+    }
+  }
+
+  /** Name the user entered as the person's approver; a refusal is shown on their row. */
+  protected async setApprover(personId: number, approver: string): Promise<void> {
+    if (this.approving() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.approving.set(personId);
+    try {
+      await this.people.setApprover(personId, approver.trim());
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not set the approver.') });
+    } finally {
+      this.approving.set(null);
     }
   }
 

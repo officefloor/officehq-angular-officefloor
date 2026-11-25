@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/approver: name the user who may approve the person's pending claims.
+set:
+  class: net.officefloor.hq.app.person.SetApprover
+  govern: [ transaction ]

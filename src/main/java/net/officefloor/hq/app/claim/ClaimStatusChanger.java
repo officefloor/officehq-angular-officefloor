@@ -144,8 +144,8 @@ final class ClaimStatusChanger {
             }
             case "approve" -> {
                 if (!"PENDING".equals(from)) throw new InvalidClaimException("Only a pending claim can be approved.");
-                if (!Role.STEWARD.equals(settings.role(sheet, user)))
-                    throw new InvalidClaimException("Only a steward can approve a pending claim.");
+                if (!Role.STEWARD.equals(settings.role(sheet, user)) && !user.equals(store.approver(sheet, claim.personId())))
+                    throw new InvalidClaimException("Only a steward or the person's approver can approve a pending claim.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
                 if (user.equals(store.editedBy(sheet, id)))
@@ -156,8 +156,8 @@ final class ClaimStatusChanger {
             }
             case "reject" -> {
                 if (!"PENDING".equals(from)) throw new InvalidClaimException("Only a pending claim can be rejected.");
-                if (!Role.STEWARD.equals(settings.role(sheet, user)))
-                    throw new InvalidClaimException("Only a steward can reject a pending claim.");
+                if (!Role.STEWARD.equals(settings.role(sheet, user)) && !user.equals(store.approver(sheet, claim.personId())))
+                    throw new InvalidClaimException("Only a steward or the person's approver can reject a pending claim.");
                 reason = reason == null ? "" : reason.trim();
                 if (reason.isEmpty()) throw new InvalidClaimException("Give a reason for the rejection.");
                 to = "OPEN";
