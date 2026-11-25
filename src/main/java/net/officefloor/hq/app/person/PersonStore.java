@@ -498,15 +498,16 @@ public class PersonStore {
         }
         // fixed period figures
         List<java.util.Map<String, Object>> totals = jdbc.queryForList(
-                "SELECT period_id, cents FROM period_person_total WHERE person_id = ?", fromId);
+                "SELECT period_id, cents, carried_cents FROM period_person_total WHERE person_id = ?", fromId);
         for (java.util.Map<String, Object> t : totals) {
             long periodId = ((Number) t.get("PERIOD_ID")).longValue();
             long cents = ((Number) t.get("CENTS")).longValue();
-            int n = jdbc.update("UPDATE period_person_total SET cents = cents + ? WHERE period_id = ? AND person_id = ?",
-                    cents, periodId, intoId);
+            long carried = ((Number) t.get("CARRIED_CENTS")).longValue();
+            int n = jdbc.update("UPDATE period_person_total SET cents = cents + ?, carried_cents = carried_cents + ?"
+                    + " WHERE period_id = ? AND person_id = ?", cents, carried, periodId, intoId);
             if (n == 0)
-                jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)",
-                        periodId, intoId, cents);
+                jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents, carried_cents) VALUES (?, ?, ?, ?)",
+                        periodId, intoId, cents, carried);
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
         joinStatements(sheetId, fromId, sheetId, intoId);

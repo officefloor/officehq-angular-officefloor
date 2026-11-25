@@ -10,6 +10,7 @@ import java.util.Objects;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.RateChain;
@@ -58,18 +59,31 @@ public class Rollup {
 
     /** The sheet's figures as they stand now. */
     public Snapshot snapshot(String sheetId) {
-        LocalDate today = sheets.today(sheetId);
-        RateChain rateList = rates.chain(sheetId);
-        DatedSettings dated = settings.dated(sheetId);
-        LocalDate policy = settings.policyDate(sheetId);
+        return snapshot(people.list(sheetId), claims.list(sheetId), rates.chain(sheetId), settings.dated(sheetId),
+                settings.policyDate(sheetId), sheets.today(sheetId));
+    }
+
+    /** The sheet's figures as a screen viewing it as of {@code date} shows them: the sheet as it stood
+     *  at the end of that day (see {@link SheetHistory#view}), with that date as its today, its
+     *  ancestors' rates as they stood then too. */
+    public Snapshot snapshotAsOf(String sheetId, LocalDate date, SheetHistory history) {
+        SheetHistory.State then = history.view(sheetId, date);
+        RateChain chain = rates.chain(sheetId, then.rates(), ancestor -> history.view(ancestor, date).rates());
+        return snapshot(then.people(), then.claims(), chain, then.dated(), then.policyDate(date), date);
+    }
+
+    /** The figures of the given people and claims, going by the rates, dated settings and policy date
+     *  given, on {@code today}. */
+    private static Snapshot snapshot(List<Person> peopleList, List<Claim> claimList, RateChain rateList,
+            DatedSettings dated, LocalDate policy, LocalDate today) {
         Long cap = dated.capOn(today);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
-        for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+        for (Claim c : claimList) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
         long claimedTotal = 0;
         List<Long> dueFigures = new ArrayList<>();
         List<Long> overdueFigures = new ArrayList<>();
-        for (Person p : people.list(sheetId)) {
+        for (Person p : peopleList) {
             long claimed = 0;
             long due = 0;
             boolean figured = false;
@@ -154,6 +168,38 @@ public class Rollup {
             // the live rules for deferred and held claims leave out only a claim OPEN or PENDING now
             String asOf = c.statusAsOf(to);
             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf) && !"SETTLED".equals(asOf)) continue;
+            boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+            if (openNow && !counts(c, p, today)) continue;
+            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+            if (cents != null) out.merge(p.id(), cents, Long::sum);
+        }
+        return out;
+    }
+
+    /** Each person's carried figure for {@code period} in cents, for every person on the sheet (0 with
+     *  none), in the order added: the due figures (as shown now) of the person's claims that count,
+     *  belong to one of {@code periods} (the one containing their due-by) ending before this one starts,
+     *  and were OPEN or PENDING (by their status log) at the end of this period's last day. */
+    public Map<Long, Long> carriedCentsByPerson(String sheetId, List<Period> periods, Period period) {
+        RateChain rateList = rates.chain(sheetId);
+        DatedSettings dated = settings.dated(sheetId);
+        LocalDate today = sheets.today(sheetId);
+        LocalDate policy = settings.policyDate(sheetId);
+        Map<Long, Person> byId = new HashMap<>();
+        Map<Long, Long> out = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+            out.put(p.id(), 0L);
+        }
+        for (Claim c : claims.list(sheetId)) {
+            Person p = byId.get(c.personId());
+            if (p == null || c.dueBy() == null) continue;
+            Period home = null;
+            for (Period x : periods)
+                if (x.from().compareTo(c.dueBy()) <= 0 && x.to().compareTo(c.dueBy()) >= 0) home = x;
+            if (home == null || home.to().compareTo(period.from()) >= 0) continue;
+            String asOf = c.statusAsOf(period.to());
+            if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
             if (openNow && !counts(c, p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);

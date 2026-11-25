@@ -9,7 +9,7 @@ import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 import org.springframework.stereotype.Service;
 
-/** Closes a period, fixing each person's due-total for it at that moment, and records PERIOD_CLOSED.
+/** Closes a period, fixing each person's due-total and carried figure for it at that moment, and records PERIOD_CLOSED.
  *  Used by a close by hand and by the automatic close of a today change (grace days). */
 @Service
 public class PeriodCloser {
@@ -30,7 +30,8 @@ public class PeriodCloser {
      *  closed meanwhile. */
     public Period close(String sheet, Period p, String user, boolean auto) {
         Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
-        if (!store.close(sheet, p.name(), byPerson, user, false)) return null;
+        Map<Long, Long> carried = rollup.carriedCentsByPerson(sheet, store.list(sheet), p);
+        if (!store.close(sheet, p.name(), byPerson, carried, user, false)) return null;
         Period saved = store.find(sheet, p.name());
         if (auto)
             audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal(), "auto=yes");
@@ -43,7 +44,8 @@ public class PeriodCloser {
      *  PERIOD_SOFT_CLOSED; null when it was closed meanwhile. */
     public Period softClose(String sheet, Period p, String user) {
         Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
-        if (!store.close(sheet, p.name(), byPerson, user, true)) return null;
+        Map<Long, Long> carried = rollup.carriedCentsByPerson(sheet, store.list(sheet), p);
+        if (!store.close(sheet, p.name(), byPerson, carried, user, true)) return null;
         Period saved = store.find(sheet, p.name());
         audit.change("PERIOD_SOFT_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
         return saved;

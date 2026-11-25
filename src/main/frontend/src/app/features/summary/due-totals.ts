@@ -165,8 +165,10 @@ export class DueTotals {
     return out;
   });
 
-  /** A person's carried figure for a period, as money. */
+  /** A person's carried figure for a period, as money: fixed at closing while it is closed or
+   *  soft-closed (0.00 for a person added after), else live. */
   personPeriodCarried(p: Period, personId: number): string {
+    if (fixed(p)) return p.closedCarried?.[String(personId)] ?? '0.00';
     return money(this.carriedByPeriodPerson().get(p.name)?.get(personId) ?? 0);
   }
 

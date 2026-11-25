@@ -26,7 +26,7 @@ public class PeriodStore {
     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
-            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class)));
+            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class), Map.of()));
 
     /** The periods with each closed one's per-person due-totals filled in. */
     private List<Period> withPeople(List<Row> rows) {
@@ -35,11 +35,14 @@ public class PeriodStore {
             Period p = r.period();
             if (p.closed() || p.soft()) {
                 Map<Long, String> people = new LinkedHashMap<>();
-                jdbc.query("SELECT person_id, cents FROM period_person_total WHERE period_id = ? ORDER BY person_id",
-                        rs -> {
+                Map<Long, String> carried = new LinkedHashMap<>();
+                jdbc.query("SELECT person_id, cents, carried_cents FROM period_person_total WHERE period_id = ?"
+                        + " ORDER BY person_id", rs -> {
                             people.put(rs.getLong("person_id"), money(rs.getLong("cents")));
+                            carried.put(rs.getLong("person_id"), money(rs.getLong("carried_cents")));
                         }, r.id());
-                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft(), p.cap());
+                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft(), p.cap(),
+                        carried);
             }
             out.add(p);
         }
@@ -66,9 +69,10 @@ public class PeriodStore {
     }
 
     /** Close (hard, or soft when {@code soft}) a period, fixing each person's due-total for it (cents
-     *  by person id) and its due-total, their sum. A hard close may follow a soft one (fixing the
+     *  by person id) and its due-total, their sum, and each person's carried figure for it. A hard close may follow a soft one (fixing the
      *  figures afresh); a soft close needs an open period. False when it is not in a state to close. */
-    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user, boolean soft) {
+    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, Map<Long, Long> carried, String user,
+            boolean soft) {
         long cents = 0;
         for (long c : byPerson.values()) cents += c;
         String guard = soft ? " AND closed = FALSE AND soft = FALSE" : " AND closed = FALSE";
@@ -79,8 +83,8 @@ public class PeriodStore {
                 sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", periodId);
         for (Map.Entry<Long, Long> e : byPerson.entrySet())
-            jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)", periodId,
-                    e.getKey(), e.getValue());
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents, carried_cents) VALUES (?, ?, ?, ?)",
+                    periodId, e.getKey(), e.getValue(), carried.getOrDefault(e.getKey(), 0L));
         return true;
     }
 
@@ -134,7 +138,7 @@ public class PeriodStore {
             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, claim_cap) VALUES (?, ?, ?, ?, ?, ?)",
                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user(), in.cap());
-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap());
+        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap(), Map.of());
     }
 
     /** Add one period per month from the first to the last month (each its first to last day,

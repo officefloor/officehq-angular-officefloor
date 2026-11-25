@@ -66,8 +66,8 @@ export class ConsolidatedFigures {
   private seq = 0;
 
   private readonly descendants = signal<{ people: number; due: number; overdue: number }>({ people: 0, due: 0, overdue: 0 });
-  /** The sheet's own figures as they stand now, as the server reports them: shown while the screen
-   *  views the sheet as of a date (consolidated figures are always the live ones). */
+  /** The sheet's own figures as the server reports them: shown while the screen views the sheet as
+   *  of a date (the whole tree is then taken as it stood at the end of that day). */
   private readonly own = signal<{ people: number; due: number; overdue: number } | null>(null);
 
   private readonly live = computed(() => !this.session.asOf());
