@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+index a259811c..5e48b177 100644
+--- a/src/main/frontend/src/app/features/summary/summary-panel.ts
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -1,13 +1,14 @@
+ import { Component, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { money } from '../claims/claims';
++import { money, toCents } from '../claims/claims';
+ import { GRADES, People, gradeOn } from '../people/people';
+ import { Periods } from '../periods/periods';
+ import { DueTotals } from './due-totals';
+ import { VoidReasons } from '../settings/void-reasons';
+ 
+ /** The sheet at a glance, from the same figures the lists show: per grade, the people on it today
+- *  (retired people excluded), their due-totals added up and how many are active; per period, its due-total; per
++ *  (retired people excluded), their due-totals added up and how many are active; per period, its due-total and
++ *  its change from the period before it by start date (none for the earliest); per
+  *  status, how many claims have it. */
+ @Component({
+   selector: 'app-summary-panel',
+@@ -41,6 +42,7 @@ import { VoidReasons } from '../settings/void-reasons';
+           <tr>
+             <th scope="col">Period</th>
+             <th scope="col">Due total</th>
++            <th scope="col">Change</th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -48,6 +50,7 @@ import { VoidReasons } from '../settings/void-reasons';
+             <tr>
+               <th scope="row">{{ p.name }}</th>
+               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ dueTotals.periodShown(p) }}</td>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ periodChange().get(p.name) ?? '' }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -149,5 +152,17 @@ export class SummaryPanel {
+     return out;
+   });
+ 
++  /** Per period name, its shown due-total minus that of the period before it by start date; the
++   *  earliest period has no entry. */
++  protected readonly periodChange = computed(() => {
++    const sorted = [...this.periods.list()].sort((a, b) => a.from.localeCompare(b.from));
++    const out = new Map<string, string>();
++    for (let i = 1; i < sorted.length; i++) {
++      const diff = toCents(this.dueTotals.periodShown(sorted[i])) - toCents(this.dueTotals.periodShown(sorted[i - 1]));
++      out.set(sorted[i].name, money(diff));
++    }
++    return out;
++  });
++
+   protected readonly byStatus = this.dueTotals.byStatus;
+ }

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 130,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp130_period-comparison",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The summary shows, for each period, the change of its due-total from the period before it by\nstart date (this period's due-total minus the previous one's, two decimals, a minus sign when lower);\nthe earliest period shows nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe summary shows, for each period, the change of its due-total from the period before it by\nstart date (this period's due-total minus the previous one's, two decimals, a minus sign when lower);\nthe earliest period shows nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7c41fae30f787d9d00bd8deca3c86beadc1e1753",
+  "reset_sha": "",
+  "preagent_sha": "6864c1d00360b00403f19a62446bb5df868ab923",
+  "prev_sha": "6864c1d00360b00403f19a62446bb5df868ab923",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3761624,
+    "input_tokens": 26,
+    "output_tokens": 2605,
+    "cache_read_tokens": 349672,
+    "cache_creation_tokens": 31753,
+    "num_turns": 12,
+    "duration_ms": 232493,
+    "duration_api_ms": 30909,
+    "model": "claude-opus-5-5",
+    "session_id": "239bdff3-1e62-40de-a0d1-76072af3ab45",
+    "stop_reason": "success",
+    "result_text": "The summary's \"By period\" table now has a Change column: each period's due-total minus the due-total of the period that starts just before it. `bin/e2e` passes all 4 tests.\n\n- **What it shows:** the difference uses two decimals and a leading minus sign when the total went down (e.g. `-1.50`). The earliest period by start date shows nothing. Each cell carries `data-testid=\"summary-period-<name>-change\"`.\n- **Which figures it compares:** the same due-totals the summary already shows. That means a closed or soft-closed period is compared using the total fixed when it was closed, not the live figure.\n- **Order:** periods are compared in start-date order, not the order they were added.\n- **Scope:** only the front end changed \u2014 `src/main/frontend/src/app/features/summary/summary-panel.ts`. The change is worked out in the browser from figures the page already has, so no server or stored-data changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3761624,
+        "num_turns": 12,
+        "duration_ms": 232493,
+        "duration_api_ms": 30909,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp130.agent.jsonl",
+  "agent_diff_file": "cp130.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
