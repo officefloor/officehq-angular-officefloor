@@ -36,6 +36,31 @@ import { Session } from '../../core/session';
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="generate($event)" aria-label="Generate monthly periods">
+        <label for="period-generate-from">From</label>
+        <input
+          id="period-generate-from"
+          type="date"
+          data-testid="period-generate-from"
+          [value]="genFrom()"
+          (input)="genFrom.set($any($event.target).value); genError.set(null)"
+        />
+        <label for="period-generate-to">To</label>
+        <input
+          id="period-generate-to"
+          type="date"
+          data-testid="period-generate-to"
+          [value]="genTo()"
+          (input)="genTo.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <span role="status">Made <span data-testid="period-generated">{{ generated() }}</span></span>
+        }
+        @if (genError(); as err) {
+          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
+        }
+      </form>
       <table>
         <caption>All periods</caption>
         <thead>
@@ -77,6 +102,13 @@ export class Periods {
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal<string | null>(null);
+  /** How many periods the last generate made; null while one runs or before any. */
+  protected readonly generated = signal<number | null>(null);
+  private generating = false;
+
   /** The error of the last refused action on each period, by name. */
   protected readonly rowErrors = signal<Record<string, string>>({});
 
@@ -98,6 +130,21 @@ export class Periods {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [name]: message }));
+    }
+  }
+
+  protected async generate(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.generating) return;
+    this.generating = true;
+    this.genError.set(null);
+    this.generated.set(null);
+    try {
+      this.generated.set(await this.session.generatePeriods(this.genFrom(), this.genTo()));
+    } catch (e) {
+      this.genError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.generating = false;
     }
   }
 

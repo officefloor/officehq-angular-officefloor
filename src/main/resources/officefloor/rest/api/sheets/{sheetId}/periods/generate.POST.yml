@@ -1,0 +1,14 @@
+# Generate one period per calendar month between two dates; months already named or overlapping are left out.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateGeneratePeriods
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyGeneratePeriods
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGeneratePeriods

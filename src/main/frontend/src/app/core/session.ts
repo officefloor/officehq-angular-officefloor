@@ -573,6 +573,29 @@ export class Session {
     );
   }
 
+  /**
+   * Generate one period per calendar month from the from-date's month to the to-date's month (a blank from-date is
+   * the sheet's today), each named yyyy-mm; months already named or overlapping a period are left out. Resolves with
+   * how many were made; rejects with a message and changes nothing when refused.
+   */
+  async generatePeriods(from: string, to: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const body = { from: from.trim(), to: to.trim() };
+    if (body.from && !/^\d{4}-\d{2}-\d{2}$/.test(body.from)) throw new Error('Enter a from-date as yyyy-mm-dd.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.to)) throw new Error('Enter a to-date as yyyy-mm-dd.');
+    if (body.to < (body.from || sheet.today)) throw new Error('The to-date must not be before the from-date.');
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate`, body, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The periods could not be generated.'));
+    }
+  }
+
   /** Close a period of the active sheet, fixing its due-total. Rejects with a message and changes nothing when refused. */
   async closePeriod(name: string): Promise<void> {
     const sheet = this.requireSheet();
