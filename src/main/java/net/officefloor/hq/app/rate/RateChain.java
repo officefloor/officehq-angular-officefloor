@@ -3,8 +3,9 @@ package net.officefloor.hq.app.rate;
 import java.util.List;
 
 /** The rates a sheet's figures go by: its own rates first, then those of its parent sheet, its
- *  parent's parent and so on (at most {@link #MAX_UP} levels up). A grade's rate on a date is the
- *  first level's that has one in force then. */
+ *  parent's parent and so on (at most {@link #MAX_UP} levels up), then, for a cloned sheet, those of the
+ *  sheet it was cloned from (and so on up that sheet's parents and source). A grade's rate on a date is
+ *  the first level's that has one in force then. */
 public record RateChain(List<List<Rate>> levels) implements java.io.Serializable {
 
     /** How many parent levels up a rate is looked for. */

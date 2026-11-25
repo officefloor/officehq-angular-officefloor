@@ -101,18 +101,34 @@ public class RateStore {
         return chain(sheetId, List.of()).levels().subList(1, 1 + ancestorIds(sheetId).size());
     }
 
-    /** The ids of the sheet's parent, its parent's parent and so on (the parent links are not dated),
-     *  nearest first, at most {@link RateChain#MAX_UP} levels up. */
+    /** The ids of the sheets whose rates the sheet falls back on, nearest first: its parent, its
+     *  parent's parent and so on (the parent links are not dated, at most {@link RateChain#MAX_UP}
+     *  levels up); then, for a sheet that was cloned, the sheet it was cloned from followed in turn by
+     *  that sheet's parents and source, and so on. */
     public List<String> ancestorIds(String sheetId) {
         List<String> out = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         seen.add(sheetId);
-        String at = parent(sheetId);
-        while (at != null && out.size() < RateChain.MAX_UP && seen.add(at)) {
-            out.add(at);
-            at = parent(at);
+        String from = sheetId;
+        while (from != null) {
+            int up = 0;
+            String at = parent(from);
+            while (at != null && up < RateChain.MAX_UP && seen.add(at)) {
+                out.add(at);
+                up++;
+                at = parent(at);
+            }
+            String source = source(from);
+            if (source == null || !seen.add(source)) break;
+            out.add(source);
+            from = source;
         }
         return out;
+    }
+
+    private String source(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT cloned_from FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     private String parent(String sheetId) {

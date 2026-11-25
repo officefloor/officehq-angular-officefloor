@@ -5,7 +5,8 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /** GET /api/sheets/{sheetId}/rates/inherited: the rates of the sheet's parent, its parent's parent and
- *  so on (nearest first, at most three levels up), each by grade then from-date; empty with no parent.
+ *  so on (nearest first, at most three levels up), then for a cloned sheet those of the sheet it was
+ *  cloned from (and so on up that sheet's parents and source), each by grade then from-date; empty with none.
  *  With an as-of date each ancestor's rates are those it had as of that date; an ancestor with nothing
  *  recorded by then (its own today runs on its own clock, later than the date) shows its rates as they are.
  *  As of a date before the sheet's own first change the sheet stood empty and inherits nothing. */
