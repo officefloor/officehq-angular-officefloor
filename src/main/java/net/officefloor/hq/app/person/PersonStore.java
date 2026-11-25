@@ -521,17 +521,34 @@ public class PersonStore {
         return null;
     }
 
+    /** The ids of the people on sheet {@code to} whose name or an alias equals, as names are compared,
+     *  the arriving person's name or one of their aliases (in the order they were added). */
+    public List<Long> transferMatches(String to, Person p) {
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
+        List<String> names = new java.util.ArrayList<>();
+        names.add(p.name());
+        names.addAll(p.aliases());
+        for (String n : names) {
+            ids.addAll(jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) ORDER BY id",
+                    Long.class, to, n));
+            ids.addAll(jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)"
+                    + " ORDER BY person_id", Long.class, to, n));
+        }
+        return List.copyOf(ids);
+    }
+
     /** A person on sheet {@code to} after a transfer: their id there, and the ids there of the claims
      *  that had a number, in the order they are to be numbered. */
-    public record Transferred(long id, List<Long> toNumber, List<String> oldNumbers) {
+    public record Transferred(long id, List<Long> toNumber, List<String> oldNumbers, List<Long> arrived) {
     }
 
     /** After a transfer numbered the person's claims afresh, point the claims that correct or were
      *  split from one of them at its new number (old number to new). */
-    public void renumberLinks(String sheetId, long personId, java.util.Map<String, String> numbers) {
+    public void renumberLinks(String sheetId, Transferred moved, java.util.Map<String, String> numbers) {
         for (java.util.Map<String, Object> r : jdbc.queryForList(
-                "SELECT id, corrects_number, split_from FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, personId)) {
+                "SELECT id, corrects_number, split_from FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, moved.id())) {
             long id = ((Number) r.get("ID")).longValue();
+            if (!moved.arrived().contains(id)) continue; // the claims already there keep their links
             String corrects = (String) r.get("CORRECTS_NUMBER");
             String split = (String) r.get("SPLIT_FROM");
             if (corrects != null && numbers.containsKey(corrects))
@@ -552,8 +569,39 @@ public class PersonStore {
      * memberships and fixed period figures are dropped.
      */
     public Transferred transfer(String from, long personId, String to, String user) {
+        return transfer(from, personId, to, user, null);
+    }
+
+    /**
+     * As {@link #transfer(String, long, String, String)}, but when {@code intoId} is given the person is
+     * merged on arrival into that person on sheet {@code to}, as a merge does: their claims are listed
+     * after the other's, their name and aliases join the other's aliases, and their grades, terms and
+     * contact are dropped (as are their statements and fixed figures).
+     */
+    public Transferred transfer(String from, long personId, String to, String user, Long intoId) {
         Person p = find(from, personId);
         if (p == null) return null;
+        long newId = intoId == null ? arrive(from, personId, to, user, p) : intoId;
+        if (intoId != null) {
+            List<String> have = new java.util.ArrayList<>(aliasesOf(to, intoId));
+            Person into = find(to, intoId);
+            if (into != null) have.add(into.name());
+            List<String> joining = new java.util.ArrayList<>();
+            joining.add(p.name());
+            joining.addAll(jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                    String.class, from, personId));
+            for (String a : joining) {
+                if (have.contains(a)) continue;
+                jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
+                        to, intoId, a, user);
+                have.add(a);
+            }
+        }
+        return moveClaims(from, personId, to, newId);
+    }
+
+    /** A new person on sheet {@code to} with the person's name, grades, terms, contact and aliases. */
+    private long arrive(String from, long personId, String to, String user, Person p) {
         String firstGrade = jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?",
                 String.class, from, personId);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
@@ -579,6 +627,10 @@ public class PersonStore {
         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by, created_at)"
                 + " SELECT ?, ?, alias, created_by, created_at FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 to, newId, from, personId);
+        return newId;
+    }
+
+    private Transferred moveClaims(String from, long personId, String to, long newId) {
         // claims, in the order they are listed, after the other sheet's
         record Moved(long oldId, long newId, String number, java.time.LocalDate openedOn) {
         }
@@ -588,6 +640,7 @@ public class PersonStore {
         Long max = jdbc.queryForObject("SELECT MAX(list_seq) FROM claim WHERE sheet_id = ?", Long.class, to);
         long seq = max == null ? 0 : max;
         List<Moved> moved = new java.util.ArrayList<>();
+        List<Long> arrived = new java.util.ArrayList<>();
         java.util.Map<String, String> numbers = new java.util.HashMap<>();
         for (java.util.Map<String, Object> c : claims) {
             long oldId = ((Number) c.get("ID")).longValue();
@@ -612,6 +665,7 @@ public class PersonStore {
                 return ps;
             }, ck);
             long claimId = Objects.requireNonNull(ck.getKey()).longValue();
+            arrived.add(claimId);
             jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"
                     + " SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
                     to, claimId, from, oldId);
@@ -652,6 +706,6 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", personId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", from, personId);
         return new Transferred(newId, moved.stream().map(Moved::newId).toList(),
-                moved.stream().map(Moved::number).toList());
+                moved.stream().map(Moved::number).toList(), List.copyOf(arrived));
     }
 }

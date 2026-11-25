@@ -2,6 +2,7 @@ package net.officefloor.hq.app.person;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
@@ -17,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** POST /api/sheets/{sheetId}/people/{personId}/transfer: a steward moves a person (not retired) to
  *  another sheet by id, with their grades, terms, contact, aliases and claims; gets back the person as
- *  they now stand on the other sheet. */
+ *  they now stand on the other sheet. When someone there already has the person's name or one of
+ *  their aliases (as names are compared), the person is merged into them on arrival, as a merge does. */
 public class TransferPerson {
     public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody TransferRequest request, SheetStore sheets, PersonStore store, ClaimStore claims,
@@ -46,12 +48,23 @@ public class TransferPerson {
         // a sheet id never used starts an empty sheet, as loading it would
         sheets.open(to, user);
         if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
-        String conflict = store.transferConflict(to, person);
-        if (conflict != null) throw new InvalidPersonException(conflict);
+        // arriving where someone already goes by the name or an alias, the person is merged into them
+        List<Long> matches = store.transferMatches(to, person);
+        Person into = null;
+        if (matches.size() > 1)
+            throw new InvalidPersonException("The person's names match more than one person on the other sheet.");
+        if (matches.size() == 1) {
+            into = store.find(to, matches.get(0));
+            if (into.retiredFrom() != null)
+                throw new InvalidPersonException("The person would merge into a retired person on the other sheet.");
+        } else {
+            String conflict = store.transferConflict(to, person);
+            if (conflict != null) throw new InvalidPersonException(conflict);
+        }
 
         Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
         Rollup.Snapshot beforeThere = rollup.snapshot(to);
-        PersonStore.Transferred moved = store.transfer(sheet, id, to, user);
+        PersonStore.Transferred moved = store.transfer(sheet, id, to, user, into == null ? null : into.id());
         boolean byPeriod = roles.periodNumberingOn(to);
         Map<String, String> numbers = new HashMap<>();
         for (int i = 0; i < moved.toNumber().size(); i++) {
@@ -64,11 +77,12 @@ public class TransferPerson {
             }
             numbers.put(moved.oldNumbers().get(i), claims.number(to, claimId, sequence));
         }
-        store.renumberLinks(to, moved.id(), numbers);
+        store.renumberLinks(to, moved, numbers);
 
         audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + person.name(), "to=" + to);
         rollup.audit(sheet, user, beforeHere);
         audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet);
+        if (into != null) audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + into.name());
         rollup.audit(to, user, beforeThere);
         response.send(store.find(to, moved.id()));
     }
