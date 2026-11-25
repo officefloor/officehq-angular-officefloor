@@ -68,6 +68,23 @@ import { Claims } from './claims';
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="pasteClaims($event)" aria-label="Paste claims">
+        <label for="paste-claims">Paste claims (one per line: name,amount,date,note)</label>
+        <textarea
+          id="paste-claims"
+          data-testid="paste-claims"
+          rows="4"
+          [value]="pasteText()"
+          (input)="pasteText.set($any($event.target).value); pasteError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="paste-submit">Add pasted claims</button>
+        @if (pasteAdded() !== null) {
+          <span role="status">Added <span data-testid="paste-added">{{ pasteAdded() }}</span></span>
+        }
+        @if (pasteError(); as err) {
+          <p role="alert" data-testid="paste-error">{{ err }}</p>
+        }
+      </form>
       <p>
         <input
           id="show-retired"
@@ -287,6 +304,28 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for its answer; a second submit meanwhile is ignored. */
   private quickBusy = false;
+
+  protected readonly pasteText = signal('');
+  /** How many claims the last paste added; cleared while the next one runs. */
+  protected readonly pasteAdded = signal<number | null>(null);
+  protected readonly pasteError = signal<string | null>(null);
+  private pasteBusy = false;
+
+  protected async pasteClaims(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.pasteBusy) return;
+    this.pasteBusy = true;
+    this.pasteAdded.set(null);
+    this.pasteError.set(null);
+    try {
+      this.pasteAdded.set(await this.session.pasteClaims(this.pasteText()));
+      this.pasteText.set('');
+    } catch (e) {
+      this.pasteError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.pasteBusy = false;
+    }
+  }
 
   /** Downloads every person (retired included), in list order, as a CSV file. */
   protected exportCsv(): void {

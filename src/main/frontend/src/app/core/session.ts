@@ -358,6 +358,21 @@ export class Session {
     );
   }
 
+  /**
+   * Paste claims: lines of `name,amount,date,note`, a DRAFT claim per line for the named person on the sheet. One
+   * change: resolves with how many were added, or rejects with a message and adds nothing when any line is refused.
+   */
+  async pasteClaims(text: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const lines = text.split(/\r?\n|\r/).filter((l) => l.trim() !== '').length;
+    if (lines === 0) throw new Error('Paste at least one line of name,amount,date,note.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/paste-claims`, { text }, this.byUser()),
+      'The claims could not be added.',
+    );
+    return lines;
+  }
+
   /** Change a claim of the active sheet. Rejects with a message and changes nothing when refused. */
   async updateClaim(claimId: number, claim: ClaimInput): Promise<void> {
     const sheet = this.requireSheet();

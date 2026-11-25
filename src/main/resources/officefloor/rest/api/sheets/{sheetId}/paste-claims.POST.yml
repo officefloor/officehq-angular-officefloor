@@ -1,0 +1,11 @@
+# Paste claims: a DRAFT claim per line for a named person on the sheet. Validate every line by the claim form's rules
+# first; the build checks every line before storing any, in one transaction, so a refused paste adds nothing.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidatePasteClaims
+  next: build
+build:
+  class: net.officefloor.hq.app.sheet.BuildPasteClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
