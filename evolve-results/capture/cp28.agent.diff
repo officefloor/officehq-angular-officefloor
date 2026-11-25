@@ -1,0 +1,357 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index f1f5aad0..900c9492 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -204,15 +204,18 @@ export class Session {
+   }
+ 
+   /**
+-   * Change a person of the active sheet, as loaded at `version`. Rejects with a message and changes nothing when
++   * Change a person of the active sheet, as loaded at `version`, recording the grade from `gradeFrom` (blank: the
++   * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
+    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
+    */
+-  async updatePerson(id: number, name: string, grade: string, version: number): Promise<void> {
++  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number): Promise<void> {
+     const sheet = this.requireSheet();
+     checkPerson(name, grade);
++    const from = gradeFrom.trim();
++    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
+     try {
+       const updated = await firstValueFrom(
+-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version },
++        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from },
+           this.byUser()),
+       );
+       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c1e4966c..44336726 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -29,6 +29,14 @@ import { Claims } from './claims';
+             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+           }
+         </select>
++        <label for="person-form-grade-from">Grade from (blank: today)</label>
++        <input
++          id="person-form-grade-from"
++          type="date"
++          data-testid="person-form-grade-from"
++          [value]="gradeFrom()"
++          (input)="gradeFrom.set($any($event.target).value); error.set(null)"
++        />
+         <button type="submit" data-testid="person-form-submit">
+           {{ editingId() === null ? 'Add person' : 'Save person' }}
+         </button>
+@@ -173,6 +181,8 @@ export class People {
+   });
+   protected readonly name = signal('');
+   protected readonly grade = signal<string>('A');
++  /** The date the form's grade applies from; blank: the sheet's today. */
++  protected readonly gradeFrom = signal('');
+   protected readonly error = signal<string | null>(null);
+   /** The version of the person the open editor loaded. */
+   private version = 0;
+@@ -288,6 +298,7 @@ export class People {
+     this.version = p.version;
+     this.name.set(p.name);
+     this.grade.set(p.grade);
++    this.gradeFrom.set('');
+     this.error.set(null);
+   }
+ 
+@@ -295,6 +306,7 @@ export class People {
+     this.editingId.set(null);
+     this.name.set('');
+     this.grade.set('A');
++    this.gradeFrom.set('');
+     this.error.set(null);
+   }
+ 
+@@ -306,7 +318,7 @@ export class People {
+     const id = this.editingId();
+     try {
+       if (id === null) await this.session.addPerson(this.name(), this.grade());
+-      else await this.session.updatePerson(id, this.name(), this.grade(), this.version);
++      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version);
+       this.reset();
+     } catch (e) {
+       if (e instanceof ConflictError && id !== null) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 21260c9f..8f875c8d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -1,5 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.dao.DuplicateKeyException;
+@@ -7,7 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import net.officefloor.web.HttpHeaderParameter;
+ 
+ /**
+- * Stores the validated name and grade on an existing person of the sheet and publishes the sheet; refused when
++ * Stores the validated name on an existing person of the sheet and records the grade from its from-date (blank: the
++ * sheet's today) — nothing when the grade is the one in force on the sheet's today and the from-date is blank — and publishes the sheet; refused when
+  * someone else saved the person after the editor loaded it (its version has moved on).
+  */
+ public class ApplyPerson {
+@@ -30,15 +32,21 @@ public class ApplyPerson {
+         }
+         boolean updated;
+         try {
+-            updated = repository.updatePerson(id, pid, person.name(), person.grade(), person.version());
++            updated = repository.updatePerson(id, pid, person.name(), person.version());
+         } catch (DuplicateKeyException e) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+         if (!updated) {
+             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
+         }
+-        audit.personEdited(id, user, person.name(), person.grade());
++        LocalDate today = repository.today(id);
++        String shown = repository.grades(id).on(pid, today);
++        boolean blank = person.gradeFrom().isEmpty();
++        if (!(blank && person.grade().equals(shown))) {
++            repository.setGrade(id, pid, person.grade(), blank ? today : LocalDate.parse(person.gradeFrom()));
++        }
+         Sheet after = repository.find(id);
++        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today));
+         audit.rollup(id, user, before, after);
+         sheet.set(after);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Grades.java b/src/main/java/net/officefloor/hq/app/sheet/Grades.java
+new file mode 100644
+index 00000000..b190173e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/Grades.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.NavigableMap;
++import java.util.TreeMap;
++
++/**
++ * The grades of the people of a sheet: per person, each grade keyed by the date it applies from
++ * ({@link LocalDate#MIN} for the first grade the person was given, which applies from the beginning of time).
++ */
++public final class Grades {
++    private final Map<Long, NavigableMap<LocalDate, String>> byPerson = new HashMap<>();
++
++    void put(long personId, LocalDate from, String grade) {
++        byPerson.computeIfAbsent(personId, p -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from, grade);
++    }
++
++    /** The person's grade in force on the date: the one with the latest from-date on or before it; null when none. */
++    public String on(long personId, LocalDate date) {
++        NavigableMap<LocalDate, String> grades = byPerson.get(personId);
++        if (grades == null) {
++            return null;
++        }
++        Map.Entry<LocalDate, String> e = grades.floorEntry(date);
++        return e == null ? null : e.getValue();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 393a26d5..67d73b54 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -3,7 +3,7 @@ package net.officefloor.hq.app.sheet;
+ import java.util.List;
+ 
+ /**
+- * A person kept on a sheet, as sent to the screen. {@code grade} is A, B or C; {@code claimed} is the
++ * A person kept on a sheet, as sent to the screen. {@code grade} is A, B or C: the one in force on the sheet's today; {@code claimed} is the
+  * sum of their OPEN and SETTLED claims' amounts with two decimals; {@code dueTotal} is the sum of their OPEN and
+  * SETTLED claims' (already rounded) dues, skipping n/a, 0.00 with none; "n/a" when the grade has no rate on the
+  * sheet's today, unless a counting settled claim keeps a frozen due; {@code claims}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
+index 1a7c562c..531b040f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
+@@ -1,8 +1,10 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /**
+- * Body of an add or edit of a person: the name and the grade (A, B or C). On an edit, {@code version} is the
+- * version of the person the editor loaded (null: not checked); the edit is refused when it has moved on.
++ * Body of an add or edit of a person: the name, the grade (A, B or C) and the date the grade applies from
++ * ({@code gradeFrom}, yyyy-MM-dd; blank: the sheet's today; ignored on an add, whose grade applies from the beginning
++ * of time). On an edit, {@code version} is the version of the person the editor loaded (null: not checked); the edit
++ * is refused when it has moved on.
+  */
+-public record PersonRequest(String name, String grade, Integer version) {
++public record PersonRequest(String name, String grade, Integer version, String gradeFrom) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 8a493924..32e6fe68 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -276,9 +276,13 @@ public class SheetRepository {
+      * null when none is.
+      */
+     public BigDecimal claimRate(String sheetId, long claimId) {
+-        List<BigDecimal> rate = jdbc.query("SELECT p.grade, c.claim_date FROM claim c"
+-                + " JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+-                (rs, n) -> rates(sheetId).on(rs.getString("grade"), rs.getDate("claim_date").toLocalDate()),
++        Grades grades = grades(sheetId);
++        Rates rates = rates(sheetId);
++        List<BigDecimal> rate = jdbc.query("SELECT person_id, claim_date FROM claim WHERE id = ? AND sheet_id = ?",
++                (rs, n) -> {
++                    LocalDate date = rs.getDate("claim_date").toLocalDate();
++                    return rates.on(grades.on(rs.getLong("person_id"), date), date);
++                },
+                 claimId, sheetId);
+         return rate.isEmpty() ? null : rate.get(0);
+     }
+@@ -286,16 +290,16 @@ public class SheetRepository {
+     /**
+      * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
+      * dues. A claim's due uses the rate in force on its date (a SETTLED claim keeps its frozen figure); due-total
+-     * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade has no
+-     * rate on the sheet's today and no counting SETTLED claim keeps a frozen figure. Claimed and due-total count
++     * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade in force on
++     * the sheet's today has no rate then, no counting SETTLED claim keeps a frozen figure and no counting claim has a
++     * due under another grade of theirs. A claim uses the person's grade in force on its date. Claimed and due-total count
+      * only OPEN and SETTLED claims.
+      */
+     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
+-        Map<Long, String> grades = new LinkedHashMap<>();
++        Grades grades = grades(sheetId);
+         Set<Long> held = new HashSet<>();
+-        jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
++        jdbc.query("SELECT id, held FROM person WHERE sheet_id = ?",
+                 rs -> {
+-                    grades.put(rs.getLong("id"), rs.getString("grade"));
+                     if (rs.getBoolean("held")) {
+                         held.add(rs.getLong("id"));
+                     }
+@@ -316,7 +320,8 @@ public class SheetRepository {
+                     long pid = rs.getLong("person_id");
+                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                     LocalDate date = rs.getDate("claim_date").toLocalDate();
+-                    BigDecimal rate = rates.on(grades.get(pid), date);
++                    String claimGrade = grades.on(pid, date);
++                    BigDecimal rate = rates.on(claimGrade, date);
+                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
+                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
+                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
+@@ -346,6 +351,9 @@ public class SheetRepository {
+                         if (bound != null) {
+                             frozen.add(pid);
+                         }
++                        if (!NA.equals(due) && !claimGrade.equals(grades.on(pid, today))) {
++                            frozen.add(pid); // priced under an earlier (or later) grade of theirs that has a rate
++                        }
+                         if (overdue) {
+                             overdueCounts.merge(pid, 1, Integer::sum);
+                             if (!NA.equals(due)) {
+@@ -358,7 +366,7 @@ public class SheetRepository {
+                 + " retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
+                 (rs, n) -> {
+                     long pid = rs.getLong("id");
+-                    String grade = rs.getString("grade");
++                    String grade = grades.on(pid, today);
+                     Date statementDate = rs.getDate("statement_date");
+                     Date retiredFrom = rs.getDate("retired_from");
+                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+@@ -544,10 +552,35 @@ public class SheetRepository {
+      * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
+      * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
+      */
+-    public boolean updatePerson(String sheetId, long personId, String name, String grade, Integer version) {
+-        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
++    public boolean updatePerson(String sheetId, long personId, String name, Integer version) {
++        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
+-                name, grade, personId, sheetId, version, version) == 1;
++                name, personId, sheetId, version, version) == 1;
++    }
++
++    /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */
++    public Grades grades(String sheetId) {
++        Grades grades = new Grades();
++        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
++                rs -> {
++                    grades.put(rs.getLong("id"), null, rs.getString("grade"));
++                }, sheetId);
++        jdbc.query("SELECT person_id, from_date, grade FROM person_grade WHERE sheet_id = ?",
++                rs -> {
++                    grades.put(rs.getLong("person_id"), rs.getDate("from_date").toLocalDate(), rs.getString("grade"));
++                }, sheetId);
++        return grades;
++    }
++
++    /** Record a person's grade from a date, replacing the one already recorded from that date. */
++    public void setGrade(String sheetId, long personId, String grade, LocalDate from) {
++        Date fromDate = Date.valueOf(from);
++        int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
++                grade, sheetId, personId, fromDate);
++        if (updated == 0) {
++            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade) VALUES (?, ?, ?, ?)",
++                    sheetId, personId, fromDate, grade);
++        }
+     }
+ 
+     /** Retire a person of the sheet from a date. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+index 0aeb9f9d..2b921e27 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+@@ -1,12 +1,18 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
+ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) and the grade is A, B or C. */
++/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) the grade is A, B or C, and the grade's from-date, when given, is a date. */
+ public class ValidatePerson {
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
+ 
+     public void validate(@RequestBody PersonRequest request, Out<PersonRequest> person) throws InvalidPersonException {
+         String name = request == null || request.name() == null ? "" : request.name().trim();
+@@ -20,6 +26,14 @@ public class ValidatePerson {
+         if (!GRADES.contains(grade)) {
+             throw new InvalidPersonException("Choose a grade of A, B or C");
+         }
+-        person.set(new PersonRequest(name, grade, request.version()));
++        String from = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
++        if (!from.isEmpty()) {
++            try {
++                from = LocalDate.parse(from, ISO).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidPersonException("Enter a grade from-date as yyyy-mm-dd");
++            }
++        }
++        person.set(new PersonRequest(name, grade, request.version(), from));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V23__person_grade.sql b/src/main/resources/db/migration/V23__person_grade.sql
+new file mode 100644
+index 00000000..f5bcfcc3
+--- /dev/null
++++ b/src/main/resources/db/migration/V23__person_grade.sql
+@@ -0,0 +1,10 @@
++-- A person's grade is dated: person.grade is the first grade they were given, which applies from the beginning of
++-- time; each later grade recorded applies from its from-date on, until a later from-date of the same person.
++CREATE TABLE person_grade (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    from_date DATE NOT NULL,
++    grade CHAR(1) NOT NULL CHECK (grade IN ('A', 'B', 'C')),
++    PRIMARY KEY (person_id, from_date)
++);
++CREATE INDEX person_grade_sheet ON person_grade (sheet_id);
