@@ -45,6 +45,9 @@ public class ApplyClaimStatus {
                 target = ClaimStatus.SETTLED;
                 from = Set.of(ClaimStatus.OPEN);
                 if (current == ClaimStatus.OPEN) {
+                    if (repository.isDeferred(id, cid)) {
+                        throw new InvalidClaimStatusException("A deferred claim cannot be settled until its date", true);
+                    }
                     String openedBy = repository.claim(id, cid).openedBy();
                     if (openedBy != null && openedBy.equals(by)) {
                         throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);

@@ -1,0 +1,11 @@
+# Defer an OPEN claim until a date after the sheet's today. Validate the body first so a bad date is a 400; a claim
+# that is not OPEN, a date not after today or a claim in a closed period is refused, a missing claim a 404.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateDefer
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyDefer
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

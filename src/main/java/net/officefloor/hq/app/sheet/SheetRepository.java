@@ -401,7 +401,7 @@ public class SheetRepository {
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by FROM claim"
+                + " stated_due, corrects, due_by, deferred_until FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -423,7 +423,10 @@ public class SheetRepository {
                     Date storedDueBy = rs.getDate("due_by");
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
                             : date.plusDays(settings.terms(date));
-                    boolean overdue = status.live() && dueBy.isBefore(today);
+                    Date storedUntil = rs.getDate("deferred_until");
+                    LocalDate deferredUntil = storedUntil == null ? null : storedUntil.toLocalDate();
+                    boolean deferred = deferred(status, deferredUntil, today);
+                    boolean overdue = status.live() && !deferred && dueBy.isBefore(today);
                     String due = figure;
                     if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
                         // a correction (negative amount) takes no late charge
@@ -437,8 +440,9 @@ public class SheetRepository {
                             status.name(), rs.getString("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
-                            rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of()))));
-                    if (counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date))) {
+                            rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
+                            deferred, deferred ? deferredUntil.toString() : null));
+                    if (!deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -550,6 +554,31 @@ public class SheetRepository {
     public void addPatron(String sheetId, long personId, long patronId) {
         jdbc.update("INSERT INTO patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", sheetId, personId,
                 patronId);
+    }
+
+    /** Whether a claim is deferred now: OPEN and deferred until a date after the sheet's today. From that date on it is
+     *  an OPEN claim like any other. */
+    public static boolean deferred(ClaimStatus status, LocalDate deferredUntil, LocalDate today) {
+        return status == ClaimStatus.OPEN && deferredUntil != null && deferredUntil.isAfter(today);
+    }
+
+    /** Whether a claim of the sheet is deferred on the sheet's today. */
+    public boolean isDeferred(String sheetId, long claimId) {
+        LocalDate today = today(sheetId);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status, deferred_until FROM claim WHERE id = ?"
+                + " AND sheet_id = ?", claimId, sheetId);
+        if (rows.isEmpty() || today == null) {
+            return false;
+        }
+        Object until = rows.get(0).get("DEFERRED_UNTIL");
+        return deferred(ClaimStatus.valueOf((String) rows.get(0).get("STATUS")),
+                until == null ? null : ((Date) until).toLocalDate(), today);
+    }
+
+    /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
+    public boolean deferClaim(String sheetId, long claimId, LocalDate until) {
+        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+                Date.valueOf(until), claimId, sheetId) == 1;
     }
 
     /** Whether a claim in this status counts in the live totals, given whether a hold of its person leaves it out:

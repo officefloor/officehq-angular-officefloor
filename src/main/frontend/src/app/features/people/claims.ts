@@ -64,6 +64,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Period <span data-testid="claim-period">{{ c.period ?? '' }}</span></span>
             <span>Stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
             <span>Status <span data-testid="claim-status">{{ c.status }}</span></span>
+            <span>Deferred <span data-testid="claim-deferred">{{ c.deferred ? 'yes' : 'no' }}</span></span>
+            <span>Until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -86,6 +88,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
               [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
+            <label [for]="'claim-defer-date-' + c.id">Defer until</label>
+            <input type="date" [id]="'claim-defer-date-' + c.id" data-testid="claim-defer-date"
+              [value]="deferDates()[c.id] ?? ''"
+              (input)="setDeferDate(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-defer" (click)="defer(c)"
+              [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select [id]="'claim-reassign-to-' + c.id" data-testid="claim-reassign-to"
               (change)="setTarget(c.id, $any($event.target).value)">
@@ -124,6 +132,8 @@ export class Claims {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** The reason typed to reject each claim, by claim id. */
   protected readonly reasons = signal<Record<number, string>>({});
+  /** The date typed to defer each claim until, by claim id. */
+  protected readonly deferDates = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
   protected readonly targets = signal<Record<number, number>>({});
   /** The other people of the sheet a claim of this person can be moved to. */
@@ -156,6 +166,22 @@ export class Claims {
     try {
       await this.session.reassignClaim(c.id, this.targets()[c.id] ?? null);
       this.setTarget(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setDeferDate(id: number, value: string): void {
+    this.clearRowError(id);
+    this.deferDates.update((d) => ({ ...d, [id]: value }));
+  }
+
+  protected async defer(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.deferClaim(c.id, this.deferDates()[c.id] ?? '');
+      this.setDeferDate(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

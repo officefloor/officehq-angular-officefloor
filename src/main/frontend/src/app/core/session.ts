@@ -38,6 +38,10 @@ export interface Claim {
   corrects: string | null;
   /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>" per status the claim has had. */
   log: string[];
+  /** OPEN and deferred until a date after the sheet's today: counts in no total, not overdue, cannot be settled. */
+  deferred: boolean;
+  /** The date the claim is deferred until while deferred (yyyy-MM-dd); else null. */
+  deferredUntil: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -445,6 +449,20 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
         { status: ACTION_STATUS[action], reason: reason.trim() }, this.byUser()),
       'The claim\'s status could not be changed.',
+    );
+  }
+
+  /** Defer an OPEN claim of the active sheet until a date after the sheet's today. Rejects with a message and
+   *  changes nothing when refused. */
+  async deferClaim(claimId: number, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const date = until.trim();
+    if (!date) throw new Error('Enter the date to defer the claim until.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter the date to defer the claim until as yyyy-mm-dd.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/defer`,
+        { until: date }, this.byUser()),
+      'The claim could not be deferred.',
     );
   }
 
