@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/compare?with=X: per grade, this sheet's summary due-total beside the other sheet's.
+compare:
+  class: net.officefloor.hq.app.sheet.CompareSheets
+  govern: [ readonly-transaction ]

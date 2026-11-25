@@ -1,3 +1,4 @@
+import { SheetCompare } from '../summary/sheet-compare';
 import { Component, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetPicker } from '../session/sheet-picker';
@@ -27,7 +28,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, AuditPanel, ActivityPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
   template: `
     <app-sheet-header />
     <app-steward-dashboard />
@@ -52,6 +53,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
         <app-people-list />
         <app-duplicate-claims />
         <app-summary-panel />
+        <app-sheet-compare />
         <app-audit-panel />
         <app-activity-panel />
       }
