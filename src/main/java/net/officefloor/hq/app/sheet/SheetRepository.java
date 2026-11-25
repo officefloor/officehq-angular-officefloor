@@ -127,7 +127,8 @@ public class SheetRepository {
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
         Set<Long> frozen = new HashSet<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim"
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+                + " stated_due FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -137,30 +138,37 @@ public class SheetRepository {
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
-                    String due = fixed != null ? fixed.toPlainString() : due(amount, rate);
+                    boolean stated = rs.getBoolean("stated");
+                    BigDecimal statedDue = rs.getBigDecimal("stated_due");
+                    BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
+                    String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
-                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by")));
+                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
-                        if (fixed != null) {
+                        if (bound != null) {
                             frozen.add(pid);
                         }
                     }
                 }, sheetId);
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date"
+                + " FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = rs.getString("grade");
+                    Date statementDate = rs.getDate("statement_date");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
                     String dueTotal = rates.on(grade, today) == null && !frozen.contains(pid) ? NA
                             : dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
-                            List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"));
+                            List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
+                            rs.getInt("statement_count"), rs.getString("statement_total"),
+                            statementDate == null ? null : statementDate.toLocalDate().toString());
                 }, sheetId);
     }
 
@@ -270,5 +278,29 @@ public class SheetRepository {
         return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
                 name, grade, personId, sheetId, version, version) == 1;
+    }
+
+    /** Lock a person of the sheet's row until the transaction ends. */
+    public void lockPerson(String sheetId, long personId) {
+        jdbc.queryForList("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE", Long.class, personId, sheetId);
+    }
+
+    /** Bind a claim of the sheet to a due (null: n/a) when {@code stated}, else leave it unbound (live). */
+    public void bindClaim(String sheetId, long claimId, boolean stated, BigDecimal due) {
+        jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?",
+                stated, stated ? due : null, claimId, sheetId);
+    }
+
+    /** The due a claim of the sheet is bound to by a statement, or null when it is unbound (or bound to n/a). */
+    public BigDecimal statedDue(String sheetId, long claimId) {
+        List<BigDecimal> due = jdbc.queryForList("SELECT stated_due FROM claim WHERE id = ? AND sheet_id = ? AND stated",
+                BigDecimal.class, claimId, sheetId);
+        return due.isEmpty() || due.get(0) == null ? null : due.get(0).setScale(2);
+    }
+
+    /** Count a statement taken of a person of the sheet, with its due-total and date. */
+    public void recordStatement(String sheetId, long personId, String dueTotal, LocalDate date) {
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, statement_total = ?, statement_date = ?"
+                + " WHERE id = ? AND sheet_id = ?", dueTotal, Date.valueOf(date), personId, sheetId);
     }
 }

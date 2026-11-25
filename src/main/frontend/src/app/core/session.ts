@@ -22,6 +22,8 @@ export interface Claim {
   number: number | null;
   /** The user who opened the claim; null when never opened. That user cannot settle it. */
   openedBy: string | null;
+  /** Bound by the person's last statement to the due it had then (shown and totalled instead of the live due). */
+  stated: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -51,6 +53,12 @@ export interface Person {
   claims: Claim[];
   /** Moves on with every edit of the person; an editor saves only while it is still the one it loaded. */
   version: number;
+  /** How many statements have been taken of the person. */
+  statementCount: number;
+  /** The last statement's due-total; null with none. */
+  statedTotal: string | null;
+  /** The last statement's date (yyyy-MM-dd, the sheet's today then); null with none. */
+  statementDate: string | null;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -157,6 +165,16 @@ export class Session {
       }
       throw new Error(message);
     }
+  }
+
+  /** Take a person's statement on the active sheet. Rejects with a message and changes nothing when refused. */
+  async takeStatement(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`, null,
+        this.byUser()),
+      'The statement could not be taken.',
+    );
   }
 
   /** Add a claim to a person of the active sheet. Rejects with a message and changes nothing when refused. */

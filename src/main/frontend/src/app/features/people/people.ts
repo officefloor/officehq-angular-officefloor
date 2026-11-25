@@ -42,7 +42,7 @@ import { Claims } from './claims';
       @if (people().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -52,8 +52,18 @@ import { Claims } from './claims';
                 <td data-testid="person-claimed">{{ p.claimed }}</td>
                 <td data-testid="person-due-total">{{ p.dueTotal }}</td>
                 <td>
+                  <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+                  <span> last: <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span></span>
+                  <span> on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></span>
+                </td>
+                <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
+                  <button type="button" data-testid="person-statement" (click)="statement(p)"
+                    [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  @if (rowErrors()[p.id]; as err) {
+                    <p role="alert" data-testid="person-error">{{ err }}</p>
+                  }
                 </td>
                 <td><app-claims [person]="p" /></td>
               </tr>
@@ -87,6 +97,22 @@ export class People {
   private version = 0;
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
+
+  /** The error of the last refused action on each person's row, by person id. */
+  protected readonly rowErrors = signal<Record<number, string>>({});
+
+  protected async statement(p: Person): Promise<void> {
+    this.rowErrors.update((errs) => {
+      const { [p.id]: _, ...rest } = errs;
+      return rest;
+    });
+    try {
+      await this.session.takeStatement(p.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);

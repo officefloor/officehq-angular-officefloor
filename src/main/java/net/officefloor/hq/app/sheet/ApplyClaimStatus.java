@@ -32,7 +32,8 @@ public class ApplyClaimStatus {
         Integer number = claim.number();
         String due = null;
         if (status == ClaimStatus.SETTLED) {
-            due = SheetRepository.due(claim.amount(), repository.claimRate(id, cid));
+            BigDecimal bound = repository.statedDue(id, cid); // a claim bound by a statement settles at that figure
+            due = bound != null ? bound.toPlainString() : SheetRepository.due(claim.amount(), repository.claimRate(id, cid));
             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
         }
         if (status == ClaimStatus.OPEN) {

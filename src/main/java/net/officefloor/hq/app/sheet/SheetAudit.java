@@ -44,6 +44,11 @@ public class SheetAudit {
         record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date) + numberField(number));
     }
 
+    /** STATEMENT: the person's due-total when it was taken and how many of their claims counted then. */
+    public void statement(String sheetId, String user, String name, String dueTotal, int claims) {
+        record("STATEMENT", sheetId, user, "name=" + name + " due-total=" + dueTotal + " claims=" + claims);
+    }
+
     /**
      * CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when
      * voided: the one it had); due (CLAIM_SETTLED only, else null) is the due fixed on settling, or n/a.

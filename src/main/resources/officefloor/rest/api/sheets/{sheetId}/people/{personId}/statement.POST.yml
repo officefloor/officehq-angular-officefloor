@@ -1,0 +1,8 @@
+# Take a person's statement: record their due-total and bind their counting claims to their dues. A missing
+# person is a 404.
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyStatement
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
