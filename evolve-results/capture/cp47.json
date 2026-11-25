@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3419c4ccd863a171c24e87fa88b4181ccb899ea8",
+  "reset_sha": "",
+  "preagent_sha": "d64cc9ce68f23524d32a8b8b0f4995ef6f52400f",
+  "prev_sha": "d64cc9ce68f23524d32a8b8b0f4995ef6f52400f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7675108,
+    "input_tokens": 6,
+    "output_tokens": 719,
+    "cache_read_tokens": 129893,
+    "cache_creation_tokens": 1364,
+    "num_turns": 2,
+    "duration_ms": 8684,
+    "duration_api_ms": 81633,
+    "model": "claude-opus-5-5",
+    "session_id": "72d7c700-3af0-4ff7-a574-893ac1d9d21d",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their due-total for every period on the sheet, and all 4 Playwright tests in `bin/e2e` pass.\n\n- **Stored data:** a new table, `person_period_due` (`V34__person_period_due.sql`), holds one fixed figure per person when a period is closed.\n- **Closing a period** (`ClosePeriod`, `SheetRepository.closePeriod`) saves every current person's live figure for that period at that moment. Reopening deletes those saved figures, so the figures go back to being live.\n- **Per-person figures** (`SheetRepository.people`): each person gets a list of period figures, one per period, in period order (new `PeriodDue` record). For an open period, the figure is the due of their counting claims dated in it, skipping n/a. For a closed period, it is the saved figure, or 0.00 for someone added after the close.\n- **Period total** (`SheetRepository.find`): a period's due-total is now always the sum of the people's figures for it, instead of being worked out separately.\n- **Screen** (`people.ts`, `session.ts`): a new \"Due by period\" column shows each figure under the `person-period-<name>-due-total` test id.\n\nOne gap: periods that were already closed before this migration have no saved per-person figures. Each person would show 0.00 for them, so their period total would also read 0.00. The old stored total can't be split back across people. Reopening and closing such a period again would set the figures correctly. A fresh database, like the one the tests use, isn't affected.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7675108,
+        "num_turns": 2,
+        "duration_ms": 8684,
+        "duration_api_ms": 81633,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
