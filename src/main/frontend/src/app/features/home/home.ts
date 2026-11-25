@@ -23,6 +23,21 @@ import { Session } from '../../core/session';
         </form>
         @if (session.sheet(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
+          <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <form (submit)="saveToday($event)" aria-label="Sheet today">
+            <label for="sheet-today-input">Change today</label>
+            <input
+              id="sheet-today-input"
+              type="date"
+              data-testid="sheet-today-input"
+              [value]="todayInput()"
+              (input)="todayInput.set($any($event.target).value); sheetActionError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-today-save">Set today</button>
+          </form>
+          @if (sheetActionError(); as err) {
+            <p role="alert" data-testid="sheet-error">{{ err }}</p>
+          }
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
@@ -50,6 +65,8 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetInput = signal('');
   protected readonly sheetError = signal<string | null>(null);
+  protected readonly todayInput = signal('');
+  protected readonly sheetActionError = signal<string | null>(null);
 
   protected signIn(event: Event): void {
     event.preventDefault();
@@ -60,10 +77,21 @@ export class Home {
   protected async load(event: Event): Promise<void> {
     event.preventDefault();
     this.sheetError.set(null);
+    this.sheetActionError.set(null);
     try {
       await this.session.loadSheet(this.sheetInput());
     } catch (e) {
       this.sheetError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  protected async saveToday(event: Event): Promise<void> {
+    event.preventDefault();
+    this.sheetActionError.set(null);
+    try {
+      await this.session.setToday(this.todayInput());
+    } catch (e) {
+      this.sheetActionError.set(e instanceof Error ? e.message : String(e));
     }
   }
 }
