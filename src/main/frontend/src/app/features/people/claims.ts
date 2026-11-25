@@ -30,6 +30,14 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         [value]="note()"
         (input)="note.set($any($event.target).value); error.set(null)"
       />
+      <label [for]="'claim-corrects-' + person().id">Corrects claim no.</label>
+      <input
+        [id]="'claim-corrects-' + person().id"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="corrects.set($any($event.target).value); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -45,6 +53,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-amount">{{ c.amount }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            <span>Corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
             <span>Due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
             <span>Overdue <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span></span>
@@ -80,6 +89,7 @@ export class Claims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
@@ -117,6 +127,7 @@ export class Claims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
   }
 
@@ -125,6 +136,7 @@ export class Claims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 
@@ -134,7 +146,7 @@ export class Claims {
     this.busy = true;
     this.error.set(null);
     const id = this.editingId();
-    const claim = { amount: this.amount(), date: this.date(), note: this.note() };
+    const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
     try {
       if (id === null) await this.session.addClaim(this.person().id, claim);
       else await this.session.updateClaim(id, claim);

@@ -21,7 +21,8 @@ public class BuildClaim {
         LocalDate date = claim.date() == null ? today : claim.date();
         repository.checkOpenPeriod(id, date);
         repository.checkNotRetired(id, pid, date);
-        repository.addClaim(id, pid, claim.amount(), date, claim.note());
+        repository.checkCorrects(id, pid, claim.corrects());
+        repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());
         audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);

@@ -11,8 +11,10 @@ package net.officefloor.hq.app.sheet;
  * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
  * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. The due of an overdue
  * claim (not settled) adds a late charge on its figure: the bound figure when a statement binds it, else the live due —
- * the figure is what a statement binds; the charge is never bound.
+ * the figure is what a statement binds; the charge is never bound. corrects: for a correction (a negative amount), the
+ * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
-        boolean stated, String period, String dueBy, boolean overdue, String figure) {
+        boolean stated, String period, String dueBy, boolean overdue, String figure,
+        Integer corrects) {
 }

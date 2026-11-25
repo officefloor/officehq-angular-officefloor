@@ -25,8 +25,9 @@ public class ApplyClaim {
             repository.checkOpenPeriod(id, repository.claim(id, cid).date());
             repository.checkOpenPeriod(id, date);
             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
+            repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
         }
-        if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
+        if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note(), claim.corrects())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,

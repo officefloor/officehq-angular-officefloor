@@ -32,6 +32,8 @@ export interface Claim {
   overdue: boolean;
   /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
   figure: string;
+  /** A correction (negative amount): the number of the SETTLED claim of the same person it corrects; else null. */
+  corrects: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -110,6 +112,8 @@ export interface ClaimInput {
   amount: string;
   date: string;
   note: string;
+  /** The number of the SETTLED claim a negative amount corrects; blank for an ordinary claim. */
+  corrects: string;
 }
 
 export interface Sheet {
@@ -289,7 +293,8 @@ export class Session {
   async quickAdd(name: string, amount: string): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, 'A');
-    const body = checkClaim({ amount, date: '', note: '' });
+    const body = checkClaim({ amount, date: '', note: '', corrects: '' });
+    if (body.amount.startsWith('-')) throw new Error('An amount must be 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-add`,
         { name: name.trim(), amount: body.amount }, this.byUser()),
@@ -466,9 +471,14 @@ function checkClaim(claim: ClaimInput): ClaimInput {
   const amount = claim.amount.trim();
   const date = claim.date.trim();
   if (!amount) throw new Error('Enter an amount.');
-  if (!/^\d+(\.\d{1,2})?$/.test(amount)) throw new Error('An amount must be 0.00 or more with at most two decimals.');
+  const corrects = claim.corrects.trim();
+  if (!/^-?\d+(\.\d{1,2})?$/.test(amount)) throw new Error('An amount must be a number with at most two decimals.');
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a date as yyyy-mm-dd.');
-  return { amount, date, note: claim.note.trim() };
+  if (corrects && !/^[1-9]\d*$/.test(corrects)) throw new Error('Enter the number of the claim corrected as a whole number.');
+  if (amount.startsWith('-') && Number(amount) < 0 && !corrects) {
+    throw new Error('A negative amount is a correction: name the number of the SETTLED claim it corrects.');
+  }
+  return { amount, date, note: claim.note.trim(), corrects };
 }
 
 function errorMessage(e: unknown, fallback: string): string {

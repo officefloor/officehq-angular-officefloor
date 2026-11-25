@@ -247,13 +247,13 @@ public class SheetRepository {
     }
 
     /** An amount times a percent rate divided by 100, rounded half to even to two decimals, raised to the floor when
-     *  below it; n/a without a rate. */
+     *  below it (a correction, a negative amount, has no floor); n/a without a rate. */
     static String due(BigDecimal amount, BigDecimal rate, BigDecimal floor) {
         if (rate == null) {
             return NA;
         }
         BigDecimal due = amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
-        return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
+        return (floor != null && amount.signum() >= 0 && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
     }
 
     /** The due a claim of the sheet shows now (its figure plus any late charge), or n/a; null when no such claim. */
@@ -320,7 +320,7 @@ public class SheetRepository {
         int terms = terms(sheetId);
         BigDecimal latePct = latePct(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due FROM claim"
+                + " stated_due, corrects FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -338,7 +338,8 @@ public class SheetRepository {
                     LocalDate dueBy = date.plusDays(terms);
                     boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
                     String due = figure;
-                    if (overdue && fixed == null && !NA.equals(figure)) {
+                    if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
+                        // a correction (negative amount) takes no late charge
                         // the late charge is never bound: it follows the sheet's today until settling freezes it in
                         due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
                                 java.time.temporal.ChronoUnit.DAYS.between(dueBy, today))).toPlainString();
@@ -348,7 +349,8 @@ public class SheetRepository {
                             rs.getString("note"), due,
                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
-                                    .orElse(null), dueBy.toString(), overdue, figure));
+                                    .orElse(null), dueBy.toString(), overdue, figure,
+                            (Integer) rs.getObject("corrects")));
                     if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -473,8 +475,25 @@ public class SheetRepository {
     }
 
     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
-        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
-                sheetId, personId, amount, Date.valueOf(date), note);
+        addClaim(sheetId, personId, amount, date, note, null);
+    }
+
+    /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
+    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Integer corrects) {
+        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, personId, amount, Date.valueOf(date), note, corrects);
+    }
+
+    /** Refuse a correction unless the person of the sheet has a SETTLED claim with the number it corrects. */
+    public void checkCorrects(String sheetId, long personId, Integer corrects) throws InvalidClaimException {
+        if (corrects == null) {
+            return;
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ?"
+                + " AND status = 'SETTLED'", Integer.class, sheetId, personId, corrects);
+        if (n == null || n == 0) {
+            throw new InvalidClaimException("A correction must name the number of a SETTLED claim of this person");
+        }
     }
 
     /** The status of a claim of the sheet, or null when the sheet has no such claim. */
@@ -529,10 +548,11 @@ public class SheetRepository {
     }
 
     /** Change a DRAFT claim of the sheet; false when the sheet has no such DRAFT claim. */
-    public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?"
+    public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note,
+            Integer corrects) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ?"
                 + " AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, claimId, sheetId) == 1;
+                amount, Date.valueOf(date), note, corrects, claimId, sheetId) == 1;
     }
 
     /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */
