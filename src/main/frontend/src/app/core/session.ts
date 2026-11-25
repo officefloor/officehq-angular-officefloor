@@ -20,6 +20,8 @@ export interface Claim {
   status: ClaimStatus;
   /** Given when the claim is opened (1, 2, ... per sheet); null for a draft or a voided claim. */
   number: number | null;
+  /** The user who opened the claim; null when never opened. That user cannot settle it. */
+  openedBy: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';

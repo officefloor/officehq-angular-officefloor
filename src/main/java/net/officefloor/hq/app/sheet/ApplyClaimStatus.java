@@ -18,6 +18,13 @@ public class ApplyClaimStatus {
         if (current == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
+        String by = user == null ? "" : user.trim();
+        if (status == ClaimStatus.SETTLED && current == ClaimStatus.OPEN) {
+            String openedBy = repository.claim(id, cid).openedBy();
+            if (openedBy != null && openedBy.equals(by)) {
+                throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
+            }
+        }
         if (!repository.moveClaim(id, cid, status)) {
             throw new InvalidClaimStatusException(refusal(current, status), true);
         }
@@ -30,6 +37,7 @@ public class ApplyClaimStatus {
         }
         if (status == ClaimStatus.OPEN) {
             number = repository.numberClaim(id, cid);
+            repository.setOpenedBy(id, cid, by);
         } else if (status == ClaimStatus.VOID && number != null) {
             repository.clearClaimNumber(id, cid); // the audit still carries the number it had
         }

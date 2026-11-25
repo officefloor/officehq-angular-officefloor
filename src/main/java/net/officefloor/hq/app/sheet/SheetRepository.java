@@ -127,7 +127,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
         Set<Long> frozen = new HashSet<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim"
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -141,7 +141,7 @@ public class SheetRepository {
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
-                            status.name(), (Integer) rs.getObject("number")));
+                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by")));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -198,11 +198,11 @@ public class SheetRepository {
     /** A claim of the sheet as stored, with its person's name. */
     public StoredClaim claim(String sheetId, long claimId) {
         return jdbc.queryForObject(
-                "SELECT p.name, c.amount, c.claim_date, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id"
+                "SELECT p.name, c.amount, c.claim_date, c.status, c.number, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
                         rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
-                        (Integer) rs.getObject("number")),
+                        (Integer) rs.getObject("number"), rs.getString("opened_by")),
                 claimId, sheetId);
     }
 
@@ -232,6 +232,11 @@ public class SheetRepository {
                 + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class, sheetId);
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
         return number;
+    }
+
+    /** Record the user who opened a just-opened claim of the sheet. */
+    public void setOpenedBy(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
     }
 
     /** Clear the number of a claim of the sheet (when voided); the number is never given again. */

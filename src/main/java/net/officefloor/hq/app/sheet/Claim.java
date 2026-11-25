@@ -5,7 +5,8 @@ package net.officefloor.hq.app.sheet;
  * empty), and due: amount times the rate of the person's grade divided by 100, rounded half to even to two
  * decimals, or "n/a" when the grade has no rate (shown whatever the status) — for a SETTLED claim, the due
  * fixed when it was settled (live if no rate applied then); the rate is the one in force on the claim's date, and status (DRAFT, OPEN,
- * SETTLED or VOID), and number: given when opened, null for a draft or a voided claim.
+ * SETTLED or VOID), number: given when opened, null for a draft or a voided claim, and openedBy: the user who
+ * opened it, null when it was never opened (or opened before this was recorded).
  */
-public record Claim(long id, String amount, String date, String note, String due, String status, Integer number) {
+public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy) {
 }
