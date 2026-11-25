@@ -1,0 +1,161 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index c8bfe350..218d3774 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -20,6 +20,7 @@ import { Rates, claimDueCents } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { VoidReasons } from '../settings/void-reasons';
+ import { Pools } from '../pools/pools';
++import { Crews } from '../crews/crews';
+ import { Session, errorMessage } from '../../core/session';
+ 
+ /** The sheet's people in the order they were added, each with an edit button, their claims and
+@@ -794,10 +795,34 @@ export class PeopleList {
+ 
+   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
+   protected readonly shown = computed(() => {
+-    const listed = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom);
++    const all = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom);
++    const visible = this.visibleIds();
++    const listed = visible === null ? all : all.filter((p) => visible.has(p.id));
+     return sortPeople(listed, this.sortKey(), (p) => this.gradeToday(p), (id) => this.dueTotals().get(id));
+   });
+ 
++  /** The ids a restricted user may see on the list (their own person, found by name or alias, and
++   *  the leads and members of the crews that person leads or belongs to); null when the user sees
++   *  everyone. While the user's role is not yet known no row is shown. */
++  private readonly visibleIds = computed<ReadonlySet<number> | null>(() => {
++    const restricted = this.settings.restricted();
++    if (restricted === false) return null;
++    const out = new Set<number>();
++    const user = this.session.user();
++    if (restricted === null || !user) return out;
++    const key = user.trim().toLowerCase();
++    const named = (n: string) => n.trim().toLowerCase() === key;
++    const me = this.people.list().find((p) => named(p.name) || (p.aliases ?? []).some(named));
++    if (!me) return out;
++    out.add(me.id);
++    for (const c of this.crews.list()) {
++      const ids = [...(c.lead ? [c.lead.personId] : []), ...c.members.map((m) => m.personId)];
++      if (ids.includes(me.id)) ids.forEach((id) => out.add(id));
++    }
++    return out;
++  });
++  private readonly crews = inject(Crews);
++
+   /** How this user's screen orders the list; only what is shown changes, never the list order. */
+   protected readonly sortKey = signal<SortKey>('added');
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 5fe71b9d..a730790e 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -7,7 +7,7 @@ import { GRADES } from '../people/people';
+ const MONEY = /^\d+(\.\d{1,2})?$/;
+ const DAYS = /^\d{1,4}$/;
+ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+-const ROLES = ['clerk', 'steward', 'viewer'];
++const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
+ /** The rounding modes a sheet may set. */
+ const ROUNDING_MODES = ['half-up', 'half-even'];
+ /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
+@@ -578,7 +578,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
+       <form (submit)="saveRole($event)" aria-label="Set role">
+         <label for="role-form-user">User name</label>
+         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
+-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
++        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -1082,7 +1082,7 @@ export class SettingsPanel {
+       return;
+     }
+     if (!ROLES.includes(role)) {
+-      this.roleError.set('Choose a role: clerk, steward or viewer.');
++      this.roleError.set('Choose a role: clerk, steward, viewer or restricted.');
+       return;
+     }
+     this.busy.set(true);
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index edd16dfd..8a13b794 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -124,6 +124,18 @@ export class Settings {
+   /** The permission matrix entries set, by action; null until read. */
+   readonly permissions = signal<Record<string, string> | null>(null);
+ 
++  /** Whether the signed-in user is restricted on the sheet: their role set is restricted and no
++   *  delegation of the steward role to them covers the sheet's today. Null until the settings are
++   *  read, when it is not yet known. */
++  readonly restricted = computed<boolean | null>(() => {
++    if (this.dated() === null) return null;
++    const user = this.session.user();
++    if (!user) return false;
++    if (this.roles().find((r) => r.user === user)?.role !== 'restricted') return false;
++    const today = this.session.sheetToday() ?? '';
++    return !this.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
++  });
++
+   /** The value of a dated key shown for the sheet's today: the one in force, else the key's
+    *  starting value (none for a key without one); null until read or when none. */
+   private current(key: string): string | null {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Role.java b/src/main/java/net/officefloor/hq/app/settings/Role.java
+index a7bfe872..5f6e98fc 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Role.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Role.java
+@@ -1,10 +1,13 @@
+ package net.officefloor.hq.app.settings;
+ 
+-/** A user name's role on a sheet: clerk, steward or viewer. A viewer sees everything and changes nothing. */
++/** A user name's role on a sheet: clerk, steward, viewer or restricted. A viewer sees everything and changes
++ *  nothing. A restricted user sees on the people list only their own person and the people of the crews
++ *  that person leads or belongs to; every other figure is over everyone on the sheet. */
+ public record Role(String user, String role) implements java.io.Serializable {
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
+     public static final String VIEWER = "viewer";
++    public static final String RESTRICTED = "restricted";
+ 
+     /** The refusal shown to a viewer for any change. */
+     public static final String VIEWER_REFUSED = "A viewer cannot change anything on this sheet.";
+@@ -14,6 +17,6 @@ public record Role(String user, String role) implements java.io.Serializable {
+ 
+     /** Whether the name may be given as a role. */
+     public static boolean known(String role) {
+-        return CLERK.equals(role) || STEWARD.equals(role) || VIEWER.equals(role);
++        return CLERK.equals(role) || STEWARD.equals(role) || VIEWER.equals(role) || RESTRICTED.equals(role);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetRole.java b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+index 15b6961f..93bf6576 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+@@ -6,7 +6,7 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** PUT /api/sheets/{sheetId}/roles: give a user name a role on the sheet (clerk, steward or viewer) and
++/** PUT /api/sheets/{sheetId}/roles: give a user name a role on the sheet (clerk, steward, viewer or restricted) and
+  *  return the sheet's settings. */
+ public class SetRole {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
+@@ -23,7 +23,7 @@ public class SetRole {
+         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
+         if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (!Role.known(role))
+-            throw new InvalidSettingException("Choose a role: clerk, steward or viewer.");
++            throw new InvalidSettingException("Choose a role: clerk, steward, viewer or restricted.");
+         store.setRole(sheet, name, role, user);
+         audit.change("ROLE_SET", sheet, user, "user=" + name, "role=" + role);
+         response.send(store.get(sheet));
+diff --git a/src/main/resources/db/migration/V104__restricted_role.sql b/src/main/resources/db/migration/V104__restricted_role.sql
+new file mode 100644
+index 00000000..7dfc731c
+--- /dev/null
++++ b/src/main/resources/db/migration/V104__restricted_role.sql
+@@ -0,0 +1,4 @@
++-- A fourth role, restricted: sees on the people list only the people of the crews they lead or
++-- belong to and their own person; every other figure is still over everyone on the sheet.
++ALTER TABLE sheet_role DROP CONSTRAINT sheet_role_check;
++ALTER TABLE sheet_role ADD CONSTRAINT sheet_role_check CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted'));
