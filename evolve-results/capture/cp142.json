@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "41a554dc842931574c6f0fdb0d017f0bc23cd38d",
+  "reset_sha": "",
+  "preagent_sha": "9e4fa576ff13adf3f1bfca74156596f5182a8be0",
+  "prev_sha": "9e4fa576ff13adf3f1bfca74156596f5182a8be0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3929546,
+    "input_tokens": 22,
+    "output_tokens": 3970,
+    "cache_read_tokens": 322533,
+    "cache_creation_tokens": 31120,
+    "num_turns": 11,
+    "duration_ms": 223095,
+    "duration_api_ms": 40276,
+    "model": "claude-opus-5-5",
+    "session_id": "12a2ed1a-f033-40b0-95e3-828139ad1106",
+    "stop_reason": "success",
+    "result_text": "Each plan now shows its next dates: the first five plan dates after the sheet's today and on or before its end, separated by a comma and a space. `bin/e2e` passes all 4 tests.\n\n**Server** (`src/main/java/net/officefloor/hq/app/plan/`)\n- `Plan.java` has a new last field, `nextDates`.\n- `PlanStore.list` reads the sheet's today and works out the next dates for each plan. Every place that returns plans (listing, adding, generating) gets them that way. The dates come from the plan's own schedule, not from which claims it has already made. A monthly plan whose day is past the end of a short month uses that month's last day, the same rule generating claims uses. If the sheet has no today, the field is empty.\n- No database change was needed, because the value is worked out each time.\n\n**Front end** (`src/main/frontend/src/app/features/plans/`)\n- `person-plans.ts` shows the value in a new `plan-next-dates` element on each plan row, after \"made N\".\n- `plans.ts` adds the `nextDates` field. I also made the plan list re-read when the sheet's today changes, so the dates update without re-loading the sheet. The request didn't ask for this; the tests re-load the sheet anyway.\n\nWhen the sheet is shown as of an earlier date, the plan list is re-read but still shows the current plans. Their next dates are counted from that earlier date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3929546,
+        "num_turns": 11,
+        "duration_ms": 223095,
+        "duration_api_ms": 40276,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
