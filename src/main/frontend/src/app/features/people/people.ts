@@ -78,6 +78,9 @@ import { Claims } from './claims';
         />
         <label for="show-retired">Show retired</label>
       </p>
+      <p>
+        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+      </p>
       @if (allPeople().length) {
         <table>
           <thead>
@@ -194,6 +197,24 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for its answer; a second submit meanwhile is ignored. */
   private quickBusy = false;
+
+  /** Downloads every person (retired included), in list order, as a CSV file. */
+  protected exportCsv(): void {
+    const cell = (v: string) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of this.allPeople()) {
+      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal].map(cell).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'people-' + (this.sheetId() ?? 'sheet') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   protected async quickAdd(event: Event): Promise<void> {
     event.preventDefault();
