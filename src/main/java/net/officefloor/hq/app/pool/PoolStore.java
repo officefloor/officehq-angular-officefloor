@@ -141,26 +141,30 @@ public class PoolStore {
 
     /** The members of a balanced pool, each with their cut of the pot: the pot times their share over
      *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
-     *  or held member's 0.00, their share spread over the others with a cut in proportion; a member that is not current has no cut at all); the remainder (the pot less the cuts) goes to the member with a cut with
-     *  the largest share, the earliest added on a tie. With no member left with a cut, each has 0.00. */
+     *  or held member's 0.00, their share spread over the others with a cut in proportion; a member that is not current has no cut at all); the remainder (the pot less the cuts) goes to the member with the
+     *  smallest non-zero cut, the latest added on a tie (a member with no cut gets none); with no
+     *  non-zero cut it goes to the last member with a share. With no member left with a cut, each has 0.00. */
     private static List<PoolMember> cuts(List<PoolMember> list, BigDecimal pot, Set<Long> held) {
         BigDecimal shares = BigDecimal.ZERO;
         for (PoolMember m : list) if (getsCut(m, held)) shares = shares.add(new BigDecimal(m.share()));
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
-        int largest = -1;
+        int smallest = -1;
+        int last = -1;
         for (int i = 0; i < list.size(); i++) {
             PoolMember m = list.get(i);
             BigDecimal cut = BigDecimal.ZERO.setScale(2);
             if (getsCut(m, held) && shares.signum() > 0) {
                 BigDecimal share = new BigDecimal(m.share());
                 cut = pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
-                if (largest < 0 || share.compareTo(new BigDecimal(list.get(largest).share())) > 0) largest = i;
+                if (share.signum() > 0) last = i;
+                if (cut.signum() != 0 && (smallest < 0 || cut.compareTo(cuts.get(smallest)) <= 0)) smallest = i;
             }
             cuts.add(cut);
             sum = sum.add(cut);
         }
-        if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        int to = smallest >= 0 ? smallest : last;
+        if (to >= 0) cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
         List<PoolMember> out = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             PoolMember m = list.get(i);
