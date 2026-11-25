@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * POST /api/sheets/{sheetId}/claims/{claimId}/waive: a steward waives an OPEN or PENDING claim's late
  * charge; the claim bears no late charge from then on, whatever its overdue state. Anyone else, a claim
- * in any other status, a claim already waived, a claim in a closed period or an archived sheet is
- * refused and writes nothing. Writes CLAIM_WAIVED (the claim's fields).
+ * in any other status, a claim already waived or an archived sheet is refused and writes nothing; a
+ * claim in a closed period may still be waived (its period's fixed figures stay as closed). Writes CLAIM_WAIVED (the claim's fields).
  */
 public class WaiveClaim {
     public void waive(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -30,7 +30,6 @@ public class WaiveClaim {
         if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status()))
             throw new InvalidClaimException("Only an open or pending claim's late charge can be waived.");
         if (claim.waived()) throw new InvalidClaimException("This claim's late charge is already waived.");
-        ClaimGuard.notClosed(periods, sheet, claim);
         if (!store.waive(sheet, id))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         audit.change("CLAIM_WAIVED", sheet, user, claim.auditFields(store.personName(sheet, claim.personId())));

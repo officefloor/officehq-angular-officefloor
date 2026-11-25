@@ -89,9 +89,10 @@ public class Rollup {
             boolean figured = false;
             long overdue = 0;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
-                if (!counts(c, p, today)) continue;
+                // a hold leaves a claim in claimed; only its due leaves the totals while held
                 // claimed leaves out corrections; their due still counts
-                if (c.corrects() == null) claimed += Dues.cents(c.amount());
+                if (c.corrects() == null && countsClaimed(c, p, today)) claimed += Dues.cents(c.amount());
+                if (!counts(c, p, today)) continue;
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;
@@ -247,6 +248,16 @@ public class Rollup {
         if (p == null) return true;
         if (p.retiredOn(today)) return false;
         return !p.heldOn(c.date());
+    }
+
+    /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
+     *  (the claim's own or its person's) does not take it out. */
+    static boolean countsClaimed(Claim c, Person p, LocalDate today) {
+        if ("SETTLED".equals(c.status())) return true;
+        if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+        if (c.deferredOn(today)) return false;
+        if (Dues.bound(c)) return true;
+        return p == null || !p.retiredOn(today);
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

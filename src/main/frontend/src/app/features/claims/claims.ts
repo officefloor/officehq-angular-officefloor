@@ -131,6 +131,21 @@ export function counts(
   return !heldOn(holds.get(c.personId), c.date);
 }
 
+/** True when the claim counts toward claimed and the claimed-total: as {@link counts}, but a hold
+ *  (the claim's own or its person's) does not take it out; only the due figures leave the totals
+ *  while held. */
+export function countsClaimed(
+  c: Claim,
+  today: string | null,
+  retired: ReadonlyMap<number, string | null> = new Map(),
+): boolean {
+  if (c.status === 'SETTLED') return true;
+  if (!isOpen(c)) return false;
+  if (deferred(c, today)) return false;
+  if (bound(c)) return true;
+  return !retiredOn(retired.get(c.personId), today);
+}
+
 /** The claim's status at the end of the given day (yyyy-mm-dd), as its status log records it: the
  *  last status set on or before that day; null when the claim was added after it. A claim with no
  *  log keeps its status now. */
@@ -238,17 +253,16 @@ export class Claims {
     return out;
   });
 
-  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only; corrections left out). */
+  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only, held ones included; corrections left out). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    const held = this.people.holdsById();
     const today = this.session.today();
-    for (const c of this.list()) if (!c.corrects && counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list()) if (!c.corrects && countsClaimed(c, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (!c.corrects && counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (!c.corrects && countsClaimed(c, this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {
