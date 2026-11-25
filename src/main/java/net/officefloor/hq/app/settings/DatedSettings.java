@@ -19,6 +19,7 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     public static final String GRACE = "grace";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    public static final String REVIEW_THRESHOLD = "review-threshold";
 
     public static final String ROUNDING = "rounding";
     /** The rounding modes, by the code they are stored as. */
@@ -120,6 +121,11 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     /** The note threshold in cents in force on the date; null for none. */
     public Long noteThresholdOn(LocalDate date) {
         return amountOn(NOTE_THRESHOLD, date == null ? null : date.toString());
+    }
+
+    /** The review threshold in cents in force on the date; null for none. */
+    public Long reviewThresholdOn(LocalDate date) {
+        return amountOn(REVIEW_THRESHOLD, date == null ? null : date.toString());
     }
 
     /** The rounding mode (half-up or half-even) in force on the date (yyyy-mm-dd); null for none. */

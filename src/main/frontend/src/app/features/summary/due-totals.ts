@@ -7,7 +7,7 @@ import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
 /** Every status a claim's count is summarised under. */
-export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** The due-totals the screen shows, computed once so the people list, the periods and the summary
  *  always agree. */

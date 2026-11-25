@@ -8,7 +8,7 @@ import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 
 /**
- * Moves one claim's status (open, settle, approve, reject, void, delete or restore) and writes its audit records; shared by the
+ * Moves one claim's status (open — to REVIEW above the review threshold —, review, settle, approve, reject, void, delete or restore) and writes its audit records; shared by the
  * single status change, the bulk open and the bulk settle. A refusal throws before anything is written.
  */
 final class ClaimStatusChanger {
@@ -53,6 +53,14 @@ final class ClaimStatusChanger {
                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
                 needsNote(sheet, claim, settings, rollup);
                 withinCap(sheet, claim, store, periods);
+                boolean review = aboveReviewThreshold(sheet, claim, settings, rollup);
+                to = review ? "REVIEW" : "OPEN";
+                event = review ? "CLAIM_REVIEW" : "CLAIM_OPENED";
+            }
+            case "review" -> {
+                if (!"REVIEW".equals(from)) throw new InvalidClaimException("Only a claim in review can be reviewed.");
+                if (!Role.STEWARD.equals(settings.role(sheet, user)))
+                    throw new InvalidClaimException("Only a steward can review a claim.");
                 to = "OPEN";
                 event = "CLAIM_OPENED";
             }
@@ -103,8 +111,8 @@ final class ClaimStatusChanger {
                     settledVoidable(sheet, user, claim, store, settings);
                 } else {
                     permitted(sheet, user, "void", "void a claim", settings);
-                    if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
-                        throw new InvalidClaimException("Only a draft, open, pending or settled claim can be voided.");
+                    if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from) && !"REVIEW".equals(from))
+                        throw new InvalidClaimException("Only a draft, open, pending, review or settled claim can be voided.");
                 }
                 // While the sheet has void reasons, a void needs one chosen from them.
                 java.util.List<String> reasons = store.voidReasons(sheet);
@@ -148,7 +156,7 @@ final class ClaimStatusChanger {
             fixed = rollup.settleCents(sheet, claim);
         }
         boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, from, user, fixed)
-                : "open".equals(action) ? store.open(sheet, id, user)
+                : "open".equals(action) ? store.open(sheet, id, user, to)
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
@@ -159,7 +167,8 @@ final class ClaimStatusChanger {
         // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         String number = claim.number();
-        if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
+        boolean numbers = ("open".equals(action) || "review".equals(action)) && "OPEN".equals(to);
+        if (numbers) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                 number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines());
@@ -182,6 +191,9 @@ final class ClaimStatusChanger {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "reason=" + reason;
         }
+        // A reviewed claim is recorded as reviewed (as it stood, unnumbered) and then as opened, with its number.
+        if ("review".equals(action))
+            audit.change("CLAIM_REVIEWED", sheet, user, claim.auditFields(store.personName(sheet, saved.personId())));
         audit.change(event, sheet, user, fields);
         if ("SETTLED".equals(to)) notifyWatchers(sheet, user, saved, number, store, audit);
         rollup.audit(sheet, user, before);
@@ -247,6 +259,15 @@ final class ClaimStatusChanger {
         if (held >= period.cap())
             throw new InvalidClaimException("The person already has " + held + " open or pending claims in period "
                     + period.name() + ", its cap.");
+    }
+
+    /** True when the claim's due is above the review threshold in force on its date: opening it then
+     *  sends it to REVIEW; a due of n/a is above no threshold. */
+    private static boolean aboveReviewThreshold(String sheet, Claim claim, SettingsStore settings, Rollup rollup) {
+        Long threshold = settings.reviewThresholdOn(sheet, LocalDate.parse(claim.date()));
+        if (threshold == null) return false;
+        Long due = rollup.settleCents(sheet, claim);
+        return due != null && due > threshold;
     }
 
     /** Refuse opening a claim with an empty note while its due is above the note threshold in force

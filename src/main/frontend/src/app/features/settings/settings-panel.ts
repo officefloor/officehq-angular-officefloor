@@ -12,7 +12,7 @@ const ROUNDING_MODES = ['half-up', 'half-even'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -119,6 +119,25 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           placeholder="yyyy-mm-dd"
           [value]="fromOf('note-threshold')"
           (input)="onFrom('note-threshold', $event)"
+        />
+        <label for="setting-review-threshold">Review threshold (a claim due above it goes to review when opened; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          (focus)="focused = 'review-threshold'"
+          inputmode="decimal"
+          [value]="reviewThreshold()"
+          (input)="onReviewThreshold($event)"
+        />
+        <label for="setting-review-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          (focus)="focused = 'review-threshold'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('review-threshold')"
+          (input)="onFrom('review-threshold', $event)"
         />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
@@ -367,6 +386,12 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
         }}</span>
       </p>
       <p>
+        Review threshold in force (blank: none):
+        <span data-testid="setting-review-threshold-current">{{
+          settings.pending() ? '' : (settings.reviewThreshold() ?? '')
+        }}</span>
+      </p>
+      <p>
         Floor in force:
         <span data-testid="setting-floor-current">{{ settings.pending() ? '' : (settings.floor() ?? '') }}</span>
       </p>
@@ -533,6 +558,7 @@ export class SettingsPanel {
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly reviewThreshold = signal('');
   protected readonly terms = signal('');
   protected readonly grades = GRADES;
   /** The terms typed per grade. */
@@ -602,6 +628,12 @@ export class SettingsPanel {
   protected onNoteThreshold(e: Event): void {
     this.noteThreshold.set((e.target as HTMLInputElement).value);
     this.edited.add('note-threshold');
+    this.settingsError.set('');
+  }
+
+  protected onReviewThreshold(e: Event): void {
+    this.reviewThreshold.set((e.target as HTMLInputElement).value);
+    this.edited.add('review-threshold');
     this.settingsError.set('');
   }
 
@@ -731,13 +763,14 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
     const rounding = this.rounding().trim();
     const proofThreshold = this.proofThreshold().trim();
     const noteThreshold = this.noteThreshold().trim();
+    const reviewThreshold = this.reviewThreshold().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
@@ -760,6 +793,10 @@ export class SettingsPanel {
     }
     if (keys.includes('note-threshold') && noteThreshold && !MONEY.test(noteThreshold)) {
       this.settingsError.set('Enter a note threshold of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
+    if (keys.includes('review-threshold') && reviewThreshold && !MONEY.test(reviewThreshold)) {
+      this.settingsError.set('Enter a review threshold of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
     }
     if (keys.includes('floor') && !MONEY.test(floor)) {
@@ -849,6 +886,7 @@ export class SettingsPanel {
       cap,
       'proof-threshold': proofThreshold,
       'note-threshold': noteThreshold,
+      'review-threshold': reviewThreshold,
       terms,
       'late-pct': latePct,
       'policy-date': policyDate,

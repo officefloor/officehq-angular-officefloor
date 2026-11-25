@@ -268,6 +268,15 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           </button>
           <button
             type="button"
+            data-testid="claim-review"
+            [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'review')"
+          >
+            Review
+          </button>
+          <button
+            type="button"
             data-testid="claim-resettle"
             [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date"
             [disabled]="acting() === c.id"

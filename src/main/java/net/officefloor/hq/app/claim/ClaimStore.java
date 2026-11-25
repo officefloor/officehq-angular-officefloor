@@ -178,8 +178,14 @@ public class ClaimStore {
 
     /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
     public boolean open(String sheetId, long id, String user) {
-        return jdbc.update("UPDATE claim SET status = 'OPEN', opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
-                user, id, sheetId) == 1;
+        return open(sheetId, id, user, "OPEN");
+    }
+
+    /** Open a DRAFT claim to {@code to} (OPEN, or REVIEW above the review threshold), recording who opened it;
+     *  false when it is no longer a draft. */
+    public boolean open(String sheetId, long id, String user, String to) {
+        return jdbc.update("UPDATE claim SET status = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
+                to, user, id, sheetId) == 1;
     }
 
     /**
