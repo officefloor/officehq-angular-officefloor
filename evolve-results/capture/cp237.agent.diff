@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 65361f81..6e3cd3f4 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -744,7 +744,7 @@ export class SettingsPanel {
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly standing: Record<string, string> = {
+     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+-    reassign: 'steward', reopen: 'steward',
++    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
+   };
+   /** The roles typed per action of the permission matrix. */
+   protected readonly perms = signal<Record<string, string>>({});
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index fd7e5d24..059b8016 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -89,7 +89,7 @@ export interface SheetSettings {
+ }
+ 
+ /** The actions the permission matrix covers. */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ /** A dated setting's value recorded from a date (yyyy-mm-dd); null for none. */
+ export interface DatedValue {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index a5aac073..28297464 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -39,7 +39,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
+  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
+  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
+- *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
++ *  perm-<action> for open, settle, void, reassign, close, reopen and today: a comma separated list of roles that may take it,
+  *  blank for the standing rule, not dated) and return the sheet's settings.
+  *  The floor, rounding, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, clerk-limit-<grade>, cap, proof-threshold, proof-threshold-<grade>, note-threshold and review-threshold are dated: the value is recorded from
+  *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, rounding, late-pct, policy-date or cap change records the figures it moved. */
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index 02d34ea6..98027a43 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -14,7 +14,7 @@ import java.util.List;
+  *  null when there is none): the most a person's due-total can be. Each figure is the one in force on
+  *  the sheet's today; {@code dated} lists every value recorded per key (floor, late-pct, terms,
+  *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order; {@code permissions} is the
+- *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
++ *  permission matrix: per action (open, settle, void, reassign, close, reopen, today) the comma separated
+  *  roles that may take it, an action not listed keeping the standing rule; {@code graceDays} is the
+  *  whole number of grace days (blank when off) after a period's to-date before a today change closes it;
+  *  {@code delegations} lists the steward role's delegations in the order made; {@code entryDate}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index c8016be0..55bbe5b7 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -74,7 +74,8 @@ public class SettingsStore {
+             "void", List.of(Role.CLERK, Role.STEWARD),
+             "close", List.of(Role.CLERK, Role.STEWARD),
+             "reassign", List.of(Role.STEWARD),
+-            "reopen", List.of(Role.STEWARD));
++            "reopen", List.of(Role.STEWARD),
++            "today", List.of(Role.CLERK, Role.STEWARD));
+ 
+     /** The permission matrix entries set on the sheet: action to its comma separated roles; a blank entry is absent. */
+     public java.util.Map<String, String> permissions(String sheetId) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index bdff7596..2b9d9f7b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -26,6 +26,8 @@ public class SetSheetToday {
+         if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
+         if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
+         if (roles.archived(id)) throw new InvalidSheetException(Role.ARCHIVED_REFUSED);
++        String refusal = roles.refusal(id, by, "today", "change the sheet's today");
++        if (refusal != null) throw new InvalidSheetException(refusal);
+         LocalDate date;
+         try {
+             date = LocalDate.parse(raw);
