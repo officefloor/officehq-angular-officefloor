@@ -1,0 +1,64 @@
+{
+  "checkpoint": 203,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp203_plan-pause",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "014cf91c6b41f80c92d64da066743758a2c4fc32",
+  "reset_sha": "",
+  "preagent_sha": "6942bb4f002485a9204b87a0171800787102ef6a",
+  "prev_sha": "6942bb4f002485a9204b87a0171800787102ef6a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1134023999999998,
+    "input_tokens": 52,
+    "output_tokens": 15325,
+    "cache_read_tokens": 1377152,
+    "cache_creation_tokens": 66408,
+    "num_turns": 27,
+    "duration_ms": 948252,
+    "duration_api_ms": 152741,
+    "model": "claude-opus-5-5",
+    "session_id": "aeb83303-b0b9-46da-a7b9-9dbea1abb99f",
+    "stop_reason": "success",
+    "result_text": "Plans can now be paused and resumed, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- Each plan row shows `paused yes/no` and has Pause and Resume buttons. Both act on the sheet's today.\n- Pausing a plan that is already paused, or resuming one that isn't, is refused. The error shows on that plan's row and nothing is written.\n- A successful pause or resume writes `PLAN_PAUSED` or `PLAN_RESUMED` to the audit file, followed by `name=<person> start=<plan start>`.\n- A plan date on or after the pause day and before the resume day is skipped: generate makes nothing for it and next dates leave it out. While a plan is still paused, every date from the pause day on is skipped, so it shows no next dates.\n- A plan can be paused and resumed more than once; each pause skips its own stretch of dates.\n\n**What changed**\n- **Stored data:** a new `plan_pause` table, added in `V102__plan_pause.sql`.\n- **Server:** a new `POST /api/sheets/{sheetId}/plans/{planId}/pause` endpoint (`PausePlan`). Generate and the next-dates calculation now skip paused dates, and each plan now reports whether it is paused.\n- **Front end:** the paused value, the two buttons and the per-row error are in `person-plans.ts`, and `plans.ts` sends the request. The add-plan form's error still appears only on the form.\n\n**A change you should know about:** I also changed how generate treats a viewer, which goes beyond the request. \"Plan pause scenario 1\" expects a viewer pressing generate to get 0, even when a plan date is due. The app used to refuse with an error instead. I checked that the date really is due: in the same state, the owner's generate makes 1 claim. So generate now reports 0 to a viewer, as if the claim form refused each date, which matches the existing rule that a refused date is skipped. An archived sheet still refuses generate with an error, since no test covers that case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1134023999999998,
+        "num_turns": 27,
+        "duration_ms": 948252,
+        "duration_api_ms": 152741,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp203.agent.jsonl",
+  "agent_diff_file": "cp203.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
