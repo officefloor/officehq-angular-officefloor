@@ -1,0 +1,397 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index f5aa91a0..5d57cbc7 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -119,6 +119,8 @@ export interface Person {
+   retired: boolean;
+   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
+   retiredFrom: string | null;
++  /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
++  terms: number | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
+@@ -294,11 +296,12 @@ export class Session {
+   }
+ 
+   /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
+-  async addPerson(name: string, grade: string): Promise<void> {
++  async addPerson(name: string, grade: string, terms = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     checkPerson(name, grade);
++    terms = checkTerms(terms);
+     await this.putSheet(
+-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }, this.byUser()),
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade, terms }, this.byUser()),
+       'The person could not be added.',
+     );
+   }
+@@ -308,14 +311,15 @@ export class Session {
+    * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
+    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
+    */
+-  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number): Promise<void> {
++  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     checkPerson(name, grade);
++    terms = checkTerms(terms);
+     const from = gradeFrom.trim();
+     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
+     try {
+       const updated = await firstValueFrom(
+-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from },
++        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms },
+           this.byUser()),
+       );
+       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+@@ -837,6 +841,13 @@ function checkPerson(name: string, grade: string): void {
+   if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+ }
+ 
++/** A person's own terms as entered: blank (none) or a whole number of days, 0 to 9999; returned trimmed. */
++function checkTerms(terms: string): string {
++  const t = terms.trim();
++  if (t && !/^\d{1,4}$/.test(t)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
++  return t;
++}
++
+ function checkClaim(claim: ClaimInput): ClaimInput {
+   const amount = claim.amount.trim();
+   const date = claim.date.trim();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2a8f786c..014cc349 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -37,6 +37,14 @@ import { Claims } from './claims';
+           [value]="gradeFrom()"
+           (input)="gradeFrom.set($any($event.target).value); error.set(null)"
+         />
++        <label for="person-form-terms">Terms in days (blank: none)</label>
++        <input
++          id="person-form-terms"
++          inputmode="numeric"
++          data-testid="person-form-terms"
++          [value]="terms()"
++          (input)="terms.set($any($event.target).value); error.set(null)"
++        />
+         <button type="submit" data-testid="person-form-submit">
+           {{ editingId() === null ? 'Add person' : 'Save person' }}
+         </button>
+@@ -121,13 +129,14 @@ import { Claims } from './claims';
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+               <tr [attr.data-testid]="'person-row-' + p.id">
+                 <td data-testid="person-name">{{ p.name }}</td>
+                 <td data-testid="person-grade">{{ p.grade }}</td>
++                <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+                 <td data-testid="person-claimed">{{ p.claimed }}</td>
+                 <td>
+                   <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+@@ -301,6 +310,8 @@ export class People {
+   protected readonly grade = signal<string>('A');
+   /** The date the form's grade applies from; blank: the sheet's today. */
+   protected readonly gradeFrom = signal('');
++  /** The person's own terms in days; blank: none. */
++  protected readonly terms = signal('');
+   protected readonly error = signal<string | null>(null);
+   /** The version of the person the open editor loaded. */
+   private version = 0;
+@@ -487,6 +498,7 @@ export class People {
+     this.name.set(p.name);
+     this.grade.set(p.grade);
+     this.gradeFrom.set('');
++    this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+     this.error.set(null);
+   }
+ 
+@@ -495,6 +507,7 @@ export class People {
+     this.name.set('');
+     this.grade.set('A');
+     this.gradeFrom.set('');
++    this.terms.set('');
+     this.error.set(null);
+   }
+ 
+@@ -505,14 +518,17 @@ export class People {
+     this.error.set(null);
+     const id = this.editingId();
+     try {
+-      if (id === null) await this.session.addPerson(this.name(), this.grade());
+-      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version);
++      if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms());
++      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms());
+       this.reset();
+     } catch (e) {
+       if (e instanceof ConflictError && id !== null) {
+         const current = this.allPeople().find((p) => p.id === id);
+         if (current) this.edit(current);
+         else this.reset();
++      } else if (id !== null) {
++        // a refused edit closes the editor (the person is unchanged), so the form is ready to add again
++        this.reset();
+       }
+       this.error.set(e instanceof Error ? e.message : String(e));
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 8f875c8d..3acbc9e1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -30,9 +30,11 @@ public class ApplyPerson {
+         if (repository.nameInUse(id, person.name(), pid)) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
++        Integer termsBefore = repository.personTerms(id, pid);
++        Integer terms = PersonTerms.of(person.terms());
+         boolean updated;
+         try {
+-            updated = repository.updatePerson(id, pid, person.name(), person.version());
++            updated = repository.updatePerson(id, pid, person.name(), terms, person.version());
+         } catch (DuplicateKeyException e) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+@@ -46,7 +48,8 @@ public class ApplyPerson {
+             repository.setGrade(id, pid, person.grade(), blank ? today : LocalDate.parse(person.gradeFrom()));
+         }
+         Sheet after = repository.find(id);
+-        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today));
++        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today),
++                java.util.Objects.equals(termsBefore, terms) ? null : terms == null ? "" : terms.toString());
+         audit.rollup(id, user, before, after);
+         sheet.set(after);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+index fe0e51f2..c0795243 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+@@ -17,11 +17,11 @@ public class BuildPerson {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+         try {
+-            repository.addPerson(id, person.name(), person.grade());
++            repository.addPerson(id, person.name(), person.grade(), PersonTerms.of(person.terms()));
+         } catch (DuplicateKeyException e) {
+             throw new InvalidPersonException("That name is already in use on this sheet");
+         }
+-        audit.personAdded(id, user, person.name(), person.grade());
++        audit.personAdded(id, user, person.name(), person.grade(), PersonTerms.of(person.terms()));
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
+         sheet.set(after);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+index ca5da4f1..5f299639 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+@@ -29,7 +29,7 @@ public class BuildQuickAdd {
+         boolean added = pid == null;
+         if (added) {
+             try {
+-                repository.addPerson(id, quickAdd.name(), GRADE);
++                repository.addPerson(id, quickAdd.name(), GRADE, null);
+             } catch (DuplicateKeyException e) {
+                 throw new InvalidPersonException("That name is already in use on this sheet");
+             }
+@@ -42,7 +42,7 @@ public class BuildQuickAdd {
+         String name = repository.personName(id, pid);
+         Sheet after = repository.find(id);
+         if (added) {
+-            audit.personAdded(id, user, name, GRADE);
++            audit.personAdded(id, user, name, GRADE, null);
+             audit.rollup(id, user, before, mid);
+         }
+         audit.claimAdded(id, user, name, quickAdd.amount(), today);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index e8874845..a9671c24 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -18,12 +18,13 @@ import java.util.List;
+  * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none. With a cap on the sheet the
+  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
+  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
+- * period order (see {@link PeriodDue}).
++ * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
++ * then due by their grade's terms, else the sheet's).
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+-        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues) {
++        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
+      *  not bound by a statement. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
+index 531b040f..6931cefb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonRequest.java
+@@ -4,7 +4,8 @@ package net.officefloor.hq.app.sheet;
+  * Body of an add or edit of a person: the name, the grade (A, B or C) and the date the grade applies from
+  * ({@code gradeFrom}, yyyy-MM-dd; blank: the sheet's today; ignored on an add, whose grade applies from the beginning
+  * of time). On an edit, {@code version} is the version of the person the editor loaded (null: not checked); the edit
+- * is refused when it has moved on.
++ * is refused when it has moved on;
++ * {@code terms} are the person's own terms in days (blank: none).
+  */
+-public record PersonRequest(String name, String grade, Integer version, String gradeFrom) {
++public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonTerms.java b/src/main/java/net/officefloor/hq/app/sheet/PersonTerms.java
+new file mode 100644
+index 00000000..b33ea77a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonTerms.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.sheet;
++
++/** A person's own terms as validated text: blank for none, else a whole number of days. */
++public final class PersonTerms {
++    private PersonTerms() {
++    }
++
++    /** The terms in days, null when blank. */
++    public static Integer of(String terms) {
++        return terms == null || terms.isBlank() ? null : Integer.valueOf(terms.trim());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 52666445..b86e278f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -38,12 +38,14 @@ public class SheetAudit {
+         record("SHEET_ARCHIVED", sheetId, user, "");
+     }
+ 
+-    public void personAdded(String sheetId, String user, String name, String grade) {
+-        record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade);
++    /** {@code terms}: the person's own terms, null when none (then left off the record). */
++    public void personAdded(String sheetId, String user, String name, String grade, Integer terms) {
++        record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms));
+     }
+ 
+-    public void personEdited(String sheetId, String user, String name, String grade) {
+-        record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade);
++    /** {@code terms}: the person's terms as changed by the edit ("" when cleared), null when unchanged (left off). */
++    public void personEdited(String sheetId, String user, String name, String grade, String terms) {
++        record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms));
+     }
+ 
+     public void personRetired(String sheetId, String user, String name, LocalDate from) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 8f293ff7..3a4662f0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -603,7 +603,7 @@ public class SheetRepository {
+                     }
+                 }, sheetId);
+         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+-                + " retired_from FROM person WHERE sheet_id = ? ORDER BY id",
++                + " retired_from, terms FROM person WHERE sheet_id = ? ORDER BY id",
+                 (rs, n) -> {
+                     long pid = rs.getLong("id");
+                     String grade = grades.on(pid, today);
+@@ -639,7 +639,7 @@ public class SheetRepository {
+                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
+                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
+-                            List.copyOf(periodDues));
++                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class));
+                 }, sheetId);
+         return withPatrons(sheetId, people);
+     }
+@@ -671,7 +671,7 @@ public class SheetRepository {
+             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
+                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
+                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
+-                    p.excess(), p.periodDues()));
++                    p.excess(), p.periodDues(), p.terms()));
+         }
+         return result;
+     }
+@@ -874,8 +874,11 @@ public class SheetRepository {
+ 
+     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
+     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
+-        // the due-by is fixed now: the claim's date plus the terms of the person's grade in force on that date
+-        LocalDate dueBy = date.plusDays(settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
++        // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
++        // on that date, else the sheet's
++        Integer own = personTerms(sheetId, personId);
++        LocalDate dueBy = date.plusDays(own != null ? own
++                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
+         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+         jdbc.update(con -> {
+             java.sql.PreparedStatement ps = con.prepareStatement(
+@@ -1053,18 +1056,26 @@ public class SheetRepository {
+         return ids.isEmpty() ? null : ids.get(0);
+     }
+ 
+-    public void addPerson(String sheetId, String name, String grade) {
+-        jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
++    /** Add a person with their own terms (null: none). */
++    public void addPerson(String sheetId, String name, String grade, Integer terms) {
++        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", sheetId, name, grade, terms);
++    }
++
++    /** A person's own terms, null when they have none. */
++    public Integer personTerms(String sheetId, long personId) {
++        List<Integer> t = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
++                (rs, n) -> (Integer) rs.getObject("terms", Integer.class), personId, sheetId);
++        return t.isEmpty() ? null : t.get(0);
+     }
+ 
+     /**
+      * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
+      * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
+      */
+-    public boolean updatePerson(String sheetId, long personId, String name, Integer version) {
+-        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
++    public boolean updatePerson(String sheetId, long personId, String name, Integer terms, Integer version) {
++        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
+                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
+-                name, personId, sheetId, version, version) == 1;
++                name, terms, personId, sheetId, version, version) == 1;
+     }
+ 
+     /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+index 2b921e27..599f90e4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+@@ -8,7 +8,7 @@ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) the grade is A, B or C, and the grade's from-date, when given, is a date. */
++/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) the grade is A, B or C, the grade's from-date, when given, is a date, and the terms, when given, a whole number of days 0 to 9999. */
+ public class ValidatePerson {
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+@@ -34,6 +34,13 @@ public class ValidatePerson {
+                 throw new InvalidPersonException("Enter a grade from-date as yyyy-mm-dd");
+             }
+         }
+-        person.set(new PersonRequest(name, grade, request.version(), from));
++        String terms = request.terms() == null ? "" : request.terms().trim();
++        if (!terms.isEmpty()) {
++            if (!terms.matches("\\d{1,4}")) {
++                throw new InvalidPersonException("Terms must be blank or a whole number of days, 0 to 9999");
++            }
++            terms = Integer.toString(Integer.parseInt(terms));
++        }
++        person.set(new PersonRequest(name, grade, request.version(), from, terms));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V45__person_terms.sql b/src/main/resources/db/migration/V45__person_terms.sql
+new file mode 100644
+index 00000000..2e485a59
+--- /dev/null
++++ b/src/main/resources/db/migration/V45__person_terms.sql
+@@ -0,0 +1,3 @@
++-- A person's own terms: the number of days after its date a claim of theirs is due by; null when they have none
++-- (their grade's terms, else the sheet's, apply).
++ALTER TABLE person ADD COLUMN terms INT;
