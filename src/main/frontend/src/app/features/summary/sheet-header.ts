@@ -11,7 +11,8 @@ import { Crews, crewDueCents } from '../crews/crews';
  *  the signed-in user's own figures when a person on the sheet has the user's name (by name or
  *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise — and, when that person leads a
  *  crew, the due-totals of the crews they lead added up; nothing otherwise — and the count of REVIEW
- *  claims whose review is assigned to the signed-in user. */
+ *  claims whose review is assigned to the signed-in user — and the due-totals of the people the
+ *  signed-in user watches, added up. */
 @Component({
   selector: 'app-sheet-header',
   imports: [FigPipe],
@@ -52,6 +53,10 @@ import { Crews, crewDueCents } from '../crews/crews';
           <dt>My reviews</dt>
           <dd data-testid="my-reviews-count">{{ myReviews() }}</dd>
         </div>
+        <div>
+          <dt>Watched due total</dt>
+          <dd data-testid="watched-due-total">{{ watchedDue() | fig }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -75,6 +80,16 @@ export class SheetHeader {
     const user = this.session.user()?.trim();
     if (!user) return 0;
     return this.claims.list().filter((c) => c.status === 'REVIEW' && c.reviewUser === user).length;
+  });
+
+  /** The due-totals of the people the signed-in user watches, added up (skipping those shown as
+   *  n/a); 0.00 when watching no one. */
+  protected readonly watchedDue = computed(() => {
+    const watched = this.people.watched();
+    const totals = this.dueTotals.byPerson();
+    let sum = 0;
+    for (const id of watched) sum += totals.get(id) ?? 0;
+    return money(sum);
   });
 
   /** The person on the sheet who has the signed-in user's name, by name or alias (trimmed, case
