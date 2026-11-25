@@ -67,12 +67,25 @@ export class DueTotals {
     return totals;
   });
 
-  /** Each person's room under the cap in cents: the cap less their cut total, not below 0; null with no cap. */
+  /** Each person's room under their cap in cents: the cap in force on the date of their latest
+   *  claim that counts, less their cut total, not below 0; null with no cap (or no claim that counts). */
   private readonly roomByPerson = computed(() => {
-    const cap = this.settings.capCents();
+    const capOn = this.settings.capCentsOn();
+    const byPerson = this.claims.byPerson();
+    const today = this.session.today();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
     const out = new Map<number, number | null>();
     const cuts = this.cutByPerson();
-    for (const id of this.sumByPerson().keys()) out.set(id, cap === null ? null : Math.max(0, cap - (cuts.get(id) ?? 0)));
+    for (const id of this.sumByPerson().keys()) {
+      let latest: string | null = null;
+      for (const c of byPerson.get(id) ?? []) {
+        if (!counts(c, held, today, retired)) continue;
+        if (latest === null || c.date > latest) latest = c.date;
+      }
+      const cap = latest === null ? null : capOn(latest);
+      out.set(id, cap === null ? null : Math.max(0, cap - (cuts.get(id) ?? 0)));
+    }
     return out;
   });
 

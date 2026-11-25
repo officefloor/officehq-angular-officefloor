@@ -31,14 +31,16 @@ import java.util.List;
  *  shows a band, HIGH at or above the high one, MID at or above the mid one, else LOW;
  *  {@code scoreLog} (on, or blank for off; not dated): while on, a today change writes a SCORE line per person before the SNAPSHOT lines;
  *  {@code pendingSla} (whole days; blank when none, not dated): a PENDING claim whose pending day plus it is before the sheet's today is pending-late;
- *  {@code maxOpen} (a whole number; blank when none, not dated): opening a claim for a person already holding that many OPEN or PENDING claims is refused. */
+ *  {@code maxOpen} (a whole number; blank when none, not dated): opening a claim for a person already holding that many OPEN or PENDING claims is refused;
+ *  {@code policyVersions} lists the policy versions in the order made (version n at index n-1), each by the from-date
+ *  (yyyy-mm-dd) it is in force from, null for none (counts on every date): the current version is their number. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
         String graceDays, List<Delegation> delegations, String entryDate, String pot, String parent,
         int fiscalStartMonth, String alertThreshold, String escalateAfter, String reviewSla, String proofKinds,
         String defaultGrade, String scoreMid, String scoreHigh, String scoreLog, String maxOpen,
-        String pendingSla) implements java.io.Serializable {
+        String pendingSla, List<String> policyVersions) implements java.io.Serializable {
 
     /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
     public record Delegation(String user, String from, String to, String by) implements java.io.Serializable {

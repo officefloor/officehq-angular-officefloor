@@ -478,6 +478,10 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
         </p>
       }
       <p>
+        Policy version:
+        <span data-testid="policy-version">{{ settings.pending() ? '' : settings.policyVersion() }}</span>
+      </p>
+      <p>
         Cap in force (blank: no cap):
         <span data-testid="setting-cap-current">{{ (settings.pending() ? '' : (settings.cap() ?? '')) | fig }}</span>
       </p>

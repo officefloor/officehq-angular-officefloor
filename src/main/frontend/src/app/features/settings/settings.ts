@@ -86,6 +86,9 @@ export interface SheetSettings {
   /** The most OPEN or PENDING claims a person may hold when a claim of theirs is opened; blank when
    *  none (not dated). */
   maxOpen: string;
+  /** The policy versions in the order made (version n at index n-1), each by the from-date it is in
+   *  force from (yyyy-mm-dd); null for none, which counts on every date. */
+  policyVersions: (string | null)[];
 }
 
 /** The actions the permission matrix covers. */
@@ -229,6 +232,24 @@ export class Settings {
   readonly noteThreshold = computed(() => this.current('note-threshold'));
   /** The review threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly reviewThreshold = computed(() => this.current('review-threshold'));
+  /** The policy versions made, each by its from-date (null: none); empty until read. */
+  readonly policyVersions = signal<(string | null)[]>([]);
+  /** The current policy version: the number of versions made (0 with none). */
+  readonly policyVersion = computed(() => this.policyVersions().length);
+  /** The policy version in force on a date: the number of versions whose from-date is on or before
+   *  it (a version with no from-date counts always). */
+  readonly policyVersionOn = computed(() => {
+    const versions = this.policyVersions();
+    return (date: string | null) => versions.filter((f) => f === null || (date !== null && f <= date)).length;
+  });
+  /** The cap in cents in force on a date; null when there is none (or until read). */
+  readonly capCentsOn = computed(() => {
+    const values = this.dated()?.['cap'];
+    return (date: string | null) => {
+      const v = datedOn(values, date);
+      return v === undefined || v === null ? null : cents(v);
+    };
+  });
   /** The cap in cents; null when there is none. */
   readonly capCents = computed(() => {
     const c = this.cap();
@@ -330,6 +351,7 @@ export class Settings {
     this.maxOpen.set(s.maxOpen ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
+    this.policyVersions.set(s.policyVersions ?? []);
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -355,6 +377,7 @@ export class Settings {
     this.maxOpen.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
+    this.policyVersions.set([]);
     if (!sheet) return;
     this.pending.set(true);
     try {

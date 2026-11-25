@@ -107,11 +107,13 @@ public class TakeStatement {
             long sum = 0;
             int counted = 0;
             boolean figured = false;
+            String latest = null;
             for (Claim c : theirs) {
                 // A deferred OPEN claim counts in nothing, so a statement neither counts nor
                 // binds it — unless an earlier statement already binds it.
                 if (!Rollup.counts(c, person, on)) continue;
                 counted++;
+                latest = Rollup.later(latest, c.date());
                 // The statement binds the claim's due as shown, late charge and floor included (a claim an
                 // earlier statement binds shows its bound figure, so it stays as it is).
                 Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
@@ -148,7 +150,7 @@ public class TakeStatement {
                 else if (c.stated()) claims.bind(sheet, c.id(), false, null);
             }
             boolean rated = Dues.rateOn(rateList, person.gradeOn(on.toString()), on.toString()) != null;
-            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(on), cut)) : "n/a";
+            String dueTotal = rated || figured ? money(Rollup.capped(sum, Rollup.capOn(dated, latest), cut)) : "n/a";
             statements.add(sheet, id, dueTotal, counted, on, user);
             if (asOf == null)
                 audit.change("STATEMENT", sheet, user, "name=" + current.name(), "due-total=" + dueTotal,

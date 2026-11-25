@@ -116,6 +116,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           <span data-testid="claim-amount">{{ (c.amount) | fig }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-due">{{ (due(c)) | fig }}</span>
+          <span data-testid="claim-policy" [attr.aria-label]="'Policy version ' + settings.policyVersionOn()(c.date)">{{
+            settings.policyVersionOn()(c.date)
+          }}</span>
           <span data-testid="claim-due-by" [attr.aria-label]="'Due by ' + c.dueBy">{{
             c.dueBy
           }}</span>

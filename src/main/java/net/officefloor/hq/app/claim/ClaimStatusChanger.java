@@ -132,11 +132,13 @@ final class ClaimStatusChanger {
                         throw new InvalidClaimException("The claim did not exist on " + on + ".");
                     asOfCents = then.cents();
                 }
-                // A clerk settles only within the clerk limit (the person's grade's on today, else the sheet's); a due of n/a is within any limit.
+                // A clerk settles only within the clerk limit in force on the claim's date (the person's grade's, else the sheet's); a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
-                    Long limit = settings.clerkLimitFor(sheet, store.gradeOn(sheet, claim.personId(), store.today(sheet)));
+                    // the clerk limit in force on the claim's own date
+                    Long limit = settings.clerkLimitFor(sheet, store.gradeOn(sheet, claim.personId(), store.today(sheet)),
+                            claim.date() == null ? null : LocalDate.parse(claim.date()));
                     Long due = limit == null ? null : on != null ? asOfCents : rollup.settleCents(sheet, claim);
                     pending = due != null && due > limit;
                 }

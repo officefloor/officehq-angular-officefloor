@@ -391,6 +391,9 @@ public class SetSetting {
         } else {
             throw new InvalidSettingException("Unknown setting.");
         }
+        // every change to a policy setting is the sheet's next policy version
+        if (SettingsStore.POLICY_KEYS.contains(key))
+            store.addPolicyVersion(sheet, key, from(fromText, sheets.today(sheet)), user);
         response.send(store.get(sheet));
     }
 

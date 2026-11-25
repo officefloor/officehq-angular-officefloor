@@ -26,7 +26,7 @@ public class SettingsStore {
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
                 escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId),
                 intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "", intSet(sheetId, "max_open"),
-                intSet(sheetId, "pending_sla"));
+                intSet(sheetId, "pending_sla"), policyVersions(sheetId));
         return on(base, dated, today);
     }
 
@@ -64,7 +64,34 @@ public class SettingsStore {
                 base.scoreHigh() == null ? "" : base.scoreHigh(),
                 base.scoreLog() == null ? "" : base.scoreLog(),
                 base.maxOpen() == null ? "" : base.maxOpen(),
-                base.pendingSla() == null ? "" : base.pendingSla());
+                base.pendingSla() == null ? "" : base.pendingSla(),
+                base.policyVersions() == null ? List.of() : base.policyVersions());
+    }
+
+    /** The keys whose changes make a new policy version. */
+    public static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(DatedSettings.ROUNDING, DatedSettings.FLOOR,
+            DatedSettings.CAP, DatedSettings.TERMS, DatedSettings.LATE_PCT, DatedSettings.CLERK_LIMIT);
+
+    /** The sheet's policy versions in the order made, each by its from-date (yyyy-mm-dd; null for none). */
+    public List<String> policyVersions(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version",
+                (rs, i) -> rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(), sheetId);
+    }
+
+    /** Record a change to a policy setting as the sheet's next policy version, in force from {@code from}. */
+    public synchronized void addPolicyVersion(String sheetId, String key, LocalDate from, String by) {
+        Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) FROM policy_version WHERE sheet_id = ?",
+                Integer.class, sheetId);
+        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
+                sheetId, (last == null ? 0 : last) + 1, key, from == null ? null : java.sql.Date.valueOf(from), by);
+    }
+
+    /** The number of policy versions in force on {@code date}: those whose from-date is on or before it, and those with none. */
+    public static int policyVersionOn(List<String> versions, String date) {
+        int n = 0;
+        if (versions != null)
+            for (String from : versions) if (from == null || (date != null && from.compareTo(date) <= 0)) n++;
+        return n;
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -145,6 +172,11 @@ public class SettingsStore {
     /** The clerk limit in cents for a grade on the sheet's today: the grade's own when set, else the sheet's. */
     public Long clerkLimitFor(String sheetId, String grade) {
         return dated(sheetId).clerkLimitFor(grade, today(sheetId));
+    }
+
+    /** The clerk limit in cents for a grade in force on {@code date}: the grade's own when set, else the sheet's. */
+    public Long clerkLimitFor(String sheetId, String grade, LocalDate date) {
+        return dated(sheetId).clerkLimitFor(grade, date);
     }
 
     /** The proof threshold in cents in force on the date; null when there is none. */

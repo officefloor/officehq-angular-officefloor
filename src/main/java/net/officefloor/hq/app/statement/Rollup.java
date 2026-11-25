@@ -138,7 +138,6 @@ public class Rollup {
      *  given, on {@code today}. */
     private static Snapshot snapshot(List<Person> peopleList, List<Claim> claimList, RateChain rateList,
             DatedSettings dated, LocalDate policy, LocalDate today, Map<Long, Long> cuts) {
-        Long cap = dated.capOn(today);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claimList) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         // the parts of shared claims their holders hold: each holder's due counts their part, the
@@ -167,11 +166,13 @@ public class Rollup {
             long overdue = 0;
             long settled = 0;
             long open = 0;
+            String latest = null;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 // a hold takes a claim out of no total (only out of pool cuts)
                 // claimed leaves out corrections; their due still counts
                 if (c.corrects() == null && countsClaimed(c, p, today)) claimed += Dues.cents(c.amount());
                 if (!counts(c, p, today)) continue;
+                latest = later(latest, c.date());
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;
@@ -195,7 +196,7 @@ public class Rollup {
             overdueFigures.add(overdue);
             String shownDue = "n/a";
             if (rated || figured) {
-                due = capped(due, cap, cuts.getOrDefault(p.id(), 0L));
+                due = capped(due, capOn(dated, latest), cuts.getOrDefault(p.id(), 0L));
                 dueFigures.add(due);
                 shownDue = TakeStatement.money(due);
             }
@@ -281,6 +282,19 @@ public class Rollup {
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
         return Dues.lateFrom(c, grade, dated).isBefore(today);
+    }
+
+    /** The later of two dates (yyyy-mm-dd); either may be null. */
+    public static String later(String a, String b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.compareTo(b) >= 0 ? a : b;
+    }
+
+    /** A person's cap in cents: the one in force on the date of their latest claim that counts
+     *  ({@code latest}, yyyy-mm-dd); null when there is none (or no claim counts). */
+    public static Long capOn(DatedSettings dated, String latest) {
+        return latest == null ? null : dated.capOn(LocalDate.parse(latest));
     }
 
     /** A due-total held to the cap less the person's cut total (in cents; null for no cap), not below 0. */

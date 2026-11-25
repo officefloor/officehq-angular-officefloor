@@ -24,6 +24,6 @@ public class ListSettings {
                 store.get(sheet).alertThreshold(), store.get(sheet).escalateAfter(), store.get(sheet).reviewSla(),
                 store.get(sheet).proofKinds(), store.get(sheet).defaultGrade(),
                 store.get(sheet).scoreMid(), store.get(sheet).scoreHigh(), store.get(sheet).scoreLog(), store.get(sheet).maxOpen(),
-                store.get(sheet).pendingSla()));
+                store.get(sheet).pendingSla(), s.policyVersions()));
     }
 }
