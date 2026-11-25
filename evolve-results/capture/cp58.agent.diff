@@ -1,0 +1,303 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d0701609..ac1d576c 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -211,6 +211,9 @@ export interface Sheet {
+   permissions?: Record<string, string>;
+   /** The grace days (not dated); null when off. */
+   graceDays?: number | null;
++  /** The users watching each person, by person id, in the order they started watching; a person no one watches is
++   *  left out. */
++  watchers?: Record<string, string[]>;
+ }
+ 
+ // Who is signed in and which sheet is active. Signing in is by name only (no password).
+@@ -336,6 +339,22 @@ export class Session {
+     );
+   }
+ 
++  /** Whether the signed-in user (ignoring case) watches a person of the active sheet. */
++  isWatching(personId: number): boolean {
++    const me = (this.user() ?? '').trim().toLowerCase();
++    const list = this.sheet()?.watchers?.[String(personId)] ?? [];
++    return !!me && list.some((u) => u.toLowerCase() === me);
++  }
++
++  /** Start or stop watching a person of the active sheet as the signed-in user. Rejects with a message when refused. */
++  async toggleWatch(personId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/watch`, {}, this.byUser()),
++      'The watch could not be changed.',
++    );
++  }
++
+   /** Name another person of the active sheet as a patron of a person. Rejects with a message when refused. */
+   async addPatron(personId: number, patronId: number): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 72cca501..2a8f786c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -121,7 +121,7 @@ import { Claims } from './claims';
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+@@ -162,6 +162,14 @@ import { Claims } from './claims';
+                     </ul>
+                   }
+                 </td>
++                <td>
++                  <span data-testid="person-watched">{{ session.isWatching(p.id) ? 'yes' : 'no' }}</span>
++                  <button type="button" data-testid="person-watch" (click)="watch(p)"
++                    [attr.aria-pressed]="session.isWatching(p.id)"
++                    [attr.aria-label]="(session.isWatching(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
++                    {{ session.isWatching(p.id) ? 'Unwatch' : 'Watch' }}
++                  </button>
++                </td>
+                 <td>
+                   <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
+                   <span> backing <span data-testid="person-backing">{{ p.backing }}</span></span>
+@@ -236,7 +244,7 @@ import { Claims } from './claims';
+   `,
+ })
+ export class People {
+-  private readonly session = inject(Session);
++  protected readonly session = inject(Session);
+   protected readonly grades = GRADES;
+   protected readonly allPeople = computed(() => this.session.sheet()?.people ?? []);
+   protected readonly showRetired = this.session.showRetired;
+@@ -453,6 +461,16 @@ export class People {
+     }
+   }
+ 
++  protected async watch(p: Person): Promise<void> {
++    this.clearRowError(p.id);
++    try {
++      await this.session.toggleWatch(p.id);
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
++    }
++  }
++
+   protected async statement(p: Person): Promise<void> {
+     this.clearRowError(p.id);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 244867e5..70461a81 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -127,6 +127,9 @@ public class ApplyClaimStatus {
+         String extra = due != null ? " due=" + due
+                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
+         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
++        if (target == ClaimStatus.SETTLED) {
++            notifyWatchers(id, cid, user, claim.person(), number, audit, repository);
++        }
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
+         return after;
+@@ -149,11 +152,20 @@ public class ApplyClaimStatus {
+         StoredClaim claim = repository.claim(id, cid);
+         audit.claimEvent(id, user, "CLAIM_RESETTLED", claim.person(), claim.amount(), claim.date(), claim.number(),
+                 " old=" + (old == null ? SheetRepository.NA : old) + " new=" + figure);
++        notifyWatchers(id, cid, user, claim.person(), claim.number(), audit, repository);
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
+         return after;
+     }
+ 
++    /** One NOTIFY line per user watching the claim's person, in the order they started watching. */
++    private static void notifyWatchers(String id, long cid, String user, String person, String number,
++            SheetAudit audit, SheetRepository repository) {
++        for (String watcher : repository.claimWatchers(id, cid)) {
++            audit.notify(id, user, watcher, person, number);
++        }
++    }
++
+     /** Refuses settling or approving a claim with no proofs whose due is above the proof threshold in force on its
+      *  date (none: no threshold). */
+     private static void checkProofs(SheetRepository repository, String id, long cid, String verb)
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyWatch.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyWatch.java
+new file mode 100644
+index 00000000..201c9600
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyWatch.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Toggles the signed-in user's watch on a person of the sheet (PERSON_WATCHED or PERSON_UNWATCHED) and publishes
++ * the sheet. Refused when no user is signed in.
++ */
++public class ApplyWatch {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<Sheet> sheet) throws InvalidSheetIdException, PersonNotFoundException,
++            InvalidPersonException {
++        String id = SheetIds.valid(sheetId);
++        long pid = Ids.parse(personId);
++        if (repository.today(id) == null || pid < 0 || !repository.personExists(id, pid)) {
++            throw new PersonNotFoundException("No such person on this sheet");
++        }
++        String by = user == null ? "" : user.trim();
++        if (by.isEmpty()) {
++            throw new InvalidPersonException("Sign in to watch a person");
++        }
++        repository.lockPerson(id, pid);
++        String name = repository.personName(id, pid);
++        if (repository.isWatching(id, pid, by)) {
++            repository.unwatch(id, pid, by);
++            audit.personUnwatched(id, user, name);
++        } else {
++            repository.watch(id, pid, by);
++            audit.personWatched(id, user, name);
++        }
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 2b68515a..aa697a2f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -21,12 +21,14 @@ import java.util.List;
+  * two decimals, null for no cap; {@code proofThreshold} is the due above which a claim needs a proof to be
+  * settled or approved, two decimals, null for none; {@code permissions} are the roles (comma separated) set for
+  * each action of the permission matrix, by action (an action on its standing rule is left out); {@code graceDays}
+- * is the grace days (not dated), null when off.
++ * is the grace days (not dated), null when off; {@code watchers} are the users watching each person, by person id,
++ * in the order they started watching (a person no one watches is left out).
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+         List<Role> roles, String clerkLimit, String floor,
+         int terms, java.util.Map<String, Integer> gradeTerms, int overdueCount, String overdueTotal, String latePct, String policyDate,
+         String periodNumberingFrom, String cap, String proofThreshold,
+-        java.util.Map<String, String> permissions, Integer graceDays) {
++        java.util.Map<String, String> permissions, Integer graceDays,
++        java.util.Map<Long, List<String>> watchers) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 42ac3ef7..bd284413 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -43,6 +43,19 @@ public class SheetAudit {
+         record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
+     }
+ 
++    public void personWatched(String sheetId, String user, String name) {
++        record("PERSON_WATCHED", sheetId, user, "name=" + name);
++    }
++
++    public void personUnwatched(String sheetId, String user, String name) {
++        record("PERSON_UNWATCHED", sheetId, user, "name=" + name);
++    }
++
++    /** NOTIFY: one per user watching the person whose claim was settled, approved or re-settled. */
++    public void notify(String sheetId, String user, String watcher, String person, String number) {
++        record("NOTIFY", sheetId, user, "user=" + watcher + " person=" + person + " number=" + number);
++    }
++
+     /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
+     public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
+         record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString()
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index e4bb95c8..4ad4c792 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -82,7 +82,7 @@ public class SheetRepository {
+                 policyDate(id) == null ? null : policyDate(id).toString(),
+                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
+                 cap == null ? null : cap.toPlainString(),
+-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id));
++                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id));
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -691,6 +691,41 @@ public class SheetRepository {
+                 personId, Date.valueOf(from), to == null ? null : Date.valueOf(to));
+     }
+ 
++    /** Whether the user (ignoring case) watches the person of the sheet. */
++    public boolean isWatching(String sheetId, long personId, String user) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE sheet_id = ? AND person_id = ?"
++                + " AND user_key = LOWER(?)", Integer.class, sheetId, personId, user);
++        return n != null && n > 0;
++    }
++
++    public void watch(String sheetId, long personId, String user) {
++        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", sheetId, personId,
++                user);
++    }
++
++    public void unwatch(String sheetId, long personId, String user) {
++        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_key = LOWER(?)", sheetId,
++                personId, user);
++    }
++
++    /** The users watching each person of the sheet, by person id, in the order they started watching. */
++    public Map<Long, List<String>> watchers(String sheetId) {
++        Map<Long, List<String>> watchers = new java.util.LinkedHashMap<>();
++        jdbc.query("SELECT person_id, user_name FROM person_watch WHERE sheet_id = ? ORDER BY id",
++                rs -> {
++                    watchers.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(rs.getString("user_name"));
++                }, sheetId);
++        return watchers;
++    }
++
++    /** The users watching the person a claim of the sheet belongs to, in the order they started watching. */
++    public List<String> claimWatchers(String sheetId, long claimId) {
++        return jdbc.queryForList("SELECT w.user_name FROM person_watch w JOIN claim c ON c.person_id = w.person_id"
++                + " AND c.sheet_id = w.sheet_id WHERE c.id = ? AND c.sheet_id = ? ORDER BY w.id", String.class,
++                claimId, sheetId);
++    }
++
+     public boolean personExists(String sheetId, long personId) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
+                 Integer.class, personId, sheetId);
+diff --git a/src/main/resources/db/migration/V42__person_watch.sql b/src/main/resources/db/migration/V42__person_watch.sql
+new file mode 100644
+index 00000000..26a581c7
+--- /dev/null
++++ b/src/main/resources/db/migration/V42__person_watch.sql
+@@ -0,0 +1,12 @@
++-- A user may watch a person of a sheet (one row per user and person, ignoring the name's case). The id keeps the
++-- order users started watching: a watched person's settled, approved or re-settled claim notifies each watcher in
++-- that order.
++CREATE TABLE person_watch (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    user_name VARCHAR(200) NOT NULL,
++    user_key VARCHAR(200) GENERATED ALWAYS AS (LOWER(user_name)),
++    CONSTRAINT person_watch_user UNIQUE (sheet_id, person_id, user_key)
++);
++CREATE INDEX person_watch_sheet ON person_watch (sheet_id, person_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+new file mode 100644
+index 00000000..2c06de70
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.PUT.yml
+@@ -0,0 +1,11 @@
++# Toggle whether the signed-in user watches a person of the sheet: starts watching when not, stops when watching.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyWatch
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
