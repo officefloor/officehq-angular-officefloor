@@ -1,0 +1,44 @@
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 73fcd210..7cf24cab 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -65,6 +65,7 @@ import { RolloverYear } from './rollover-year';
+             <th scope="col">Fiscal year</th>
+             <th scope="col">Cap</th>
+             <th scope="col">Locked</th>
++            <th scope="col">Claims</th>
+             <th scope="col"><span class="visually-hidden">Actions</span></th>
+           </tr>
+         </thead>
+@@ -79,6 +80,7 @@ import { RolloverYear } from './rollover-year';
+               <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
+               <td data-testid="period-cap">{{ (p.cap ?? '') | fig }}</td>
+               <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
++              <td data-testid="period-claims-count">{{ dueTotals.claimCountByPeriod().get(p.name) ?? 0 }}</td>
+               <td>
+                 @if (!p.closed) {
+                   <button
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 48e5fd3d..810bbf94 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -221,6 +221,19 @@ export class DueTotals {
+     return out;
+   });
+ 
++  /** Each period's claim count: how many claims have their due-by in it, VOID and DELETED claims
++   *  left out. Every period has an entry (0 with none). */
++  readonly claimCountByPeriod = computed(() => {
++    const periods = this.periods.list();
++    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    for (const c of this.claims.list()) {
++      if (c.status === 'VOID' || c.status === 'DELETED') continue;
++      const period = periodOf(periods, c.dueBy);
++      if (period) out.set(period.name, (out.get(period.name) ?? 0) + 1);
++    }
++    return out;
++  });
++
+   /** Each period's carried figure per person in cents: the due figures (as shown now) of the
+    *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
+    *  PENDING (by their status log) at the end of this period's last day, plus the person's opening
