@@ -3,7 +3,7 @@ package net.officefloor.hq.app.sheet;
 import java.util.List;
 
 /**
- * A person kept on a sheet, as sent to the screen. {@code grade} is A, B or C; {@code claimed} is the
+ * A person kept on a sheet, as sent to the screen. {@code grade} is A, B or C: the one in force on the sheet's today; {@code claimed} is the
  * sum of their OPEN and SETTLED claims' amounts with two decimals; {@code dueTotal} is the sum of their OPEN and
  * SETTLED claims' (already rounded) dues, skipping n/a, 0.00 with none; "n/a" when the grade has no rate on the
  * sheet's today, unless a counting settled claim keeps a frozen due; {@code claims}

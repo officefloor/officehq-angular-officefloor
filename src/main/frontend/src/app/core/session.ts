@@ -204,15 +204,18 @@ export class Session {
   }
 
   /**
-   * Change a person of the active sheet, as loaded at `version`. Rejects with a message and changes nothing when
+   * Change a person of the active sheet, as loaded at `version`, recording the grade from `gradeFrom` (blank: the
+   * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
    */
-  async updatePerson(id: number, name: string, grade: string, version: number): Promise<void> {
+  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
+    const from = gradeFrom.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
     try {
       const updated = await firstValueFrom(
-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version },
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from },
           this.byUser()),
       );
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);

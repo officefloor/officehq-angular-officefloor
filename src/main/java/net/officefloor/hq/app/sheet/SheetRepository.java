@@ -276,9 +276,13 @@ public class SheetRepository {
      * null when none is.
      */
     public BigDecimal claimRate(String sheetId, long claimId) {
-        List<BigDecimal> rate = jdbc.query("SELECT p.grade, c.claim_date FROM claim c"
-                + " JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
-                (rs, n) -> rates(sheetId).on(rs.getString("grade"), rs.getDate("claim_date").toLocalDate()),
+        Grades grades = grades(sheetId);
+        Rates rates = rates(sheetId);
+        List<BigDecimal> rate = jdbc.query("SELECT person_id, claim_date FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> {
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    return rates.on(grades.on(rs.getLong("person_id"), date), date);
+                },
                 claimId, sheetId);
         return rate.isEmpty() ? null : rate.get(0);
     }
@@ -286,16 +290,16 @@ public class SheetRepository {
     /**
      * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
      * dues. A claim's due uses the rate in force on its date (a SETTLED claim keeps its frozen figure); due-total
-     * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade has no
-     * rate on the sheet's today and no counting SETTLED claim keeps a frozen figure. Claimed and due-total count
+     * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade in force on
+     * the sheet's today has no rate then, no counting SETTLED claim keeps a frozen figure and no counting claim has a
+     * due under another grade of theirs. A claim uses the person's grade in force on its date. Claimed and due-total count
      * only OPEN and SETTLED claims.
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
-        Map<Long, String> grades = new LinkedHashMap<>();
+        Grades grades = grades(sheetId);
         Set<Long> held = new HashSet<>();
-        jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
+        jdbc.query("SELECT id, held FROM person WHERE sheet_id = ?",
                 rs -> {
-                    grades.put(rs.getLong("id"), rs.getString("grade"));
                     if (rs.getBoolean("held")) {
                         held.add(rs.getLong("id"));
                     }
@@ -316,7 +320,8 @@ public class SheetRepository {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    BigDecimal rate = rates.on(grades.get(pid), date);
+                    String claimGrade = grades.on(pid, date);
+                    BigDecimal rate = rates.on(claimGrade, date);
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
@@ -346,6 +351,9 @@ public class SheetRepository {
                         if (bound != null) {
                             frozen.add(pid);
                         }
+                        if (!NA.equals(due) && !claimGrade.equals(grades.on(pid, today))) {
+                            frozen.add(pid); // priced under an earlier (or later) grade of theirs that has a rate
+                        }
                         if (overdue) {
                             overdueCounts.merge(pid, 1, Integer::sum);
                             if (!NA.equals(due)) {
@@ -358,7 +366,7 @@ public class SheetRepository {
                 + " retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
-                    String grade = rs.getString("grade");
+                    String grade = grades.on(pid, today);
                     Date statementDate = rs.getDate("statement_date");
                     Date retiredFrom = rs.getDate("retired_from");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -544,10 +552,35 @@ public class SheetRepository {
      * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
      * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
      */
-    public boolean updatePerson(String sheetId, long personId, String name, String grade, Integer version) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+    public boolean updatePerson(String sheetId, long personId, String name, Integer version) {
+        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
-                name, grade, personId, sheetId, version, version) == 1;
+                name, personId, sheetId, version, version) == 1;
+    }
+
+    /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */
+    public Grades grades(String sheetId) {
+        Grades grades = new Grades();
+        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+                rs -> {
+                    grades.put(rs.getLong("id"), null, rs.getString("grade"));
+                }, sheetId);
+        jdbc.query("SELECT person_id, from_date, grade FROM person_grade WHERE sheet_id = ?",
+                rs -> {
+                    grades.put(rs.getLong("person_id"), rs.getDate("from_date").toLocalDate(), rs.getString("grade"));
+                }, sheetId);
+        return grades;
+    }
+
+    /** Record a person's grade from a date, replacing the one already recorded from that date. */
+    public void setGrade(String sheetId, long personId, String grade, LocalDate from) {
+        Date fromDate = Date.valueOf(from);
+        int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+                grade, sheetId, personId, fromDate);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade) VALUES (?, ?, ?, ?)",
+                    sheetId, personId, fromDate, grade);
+        }
     }
 
     /** Retire a person of the sheet from a date. */

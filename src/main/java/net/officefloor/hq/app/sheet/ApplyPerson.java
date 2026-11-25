@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.dao.DuplicateKeyException;
@@ -7,7 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import net.officefloor.web.HttpHeaderParameter;
 
 /**
- * Stores the validated name and grade on an existing person of the sheet and publishes the sheet; refused when
+ * Stores the validated name on an existing person of the sheet and records the grade from its from-date (blank: the
+ * sheet's today) — nothing when the grade is the one in force on the sheet's today and the from-date is blank — and publishes the sheet; refused when
  * someone else saved the person after the editor loaded it (its version has moved on).
  */
 public class ApplyPerson {
@@ -30,15 +32,21 @@ public class ApplyPerson {
         }
         boolean updated;
         try {
-            updated = repository.updatePerson(id, pid, person.name(), person.grade(), person.version());
+            updated = repository.updatePerson(id, pid, person.name(), person.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
         if (!updated) {
             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
         }
-        audit.personEdited(id, user, person.name(), person.grade());
+        LocalDate today = repository.today(id);
+        String shown = repository.grades(id).on(pid, today);
+        boolean blank = person.gradeFrom().isEmpty();
+        if (!(blank && person.grade().equals(shown))) {
+            repository.setGrade(id, pid, person.grade(), blank ? today : LocalDate.parse(person.gradeFrom()));
+        }
         Sheet after = repository.find(id);
+        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today));
         audit.rollup(id, user, before, after);
         sheet.set(after);
     }

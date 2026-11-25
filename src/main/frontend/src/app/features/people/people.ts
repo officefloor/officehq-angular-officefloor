@@ -29,6 +29,14 @@ import { Claims } from './claims';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from (blank: today)</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -173,6 +181,8 @@ export class People {
   });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
+  /** The date the form's grade applies from; blank: the sheet's today. */
+  protected readonly gradeFrom = signal('');
   protected readonly error = signal<string | null>(null);
   /** The version of the person the open editor loaded. */
   private version = 0;
@@ -288,6 +298,7 @@ export class People {
     this.version = p.version;
     this.name.set(p.name);
     this.grade.set(p.grade);
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -295,6 +306,7 @@ export class People {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -306,7 +318,7 @@ export class People {
     const id = this.editingId();
     try {
       if (id === null) await this.session.addPerson(this.name(), this.grade());
-      else await this.session.updatePerson(id, this.name(), this.grade(), this.version);
+      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version);
       this.reset();
     } catch (e) {
       if (e instanceof ConflictError && id !== null) {
