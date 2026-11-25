@@ -1,0 +1,364 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index bc87a5d3..0bc1961f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -30,6 +30,8 @@ export interface Claim {
+   dueBy: string;
+   /** OPEN with its due-by before the sheet's today. */
+   overdue: boolean;
++  /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
++  figure: string;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+@@ -134,6 +136,8 @@ export interface Sheet {
+   overdueCount: number;
+   /** Everyone's overdue-total added up, two decimals. */
+   overdueTotal: string;
++  /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
++  latePct: string;
+ }
+ 
+ // Who is signed in and which sheet is active. Signing in is by name only (no password).
+@@ -393,6 +397,18 @@ export class Session {
+     );
+   }
+ 
++  /** Set the active sheet's late percent. Rejects with a message when refused. */
++  async setLatePct(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A late percent must be 0.00 or more with at most two decimals.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'late-pct', value: v },
++        this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   /** Request options naming the signed-in user, who is recorded as making the change. */
+   private byUser(): { headers: Record<string, string> } {
+     return { headers: { 'X-User': this.user() ?? '' } };
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 586a7765..1392be0f 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ 
+-// The sheet's settings: the clerk limit, the floor, the terms, and the roles assigned to user names (clerk by default, or steward).
++// The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the roles assigned to user names (clerk by default, or steward).
+ @Component({
+   selector: 'app-settings',
+   template: `
+@@ -32,6 +32,14 @@ import { Session } from '../../core/session';
+           [value]="termsInput()"
+           (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-late-pct">Late percent (per full 30 days overdue)</label>
++        <input
++          id="setting-late-pct"
++          data-testid="setting-late-pct"
++          inputmode="decimal"
++          [value]="latePctInput()"
++          (input)="latePctInput.set($any($event.target).value); latePctDirty = true; settingsError.set(null)"
++        />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+         @if (settingsError(); as err) {
+           <p role="alert" data-testid="settings-error">{{ err }}</p>
+@@ -40,6 +48,7 @@ import { Session } from '../../core/session';
+       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
+       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
+       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
++      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
+ 
+       <h3>Roles</h3>
+       <form (submit)="saveRole($event)" aria-label="Set role">
+@@ -92,6 +101,9 @@ export class Settings {
+   protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
+   protected readonly termsInput = signal('');
+   protected termsDirty = false;
++  protected readonly latePct = computed(() => this.session.sheet()?.latePct ?? '');
++  protected readonly latePctInput = signal('');
++  protected latePctDirty = false;
+   protected readonly limit = signal('');
+   protected readonly floorInput = signal('');
+   /** Which settings were edited since the last save: only those are saved. */
+@@ -113,7 +125,8 @@ export class Settings {
+       // only the settings edited since the last save are saved; with none edited, the clerk limit is
+       const saveFloor = this.floorDirty;
+       const saveTerms = this.termsDirty;
+-      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms);
++      const saveLatePct = this.latePctDirty;
++      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms && !saveLatePct);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit());
+         this.limitDirty = false;
+@@ -126,6 +139,10 @@ export class Settings {
+         await this.session.setTerms(this.termsInput());
+         this.termsDirty = false;
+       }
++      if (saveLatePct) {
++        await this.session.setLatePct(this.latePctInput());
++        this.latePctDirty = false;
++      }
+     } catch (e) {
+       this.settingsError.set(e instanceof Error ? e.message : String(e));
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 14ac58db..4378ff53 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -36,6 +36,7 @@ public class ApplyClaimStatus {
+                 }
+             }
+         }
++        String settling = status == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
+         if (!repository.moveClaim(id, cid, status)) {
+             throw new InvalidClaimStatusException(refusal(current, status), true);
+         }
+@@ -43,7 +44,7 @@ public class ApplyClaimStatus {
+         Integer number = claim.number();
+         String due = null;
+         if (status == ClaimStatus.SETTLED) {
+-            due = settleDue(repository, id, cid);
++            due = settling;
+             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
+         }
+         if (status == ClaimStatus.OPEN) {
+@@ -56,12 +57,16 @@ public class ApplyClaimStatus {
+         sheet.set(after);
+     }
+ 
+-    /** The due a claim of the sheet settles at: the figure a statement bound it to, else its live due (or n/a). */
++    /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement, else
++     *  live) plus any late charge — or n/a. Read before the claim moves, while it is still OPEN. */
+     private static String settleDue(SheetRepository repository, String id, long cid) {
+-        BigDecimal bound = repository.statedDue(id, cid);
+-        return bound != null ? bound.toPlainString()
+-                : SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
+-                        repository.floor(id));
++        String due = repository.currentDue(id, cid);
++        if (due != null && !SheetRepository.NA.equals(due)) {
++            return due;
++        }
++        // shown n/a (bound to n/a or no rate): settles at its live due, as before
++        return SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
++                repository.floor(id));
+     }
+ 
+     private static String refusal(ClaimStatus current, ClaimStatus target) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index f40e4e48..de8ab2b9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -16,6 +16,8 @@ public class ApplySetting {
+         Sheet before = repository.find(id);
+         if (ValidateSetting.FLOOR.equals(setting.key())) {
+             repository.setFloor(id, setting.value());
++        } else if (ValidateSetting.LATE_PCT.equals(setting.key())) {
++            repository.setLatePct(id, setting.value());
+         } else if (ValidateSetting.TERMS.equals(setting.key())) {
+             repository.setTerms(id, setting.value().intValueExact());
+         } else {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+index 21194371..094f9e9f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+@@ -28,7 +28,8 @@ public class ApplyStatement {
+         int counted = 0;
+         for (Claim c : person.claims()) {
+             boolean counts = SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.held());
+-            BigDecimal due = counts && !SheetRepository.NA.equals(c.due()) ? new BigDecimal(c.due()) : null;
++            // a statement binds the figure under the due, never the late charge
++            BigDecimal due = counts && !SheetRepository.NA.equals(c.figure()) ? new BigDecimal(c.figure()) : null;
+             repository.bindClaim(id, c.id(), counts, due);
+             if (counts) {
+                 counted++;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index db0b6ca3..b79acfae 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -9,8 +9,10 @@ package net.officefloor.hq.app.sheet;
+  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
+  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
+  * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
+- * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today.
++ * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. The due of an overdue
++ * claim (not settled) adds a late charge on its figure: the bound figure when a statement binds it, else the live due —
++ * the figure is what a statement binds; the charge is never bound.
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
+-        boolean stated, String period, String dueBy, boolean overdue) {
++        boolean stated, String period, String dueBy, boolean overdue, String figure) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+index 5e1a2780..14f8acc4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** Body of changing a sheet setting: its key (clerk-limit, floor or terms) and value (blank: no value). */
++/** Body of changing a sheet setting: its key (clerk-limit, floor, terms or late-pct) and value (blank: no value). */
+ public record SettingRequest(String key, String value) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 8995b24c..cf15ccde 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -12,10 +12,11 @@ import java.util.List;
+  * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); {@code clerkLimit}
+  * is the most a clerk may settle a claim's due at, two decimals, null for no limit; {@code floor} is the least a claim's live due
+  * is, two decimals; {@code terms} is the number of days after its date a claim is due by (14 unless changed);
+- * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up.
++ * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up;
++ * {@code latePct} is the late percent, two decimals (0.00 unless changed).
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+         List<Role> roles, String clerkLimit, String floor,
+-        int terms, int overdueCount, String overdueTotal) {
++        int terms, int overdueCount, String overdueTotal, String latePct) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index c8f530e6..49c11251 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -73,7 +73,7 @@ public class SheetRepository {
+         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
+                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
+                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
+-                terms(id), overdueCount, overdueTotal.toPlainString());
++                terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString());
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -118,6 +118,29 @@ public class SheetRepository {
+ 
+     public static final int DEFAULT_TERMS = 14;
+ 
++    /** The sheet's late percent, two decimals (0.00 unless changed). */
++    public BigDecimal latePct(String sheetId) {
++        List<BigDecimal> l = jdbc.queryForList("SELECT late_pct FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
++        return l.isEmpty() || l.get(0) == null ? BigDecimal.ZERO.setScale(2) : l.get(0).setScale(2);
++    }
++
++    public void setLatePct(String sheetId, BigDecimal pct) {
++        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, sheetId);
++    }
++
++    /**
++     * The late charge on a figure overdue by {@code days}: the late percent of the figure for every full 30 days,
++     * rounded half to even to two decimals.
++     */
++    static BigDecimal lateCharge(BigDecimal figure, BigDecimal latePct, long days) {
++        long periods = days / 30;
++        if (periods <= 0 || latePct.signum() == 0) {
++            return BigDecimal.ZERO.setScale(2);
++        }
++        return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
++                .setScale(2, RoundingMode.HALF_EVEN);
++    }
++
+     public void setTerms(String sheetId, int terms) {
+         jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
+     }
+@@ -227,6 +250,22 @@ public class SheetRepository {
+         return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
+     }
+ 
++    /** The due a claim of the sheet shows now (its figure plus any late charge), or n/a; null when no such claim. */
++    public String currentDue(String sheetId, long claimId) {
++        LocalDate today = today(sheetId);
++        if (today == null) {
++            return null;
++        }
++        for (Person p : people(sheetId, rates(sheetId), today, periods(sheetId))) {
++            for (Claim c : p.claims()) {
++                if (c.id() == claimId) {
++                    return c.due();
++                }
++            }
++        }
++        return null;
++    }
++
+     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
+     public void setSettledDue(String sheetId, long claimId, BigDecimal due) {
+         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
+@@ -269,6 +308,7 @@ public class SheetRepository {
+         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
+         BigDecimal floor = floor(sheetId);
+         int terms = terms(sheetId);
++        BigDecimal latePct = latePct(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+                 + " stated_due FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY id DESC",
+@@ -283,15 +323,21 @@ public class SheetRepository {
+                     boolean stated = rs.getBoolean("stated");
+                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
+                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
+-                    String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
++                    String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
+                     LocalDate dueBy = date.plusDays(terms);
+                     boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
++                    String due = figure;
++                    if (overdue && fixed == null && !NA.equals(figure)) {
++                        // the late charge is never bound: it follows the sheet's today until settling freezes it in
++                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
++                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today))).toPlainString();
++                    }
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                             amount.toPlainString(), date.toString(),
+                             rs.getString("note"), due,
+                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
+                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
+-                                    .orElse(null), dueBy.toString(), overdue));
++                                    .orElse(null), dueBy.toString(), overdue, figure));
+                     if (counts(status, held.contains(pid))) {
+                         claimed.merge(pid, amount, BigDecimal::add);
+                         if (!NA.equals(due)) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 4d1c1fc8..9108a8a9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -7,12 +7,13 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
+  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
+- * (0 to 9999, never blank).
++ * (0 to 9999, never blank); or late-pct, a percent 0 or more with at most two decimals (never blank).
+  */
+ public class ValidateSetting {
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String FLOOR = "floor";
+     public static final String TERMS = "terms";
++    public static final String LATE_PCT = "late-pct";
+ 
+     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
+             throws InvalidSettingException {
+@@ -25,6 +26,13 @@ public class ValidateSetting {
+             setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
+             return;
+         }
++        if (LATE_PCT.equals(key)) {
++            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
++                throw new InvalidSettingException("A late percent must be 0.00 or more with at most two decimals");
++            }
++            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
++            return;
++        }
+         if (FLOOR.equals(key)) {
+             if (!text.matches("\\d+(\\.\\d{1,2})?")) {
+                 throw new InvalidSettingException("A floor must be 0.00 or more with at most two decimals");
+diff --git a/src/main/resources/db/migration/V21__late_pct.sql b/src/main/resources/db/migration/V21__late_pct.sql
+new file mode 100644
+index 00000000..5d190cad
+--- /dev/null
++++ b/src/main/resources/db/migration/V21__late_pct.sql
+@@ -0,0 +1,3 @@
++-- The sheet's late percent: an overdue claim's due gains this percent of its figure for every full 30 days it is
++-- overdue. Starts at 0.00.
++ALTER TABLE sheet ADD COLUMN late_pct DECIMAL(19, 2) NOT NULL DEFAULT 0.00;
