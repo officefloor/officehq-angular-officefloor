@@ -1,0 +1,64 @@
+{
+  "checkpoint": 145,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp145_bulk-redate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be re-dated together: a date entry and a button beside the bulk buttons.\nEach selected claim is re-dated in list order exactly as the row's re-date does (who may, which\nstatuses, closed periods, renumbering on a period change, CLAIM_REDATED); show how many were re-dated\nand how many refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "caff684568f1998ccd17697636282839b725fbe4",
+  "reset_sha": "",
+  "preagent_sha": "08278b73986246eb50c108d59ba8d212384cea14",
+  "prev_sha": "08278b73986246eb50c108d59ba8d212384cea14",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6643047999999999,
+    "input_tokens": 32,
+    "output_tokens": 7994,
+    "cache_read_tokens": 608604,
+    "cache_creation_tokens": 47822,
+    "num_turns": 17,
+    "duration_ms": 262083,
+    "duration_api_ms": 72767,
+    "model": "claude-opus-5-5",
+    "session_id": "30d34876-096c-49ab-825a-e9adae7da6c0",
+    "stop_reason": "success",
+    "result_text": "Selected claims can now be re-dated together, and all 4 tests in `bin/e2e` pass (the new bulk re-date test and the three scenario tests).\n\n**Server**\n- I moved the row re-date's rules out of `RedateClaim.java` into a new shared helper, `ClaimRedater.redate(...)`. Both the single-row endpoint and the new bulk one now use it, so a bulk re-date follows exactly the same rules: only a steward may re-date, only OPEN or PENDING claims, nothing in a closed period, no date after the person retires, and one `CLAIM_REDATED` record per claim plus any rollup lines.\n- The new endpoint is `POST /api/sheets/{sheetId}/claims/redate` (`BulkRedateClaims`, with `BulkRedateRequest` and `BulkRedated`). It takes the selected claims in list order (people in the order they were added, each person's claims newest first). A claim that can't be re-dated is left alone and counted as refused, and the response gives the re-dated and refused counts.\n\n**Front end**\n- Beside the other bulk buttons there is now a date entry (`bulk-redate-date`) and a **Re-date selected claims** button (`bulk-redate`).\n- The result shows \"Re-dated\" and \"Refused\" (`bulk-redated`, `bulk-redate-refused`). It is cleared while a new run is in progress, and the selection is cleared afterwards.\n- If the whole request fails, for example because nothing is selected, an error shows in `bulk-redate-error`.\n\n**Renumbering:** the existing row re-date never moves a claim to a different period, because it keeps the claim's due-by date and the period is worked out from that. So there is never a period change to renumber, and the bulk re-date behaves the same. The test agrees: re-dated claims keep their numbers (X-1, X-2). If you wanted re-dating to move a claim's due-by, and so its period and number, that would change the row re-date too and needs a separate decision.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6643047999999999,
+        "num_turns": 17,
+        "duration_ms": 262083,
+        "duration_api_ms": 72767,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp145.agent.jsonl",
+  "agent_diff_file": "cp145.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
