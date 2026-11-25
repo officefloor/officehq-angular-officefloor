@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** POST /api/sheets/{sheetId}/people/{personId}/plans: add a plan to a person: an amount (up to two
  *  decimals), a start date (blank = the sheet's today), every N days (a whole number, at least 1) or
- *  monthly on a day of the month (1 to 31), and an end date on or after the start. Writes PLAN_ADDED; returns the sheet's plans. */
+ *  monthly on a day of the month (1 to 31), and an end date on or after the start, and optionally a descendant sheet (one reached down the
+ *  parent links) the claims are made on. Writes PLAN_ADDED; returns the sheet's plans. */
 public class AddPlan {
 
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
@@ -71,10 +72,16 @@ public class AddPlan {
         LocalDate end = date(endText, "end");
         if (end.isBefore(start)) throw new InvalidPlanException("The end date cannot be before the start.");
 
-        store.add(sheet, person, cents, start, every, day, end, user);
-        audit.change("PLAN_ADDED", sheet, user, "name=" + claims.personName(sheet, person),
+        String target = trim(request.sheet());
+        if (!target.isEmpty() && !store.isDescendant(sheet, target))
+            throw new InvalidPlanException("The sheet must be a descendant of this sheet.");
+
+        store.add(sheet, person, cents, start, every, day, end, target.isEmpty() ? null : target, user);
+        List<String> fields = new java.util.ArrayList<>(List.of("name=" + claims.personName(sheet, person),
                 "amount=" + Claim.money(cents), "start=" + start,
-                every != null ? "every=" + every : "day=" + day, "end=" + end);
+                every != null ? "every=" + every : "day=" + day, "end=" + end));
+        if (!target.isEmpty()) fields.add("sheet=" + target);
+        audit.change("PLAN_ADDED", sheet, user, fields.toArray(new String[0]));
         response.send(store.list(sheet));
     }
 

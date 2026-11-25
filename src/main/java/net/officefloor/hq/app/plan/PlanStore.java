@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 public class PlanStore {
 
     private static final String SELECT = "SELECT p.id, p.person_id, p.cents, p.start_on, p.every_days, p.day_of_month, p.end_on,"
-            + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
+            + " p.target_sheet, (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
 
     private final JdbcTemplate jdbc;
 
@@ -29,13 +29,13 @@ public class PlanStore {
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
                         (Integer) rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(),
-                        rs.getInt(8), "", false, List.of()),
+                        rs.getInt(9), "", false, List.of(), rs.getString(8)),
                 sheetId);
         return plans.stream().map(p -> {
             List<Plan.Pause> pauses = pauses(p.id());
             boolean paused = pauses.stream().anyMatch(x -> x.to() == null);
             return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
-                    p.generated(), today == null ? "" : nextDates(p, today, pauses), paused, changes(p.id()));
+                    p.generated(), today == null ? "" : nextDates(p, today, pauses), paused, changes(p.id()), p.targetSheet());
         }).toList();
     }
 
@@ -66,11 +66,36 @@ public class PlanStore {
 
     /** Add a plan, every N days or monthly on a day of the month (the other null); its id. */
     public synchronized long add(String sheetId, long personId, long cents, LocalDate start, Integer every,
-            Integer day, LocalDate end, String user) {
+            Integer day, LocalDate end, String targetSheet, String user) {
         jdbc.update("INSERT INTO plan (sheet_id, person_id, cents, start_on, every_days, day_of_month, end_on,"
-                + " created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", sheetId, personId, cents, Date.valueOf(start),
-                every, day, Date.valueOf(end), user);
+                + " target_sheet, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", sheetId, personId, cents,
+                Date.valueOf(start), every, day, Date.valueOf(end), targetSheet, user);
         return jdbc.queryForObject("SELECT MAX(id) FROM plan WHERE sheet_id = ?", Long.class, sheetId);
+    }
+
+    /** Whether the sheet is a descendant of the ancestor: reached by walking down the sheets naming
+     *  it as their parent, and theirs (the ancestor itself never). */
+    public boolean isDescendant(String ancestor, String sheet) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(ancestor);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(ancestor);
+        while (!queue.isEmpty()) {
+            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ?", String.class,
+                    queue.poll())) {
+                if (child.equals(sheet)) return true;
+                if (seen.add(child)) queue.add(child);
+            }
+        }
+        return false;
+    }
+
+    /** The id of the person on the sheet with this name, ignoring case; null when there is none. */
+    public Long personNamed(String sheetId, String name) {
+        if (name == null) return null;
+        List<Long> found = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) ORDER BY id",
+                Long.class, sheetId, name);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     /** Whether the plan has made its claim for the date. */

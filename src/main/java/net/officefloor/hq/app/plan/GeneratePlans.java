@@ -26,7 +26,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  up to the end and the sheet's today that it has not made one for yet, dated that day with an
  *  empty note, by the claim form's rules: a date the form refuses is skipped (and tried again next
  *  time); a date a pause skips (on or after the day the plan was paused and before the day it was
- *  resumed) is never made. Returns how many were made, the claims made and the sheet's plans. */
+ *  resumed) is never made. A plan naming a descendant sheet makes its claims on that sheet, for its
+ *  person of the same name (none when there is no such person), by that sheet's claim form and
+ *  written in that sheet's audit. Returns how many were made, the claims made and the sheet's plans. */
 public class GeneratePlans {
     public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GenerateRequest request,
             SheetStore sheets, SettingsStore settings, ClaimStore claims, PlanStore store, Audit audit,
@@ -40,6 +42,7 @@ public class GeneratePlans {
         // Nothing due to make is no change: it reports 0 for anyone, a viewer included.
         boolean due = false;
         for (Plan plan : store.list(sheet)) {
+            if (target(sheet, plan, claims, store) == null) continue;
             LocalDate end = LocalDate.parse(plan.end());
             List<Plan.Pause> pauses = store.pauses(plan.id());
             for (LocalDate d : dates(plan, end.isBefore(today) ? end : today)) {
@@ -56,13 +59,15 @@ public class GeneratePlans {
 
         List<Claim> made = new ArrayList<>();
         for (Plan plan : store.list(sheet)) {
+            Target to = target(sheet, plan, claims, store);
+            if (to == null) continue;
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
             List<Plan.Pause> pauses = store.pauses(plan.id());
             for (LocalDate d : dates(plan, last)) {
                 if (Plan.skipped(pauses, d) || store.made(plan.id(), d)) continue;
                 try {
-                    Claim c = ClaimForm.add(sheet, String.valueOf(plan.personId()),
+                    Claim c = ClaimForm.add(to.sheet(), String.valueOf(to.personId()),
                             new ClaimRequest(plan.amount(), d.toString(), "", user, "", "", null), sheets, claims,
                             audit, rollup, periods, people, settings);
                     store.recordMade(plan.id(), d, c.id());
@@ -73,6 +78,18 @@ public class GeneratePlans {
             }
         }
         response.send(new PlansGenerated(made.size(), made, store.list(sheet)));
+    }
+
+    /** Where a plan makes its claims: a sheet and a person on it. */
+    private record Target(String sheet, long personId) {
+    }
+
+    /** The plan's own sheet and person; or, for a plan naming a descendant sheet, that sheet and its
+     *  person of the same name (null when it has none). */
+    private static Target target(String sheet, Plan plan, ClaimStore claims, PlanStore store) {
+        if (plan.targetSheet() == null || plan.targetSheet().isEmpty()) return new Target(sheet, plan.personId());
+        Long id = store.personNamed(plan.targetSheet(), claims.personName(sheet, plan.personId()));
+        return id == null ? null : new Target(plan.targetSheet(), id);
     }
 
     /** The plan's dates from its start up to last, in order: every N days from the start, or its day in

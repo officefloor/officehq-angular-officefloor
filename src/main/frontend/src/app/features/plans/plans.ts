@@ -21,6 +21,8 @@ export interface Plan {
   paused: boolean;
   /** Its amount changes, oldest first, each as "<date> amount=<amount>". */
   changes: string[];
+  /** The descendant sheet the plan makes its claims on; null for its own sheet. */
+  targetSheet: string | null;
 }
 
 /** The values of the plan form, as typed. */
@@ -30,6 +32,8 @@ export interface PlanValues {
   every: string;
   day: string;
   end: string;
+  /** A descendant sheet whose same-named person the claims are made for; blank for this sheet. */
+  sheet: string;
 }
 
 /** The active sheet's plans, in the order they were added; re-read on every sheet load. */

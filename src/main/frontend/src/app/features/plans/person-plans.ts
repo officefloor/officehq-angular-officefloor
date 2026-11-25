@@ -19,6 +19,9 @@ import { Plans } from './plans';
             every <span data-testid="plan-every">{{ p.every }}</span> days
           }
           to <span data-testid="plan-end">{{ p.end }}</span>;
+          @if (p.targetSheet) {
+            on sheet <span data-testid="plan-sheet">{{ p.targetSheet }}</span>;
+          }
           made <span data-testid="plan-generated">{{ p.generated }}</span>;
           next <span data-testid="plan-next-dates">{{ p.nextDates }}</span>;
           paused <span data-testid="plan-paused">{{ p.paused ? 'yes' : 'no' }}</span>
@@ -42,6 +45,7 @@ import { Plans } from './plans';
       <label>Start <input data-testid="plan-form-start" type="date" [value]="start()" (input)="start.set(v($event)); error.set('')" /></label>
       <label>Every (days) <input data-testid="plan-form-every" inputmode="numeric" [value]="every()" (input)="every.set(v($event)); error.set('')" /></label>
       <label>Or day of month <input data-testid="plan-form-day" inputmode="numeric" [value]="day()" (input)="day.set(v($event)); error.set('')" /></label>
+      <label>Sheet (a descendant, optional) <input data-testid="plan-form-sheet" [value]="sheet()" (input)="sheet.set(v($event)); error.set('')" /></label>
       <label>End <input data-testid="plan-form-end" type="date" [value]="end()" (input)="end.set(v($event)); error.set('')" /></label>
       <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
       @if (error() && errorPlan() === null) {
@@ -60,6 +64,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal('');
   /** The plan whose pause or resume the error belongs to; null for the add form. */
   protected readonly errorPlan = signal<number | null>(null);
@@ -104,12 +109,14 @@ export class PersonPlans {
         every: this.every().trim(),
         day: this.day().trim(),
         end: this.end().trim(),
+        sheet: this.sheet().trim(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheet.set('');
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not add the plan.'));
     } finally {
