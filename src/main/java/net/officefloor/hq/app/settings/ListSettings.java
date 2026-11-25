@@ -15,13 +15,14 @@ public class ListSettings {
             response.send(store.get(sheet));
             return;
         }
-        // The parent sheet, the fiscal start month, the alert threshold, the escalation gap, the review SLA and the proof kinds are not dated: the one set now shows on every date.
+        // The parent sheet, the fiscal start month, the alert threshold, the escalation gap, the review SLA, the proof kinds and the score thresholds are not dated: the one set now shows on every date.
         Settings s = history.view(sheet, on).settings();
         String parent = store.parent(sheet);
         response.send(new Settings(s.clerkLimit(), s.roles(), s.floor(), s.terms(), s.latePct(), s.policyDate(),
                 s.periodNumberingFrom(), s.gradeTerms(), s.cap(), s.dated(), s.permissions(), s.graceDays(),
                 s.delegations(), s.entryDate(), s.pot(), parent == null ? "" : parent, store.fiscalStartMonth(sheet),
                 store.get(sheet).alertThreshold(), store.get(sheet).escalateAfter(), store.get(sheet).reviewSla(),
-                store.get(sheet).proofKinds(), store.get(sheet).defaultGrade()));
+                store.get(sheet).proofKinds(), store.get(sheet).defaultGrade(),
+                store.get(sheet).scoreMid(), store.get(sheet).scoreHigh()));
     }
 }

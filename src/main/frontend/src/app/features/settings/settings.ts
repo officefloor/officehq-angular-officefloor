@@ -73,6 +73,10 @@ export interface SheetSettings {
    *  claim above the proof threshold needs a proof of each listed kind. */
   proofKinds: string;
   defaultGrade: string;
+  /** The score thresholds, whole numbers, blank when unset (not dated): while both are set each
+   *  person shows a band, HIGH at or above the high one, MID at or above the mid one, else LOW. */
+  scoreMid: string;
+  scoreHigh: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -244,6 +248,9 @@ export class Settings {
   /** The proof kinds as set; '' when none, null until read. */
   readonly proofKinds = signal<string | null>(null);
   readonly defaultGrade = signal<string | null>(null);
+  /** The mid and high score thresholds as set; '' when unset, null until read. */
+  readonly scoreMid = signal<string | null>(null);
+  readonly scoreHigh = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -301,6 +308,8 @@ export class Settings {
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
     this.defaultGrade.set(s.defaultGrade ?? '');
+    this.scoreMid.set(s.scoreMid ?? '');
+    this.scoreHigh.set(s.scoreHigh ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -321,6 +330,8 @@ export class Settings {
     this.reviewSla.set(null);
     this.proofKinds.set(null);
     this.defaultGrade.set(null);
+    this.scoreMid.set(null);
+    this.scoreHigh.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;

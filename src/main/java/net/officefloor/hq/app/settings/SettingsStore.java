@@ -24,7 +24,8 @@ public class SettingsStore {
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
-                escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId));
+                escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId),
+                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"));
         return on(base, dated, today);
     }
 
@@ -57,7 +58,9 @@ public class SettingsStore {
                 base.escalateAfter() == null ? "" : base.escalateAfter(),
                 base.reviewSla() == null ? "" : base.reviewSla(),
                 base.proofKinds() == null ? "" : base.proofKinds(),
-                base.defaultGrade() == null ? "" : base.defaultGrade());
+                base.defaultGrade() == null ? "" : base.defaultGrade(),
+                base.scoreMid() == null ? "" : base.scoreMid(),
+                base.scoreHigh() == null ? "" : base.scoreHigh());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -275,6 +278,25 @@ public class SettingsStore {
     /** Set the proof kinds (comma separated); null for none. */
     public void setProofKinds(String sheetId, String kinds) {
         jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
+    }
+
+    /** A whole-number column of the sheet ({@code score_mid} or {@code score_high}) as set, blank when unset. */
+    private String intSet(String sheetId, String column) {
+        List<Integer> found = jdbc.query("SELECT " + column + " FROM sheet WHERE id = ?", (rs, i) -> {
+            int v = rs.getInt(column);
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toString();
+    }
+
+    /** Set the mid score threshold; null for unset. */
+    public void setScoreMid(String sheetId, Integer score) {
+        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", score, sheetId);
+    }
+
+    /** Set the high score threshold; null for unset. */
+    public void setScoreHigh(String sheetId, Integer score) {
+        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", score, sheetId);
     }
 
     /** The review SLA as set (whole days), blank when none. */

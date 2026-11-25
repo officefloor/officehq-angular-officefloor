@@ -107,7 +107,7 @@ import { Session, errorMessage } from '../../core/session';
             @if (col('hold')) { <th scope="col">On hold</th> }
             @if (col('overdue-count')) { <th scope="col">Overdue</th> }
             @if (col('overdue-total')) { <th scope="col">Overdue total</th> }
-            @if (col('score')) { <th scope="col">Score</th> }
+            @if (col('score')) { <th scope="col">Score</th><th scope="col">Band</th> }
             @if (col('aliases')) { <th scope="col">Aliases</th> }
             <th scope="col">Clashing</th>
             @if (col('patrons')) { <th scope="col">Patrons</th> }
@@ -210,7 +210,10 @@ import { Session, errorMessage } from '../../core/session';
               }
               @if (col('overdue-count')) { <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td> }
               @if (col('overdue-total')) { <td data-testid="person-overdue-total">{{ (money(overdueOf(p.id).cents)) | fig }}</td> }
-              @if (col('score')) { <td data-testid="person-score">{{ scoreOf(p.id) }}</td> }
+              @if (col('score')) {
+                <td data-testid="person-score">{{ scoreOf(p.id) }}</td>
+                <td data-testid="person-band">{{ bandOf(p.id) }}</td>
+              }
               @if (col('aliases')) { <td data-testid="person-aliases">{{ aliasNames(p) }}</td> }
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               @if (col('patrons')) { <td data-testid="person-patrons">{{ patronNames(p) }}</td> }
@@ -1316,6 +1319,16 @@ export class PeopleList {
     const r = n - q * 10000;
     if (r > 5000 || (r === 5000 && q % 2 !== 0)) q++;
     return String(q === 0 ? 0 : q);
+  }
+
+  /** The person's band while both score thresholds are set: HIGH at or above the high one, MID at
+   *  or above the mid one, else LOW; blank while either is blank. */
+  protected bandOf(personId: number): string {
+    const mid = this.settings.scoreMid();
+    const high = this.settings.scoreHigh();
+    if (!mid || !high) return '';
+    const score = Number(this.scoreOf(personId));
+    return score >= Number(high) ? 'HIGH' : score >= Number(mid) ? 'MID' : 'LOW';
   }
 
   protected overdueOf(personId: number): { count: number; cents: number } {

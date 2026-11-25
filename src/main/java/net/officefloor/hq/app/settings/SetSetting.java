@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  alert-threshold: an amount with up to two decimals, blank for off, above which a person whose due-total crosses it is alerted (not dated);
  *  proof-kinds: a comma separated list of proof kinds (receipt, photo), blank for none, each of which a claim above the proof threshold needs a proof of (not dated);
  *  default-grade: A, B or C, blank for A, the grade quick-add gives a new person and an imported line with a blank grade takes (not dated);
+ *  score-mid, score-high: a whole number, blank for unset; while both are set each person shows a band (not dated);
  *  review-sla: a whole number of days, blank for none, a REVIEW claim's allowance before it is review-late (not dated);
  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
@@ -45,6 +46,7 @@ public class SetSetting {
     private static final java.util.Set<String> GRADES = java.util.Set.of("A", "B", "C");
     private static final java.util.Set<String> PROOF_KINDS = java.util.Set.of("receipt", "photo");
     private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
+    private static final Pattern SCORE = Pattern.compile("-?\\d{1,9}");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
@@ -189,6 +191,16 @@ public class SetSetting {
                 throw new InvalidSettingException("Choose a default grade: A, B or C, or leave it blank for A.");
             store.setDefaultGrade(sheet, value.isEmpty() ? null : value);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + value);
+        } else if ("score-mid".equals(key) || "score-high".equals(key)) {
+            Integer score = null;
+            if (!value.isEmpty()) {
+                if (!SCORE.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a score threshold as a whole number, or leave it blank.");
+                score = Integer.parseInt(value);
+            }
+            if ("score-mid".equals(key)) store.setScoreMid(sheet, score);
+            else store.setScoreHigh(sheet, score);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (score == null ? "" : score.toString()));
         } else if ("review-sla".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

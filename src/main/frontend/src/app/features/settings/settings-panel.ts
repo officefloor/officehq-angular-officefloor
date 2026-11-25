@@ -380,6 +380,26 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
         />
+        <label for="setting-score-mid">Mid score threshold (whole number; blank: no bands)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          (focus)="focused = 'score-mid'"
+          type="text"
+          inputmode="numeric"
+          [value]="scoreMid()"
+          (input)="onScore($event, 'score-mid')"
+        />
+        <label for="setting-score-high">High score threshold (whole number; blank: no bands)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          (focus)="focused = 'score-high'"
+          type="text"
+          inputmode="numeric"
+          [value]="scoreHigh()"
+          (input)="onScore($event, 'score-high')"
+        />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; blank: none; a claim above the proof threshold needs one of each)</label>
         <input
           id="setting-proof-kinds"
@@ -552,6 +572,20 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
       </p>
 
       <p>
+        Mid score threshold (blank: unset):
+        <span data-testid="setting-score-mid-current">{{
+          settings.pending() ? '' : (settings.scoreMid() ?? '')
+        }}</span>
+      </p>
+
+      <p>
+        High score threshold (blank: unset):
+        <span data-testid="setting-score-high-current">{{
+          settings.pending() ? '' : (settings.scoreHigh() ?? '')
+        }}</span>
+      </p>
+
+      <p>
         Proof kinds (blank: none):
         <span data-testid="setting-proof-kinds-current">{{
           settings.pending() ? '' : (settings.proofKinds() ?? '')
@@ -679,6 +713,9 @@ export class SettingsPanel {
   protected readonly escalateAfter = linkedSignal(() => this.settings.escalateAfter() ?? '');
   /** The review SLA typed; shows the one set until typed into. */
   protected readonly reviewSla = linkedSignal(() => this.settings.reviewSla() ?? '');
+  /** The score thresholds typed; each shows the one set until typed into. */
+  protected readonly scoreMid = linkedSignal(() => this.settings.scoreMid() ?? '');
+  protected readonly scoreHigh = linkedSignal(() => this.settings.scoreHigh() ?? '');
   /** The proof kinds typed; shows the ones set until typed into. */
   protected readonly proofKinds = linkedSignal(() => this.settings.proofKinds() ?? '');
   protected readonly defaultGrade = linkedSignal(() => this.settings.defaultGrade() ?? '');
@@ -831,6 +868,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onScore(e: Event, key: 'score-mid' | 'score-high'): void {
+    (key === 'score-mid' ? this.scoreMid : this.scoreHigh).set((e.target as HTMLInputElement).value);
+    this.edited.add(key);
+    this.settingsError.set('');
+  }
+
   protected onReviewSla(e: Event): void {
     this.reviewSla.set((e.target as HTMLInputElement).value);
     this.edited.add('review-sla');
@@ -887,7 +930,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -1002,6 +1045,14 @@ export class SettingsPanel {
       this.settingsError.set('Enter a review SLA as a whole number of days, 0 or more, or leave it blank.');
       return;
     }
+    const scoreMid = this.scoreMid().trim();
+    const scoreHigh = this.scoreHigh().trim();
+    for (const [key, v] of [['score-mid', scoreMid], ['score-high', scoreHigh]] as const) {
+      if (keys.includes(key) && v && !/^-?\d{1,9}$/.test(v)) {
+        this.settingsError.set('Enter a score threshold as a whole number, or leave it blank.');
+        return;
+      }
+    }
     const proofKinds = this.proofKinds().trim();
     if (keys.includes('proof-kinds') && proofKinds && proofKinds.split(',').some((k) => !PROOF_KINDS.includes(k.trim()))) {
       this.settingsError.set('Enter proof kinds as a comma separated list of receipt and photo, or leave it blank.');
@@ -1049,6 +1100,8 @@ export class SettingsPanel {
       'grace-days': graceDays,
       'escalate-after': escalateAfter,
       'review-sla': reviewSla,
+      'score-mid': scoreMid,
+      'score-high': scoreHigh,
       'proof-kinds': proofKinds,
       'default-grade': defaultGrade,
       'fiscal-start-month': fiscalStartMonth,
