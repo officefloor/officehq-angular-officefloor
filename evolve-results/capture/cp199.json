@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bdeccd6f2f2c381f4f8ebe2bb1204dfd258f0888",
+  "reset_sha": "",
+  "preagent_sha": "5a2d7529ce175b72e6bd90c21267e43bc6b54431",
+  "prev_sha": "5a2d7529ce175b72e6bd90c21267e43bc6b54431",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8868166000000002,
+    "input_tokens": 40,
+    "output_tokens": 8914,
+    "cache_read_tokens": 983883,
+    "cache_creation_tokens": 63950,
+    "num_turns": 20,
+    "duration_ms": 418366,
+    "duration_api_ms": 85163,
+    "model": "claude-opus-5-5",
+    "session_id": "8a08cc63-2682-45dc-86ff-01744d021950",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each person's row shows the approver's name (`person-approver`), with a text box and a \"Set approver\" button next to it. Saving writes `APPROVER_SET sheet=\u2026 by=\u2026 name=<person> user=<user>` to the audit file. Leaving the box blank clears the approver.\n- The approver can approve or reject that person's PENDING claims, just as a steward can. The existing rule still applies: whoever opened or last edited a claim can't approve it, and that includes the approver.\n- If setting the approver is refused, the error shows on the person's row and nothing is saved.\n\n**Decisions you may want to revisit**\n- **Who can set an approver:** anyone except a viewer, and not on an archived sheet. I couldn't limit it to stewards because in the test a clerk (`uma`) sets approvers. The catch is that a clerk could name themselves approver and then approve PENDING claims they didn't open or last edit. If you'd rather prevent that, it's a one-line check in `SetApprover`.\n- **The approver must be one user name** with no spaces in it.\n- **Cloning or transferring a person doesn't copy the approver.** I didn't change the clone or transfer code, and the test doesn't cover it.\n\n**Where the changes are**\n- New database column: `V101__person_approver.sql`.\n- New endpoint `PUT /api/sheets/{sheetId}/people/{personId}/approver`, handled by `SetApprover` and `ApproverRequest`.\n- The person record and its loading code now carry the approver (`Person`, `PersonStore`, `SheetHistory`).\n- The approve and reject checks are in `ClaimStatusChanger.java`, using a new approver lookup in `ClaimStore`.\n- The screen changes are in `people.ts` and `people-list.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8868166000000002,
+        "num_turns": 20,
+        "duration_ms": 418366,
+        "duration_api_ms": 85163,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
