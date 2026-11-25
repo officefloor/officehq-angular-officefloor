@@ -1,0 +1,202 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 33d08ad3..a75266a0 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -388,6 +388,28 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Settle the selected claims of the active sheet together by the signed-in user, in list order, each by the rules
++   * of settling one claim; a claim that goes to PENDING counts as settled, each that cannot be settled is left as it
++   * is. Resolves with how many were settled and refused, and clears the selection. Rejects with a message when the
++   * request itself fails.
++   */
++  async bulkSettle(): Promise<{ settled: number; refused: number }> {
++    const sheet = this.requireSheet();
++    const claimIds = [...this.selectedClaims()];
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet | null; settled: number; refused: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-settle`, { claimIds }, this.byUser()),
++      );
++      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      this.selectedClaims.set(new Set());
++      return { settled: result.settled, refused: result.refused };
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The claims could not be settled.'));
++    }
++  }
++
+   /** Open, settle, void, approve or reject (with a reason) a claim of the active sheet. Rejects with a message and
+    *  changes nothing when refused. */
+   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f08007b7..318f3d48 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -91,6 +91,16 @@ import { Claims } from './claims';
+           <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
+         }
+       </p>
++      <p>
++        <button type="button" data-testid="bulk-settle" (click)="bulkSettle()">Settle selected claims</button>
++        @if (bulkSettleResult(); as r) {
++          <span role="status">Settled <span data-testid="bulk-settled">{{ r.settled }}</span>,
++            refused <span data-testid="bulk-settle-refused">{{ r.refused }}</span></span>
++        }
++        @if (bulkSettleError(); as err) {
++          <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
++        }
++      </p>
+       @if (allPeople().length) {
+         <table>
+           <thead>
+@@ -225,6 +235,24 @@ export class People {
+       this.bulkBusy = false;
+     }
+   }
++  /** What the last bulk settle reported; cleared while the next one runs. */
++  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
++  protected readonly bulkSettleError = signal<string | null>(null);
++  private bulkSettleBusy = false;
++
++  protected async bulkSettle(): Promise<void> {
++    if (this.bulkSettleBusy) return;
++    this.bulkSettleBusy = true;
++    this.bulkSettleResult.set(null);
++    this.bulkSettleError.set(null);
++    try {
++      this.bulkSettleResult.set(await this.session.bulkSettle());
++    } catch (e) {
++      this.bulkSettleError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.bulkSettleBusy = false;
++    }
++  }
+   /** The people listed: retired people only while "show retired" is on. */
+   protected readonly people = computed(() =>
+     this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+index e576694b..e7deef6d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+@@ -17,12 +17,25 @@ public class ApplyBulkOpen {
+             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+             SheetRepository repository, Out<BulkOpenResult> result) throws InvalidSheetIdException {
+         String id = SheetIds.valid(sheetId);
++        BulkOutcome outcome = run(id, request == null ? null : request.claimIds(), ClaimAction.Kind.OPEN, user, audit,
++                repository);
++        result.set(new BulkOpenResult(outcome.sheet(), outcome.done(), outcome.refused()));
++    }
++
++    /** What a bulk action did: the sheet after it, how many selected claims went through and how many were refused. */
++    record BulkOutcome(Sheet sheet, int done, int refused) {
++    }
++
++    /** Applies one action to each selected claim of the sheet, in list order (people in their order, newest claim
++     *  first within a person), exactly as applying it to the claim on its own; a claim refused is left as it is. */
++    static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction.Kind kind, String user,
++            SheetAudit audit, SheetRepository repository) {
+         Set<Long> selected = new LinkedHashSet<>();
+-        if (request != null && request.claimIds() != null) {
+-            request.claimIds().stream().filter(c -> c != null).forEach(selected::add);
++        if (claimIds != null) {
++            claimIds.stream().filter(c -> c != null).forEach(selected::add);
+         }
+         Sheet sheet = repository.find(id);
+-        int opened = 0;
++        int done = 0;
+         int refused = 0;
+         if (sheet != null) {
+             Set<Long> listed = new LinkedHashSet<>();
+@@ -36,8 +49,8 @@ public class ApplyBulkOpen {
+             refused += selected.size() - listed.size(); // not a claim of this sheet
+             for (long cid : listed) {
+                 try {
+-                    sheet = ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.OPEN, null), user, audit, repository);
+-                    opened++;
++                    ApplyClaimStatus.change(id, cid, new ClaimAction(kind, null), user, audit, repository);
++                    done++;
+                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
+                     refused++;
+                 }
+@@ -46,6 +59,6 @@ public class ApplyBulkOpen {
+         } else {
+             refused = selected.size();
+         }
+-        result.set(new BulkOpenResult(sheet, opened, refused));
++        return new BulkOutcome(sheet, done, refused);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java
+new file mode 100644
+index 00000000..6048eec5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Settles each selected claim of the sheet by the signed-in user, in list order (people in their order, newest claim
++ * first within a person), by exactly the rules of settling one claim; a claim that goes to PENDING counts as settled,
++ * each that cannot be settled is left as it is and counted as refused. Each settle writes the same audit records as
++ * settling the claim on its own.
++ */
++public class ApplyBulkSettle {
++    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<BulkSettleResult> result) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        ApplyBulkOpen.BulkOutcome outcome = ApplyBulkOpen.run(id, request == null ? null : request.claimIds(),
++                ClaimAction.Kind.SETTLE, user, audit, repository);
++        result.set(new BulkSettleResult(outcome.sheet(), outcome.done(), outcome.refused()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkSettleResult.java b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleResult.java
+new file mode 100644
+index 00000000..082788fe
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleResult.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.sheet;
++
++/** The answer to a bulk settle: the sheet after it, how many selected claims were settled (SETTLED or PENDING) and
++ *  how many refused. */
++public record BulkSettleResult(Sheet sheet, int settled, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkSettle.java
+new file mode 100644
+index 00000000..a7543e8f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkSettle.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the result of a bulk settle. */
++public class RespondWithBulkSettle {
++    public void respond(@Val BulkSettleResult result, ObjectResponse<BulkSettleResult> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+new file mode 100644
+index 00000000..8059e708
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+@@ -0,0 +1,7 @@
++# Settle the selected claims together, in list order, by the rules of settling one; each refused is left as it is.
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyBulkSettle
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithBulkSettle
