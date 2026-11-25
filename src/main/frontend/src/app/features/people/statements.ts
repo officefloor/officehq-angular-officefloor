@@ -12,7 +12,7 @@ export interface StatementSummary {
   dueTotal: string | null;
   /** yyyy-mm-dd; null when none was taken. */
   date: string | null;
-  /** Every statement still standing, oldest first. */
+  /** Every statement still standing, in the order they were taken. */
   lines?: StatementLine[];
 }
 

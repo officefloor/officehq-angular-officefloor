@@ -30,10 +30,10 @@ public class StatementStore {
 
     private static final String LINES = "SELECT person_id, taken_on, due_total FROM statement WHERE sheet_id = ?";
 
-    /** Each person's statements, oldest first (by date, then in the order they were taken). */
+    /** Each person's statements in the order they were taken. */
     private java.util.Map<Long, List<StatementSummary.Line>> lines(String sql, Object... args) {
         java.util.Map<Long, List<StatementSummary.Line>> by = new java.util.HashMap<>();
-        jdbc.query(sql + " ORDER BY taken_on, id", rs -> {
+        jdbc.query(sql + " ORDER BY id", rs -> {
             by.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
                     .add(new StatementSummary.Line(rs.getDate("taken_on").toLocalDate().toString(),
                             rs.getString("due_total")));

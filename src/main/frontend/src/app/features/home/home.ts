@@ -13,6 +13,7 @@ import { HolidayPanel } from '../settings/holiday-panel';
 import { VoidReasonPanel } from '../settings/void-reason-panel';
 import { SummaryPanel } from '../summary/summary-panel';
 import { SheetHeader } from '../summary/sheet-header';
+import { StewardDashboard } from '../summary/steward-dashboard';
 import { ConsolidatedFigures } from '../summary/consolidated-figures';
 import { AuditPanel } from '../audit/audit-panel';
 import { TemplatePanel } from '../claims/template-panel';
@@ -23,9 +24,10 @@ import { TreeSearch } from '../search/tree-search';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, PeopleList, SummaryPanel, AuditPanel],
   template: `
     <app-sheet-header />
+    <app-steward-dashboard />
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
       <app-locale-picker />
