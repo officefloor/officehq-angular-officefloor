@@ -10,6 +10,15 @@ import { Templates } from './templates';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
+/** A claim line as typed in its row: label, quantity and unit amount. */
+interface LineInput {
+  label: string;
+  qty: string;
+  unit: string;
+}
+
+const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
+
 /** A person's claims, newest first, and the form that adds a claim or edits the one opened. */
 @Component({
   selector: 'app-person-claims',
@@ -168,6 +177,50 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
               <li data-testid="claim-comments-line">{{ m.by }} on {{ m.on }}: {{ m.text }}</li>
             }
           </ol>
+          <ol class="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+            @for (l of c.lines ?? []; track $index) {
+              <li data-testid="claim-lines-line">{{ l.label }} {{ l.qty }} x {{ l.unit }}</li>
+            }
+          </ol>
+          <label>
+            <span class="visually-hidden">Line label for claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              type="text"
+              data-testid="claim-line-label"
+              placeholder="Label"
+              [value]="lineOf(c.id).label"
+              (input)="setLine(c.id, 'label', value($event))"
+            />
+          </label>
+          <label>
+            <span class="visually-hidden">Line quantity for claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-line-qty"
+              inputmode="numeric"
+              placeholder="Qty"
+              [value]="lineOf(c.id).qty"
+              (input)="setLine(c.id, 'qty', value($event))"
+            />
+          </label>
+          <label>
+            <span class="visually-hidden">Line unit amount for claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-line-unit"
+              inputmode="decimal"
+              placeholder="Unit"
+              [value]="lineOf(c.id).unit"
+              (input)="setLine(c.id, 'unit', value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-line-add"
+            [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="addLine(c)"
+          >
+            Add line
+          </button>
           <label>
             <span class="visually-hidden">Comment on claim of {{ c.amount }} on {{ c.date }}</span>
             <input
@@ -619,6 +672,48 @@ export class PersonClaims {
       });
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not split the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The line typed for each claim, by claim id. */
+  protected readonly lineInputs = signal<ReadonlyMap<number, LineInput>>(new Map());
+
+  protected lineOf(id: number): LineInput {
+    return this.lineInputs().get(id) ?? EMPTY_LINE;
+  }
+
+  protected setLine(id: number, field: keyof LineInput, text: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.lineInputs.update((m) => new Map(m).set(id, { ...this.lineOf(id), [field]: text }));
+  }
+
+  /** Add the line typed for the claim; an invalid line or a refusal is shown on the row. */
+  protected async addLine(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const line = this.lineOf(c.id);
+    const label = line.label.trim();
+    const qty = line.qty.trim();
+    const unit = line.unit.trim();
+    const invalid = !label
+      ? 'Enter a label.'
+      : !/^\d{1,6}$/.test(qty) || Number(qty) < 1
+        ? 'Enter a quantity as a whole number of at least 1.'
+        : !/^\d{1,10}(\.\d{1,2})?$/.test(unit)
+          ? 'Enter a unit amount with up to two decimals.'
+          : null;
+    if (invalid) {
+      this.rowError.set({ id: c.id, message: invalid });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.addLine(c.id, { label, qty, unit });
+      this.lineInputs.update((m) => new Map(m).set(c.id, EMPTY_LINE));
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not add the line.') });
     } finally {
       this.acting.set(null);
     }

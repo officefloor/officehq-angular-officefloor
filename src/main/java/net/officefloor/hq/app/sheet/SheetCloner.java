@@ -148,6 +148,9 @@ public class SheetCloner {
                 jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, body)"
                         + " SELECT ?, ?, by_user, on_date, body FROM claim_comment WHERE sheet_id = ? AND claim_id = ?"
                         + " ORDER BY id", to, newId, from, oldId);
+                jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_cents)"
+                        + " SELECT ?, ?, label, qty, unit_cents FROM claim_line WHERE sheet_id = ? AND claim_id = ?"
+                        + " ORDER BY id", to, newId, from, oldId);
                 String number = (String) c.get("NUMBER");
                 if (number == null) continue;
                 List<java.sql.Date> opened = jdbc.queryForList("SELECT on_date FROM claim_log WHERE sheet_id = ?"

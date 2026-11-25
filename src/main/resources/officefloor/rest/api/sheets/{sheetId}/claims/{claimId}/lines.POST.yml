@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/lines: add a line to a DRAFT claim.
+add:
+  class: net.officefloor.hq.app.claim.AddClaimLine
+  govern: [ transaction ]

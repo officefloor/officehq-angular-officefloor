@@ -35,6 +35,9 @@ public class EditClaim {
             throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
         ClaimGuard.notLockedByOther(was, in.user());
         ClaimGuard.notClosed(periods, sheet, was);
+        // a claim with lines takes its amount from them: an edit may not type another
+        if (!was.lines().isEmpty() && in.cents() != ClaimLines.total(was.lines()))
+            throw new InvalidClaimException("This claim's amount is the total of its lines (" + was.amount() + "); add a line instead.");
         // an edit may not leave the claim dated after its person's retirement
         ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
         ClaimGuard.corrects(store, sheet, was.personId(), in);

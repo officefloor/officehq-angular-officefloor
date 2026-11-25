@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class));
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -65,8 +65,16 @@ public class ClaimStore {
                             .add(new ClaimComment(rs.getString("by_user"),
                                     rs.getDate("on_date").toLocalDate().toString(), rs.getString("body")));
                 }, args);
+        java.util.Map<Long, List<ClaimLine>> lines = new java.util.HashMap<>();
+        String lsql = "SELECT claim_id, label, qty, unit_cents FROM claim_line WHERE sheet_id = ?"
+                + (one ? " AND claim_id = ?" : "") + " ORDER BY id";
+        jdbc.query(lsql, rs -> {
+                    lines.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(new ClaimLine(rs.getString("label"), rs.getInt("qty"), Claim.money(rs.getLong("unit_cents"))));
+                }, args);
         for (Claim c : claims)
-            out.add(c.withLog(logs.getOrDefault(c.id(), List.of())).withComments(comments.getOrDefault(c.id(), List.of())));
+            out.add(c.withLog(logs.getOrDefault(c.id(), List.of())).withComments(comments.getOrDefault(c.id(), List.of()))
+                    .withLines(lines.getOrDefault(c.id(), List.of())));
         return out;
     }
 
@@ -74,6 +82,29 @@ public class ClaimStore {
     public void comment(String sheetId, long id, String user, java.time.LocalDate on, String text) {
         jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, body) VALUES (?, ?, ?, ?, ?)",
                 sheetId, id, user, Date.valueOf(on), text);
+    }
+
+    /** True when the claim has lines (its amount is then their total). */
+    public boolean hasLines(String sheetId, long id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                Integer.class, sheetId, id);
+        return n != null && n > 0;
+    }
+
+    /**
+     * Add a line to a DRAFT claim not locked by another user, setting its amount to the total of its
+     * lines and recording {@code user} as its last editor; false when it is no longer such a draft.
+     */
+    public synchronized boolean addLine(String sheetId, long id, String user, String label, int qty, long unitCents) {
+        Long total = jdbc.queryForObject("SELECT COALESCE(SUM(qty * unit_cents), 0) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                Long.class, sheetId, id);
+        long cents = (total == null ? 0 : total) + qty * unitCents;
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'"
+                + " AND (locked_by IS NULL OR locked_by = ?)", cents, user, id, sheetId, user);
+        if (n != 1) return false;
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_cents) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, label, qty, unitCents);
+        return true;
     }
 
     /** Append a line to a claim's status log. */

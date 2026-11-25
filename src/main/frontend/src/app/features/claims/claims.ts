@@ -54,6 +54,15 @@ export interface Claim {
   comments: ClaimComment[];
   /** The number of the settle batch (a bulk settle) that settled it; null when settled one at a time or never settled. */
   batch: number | null;
+  /** The claim's lines, in the order added; empty when it has none. With lines its amount is their total. */
+  lines: ClaimLine[];
+}
+
+/** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
+export interface ClaimLine {
+  label: string;
+  qty: number;
+  unit: string;
 }
 
 /** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), and its text. */
@@ -341,6 +350,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/comments`, { user: this.session.user() ?? '', text }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Add a line to a DRAFT claim: its amount becomes the total of its lines. */
+  async addLine(id: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/lines`, { user: this.session.user() ?? '', ...line }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

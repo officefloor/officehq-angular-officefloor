@@ -706,6 +706,9 @@ public class PersonStore {
             jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, body)"
                     + " SELECT ?, ?, by_user, on_date, body FROM claim_comment WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
                     to, claimId, from, oldId);
+            jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_cents)"
+                    + " SELECT ?, ?, label, qty, unit_cents FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    to, claimId, from, oldId);
             String tags = jdbc.queryForObject("SELECT tags FROM claim WHERE id = ?", String.class, claimId);
             if (tags != null)
                 for (String t : tags.split(","))
@@ -727,6 +730,7 @@ public class PersonStore {
         for (long claimId : oldClaims) {
             jdbc.update("DELETE FROM claim_log WHERE claim_id = ?", claimId);
             jdbc.update("DELETE FROM claim_comment WHERE claim_id = ?", claimId);
+            jdbc.update("DELETE FROM claim_line WHERE claim_id = ?", claimId);
         }
         jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
