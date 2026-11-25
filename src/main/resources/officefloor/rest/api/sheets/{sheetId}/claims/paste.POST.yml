@@ -1,5 +1,6 @@
-# POST /api/sheets/{sheetId}/claims/paste: add a DRAFT claim per pasted line of name,amount,date,note;
-# every line is checked first and one bad line refuses the whole paste.
+# POST /api/sheets/{sheetId}/claims/paste: add and open a claim per pasted line of name,amount,date,note
+# (or edit and open the matching DRAFT); every line is checked first and one bad line, or one refused
+# open, refuses the whole paste.
 create:
   class: net.officefloor.hq.app.claim.PasteClaims
   govern: [ transaction ]

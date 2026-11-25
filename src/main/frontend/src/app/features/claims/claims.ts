@@ -289,6 +289,16 @@ export class Claims {
     this.list.update((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l]));
   }
 
+  /** Show the claims a paste went through to: each one updated in place, or listed first when new. */
+  pasted(sheet: string, claims: readonly Claim[]): void {
+    if (this.session.sheetId() !== sheet) return;
+    this.list.update((l) => {
+      let next = l;
+      for (const c of claims) next = next.some((x) => x.id === c.id) ? next.map((x) => (x.id === c.id ? c : x)) : [c, ...next];
+      return next;
+    });
+  }
+
   async edit(id: number, v: ClaimValues): Promise<void> {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(

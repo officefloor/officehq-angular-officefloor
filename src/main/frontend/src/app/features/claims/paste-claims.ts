@@ -4,8 +4,9 @@ import { firstValueFrom } from 'rxjs';
 import { Session, errorMessage } from '../../core/session';
 import { Claim, Claims } from './claims';
 
-/** Paste box: lines of name,amount,date,note each add a DRAFT claim to the named person. Every
- *  line is checked first; one bad line refuses the whole paste. Shows how many were added. */
+/** Paste box: lines of name,amount,date,note each add an OPEN claim to the named person (or edit and
+ *  open the DRAFT the line's date and note match). Every line is checked first; one bad line, or one
+ *  claim the open button would refuse, refuses the whole paste. Shows how many lines went through. */
 @Component({
   selector: 'app-paste-claims',
   template: `
@@ -20,7 +21,7 @@ import { Claim, Claims } from './claims';
       ></textarea>
       <button type="submit" data-testid="paste-submit" [disabled]="busy()">Add pasted claims</button>
       @if (added() !== null) {
-        <p aria-live="polite">Added: <span data-testid="paste-added">{{ added() }}</span></p>
+        <p aria-live="polite">Went through: <span data-testid="paste-added">{{ added() }}</span></p>
       }
       @if (error()) {
         <p role="alert" data-testid="paste-error">{{ error() }}</p>
@@ -60,7 +61,7 @@ export class PasteClaims {
           user: this.session.user() ?? '',
         }),
       );
-      for (const c of list) this.claims.added(sheet, c);
+      this.claims.pasted(sheet, list);
       this.added.set(list.length);
       this.text.set('');
     } catch (err) {
