@@ -419,6 +419,25 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             Split
           </button>
           <label>
+            <span class="visually-hidden">Amount to part-settle of claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-settle-part-amount"
+              inputmode="decimal"
+              placeholder="Part-settle amount"
+              [value]="settlePartAmounts().get(c.id) ?? ''"
+              (input)="setSettlePartAmount(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-settle-part"
+            [attr.aria-label]="'Part-settle claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="settlePart(c)"
+          >
+            Part-settle
+          </button>
+          <label>
             <span class="visually-hidden">Kind of proof to add to claim of {{ c.amount }} on {{ c.date }}</span>
             <select data-testid="claim-proof-kind" (change)="setProofKind(c.id, selected($event))">
               <option value="" [selected]="!proofKinds().get(c.id)">Proof kind (receipt)</option>
@@ -792,6 +811,41 @@ export class PersonClaims {
       });
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not split the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  protected readonly settlePartAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setSettlePartAmount(id: number, amount: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.settlePartAmounts.update((m) => new Map(m).set(id, amount));
+  }
+
+  /** Split the amount typed off an OPEN claim and settle it at once; a refusal is shown on the row. */
+  protected async settlePart(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const amount = (this.settlePartAmounts().get(c.id) ?? '').trim();
+    if (!amount) {
+      this.rowError.set({ id: c.id, message: 'Enter the amount to settle.' });
+      return;
+    }
+    if (!AMOUNT.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Enter an amount with up to two decimals.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.settlePart(c.id, amount);
+      this.settlePartAmounts.update((m) => {
+        const next = new Map(m);
+        next.delete(c.id);
+        return next;
+      });
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not part-settle the claim.') });
     } finally {
       this.acting.set(null);
     }

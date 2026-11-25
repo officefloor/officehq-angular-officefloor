@@ -34,6 +34,34 @@ final class ClaimStatusChanger {
     private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly)
             throws InvalidClaimException {
+        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, checkOnly, false);
+    }
+
+    /** Refuse part-settling the OPEN claim as a settle of it would be refused: the role, the four-eyes rules and the
+     *  proof rule, judged on the claim itself (the split's own checks are made by the split). */
+    static void checkPartSettle(String sheet, String user, Claim claim, ClaimStore store, PeriodStore periods,
+            SettingsStore settings, Rollup rollup) throws InvalidClaimException {
+        permitted(sheet, user, "settle", "settle a claim", settings);
+        if (user.equals(claim.openedBy()))
+            throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+        if (user.equals(store.editedBy(sheet, claim.id())))
+            throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
+        needsProof(sheet, claim, store, settings, rollup);
+        // The new claim takes a due-by from the terms in force now; it must not fall in a closed period either.
+        ClaimGuard.notClosed(periods, sheet, store.businessDaysAfter(sheet, java.time.LocalDate.parse(claim.date()),
+                store.termsNow(sheet, claim.personId())));
+    }
+
+    /** Settle the claim just split off by a part-settle: as a settle, but the four-eyes and proof rules were judged
+     *  on the original claim. */
+    static Claim settleSplit(String sheet, String user, long id, ClaimStore store, PeriodStore periods,
+            SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+        return change(sheet, user, "settle", null, id, store, periods, settings, audit, rollup, false, true);
+    }
+
+    private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly,
+            boolean splitOff) throws InvalidClaimException {
         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
@@ -74,11 +102,13 @@ final class ClaimStatusChanger {
                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
                 if (claim.deferredOn(store.today(sheet)))
                     throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
-                if (user.equals(claim.openedBy()))
-                    throw new InvalidClaimException("You opened this claim; someone else must settle it.");
-                if (user.equals(store.editedBy(sheet, id)))
-                    throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
-                needsProof(sheet, claim, store, settings, rollup);
+                if (!splitOff) {
+                    if (user.equals(claim.openedBy()))
+                        throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                    if (user.equals(store.editedBy(sheet, id)))
+                        throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
+                    needsProof(sheet, claim, store, settings, rollup);
+                }
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
@@ -160,7 +190,7 @@ final class ClaimStatusChanger {
         if ("SETTLED".equals(to)) {
             fixed = rollup.settleCents(sheet, claim);
         }
-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, from, user, fixed)
+        boolean changed = "SETTLED".equals(to) ? (splitOff ? store.settleSplit(sheet, id, fixed) : store.settle(sheet, id, from, user, fixed))
                 : "open".equals(action) ? store.open(sheet, id, user, to)
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)

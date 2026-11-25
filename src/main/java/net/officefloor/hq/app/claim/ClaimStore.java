@@ -228,6 +228,15 @@ public class ClaimStore {
                 + " AND (c.edited_by IS NULL OR c.edited_by <> ?)", dueCents, id, sheetId, from, user, user) == 1;
     }
 
+    /**
+     * Settle the OPEN claim a part-settle just split off, fixing {@code dueCents} as its due: the four-eyes rules were
+     * judged on the original claim, so its opener (the user) may settle it. False when it is no longer OPEN.
+     */
+    public boolean settleSplit(String sheetId, long id, Long dueCents) {
+        return jdbc.update("UPDATE claim SET status = 'SETTLED', due_cents = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+                dueCents, id, sheetId) == 1;
+    }
+
     /** Start the sheet's next settle batch: its number (1, 2, ... in the order the batches happen). */
     public synchronized int nextBatch(String sheetId) {
         jdbc.update("UPDATE sheet SET settle_batches = settle_batches + 1 WHERE id = ?", sheetId);

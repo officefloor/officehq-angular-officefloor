@@ -490,6 +490,23 @@ export class Claims {
     }
   }
 
+  /** Part-settle an OPEN claim: split the amount off and settle the new claim at once; it is listed first. */
+  async settlePart(id: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ original: Claim; claim: Claim }>(`${this.url(sheet)}/claims/${id}/settle-part`, {
+        amount,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => [
+        r.claim,
+        ...l.filter((x) => x.id !== r.claim.id).map((x) => (x.id === r.original.id ? r.original : x)),
+      ]);
+    }
+  }
+
   /** Move a claim to another person; it is listed first under them. */
   async reassign(id: number, personId: number): Promise<void> {
     const sheet = this.requireSheet();

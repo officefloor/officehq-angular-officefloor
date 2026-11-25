@@ -31,6 +31,19 @@ public class SplitClaim {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.amount() == null ? "" : request.amount().trim();
+        response.send(perform(sheet, user, claimId, raw, store, periods, settings, audit, rollup, null));
+    }
+
+    /** A check run on the claim before anything is written (after the split's own checks pass). */
+    @FunctionalInterface
+    interface PreCheck {
+        void check(Claim claim) throws InvalidClaimException;
+    }
+
+    /** Split {@code raw} off the claim; every refusal (the split's, then {@code before}'s) is thrown before anything is written. */
+    static ClaimSplit perform(String sheet, String user, String claimId, String raw, ClaimStore store,
+            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, PreCheck preCheck)
+            throws InvalidClaimException {
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
@@ -58,6 +71,7 @@ public class SplitClaim {
         long total = cents(claim.amount());
         if (cents <= 0 || cents >= total)
             throw new InvalidClaimException("Split off more than 0.00 and less than the claim's amount.");
+        if (preCheck != null) preCheck.check(claim);
 
         Rollup.Snapshot before = rollup.snapshot(sheet);
         if (!store.shrink(sheet, id, total, total - cents))
@@ -76,7 +90,7 @@ public class SplitClaim {
         Claim saved = store.find(sheet, added.id());
         audit.change("CLAIM_OPENED", sheet, user, saved.auditFields(person));
         rollup.audit(sheet, user, before);
-        response.send(new ClaimSplit(store.find(sheet, id), saved));
+        return new ClaimSplit(store.find(sheet, id), saved);
     }
 
     private static long cents(String amount) {

@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/settle-part: split an amount off an OPEN claim and settle it at once.
+settlePart:
+  class: net.officefloor.hq.app.claim.PartSettleClaim
+  govern: [ transaction ]
