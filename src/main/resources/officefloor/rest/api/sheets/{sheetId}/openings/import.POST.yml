@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/openings/import: add opening balances per pasted line of
+# name,period,amount; every line is checked first and one bad line refuses the whole paste.
+import:
+  class: net.officefloor.hq.app.period.ImportOpenings
+  govern: [ transaction ]

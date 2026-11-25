@@ -26,13 +26,19 @@ public class PeriodStore {
     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
-            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class), Map.of()));
+            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class), Map.of(), Map.of()));
 
     /** The periods with each closed one's per-person due-totals filled in. */
     private List<Period> withPeople(List<Row> rows) {
         List<Period> out = new ArrayList<>();
         for (Row r : rows) {
             Period p = r.period();
+            Map<Long, String> openings = new LinkedHashMap<>();
+            jdbc.query("SELECT person_id, SUM(cents) AS cents FROM opening_balance WHERE period_id = ?"
+                    + " GROUP BY person_id ORDER BY person_id",
+                    rs -> { openings.put(rs.getLong("person_id"), money(rs.getLong("cents"))); }, r.id());
+            p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), p.closedPeople(), p.soft(), p.cap(),
+                    p.closedCarried(), openings);
             if (p.closed() || p.soft()) {
                 Map<Long, String> people = new LinkedHashMap<>();
                 Map<Long, String> carried = new LinkedHashMap<>();
@@ -42,7 +48,7 @@ public class PeriodStore {
                             carried.put(rs.getLong("person_id"), money(rs.getLong("carried_cents")));
                         }, r.id());
                 p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft(), p.cap(),
-                        carried);
+                        carried, openings);
             }
             out.add(p);
         }
@@ -53,6 +59,25 @@ public class PeriodStore {
         if (cents == null) return null;
         long a = Math.abs(cents);
         return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
+    }
+
+    /** Each person's opening balance for the sheet's named period in cents (by person id); empty when
+     *  none or no such period. */
+    public Map<Long, Long> openingCents(String sheetId, String name) {
+        Map<Long, Long> out = new LinkedHashMap<>();
+        jdbc.query("SELECT o.person_id, SUM(o.cents) AS cents FROM opening_balance o JOIN period p ON p.id = o.period_id"
+                + " WHERE p.sheet_id = ? AND p.name = ? GROUP BY o.person_id", rs -> {
+                    out.put(rs.getLong("person_id"), rs.getLong("cents"));
+                }, sheetId, name);
+        return out;
+    }
+
+    /** Add an opening balance of {@code cents} for the person to the sheet's named period. */
+    public void addOpening(String sheetId, String name, long personId, long cents, String user) {
+        Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
+                sheetId, name);
+        jdbc.update("INSERT INTO opening_balance (period_id, person_id, cents, added_by) VALUES (?, ?, ?, ?)",
+                periodId, personId, cents, user);
     }
 
     /** The sheet's periods, by from-date. */
@@ -138,7 +163,7 @@ public class PeriodStore {
             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, claim_cap) VALUES (?, ?, ?, ?, ?, ?)",
                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user(), in.cap());
-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap(), Map.of());
+        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap(), Map.of(), Map.of());
     }
 
     /** Add one period per month from the first to the last month (each its first to last day,

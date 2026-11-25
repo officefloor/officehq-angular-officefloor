@@ -4,11 +4,12 @@ import { errorMessage } from '../../core/session';
 import { DueTotals } from '../summary/due-totals';
 import { Settings } from '../settings/settings';
 import { Periods, fiscalYearOf } from './periods';
+import { ImportOpenings } from './import-openings';
 
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
 @Component({
   selector: 'app-period-panel',
-  imports: [FigPipe],
+  imports: [FigPipe, ImportOpenings],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -44,6 +45,7 @@ import { Periods, fiscalYearOf } from './periods';
       @if (genError()) {
         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
       }
+      <app-import-openings />
       <table data-testid="period-list">
         <caption>Periods and the due of the claims that count in each</caption>
         <thead>

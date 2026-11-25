@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
+import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf, toCents } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
@@ -142,7 +142,8 @@ export class DueTotals {
 
   /** Each period's carried figure per person in cents: the due figures (as shown now) of the
    *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
-   *  PENDING (by their status log) at the end of this period's last day. Every person has an entry
+   *  PENDING (by their status log) at the end of this period's last day, plus the person's opening
+   *  balance for the period. Every person has an entry
    *  (0 with none) for every period. */
   readonly carriedByPeriodPerson = computed(() => {
     const periods = this.periods.list();
@@ -170,6 +171,15 @@ export class DueTotals {
         if (!countsAsOf(c, period.to, held, today, retired)) continue;
         const byPerson = out.get(period.name);
         if (byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
+      }
+    }
+    // each person's opening balance for a period adds to their carried figure for it
+    for (const period of periods) {
+      const byPerson = out.get(period.name);
+      if (!byPerson) continue;
+      for (const [id, amount] of Object.entries(period.openings ?? {})) {
+        const personId = Number(id);
+        if (byPerson.has(personId)) byPerson.set(personId, (byPerson.get(personId) ?? 0) + toCents(amount));
       }
     }
     return out;

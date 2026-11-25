@@ -17,6 +17,8 @@ export interface Period {
   closedPeople: Record<string, string>;
   /** Each person's carried figure fixed when it was closed or soft-closed (by person id); empty while open. */
   closedCarried?: Record<string, string>;
+  /** Each person's opening balance for the period (by person id; absent for none): adds to their live carried figure. */
+  openings?: Record<string, string>;
   /** Soft-closed: its figures are fixed while its claims can still change. */
   soft: boolean;
   /** The most OPEN or PENDING claims a person may have in the period; null when none. */
@@ -111,6 +113,21 @@ export class Periods {
     );
     for (const p of r.periods) this.put(sheet, p);
     return r.made;
+  }
+
+  /** Paste opening balances (lines of name,period,amount), each adding to a person's carried figure
+   *  for a period; the whole paste is refused on any bad line. Resolves to how many lines went through. */
+  async importOpenings(text: string): Promise<number> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const r = await firstValueFrom(
+      this.http.post<{ count: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/openings/import`,
+        { text, user: this.session.user() ?? '' },
+      ),
+    );
+    for (const p of r.periods) this.put(sheet, p);
+    return r.count;
   }
 
   /** Close a period, fixing its due-total; refused when it is already closed. */

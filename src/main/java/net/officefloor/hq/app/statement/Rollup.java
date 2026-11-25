@@ -179,7 +179,8 @@ public class Rollup {
     /** Each person's carried figure for {@code period} in cents, for every person on the sheet (0 with
      *  none), in the order added: the due figures (as shown now) of the person's claims that count,
      *  belong to one of {@code periods} (the one containing their due-by) ending before this one starts,
-     *  and were OPEN or PENDING (by their status log) at the end of this period's last day. */
+     *  and were OPEN or PENDING (by their status log) at the end of this period's last day, plus the
+     *  person's opening balance for it. */
     public Map<Long, Long> carriedCentsByPerson(String sheetId, List<Period> periods, Period period) {
         RateChain rateList = rates.chain(sheetId);
         DatedSettings dated = settings.dated(sheetId);
@@ -205,6 +206,11 @@ public class Rollup {
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
             if (cents != null) out.merge(p.id(), cents, Long::sum);
         }
+        // each person's opening balance for the period adds to their carried figure
+        if (period.openings() != null)
+            for (Map.Entry<Long, String> e : period.openings().entrySet())
+                if (out.containsKey(e.getKey()))
+                    out.merge(e.getKey(), new java.math.BigDecimal(e.getValue()).movePointRight(2).longValueExact(), Long::sum);
         return out;
     }
 
