@@ -1,0 +1,310 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 5d60f181..39191249 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -94,13 +94,6 @@ export function sharePart(s: ClaimShare, cents: number): number {
+   return neg ? -q : q;
+ }
+ 
+-/** The part of a claim's due its own person holds: the due less its holders' parts. */
+-export function ownPart(c: Claim, cents: number): number {
+-  let own = cents;
+-  for (const s of c.shares ?? []) own -= sharePart(s, cents);
+-  return own;
+-}
+-
+ /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
+ export interface ClaimLine {
+   label: string;
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index c3c69b1e..17efdafd 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -4,7 +4,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Settings } from '../settings/settings';
+-import { Claim, bound, boundWhole, isCorrection, overdue, toCents } from '../claims/claims';
++import { Claim, ClaimShare, bound, boundWhole, isCorrection, overdue, sharePart, toCents } from '../claims/claims';
+ 
+ export interface Rate {
+   grade: string;
+@@ -185,6 +185,38 @@ export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn
+   return floored + lateCents(c, grade, floored, late);
+ }
+ 
++/** A holder's part of a shared claim in cents: a settled claim keeps its parts as frozen (its frozen
++ *  due times the share divided by 100, rounded half to even); otherwise the claim's amount times the
++ *  share divided by 100, times the rate of the holder's grade ({@code holderGrade}: their grade on the
++ *  claim's date) in force on the claim's date divided by 100, rounded like the claim; undefined (a part
++ *  of 0.00 that gives the holder no figure) when that grade has no rate. */
++export function holderPartCents(c: Claim, s: ClaimShare, holderGrade: string | undefined, rates: RateChain,
++    rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number | undefined {
++  if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return sharePart(s, toCents(c.due));
++  if (holderGrade === undefined) return undefined;
++  const bp = rateForClaim(rates, holderGrade, c.date, c.added);
++  if (bp === undefined) return undefined;
++  const cents = toCents(c.amount);
++  const neg = cents < 0;
++  const n = BigInt(Math.abs(cents)) * BigInt(toBasisPoints(s.share)) * BigInt(bp);
++  const d = 100000000n;
++  const q = n / d;
++  const r = n % d;
++  const half = d / 2n;
++  const up = roundsHalfUp(c, rounding) ? r >= half : r > half || (r === half && q % 2n === 1n);
++  const v = Number(up ? q + 1n : q);
++  return neg ? -v : v;
++}
++
++/** The part of a claim's due of {@code cents} its own person holds: the due less its holders' parts
++ *  (see holderPartCents; {@code gradeOf} gives a holder's grade on the claim's date). */
++export function ownPartCents(c: Claim, cents: number, gradeOf: (personId: number) => string | undefined,
++    rates: RateChain, rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number {
++  let own = cents;
++  for (const s of c.shares ?? []) own -= holderPartCents(c, s, gradeOf(s.personId), rates, rounding) ?? 0;
++  return own;
++}
++
+ /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
+ @Injectable({ providedIn: 'root' })
+ export class Rates {
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 810bbf94..1c9d40d0 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,10 +1,10 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, ownPart, sharePart, statusAsOf, toCents } from '../claims/claims';
++import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf, toCents } from '../claims/claims';
+ import { People, gradeOn } from '../people/people';
+ import { Period, Periods, fixed, periodOf } from '../periods/periods';
+ import { Pools } from '../pools/pools';
+-import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
++import { Rates, addDays, claimDueCents, holderPartCents, lateFrom, ownPartCents } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ 
+ /** Every status a claim's count is summarised under. */
+@@ -42,6 +42,18 @@ export class DueTotals {
+   private readonly settings = inject(Settings);
+   private readonly pools = inject(Pools);
+ 
++  /** The people on the sheet by id. */
++  private readonly peopleById = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
++
++  /** A holder's grade on a claim's date, by the holder's id; undefined when they are not on the sheet. */
++  private gradeOf(c: Claim): (personId: number) => string | undefined {
++    const byId = this.peopleById();
++    return (id) => {
++      const p = byId.get(id);
++      return p ? gradeOn(p, c.date) : undefined;
++    };
++  }
++
+   /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool
+    *  showing no cut adds nothing). */
+   readonly cutByPerson = computed(() => {
+@@ -114,7 +126,7 @@ export class DueTotals {
+         if (!counts(c, held, today, this.people.retiredById())) continue;
+         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
+         if (cents === undefined) continue;
+-        sum += ownPart(c, cents);
++        sum += ownPartCents(c, cents, this.gradeOf(c), rates, late);
+         // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
+         figured = true;
+       }
+@@ -123,11 +135,10 @@ export class DueTotals {
+     return out;
+   });
+ 
+-  /** The parts of shared claims (that count and have a figure) each holder holds, in cents, split by
++  /** The parts of shared claims (that count) each holder holds, in cents (see holderPartCents), split by
+    *  the claim's status: settled (SETTLED) and open (OPEN and PENDING). Only holders with a part have an entry. */
+   readonly sharedParts = computed(() => {
+     const rates = this.rates.chain();
+-    const floor = this.settings.floorOn();
+     const late = this.settings.late();
+     const byPerson = this.claims.byPerson();
+     const today = this.session.today();
+@@ -137,12 +148,13 @@ export class DueTotals {
+     for (const p of this.people.list()) {
+       for (const c of byPerson.get(p.id) ?? []) {
+         if (!c.shares?.length || !counts(c, held, today, retired)) continue;
+-        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
+-        if (cents === undefined) continue;
++        const gradeOf = this.gradeOf(c);
+         for (const s of c.shares) {
++          const cents = holderPartCents(c, s, gradeOf(s.personId), rates, late);
++          if (cents === undefined) continue;
+           const part = out.get(s.personId) ?? { settled: 0, open: 0 };
+-          if (c.status === 'SETTLED') part.settled += sharePart(s, cents);
+-          else part.open += sharePart(s, cents);
++          if (c.status === 'SETTLED') part.settled += cents;
++          else part.open += cents;
+           out.set(s.personId, part);
+         }
+       }
+@@ -170,7 +182,7 @@ export class DueTotals {
+       for (const c of byPerson.get(p.id) ?? []) {
+         if (!counts(c, held, today, retired)) continue;
+         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+-        const own = ownPart(c, cents);
++        const own = ownPartCents(c, cents, this.gradeOf(c), rates, late);
+         if (c.status === 'SETTLED') {
+           split.settled += own;
+           if (c.corrects == null) split.scored += cents;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ShareClaim.java b/src/main/java/net/officefloor/hq/app/claim/ShareClaim.java
+index 854e1534..ad935c29 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ShareClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ShareClaim.java
+@@ -14,9 +14,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/claims/{claimId}/shares: share a claim with another person on the sheet
+- * at a percent (two decimals, more than 0.00). The claim's own person, a person already holding a
+- * share of it, shares totalling more than 100.00, a SETTLED, VOID or DELETED claim, a claim in a
+- * closed period, a viewer and an archived sheet are refused and write nothing. Writes CLAIM_SHARED
++ * at a percent (two decimals, more than 0.00). Each holder's part is worked out from their own grade's
++ * rate (see the rollup). The claim's own person, a person already holding a
++ * share of it, shares totalling more than 100.00, a SETTLED, VOID or DELETED claim, a claim (other
++ * than a DRAFT) in a closed period, a viewer and an archived sheet are refused and write nothing. Writes CLAIM_SHARED
+  * (the claim's fields, then with=<holder> share=<share>) and the figures that moved.
+  */
+ public class ShareClaim {
+@@ -60,7 +61,8 @@ public class ShareClaim {
+         long total = bp;
+         for (ClaimShare s : claim.shares()) total += s.bp();
+         if (total > 10000) throw new InvalidClaimException("The shares would total more than 100.00.");
+-        ClaimGuard.notClosed(periods, sheet, claim);
++        // a DRAFT claim counts in no total, so sharing it moves no closed period's fixed figures
++        if (!"DRAFT".equals(status)) ClaimGuard.notClosed(periods, sheet, claim);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         store.share(sheet, id, holderId, bp);
+         String[] base = claim.auditFields(store.personName(sheet, claim.personId()));
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 9d583d1b..9c26b355 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -88,6 +88,25 @@ final class Dues {
+         return floored + late(c, grade, floored, today, dated, policy);
+     }
+ 
++    /** A holder's part of a shared claim in cents: a settled claim keeps its parts as frozen (its frozen figure
++     *  times the share divided by 100, rounded half to even); otherwise the claim's amount times the share
++     *  divided by 100, times the rate of the holder's grade ({@code holderGrade}, their grade on the claim's
++     *  date) in force on the claim's date divided by 100, rounded like the claim; null (a part of 0.00 that
++     *  gives the holder no figure) when that grade has no rate. */
++    static Long sharePart(Claim c, net.officefloor.hq.app.claim.ClaimShare s, String holderGrade, RateChain rates,
++            DatedSettings dated, LocalDate policy) {
++        if (settled(c)) return s.partOf(cents(c.due()));
++        Long bp = rates.bpFor(holderGrade, c.date(), c.added());
++        if (bp == null) return null;
++        java.math.BigInteger n = java.math.BigInteger.valueOf(cents(c.amount()))
++                .multiply(java.math.BigInteger.valueOf(s.bp())).multiply(java.math.BigInteger.valueOf(bp));
++        java.math.BigDecimal v = new java.math.BigDecimal(n).movePointLeft(8);
++        String mode = dated == null ? null : dated.roundingOn(c.roundOn());
++        boolean up = DatedSettings.HALF_UP.equals(mode)
++                || (!DatedSettings.HALF_EVEN.equals(mode) && roundsHalfUp(c, policy));
++        return v.setScale(0, up ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN).longValueExact();
++    }
++
+     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */
+     static boolean correction(Claim c) {
+         return c.amount().startsWith("-");
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index f21f585d..1bf385e1 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -140,13 +140,16 @@ public class Rollup {
+         for (Claim c : claimList) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+         // the parts of shared claims their holders hold: each holder's due counts their part, the
+         // claim's own person's the rest
++        Map<Long, Person> byId = new HashMap<>();
++        for (Person p : peopleList) byId.put(p.id(), p);
+         Map<Long, Long> parts = new HashMap<>();
+         for (Person p : peopleList)
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                 if (c.shares() == null || c.shares().isEmpty() || !counts(c, p, today)) continue;
+-                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+-                if (cents == null) continue;
+-                for (var s : c.shares()) parts.merge(s.personId(), s.partOf(cents), Long::sum);
++                for (var s : c.shares()) {
++                    Long part = part(c, s, byId.get(s.personId()), rateList, dated, policy);
++                    if (part != null) parts.merge(s.personId(), part, Long::sum);
++                }
+             }
+         Map<Long, Figures> out = new LinkedHashMap<>();
+         long claimedTotal = 0;
+@@ -165,7 +168,7 @@ public class Rollup {
+                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
+                 if (cents == null) continue;
+-                due += ownPart(c, cents);
++                due += ownPart(c, cents, byId::get, rateList, dated, policy);
+                 // a claim with a figure (its grade on its date had a rate, or it is fixed) shows the total
+                 figured = true;
+             }
+@@ -190,13 +193,28 @@ public class Rollup {
+                 TakeStatement.money(trimmedSum(dueFigures)), TakeStatement.money(trimmedSum(overdueFigures)));
+     }
+ 
+-    /** The part of a claim's due (in cents) its own person holds: the due less its holders' parts. */
+-    public static long ownPart(Claim c, long cents) {
++    /** The part of a claim's due (in cents) its own person holds: the due less its holders' parts
++     *  (see {@link #part}; {@code holders} finds a holder by id). */
++    public static long ownPart(Claim c, long cents, java.util.function.LongFunction<Person> holders, RateChain rates,
++            DatedSettings dated, LocalDate policy) {
+         long own = cents;
+-        if (c.shares() != null) for (var s : c.shares()) own -= s.partOf(cents);
++        if (c.shares() != null)
++            for (var s : c.shares()) {
++                Long part = part(c, s, holders.apply(s.personId()), rates, dated, policy);
++                if (part != null) own -= part;
++            }
+         return own;
+     }
+ 
++    /** A holder's part of a shared claim in cents (see {@link Dues#sharePart}): their grade on the claim's date
++     *  goes by; null when that grade has no rate (or the holder is not on the sheet) and the claim is not settled. */
++    static Long part(Claim c, net.officefloor.hq.app.claim.ClaimShare s, Person holder, RateChain rates,
++            DatedSettings dated, LocalDate policy) {
++        String grade = holder == null ? null : holder.gradeOn(c.date());
++        if (grade == null && !Dues.settled(c)) return null;
++        return Dues.sharePart(c, s, grade, rates, dated, policy);
++    }
++
+     /** Each person's score as the screen shows it now, by name in list order (the order added): the due of
+      *  their SETTLED claims that count and correct nothing divided by 100, minus 5 for every overdue claim that counts, rounded
+      *  half to even to a whole number. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index bf24700d..2b718d37 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -117,7 +117,7 @@ public class TakeStatement {
+                 Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
+                 if (cents != null) {
+                     // the parts its holders hold of a shared claim count in theirs, not here
+-                    sum += Rollup.ownPart(c, cents);
++                    sum += Rollup.ownPart(c, cents, owner, rateList, dated, policy);
+                     figured = true;
+                 }
+                 bound.put(c.id(), cents);
+@@ -131,9 +131,15 @@ public class TakeStatement {
+                 if (!holds) continue;
+                 Person p = owner.apply(c.personId());
+                 if (p == null || !Rollup.counts(c, p, on)) continue;
+-                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, on, policy);
+-                if (cents == null) continue;
+-                for (var sh : c.shares()) if (sh.personId() == id) part += sh.partOf(cents);
++                boolean has = false;
++                for (var sh : c.shares()) {
++                    if (sh.personId() != id) continue;
++                    Long x = Rollup.part(c, sh, person, rateList, dated, policy);
++                    if (x == null) continue;
++                    part += x;
++                    has = true;
++                }
++                if (!has) continue;
+                 sum += part;
+                 figured = true;
+             }
