@@ -1,0 +1,213 @@
+diff --git a/src/main/frontend/src/app/features/summary/steward-dashboard.ts b/src/main/frontend/src/app/features/summary/steward-dashboard.ts
+index a2644c39..ff8a4d1c 100644
+--- a/src/main/frontend/src/app/features/summary/steward-dashboard.ts
++++ b/src/main/frontend/src/app/features/summary/steward-dashboard.ts
+@@ -1,9 +1,17 @@
+-import { Component, computed, inject } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { Component, computed, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Settings } from '../settings/settings';
+ import { DueTotals } from './due-totals';
+ 
+-/** The steward's dashboard: over the sheet, the count of PENDING claims, of REVIEW claims and of
++/** The counts of the sheet's descendants (the sheet itself left out), as the server reports them. */
++interface DescendantCounts {
++  descendantStatusCounts?: Record<string, number>;
++  descendantOverdueCount?: number;
++}
++
++/** The steward's dashboard: over the sheet and all its descendants, the count of PENDING claims, of REVIEW claims and of
+  *  overdue claims that count. Shown only to a user who is a steward on the sheet's today (the role
+  *  set, or a delegation covering that day); the cells are empty for anyone else. Under an as-of
+  *  date the counts and the role are as they stood then. */
+@@ -38,6 +46,38 @@ export class StewardDashboard {
+   private readonly session = inject(Session);
+   private readonly settings = inject(Settings);
+   private readonly dueTotals = inject(DueTotals);
++  private readonly http = inject(HttpClient);
++  private seq = 0;
++
++  /** The descendants' counts; null until they are loaded. */
++  private readonly below = signal<{ pending: number; review: number; overdue: number } | null>(null);
++
++  constructor() {
++    effect(() => {
++      const id = this.session.sheetId();
++      this.session.loads();
++      this.session.sheetToday();
++      const asOf = this.session.asOf();
++      void this.reload(id, asOf);
++    });
++  }
++
++  private async reload(sheet: string | null, asOf: string | null): Promise<void> {
++    const seq = ++this.seq;
++    this.below.set(null);
++    if (!sheet) return;
++    try {
++      const params: Record<string, string> = asOf ? { asOf } : {};
++      const d = await firstValueFrom(
++        this.http.get<DescendantCounts>(`/api/sheets/${encodeURIComponent(sheet)}/descendants`, { params }),
++      );
++      if (seq !== this.seq) return;
++      const st = d.descendantStatusCounts ?? {};
++      this.below.set({ pending: st['PENDING'] ?? 0, review: st['REVIEW'] ?? 0, overdue: d.descendantOverdueCount ?? 0 });
++    } catch {
++      /* the counts stay empty; the next load tries again */
++    }
++  }
+ 
+   /** Whether the signed-in user is a steward on the sheet's today (or the as-of date). */
+   private readonly steward = computed(() => {
+@@ -52,8 +92,14 @@ export class StewardDashboard {
+   /** The three counts; null when the user is not a steward. */
+   protected readonly counts = computed(() => {
+     if (!this.steward()) return null;
++    const below = this.below();
++    if (!below) return null;
+     const byStatus = this.dueTotals.byStatus();
+     const of = (s: string) => byStatus.find((x) => x.status === s)?.count ?? 0;
+-    return { pending: of('PENDING'), review: of('REVIEW'), overdue: this.dueTotals.sheetOverdue().count };
++    return {
++      pending: of('PENDING') + below.pending,
++      review: of('REVIEW') + below.review,
++      overdue: this.dueTotals.sheetOverdue().count + below.overdue,
++    };
+   });
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java b/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java
+index a0d386f2..d7516015 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolCuts.java
+@@ -58,7 +58,12 @@ public class PoolCuts {
+             shown = periods.list(sheetId);
+         } else {
+             SheetHistory.State view = history.view(sheetId, on);
+-            pools = store.list(sheetId, on, pot(view.settings()));
++            // the pools, the pot and the holds as they stood then
++            PoolStore.PoolData data = view.pools() == null ? store.data(sheetId) : view.pools();
++            String day = on.toString();
++            Set<Long> held = new HashSet<>();
++            for (Person p : view.people()) if (p.heldOn(day)) held.add(p.id());
++            pools = PoolStore.compute(data, on, pot(view.settings()), held);
+             shown = view.periods();
+         }
+         if (today == null) return pools;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+index f69bd501..f148b1fd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+@@ -7,11 +7,14 @@ package net.officefloor.hq.app.sheet;
+  *  status, how many claims have it (statusCounts). Each person of the descendants (descendantPeople)
+  *  and of the sheet itself (ownPeopleFigures), with their name, aliases, due-total (null when n/a) and
+  *  overdue-total, so the tree's totals can be trimmed once over all its people and its people counted
+- *  once each across the tree. */
++ *  once each across the tree. Over the descendants only (the sheet itself left out): per claim status,
++ *  how many claims have it (descendantStatusCounts), and how many claims are overdue and count
++ *  (descendantOverdueCount). */
+ public record DescendantFigures(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+         java.util.Map<String, Integer> statusCounts, java.util.List<PersonFigures> descendantPeople,
+-        java.util.List<PersonFigures> ownPeopleFigures) {
++        java.util.List<PersonFigures> ownPeopleFigures, java.util.Map<String, Integer> descendantStatusCounts,
++        int descendantOverdueCount) {
+ 
+     /** One person's figures on a sheet of the tree: name, aliases, due-total (two decimals; null when
+      *  n/a) and overdue-total (two decimals). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+index edb8f1c8..6cb1f088 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+@@ -40,6 +40,9 @@ public class ListDescendantFigures {
+         for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
+         Map<String, Integer> statusCounts = new LinkedHashMap<>();
+         for (String st : STATUSES) statusCounts.put(st, 0);
++        Map<String, Integer> descendantStatusCounts = new LinkedHashMap<>();
++        for (String st : STATUSES) descendantStatusCounts.put(st, 0);
++        int descendantOverdue = 0;
+         int sheets = 0;
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO;
+@@ -54,8 +57,9 @@ public class ListDescendantFigures {
+                 queue.add(child);
+                 Rollup.Snapshot s = on == null ? rollup.snapshot(child) : rollup.snapshotAsOf(child, on, history);
+                 sheets++;
+-                descendantPeople.addAll(
+-                        breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts));
++                descendantPeople.addAll(breakdown(child, s, on, history, personStore, claimStore, sheetStore,
++                        gradeCents, statusCounts, descendantStatusCounts));
++                descendantOverdue += on == null ? rollup.overdueCount(child) : rollup.overdueCountAsOf(child, on, history);
+                 people += s.people().size();
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+@@ -64,12 +68,12 @@ public class ListDescendantFigures {
+         // the sheet's own figures, as they stand now or as of the date asked for
+         Rollup.Snapshot own = on == null ? rollup.snapshot(root) : rollup.snapshotAsOf(root, on, history);
+         List<DescendantFigures.PersonFigures> ownPeople =
+-                breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
++                breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts, null);
+         Map<String, String> gradeDue = new LinkedHashMap<>();
+         gradeCents.forEach((g, c) -> gradeDue.put(g, c.setScale(2).toPlainString()));
+         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
+                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal(), gradeDue,
+-                statusCounts, descendantPeople, ownPeople));
++                statusCounts, descendantPeople, ownPeople, descendantStatusCounts, descendantOverdue));
+     }
+ 
+     private static final List<String> GRADES = List.of("A", "B", "C");
+@@ -79,7 +83,8 @@ public class ListDescendantFigures {
+      *  and per-status claim counts into the tree's; returns each of its people's figures. */
+     private static List<DescendantFigures.PersonFigures> breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
+             net.officefloor.hq.app.person.PersonStore personStore, net.officefloor.hq.app.claim.ClaimStore claimStore,
+-            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts) {
++            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts,
++            Map<String, Integer> alsoStatusCounts) {
+         List<Person> people;
+         List<Claim> claims;
+         LocalDate today;
+@@ -111,6 +116,8 @@ public class ListDescendantFigures {
+         }
+         for (Claim c : claims) {
+             if (statusCounts.containsKey(c.status())) statusCounts.merge(c.status(), 1, Integer::sum);
++            if (alsoStatusCounts != null && alsoStatusCounts.containsKey(c.status()))
++                alsoStatusCounts.merge(c.status(), 1, Integer::sum);
+         }
+         return figures;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 8f235433..df8a4fe6 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -72,6 +72,30 @@ public class Rollup {
+         return snapshot(then.people(), then.claims(), chain, then.dated(), then.policyDate(date), date);
+     }
+ 
++    /** How many of the sheet's claims are overdue and count (as the dashboard counts them), now. */
++    public int overdueCount(String sheetId) {
++        return overdueCount(people.list(sheetId), claims.list(sheetId), settings.dated(sheetId), sheets.today(sheetId));
++    }
++
++    /** How many of the sheet's claims were overdue and counted at the end of {@code date}, with that date as today. */
++    public int overdueCountAsOf(String sheetId, LocalDate date, SheetHistory history) {
++        SheetHistory.State then = history.view(sheetId, date);
++        return overdueCount(then.people(), then.claims(), then.dated(), date);
++    }
++
++    private static int overdueCount(List<Person> peopleList, List<Claim> claimList, DatedSettings dated,
++            LocalDate today) {
++        Map<Long, Person> byId = new HashMap<>();
++        for (Person p : peopleList) byId.put(p.id(), p);
++        int n = 0;
++        for (Claim c : claimList) {
++            Person p = byId.get(c.personId());
++            if (p == null || !counts(c, p, today)) continue;
++            if (overdue(c, p.gradeOn(c.date()), dated, today)) n++;
++        }
++        return n;
++    }
++
+     /** The figures of the given people and claims, going by the rates, dated settings and policy date
+      *  given, on {@code today}. */
+     private static Snapshot snapshot(List<Person> peopleList, List<Claim> claimList, RateChain rateList,
