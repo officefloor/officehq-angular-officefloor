@@ -7,9 +7,9 @@ package net.officefloor.hq.app.period;
  * claims can still change), and its cap on open claims per person (null when none); and, once closed
  * or soft-closed, each person's carried figure fixed at closing (closedCarried); and each person's
  * opening balance for it (the sum of the pasted openings, by person id; absent for none), which adds
- * to their live carried figure.
+ * to their live carried figure; and whether a steward has locked it (a locked period cannot be reopened).
  */
 public record Period(String name, String from, String to, boolean closed, String closedTotal,
         java.util.Map<Long, String> closedPeople, boolean soft, Integer cap,
-        java.util.Map<Long, String> closedCarried, java.util.Map<Long, String> openings) implements java.io.Serializable {
+        java.util.Map<Long, String> closedCarried, java.util.Map<Long, String> openings, boolean locked) implements java.io.Serializable {
 }

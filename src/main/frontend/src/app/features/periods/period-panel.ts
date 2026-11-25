@@ -57,6 +57,7 @@ import { ImportOpenings } from './import-openings';
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
+            <th scope="col">Locked</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -70,6 +71,7 @@ import { ImportOpenings } from './import-openings';
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
               <td data-testid="period-cap">{{ (p.cap ?? '') | fig }}</td>
+              <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -99,6 +101,24 @@ import { ImportOpenings } from './import-openings';
                   (click)="reopen(p.name)"
                 >
                   Reopen
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-lock"
+                  [attr.aria-label]="'Lock period ' + p.name"
+                  [disabled]="closing() === p.name"
+                  (click)="lock(p.name)"
+                >
+                  Lock
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-unlock"
+                  [attr.aria-label]="'Unlock period ' + p.name"
+                  [disabled]="closing() === p.name"
+                  (click)="unlock(p.name)"
+                >
+                  Unlock
                 </button>
                 @if (rowError()?.name === p.name) {
                   <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
@@ -164,6 +184,27 @@ export class PeriodPanel {
       await this.periods.reopen(name);
     } catch (err) {
       this.rowError.set({ name, message: errorMessage(err, 'Could not reopen the period.') });
+    } finally {
+      this.closing.set(null);
+    }
+  }
+
+  protected lock(name: string): Promise<void> {
+    return this.act(name, () => this.periods.lock(name), 'Could not lock the period.');
+  }
+
+  protected unlock(name: string): Promise<void> {
+    return this.act(name, () => this.periods.unlock(name), 'Could not unlock the period.');
+  }
+
+  private async act(name: string, run: () => Promise<void>, fallback: string): Promise<void> {
+    if (this.closing()) return;
+    this.rowError.set(null);
+    this.closing.set(name);
+    try {
+      await run();
+    } catch (err) {
+      this.rowError.set({ name, message: errorMessage(err, fallback) });
     } finally {
       this.closing.set(null);
     }

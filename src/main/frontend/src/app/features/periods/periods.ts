@@ -23,6 +23,8 @@ export interface Period {
   soft: boolean;
   /** The most OPEN or PENDING claims a person may have in the period; null when none. */
   cap: number | null;
+  /** Locked by a steward: it cannot be reopened until unlocked. */
+  locked?: boolean;
 }
 
 /** Whether a period's figures are fixed: closed or soft-closed. */
@@ -145,7 +147,17 @@ export class Periods {
     return this.act(name, 'reopen');
   }
 
-  private async act(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+  /** Lock a period so it cannot be reopened; a steward only. */
+  lock(name: string): Promise<void> {
+    return this.act(name, 'lock');
+  }
+
+  /** Unlock a locked period; a steward only. */
+  unlock(name: string): Promise<void> {
+    return this.act(name, 'unlock');
+  }
+
+  private async act(name: string, action: 'close' | 'soft-close' | 'reopen' | 'lock' | 'unlock'): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const p = await firstValueFrom(
