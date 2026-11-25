@@ -1,0 +1,355 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 90cce7b6..2319831f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -254,6 +254,8 @@ export class Session {
+   readonly asOf = signal<string | null>(null);
+   /** The ids of the claims selected (ticked) for a bulk action; emptied when a sheet is loaded. */
+   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
++  /** The ids of the people selected (ticked) for a bulk action; emptied when a sheet is loaded. */
++  readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
+ 
+   signIn(name: string): boolean {
+     const trimmed = name.trim();
+@@ -278,6 +280,7 @@ export class Session {
+       }
+       this.sheet.set(sheet);
+       this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
+     } catch (e) {
+       throw new Error(errorMessage(e, 'The sheet could not be loaded.'));
+     }
+@@ -296,6 +299,7 @@ export class Session {
+       this.asOf.set(trimmed);
+       if (this.sheet()?.id === shown.id) this.sheet.set(shown);
+       this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
+     } catch (e) {
+       throw new Error(errorMessage(e, 'The sheet could not be shown as of that date.'));
+     }
+@@ -529,6 +533,38 @@ export class Session {
+     });
+   }
+ 
++  /** Tick or untick a person for a bulk action. */
++  selectPerson(personId: number, selected: boolean): void {
++    this.selectedPeople.update((ids) => {
++      const next = new Set(ids);
++      if (selected) next.add(personId);
++      else next.delete(personId);
++      return next;
++    });
++  }
++
++  /**
++   * Give the selected people of the active sheet a grade together from a date (blank: the sheet's today), in list
++   * order, each exactly as the person form would. Resolves with how many were changed, and clears the selection.
++   * Rejects with a message, changing nothing, when refused.
++   */
++  async bulkGrade(grade: string, from: string): Promise<number> {
++    const sheet = this.requireSheet();
++    const personIds = [...this.selectedPeople()];
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet | null; graded: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-grade`,
++          { personIds, grade, from: from.trim() }, this.byUser()),
++      );
++      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      this.selectedPeople.set(new Set());
++      return result.graded;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The grades could not be set.'));
++    }
++  }
++
+   /**
+    * Open the selected claims of the active sheet together, in list order; each that cannot be opened is left as it
+    * is. Resolves with how many were opened and refused, and clears the selection. Rejects with a message when the
+@@ -544,6 +580,7 @@ export class Session {
+       );
+       if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+       this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
+       return { opened: result.opened, refused: result.refused };
+     } catch (e) {
+       throw new Error(errorMessage(e, 'The claims could not be opened.'));
+@@ -566,6 +603,7 @@ export class Session {
+       );
+       if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+       this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
+       return { settled: result.settled, refused: result.refused };
+     } catch (e) {
+       throw new Error(errorMessage(e, 'The claims could not be settled.'));
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 27620d6b..180eca22 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -126,14 +126,48 @@ import { Claims } from './claims';
+           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+         }
+       </p>
++      <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
++        <label for="bulk-grade">Grade for selected people</label>
++        <select
++          id="bulk-grade"
++          data-testid="bulk-grade"
++          [value]="bulkGradeValue()"
++          (change)="bulkGradeValue.set($any($event.target).value); bulkGradeError.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
++          }
++        </select>
++        <label for="bulk-grade-from">from (blank: today)</label>
++        <input
++          id="bulk-grade-from"
++          type="date"
++          data-testid="bulk-grade-from"
++          [value]="bulkGradeFrom()"
++          (input)="bulkGradeFrom.set($any($event.target).value); bulkGradeError.set(null)"
++        />
++        <button type="submit" data-testid="bulk-grade-apply">Grade selected people</button>
++        @if (bulkGraded() !== null) {
++          <span role="status">Changed <span data-testid="bulk-graded">{{ bulkGraded() }}</span></span>
++        }
++        @if (bulkGradeError(); as err) {
++          <span role="alert" data-testid="person-error">{{ err }}</span>
++        }
++      </form>
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+               <tr [attr.data-testid]="'person-row-' + p.id">
++                <td>
++                  <input type="checkbox" data-testid="person-select"
++                    [checked]="session.selectedPeople().has(p.id)"
++                    (change)="session.selectPerson(p.id, $any($event.target).checked)"
++                    [attr.aria-label]="'Select ' + p.name" />
++                </td>
+                 <td data-testid="person-name">{{ p.name }}</td>
+                 <td data-testid="person-grade">{{ p.grade }}</td>
+                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+@@ -306,6 +340,28 @@ export class People {
+       this.bulkSettleBusy = false;
+     }
+   }
++  /** The bulk grade form: the grade, its from-date (blank: the sheet's today), what the last one changed (cleared
++   *  while the next one runs) and why it was refused. */
++  protected readonly bulkGradeValue = signal<string>(GRADES[0]);
++  protected readonly bulkGradeFrom = signal('');
++  protected readonly bulkGraded = signal<number | null>(null);
++  protected readonly bulkGradeError = signal<string | null>(null);
++  private bulkGradeBusy = false;
++
++  protected async bulkGrade(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.bulkGradeBusy) return;
++    this.bulkGradeBusy = true;
++    this.bulkGraded.set(null);
++    this.bulkGradeError.set(null);
++    try {
++      this.bulkGraded.set(await this.session.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom()));
++    } catch (e) {
++      this.bulkGradeError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.bulkGradeBusy = false;
++    }
++  }
+   /** The people listed: retired people only while "show retired" is on. */
+   protected readonly people = computed(() =>
+     this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java
+new file mode 100644
+index 00000000..775c66ff
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java
+@@ -0,0 +1,56 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Gives each selected person of the sheet the grade from the from-date (blank: the sheet's today), in list order,
++ * exactly as saving the person form with that grade and from-date would (name and terms unchanged): the person's
++ * version moves on, the grade is recorded — nothing when it is the one in force on the sheet's today and the from-date
++ * is blank — and the same PERSON_EDITED and rollup records are written. Refused, changing nothing, when a selected
++ * person is not on the sheet.
++ */
++public class ApplyBulkGrade {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException {
++        String id = SheetIds.valid(sheetId);
++        Sheet sheet = repository.find(id);
++        Set<Long> selected = new LinkedHashSet<>(request.personIds());
++        Set<Long> listed = new LinkedHashSet<>();
++        if (sheet != null) {
++            for (Person p : sheet.people()) {
++                if (selected.contains(p.id())) {
++                    listed.add(p.id());
++                }
++            }
++        }
++        for (long pid : selected) {
++            if (!listed.contains(pid) && !repository.personExists(id, pid)) {
++                throw new PersonNotFoundException("No such person on this sheet");
++            }
++            listed.add(pid); // on the sheet but not listed: after those listed
++        }
++        boolean blank = request.from().isEmpty();
++        int graded = 0;
++        for (long pid : listed) {
++            Sheet before = repository.find(id);
++            repository.touchPerson(id, pid);
++            LocalDate today = repository.today(id);
++            String shown = repository.grades(id).on(pid, today);
++            if (!(blank && request.grade().equals(shown))) {
++                repository.setGrade(id, pid, request.grade(), blank ? today : LocalDate.parse(request.from()));
++            }
++            Sheet after = repository.find(id);
++            audit.personEdited(id, user, repository.personName(id, pid), repository.grades(id).on(pid, today), null);
++            audit.rollup(id, user, before, after);
++            graded++;
++        }
++        result.set(new BulkGradeResult(repository.find(id), graded));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkGradeRequest.java b/src/main/java/net/officefloor/hq/app/sheet/BulkGradeRequest.java
+new file mode 100644
+index 00000000..620a8ecd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkGradeRequest.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** Body of a bulk grade: the ids of the selected people (any order), the grade (A, B or C) and the date it applies
++ *  from ({@code from}, yyyy-MM-dd; blank: the sheet's today). */
++public record BulkGradeRequest(List<Long> personIds, String grade, String from) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkGradeResult.java b/src/main/java/net/officefloor/hq/app/sheet/BulkGradeResult.java
+new file mode 100644
+index 00000000..13fbe10a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkGradeResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The answer to a bulk grade: the sheet after it and how many selected people were changed. */
++public record BulkGradeResult(Sheet sheet, int graded) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkGrade.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkGrade.java
+new file mode 100644
+index 00000000..7fa3545d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkGrade.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the result of a bulk grade. */
++public class RespondWithBulkGrade {
++    public void respond(@Val BulkGradeResult result, ObjectResponse<BulkGradeResult> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 86bf301a..fc2aa3af 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1224,6 +1224,11 @@ public class SheetRepository {
+                 name, terms, personId, sheetId, version, version) == 1;
+     }
+ 
++    /** Move a person's version on, as a save of the person form does, leaving its values as they are. */
++    public void touchPerson(String sheetId, long personId) {
++        jdbc.update("UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?", personId, sheetId);
++    }
++
+     /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */
+     public Grades grades(String sheetId) {
+         Grades grades = new Grades();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateBulkGrade.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateBulkGrade.java
+new file mode 100644
+index 00000000..6274cb24
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateBulkGrade.java
+@@ -0,0 +1,41 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a bulk grade: at least one person selected, the grade is A, B or C and the from-date, when given, a date. */
++public class ValidateBulkGrade {
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody BulkGradeRequest request, Out<BulkGradeRequest> body) throws InvalidPersonException {
++        List<Long> ids = new ArrayList<>();
++        if (request != null && request.personIds() != null) {
++            request.personIds().stream().filter(p -> p != null).forEach(ids::add);
++        }
++        if (ids.isEmpty()) {
++            throw new InvalidPersonException("Select at least one person");
++        }
++        String grade = request.grade() == null ? "" : request.grade().trim();
++        if (!GRADES.contains(grade)) {
++            throw new InvalidPersonException("Choose a grade of A, B or C");
++        }
++        String from = request.from() == null ? "" : request.from().trim();
++        if (!from.isEmpty()) {
++            try {
++                from = LocalDate.parse(from, ISO).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidPersonException("Enter a grade from-date as yyyy-mm-dd");
++            }
++        }
++        body.set(new BulkGradeRequest(ids, grade, from));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+new file mode 100644
+index 00000000..2a617390
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+@@ -0,0 +1,15 @@
++# Give the selected people a grade together from a date (blank: the sheet's today), in list order, each exactly as
++# the person form would. Validate the body first so a bad grade or date is a 400 that changes nothing.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateBulkGrade
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyBulkGrade
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithBulkGrade

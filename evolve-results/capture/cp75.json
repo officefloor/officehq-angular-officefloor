@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "586332346051d274cca9e482fc854888401dd819",
+  "reset_sha": "",
+  "preagent_sha": "00d053a4ab37291e918ff79b92081042419f14ae",
+  "prev_sha": "00d053a4ab37291e918ff79b92081042419f14ae",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9456171999999999,
+    "input_tokens": 42,
+    "output_tokens": 10733,
+    "cache_read_tokens": 996226,
+    "cache_creation_tokens": 66443,
+    "num_turns": 22,
+    "duration_ms": 324734,
+    "duration_api_ms": 98548,
+    "model": "claude-opus-5-5",
+    "session_id": "db62fdb2-3713-4877-a4d3-69675abf06b2",
+    "stop_reason": "success",
+    "result_text": "You can now tick people and give them a grade together, and all 4 tests in `bin/e2e` pass.\n\n**Server** \u2014 new endpoint `POST /api/sheets/{sheetId}/people/bulk-grade`:\n- **Who may use it:** the same check as the person form, so a viewer, a screen showing the sheet as of a date, or an archived sheet is refused.\n- **Checks before changing anything:** at least one person is selected, the grade is A, B or C, and the from-date, if given, is a real date. A refusal comes back as an error and writes nothing to the store or the audit file.\n- **What it does:** it goes through the selected people in list order, not the order they were ticked. Each one is changed the way saving the person form would change them:\n  - Their version moves on, so an editor someone already has open on that person will report a conflict.\n  - The grade is recorded from the from-date, or from the sheet's today when it's blank. Nothing is recorded when the date is blank and the grade is already the one in force.\n  - It writes the same `PERSON_EDITED` and `ROLLUP`/`TOTALS` audit lines as the form.\n- **Reply:** the updated sheet and how many people were changed.\n- **Files:** the route is `people/bulk-grade.POST.yml`, with new classes `ValidateBulkGrade`, `ApplyBulkGrade`, `RespondWithBulkGrade`, `BulkGradeRequest` and `BulkGradeResult`, plus a small `touchPerson` method in `SheetRepository` to move the version on.\n\n**Front end:**\n- Each person row has a `person-select` checkbox. Ticks are cleared after a successful bulk grade and whenever the sheet is loaded.\n- A new form has the grade select (`bulk-grade`), the from-date (`bulk-grade-from`, blank means today) and the button (`bulk-grade-apply`).\n- The count shows in `bulk-graded`. It is cleared while the next press runs, so two presses with the same result can still be told apart.\n- A refusal shows in a `person-error` element inside the form.\n\n**Two behaviours you might not expect:**\n- If you tick a person and then hide them with \"Show retired\", they are still graded, after the people on screen.\n- If any selected id isn't a person on this sheet, the whole bulk grade is refused rather than just skipping that one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9456171999999999,
+        "num_turns": 22,
+        "duration_ms": 324734,
+        "duration_api_ms": 98548,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
