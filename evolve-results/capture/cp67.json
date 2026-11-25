@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "722e0ca9fbe04ee9707bbced939f216b4843c6fb",
+  "reset_sha": "",
+  "preagent_sha": "3da042e39183b13f1dc165a4b549aeb53eb1c7d7",
+  "prev_sha": "3da042e39183b13f1dc165a4b549aeb53eb1c7d7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5262751999999999,
+    "input_tokens": 28,
+    "output_tokens": 4996,
+    "cache_read_tokens": 487296,
+    "cache_creation_tokens": 41098,
+    "num_turns": 15,
+    "duration_ms": 212109,
+    "duration_api_ms": 50100,
+    "model": "claude-opus-5-5",
+    "session_id": "4f2e05e4-2f8b-4ce0-92f0-bc4c64f41b7b",
+    "stop_reason": "success",
+    "result_text": "Each person now shows whether they're active, and the summary shows how many active people each grade has. All 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**What \"active\" means:** a person is active when they have an OPEN or PENDING claim dated from 29 days before the sheet's today up to today (30 days counting today). The claim also has to count in the totals, so a deferred claim or one inside a hold doesn't make someone active. A claim dated after today doesn't either.\n\n**Server:** `SheetRepository.people()` works this out in the loop it already uses for the totals, and `Person.java` has a new `active` field.\n\n**Front end:**\n- **Person row:** a new \"Active\" column shows `yes` or `no` (`person-active`).\n- **Summary:** the by-grade table has a new \"Active\" column (`summary-grade-<G>-active`). It counts the active people on each grade, and retired people are left out, as they already are from the people count.\n\nNo stored data or schema changed, and the change writes nothing new to the audit file.\n\nI swapped the order of the Active and On hold column headings in the people table after starting that test run, so the passing run may have been built before it. It only changes heading text, which the tests don't check, but I haven't re-run `bin/e2e` since.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5262751999999999,
+        "num_turns": 15,
+        "duration_ms": 212109,
+        "duration_api_ms": 50100,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

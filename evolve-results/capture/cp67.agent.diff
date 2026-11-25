@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 4d709063..672367aa 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -139,6 +139,8 @@ export interface Person {
+   /** Their due-total for each period of the sheet, in period order: the dues of their counting claims dated in it
+    *  (n/a skipped); for a closed period the figure fixed when it was closed (0.00 for a person added later). */
+   periodDues: PeriodDue[];
++  /** Whether they have an OPEN or PENDING counting claim dated within the 30 days up to and including the sheet's today. */
++  active: boolean;
+ }
+ 
+ /** A person's due-total for one period, two decimals. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 014cc349..5bd510cd 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -129,7 +129,7 @@ import { Claims } from './claims';
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+@@ -161,6 +161,9 @@ import { Claims } from './claims';
+                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
+                 </td>
++                <td>
++                  <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
++                </td>
+                 <td>
+                   <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                   @if (p.holds.length) {
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 461f9595..016cf97e 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -15,7 +15,7 @@ function money(total: number): string {
+   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+ }
+ 
+-// The sheet's summary: per grade (people on it today, retired excluded) its count and due-totals added up,
++// The sheet's summary: per grade (people on it today, retired excluded) its count, due-totals added up and active people,
+ // per period its due-total, and per status the count of claims with it. Derived from the loaded sheet only.
+ @Component({
+   selector: 'app-summary',
+@@ -24,13 +24,14 @@ function money(total: number): string {
+       <h2 id="summary-heading">Summary</h2>
+       <table>
+         <caption>By grade</caption>
+-        <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due-total</th></tr></thead>
++        <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due-total</th><th scope="col">Active</th></tr></thead>
+         <tbody>
+           @for (g of grades(); track g.grade) {
+             <tr>
+               <th scope="row">{{ g.grade }}</th>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -73,7 +74,7 @@ export class Summary {
+     return GRADES.map((grade) => {
+       const onGrade = people.filter((p) => p.grade === grade);
+       const total = onGrade.reduce((sum, p) => sum + (cents(p.dueTotal) ?? 0), 0);
+-      return { grade, count: onGrade.length, dueTotal: money(total) };
++      return { grade, count: onGrade.length, dueTotal: money(total), active: onGrade.filter((p) => p.active).length };
+     });
+   });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index a9671c24..bc7ff40c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -19,12 +19,14 @@ import java.util.List;
+  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
+  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
+  * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
+- * then due by their grade's terms, else the sheet's).
++ * then due by their grade's terms, else the sheet's). {@code active} is whether they have an OPEN or PENDING claim that
++ * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+-        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms) {
++        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
++        boolean active) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
+      *  not bound by a statement. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index e22b1364..a8e21e89 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -538,6 +538,8 @@ public class SheetRepository {
+         Set<Long> frozen = new HashSet<>();
+         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
+         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
++        Set<Long> active = new HashSet<>();
++        LocalDate activeFrom = today.minusDays(29);
+         DatedSettings settings = settings(sheetId);
+         BigDecimal cap = settings.cap(today);
+         LocalDate policyDate = policyDate(sheetId);
+@@ -606,6 +608,9 @@ public class SheetRepository {
+                         });
+                     }
+                     if (!deferred && counts(status, liveHeld)) {
++                        if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
++                            active.add(pid); // an OPEN or PENDING counting claim dated in the last 30 days
++                        }
+                         claimed.merge(pid, amount, BigDecimal::add);
+                         if (!NA.equals(due)) {
+                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+@@ -664,7 +669,8 @@ public class SheetRepository {
+                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
+                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
+-                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class));
++                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
++                            active.contains(pid));
+                 }, sheetId);
+         return withPatrons(sheetId, people);
+     }
+@@ -696,7 +702,7 @@ public class SheetRepository {
+             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
+                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
+                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
+-                    p.excess(), p.periodDues(), p.terms()));
++                    p.excess(), p.periodDues(), p.terms(), p.active()));
+         }
+         return result;
+     }
