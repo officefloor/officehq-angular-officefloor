@@ -111,6 +111,17 @@ public class PlanStore {
                 Date.valueOf(on), claimId);
     }
 
+    /** A claim a plan made: the sheet it is on and its id. */
+    public record MadeClaim(String sheetId, long claimId) {
+    }
+
+    /** The claims the plan made that are still DRAFT, by the date they were made for. */
+    public List<MadeClaim> madeDrafts(long planId) {
+        return jdbc.query("SELECT c.sheet_id, c.id FROM plan_claim m JOIN claim c ON c.id = m.claim_id"
+                + " WHERE m.plan_id = ? AND c.status = 'DRAFT' ORDER BY m.on_date",
+                (rs, i) -> new MadeClaim(rs.getString(1), rs.getLong(2)), planId);
+    }
+
     /** The plan's pauses, oldest first. */
     public List<Plan.Pause> pauses(long planId) {
         return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",

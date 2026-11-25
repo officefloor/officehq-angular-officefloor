@@ -112,7 +112,7 @@ export class Plans {
     this.show(sheet, list);
   }
 
-  /** Change a plan's amount from the sheet's today on; throws with the refusal. */
+  /** Change a plan's amount from the sheet's today on (its DRAFT claims take it too); throws with the refusal. */
   async changeAmount(planId: number, amount: string): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
@@ -120,6 +120,8 @@ export class Plans {
       this.http.post<Plan[]>(`${this.url(sheet)}/plans/${planId}/amount`, { amount, user: this.session.user() ?? '' }),
     );
     this.show(sheet, list);
+    // the plan's DRAFT claims took the new amount: show them as now stored
+    await this.claims.refetch(sheet);
   }
 
   /** Make the DRAFT claims every plan is due; how many were made. Throws with the refusal. */

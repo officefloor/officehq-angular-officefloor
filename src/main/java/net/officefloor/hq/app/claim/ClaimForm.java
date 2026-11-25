@@ -19,4 +19,11 @@ public final class ClaimForm {
             throws InvalidClaimException {
         return AddClaim.add(sheet, personId, request, sheets, store, audit, rollup, periods, people, roles);
     }
+
+    /** Edit a claim by every rule of the claim form (writing CLAIM_EDITED); the claim as stored. */
+    public static Claim edit(String sheet, long claimId, ClaimRequest request, SheetStore sheets, ClaimStore store,
+            Audit audit, Rollup rollup, PeriodStore periods, PersonStore people, SettingsStore roles)
+            throws InvalidClaimException {
+        return EditClaim.edit(sheet, String.valueOf(claimId), request, sheets, store, audit, rollup, periods, people, roles);
+    }
 }
