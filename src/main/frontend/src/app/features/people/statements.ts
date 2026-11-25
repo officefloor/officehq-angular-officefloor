@@ -12,6 +12,14 @@ export interface StatementSummary {
   dueTotal: string | null;
   /** yyyy-mm-dd; null when none was taken. */
   date: string | null;
+  /** Every statement still standing, oldest first. */
+  lines?: StatementLine[];
+}
+
+/** One statement: the date it was taken on (yyyy-mm-dd) and its due-total (two decimals or n/a). */
+export interface StatementLine {
+  date: string;
+  dueTotal: string;
 }
 
 interface StatementTaken {

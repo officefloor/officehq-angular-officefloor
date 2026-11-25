@@ -93,6 +93,7 @@ import { Session, errorMessage } from '../../core/session';
             @if (col('statement-count')) { <th scope="col">Statements</th> }
             @if (col('stated-total')) { <th scope="col">Last stated</th> }
             @if (col('statement-date')) { <th scope="col">Stated on</th> }
+            <th scope="col">Statement lines</th>
             <th scope="col">Watched</th>
             <th scope="col">Active</th>
             @if (col('retired')) { <th scope="col">Retired</th> }
@@ -145,6 +146,17 @@ import { Session, errorMessage } from '../../core/session';
               @if (col('statement-count')) { <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td> }
               @if (col('stated-total')) { <td data-testid="person-stated-total">{{ (statements.byPerson().get(p.id)?.dueTotal ?? '') | fig }}</td> }
               @if (col('statement-date')) { <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td> }
+              <td>
+                @if (statements.byPerson().get(p.id)?.lines; as lines) {
+                  @if (lines.length) {
+                    <ul class="statement-lines">
+                      @for (l of lines; track $index) {
+                        <li data-testid="person-statement-line-line">{{ l.date }} {{ l.dueTotal | fig }}</li>
+                      }
+                    </ul>
+                  }
+                }
+              </td>
               <td>
                 <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
                 <button
