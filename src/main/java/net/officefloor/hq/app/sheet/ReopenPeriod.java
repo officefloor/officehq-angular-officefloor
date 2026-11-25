@@ -18,8 +18,8 @@ public class ReopenPeriod {
         repository.lockSheet(id);
         Period period = repository.find(id).periods().stream().filter(p -> p.name().equals(periodName)).findFirst()
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + periodName + " on this sheet"));
-        if (!"steward".equals(repository.role(id, user))) {
-            throw new InvalidPeriodException("Only a steward can reopen a period");
+        if (!repository.allowed(id, "reopen", user)) {
+            throw new InvalidPeriodException("Your role may not reopen a period");
         }
         if (!period.closed()) {
             throw new InvalidPeriodException("Period " + period.name() + " is not closed");

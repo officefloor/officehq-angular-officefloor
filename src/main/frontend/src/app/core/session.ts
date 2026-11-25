@@ -205,6 +205,8 @@ export interface Sheet {
   /** The due above which a claim needs a proof to be settled or approved (in force on the claim's date), two
    *  decimals; null for none. */
   proofThreshold: string | null;
+  /** The roles (comma separated) set for each action of the permission matrix; an action on its standing rule is left out. */
+  permissions?: Record<string, string>;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -591,6 +593,16 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'proof-threshold', value: v, from: f }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the roles that may take an action (blank: the standing rule). Not dated. Rejects with a message when refused. */
+  async setPermission(action: string, value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'perm-' + action, value: value.trim(), from: '' }, this.byUser()),
       'The setting could not be saved.',
     );
   }

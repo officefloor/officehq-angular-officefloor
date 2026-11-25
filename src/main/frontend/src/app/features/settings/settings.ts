@@ -1,9 +1,12 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, the proof threshold, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, the proof threshold, and the roles assigned to user names (clerk by default, or steward).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
+/** The actions of the permission matrix. */
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+
 @Component({
   selector: 'app-settings',
   template: `
@@ -144,6 +147,18 @@ import { GRADES, Grade, Session } from '../../core/session';
           [value]="fromInput()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', $any($event.target).value)"
         />
+        <fieldset>
+          <legend>Permissions (roles that may take each action, comma separated; blank: the standing rule)</legend>
+          @for (a of actions; track a) {
+            <label [for]="'setting-perm-' + a">May {{ a }} (standing: {{ standing[a] }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              [value]="permInput()[a] ?? ''"
+              (input)="setPermInput(a, $any($event.target).value)"
+            />
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -163,6 +178,10 @@ import { GRADES, Grade, Session } from '../../core/session';
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
+      @for (a of actions; track a) {
+        <p>May {{ a }} (blank: {{ standing[a] }}):
+          <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</strong></p>
+      }
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -277,6 +296,21 @@ export class Settings {
   /** Starts at the threshold in force, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly proofThresholdInput = linkedSignal(() => this.proofThreshold());
   protected proofThresholdDirty = false;
+  protected readonly actions = PERM_ACTIONS;
+  protected readonly standing: Record<string, string> = {
+    open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+    reassign: 'steward', reopen: 'steward',
+  };
+  protected readonly permissions = computed(() => this.session.sheet()?.permissions ?? {});
+  protected readonly permInput = signal<Record<string, string>>({});
+  /** The actions whose permission was edited since the last save. */
+  private readonly permDirty = new Set<string>();
+
+  protected setPermInput(action: string, value: string): void {
+    this.permInput.update((v) => ({ ...v, [action]: value }));
+    this.permDirty.add(action);
+    this.settingsError.set(null);
+  }
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -304,9 +338,10 @@ export class Settings {
       const saveCap = this.capDirty;
       const saveProofThreshold = this.proofThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
+      const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
         || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap && !saveProofThreshold
-          && saveGradeTerms.length === 0);
+          && saveGradeTerms.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
         this.limitDirty = false;
@@ -349,6 +384,10 @@ export class Settings {
         await this.session.setProofThreshold(this.proofThresholdInput(), this.from('proof-threshold'));
         this.proofThresholdDirty = false;
         this.clearFrom('proof-threshold');
+      }
+      for (const a of savePerms) {
+        await this.session.setPermission(a, this.permInput()[a] ?? '');
+        this.permDirty.delete(a);
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

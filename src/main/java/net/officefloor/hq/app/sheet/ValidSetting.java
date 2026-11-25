@@ -6,22 +6,32 @@ import java.time.LocalDate;
 /** A validated setting change: the key and its value, null when cleared; a date setting carries its date instead.
  *  {@code from} is the from-date given for a dated setting, null when none was (it then applies from the sheet's
  *  today). */
-public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from) {
+public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from, String roles) {
+    public ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from) {
+        this(key, value, date, from, null);
+    }
+
     public ValidSetting(String key, BigDecimal value, LocalDate date) {
-        this(key, value, date, null);
+        this(key, value, date, null, null);
+    }
+
+    /** A permission setting: the roles (comma separated; blank: the standing rule). */
+    public static ValidSetting permission(String key, String roles) {
+        return new ValidSetting(key, null, null, null, roles);
     }
 
     public ValidSetting(String key, BigDecimal value) {
-        this(key, value, null, null);
+        this(key, value, null, null, null);
     }
 
     /** Whether the setting is recorded by from-date (all but the policy date and period numbering from). */
     public boolean dated() {
-        return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key);
+        return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
+                && Permissions.actionOf(key) == null;
     }
 
     /** The value as audited: blank when cleared. */
     public String text() {
-        return date != null ? date.toString() : value == null ? "" : value.toPlainString();
+        return roles != null ? roles : date != null ? date.toString() : value == null ? "" : value.toPlainString();
     }
 }

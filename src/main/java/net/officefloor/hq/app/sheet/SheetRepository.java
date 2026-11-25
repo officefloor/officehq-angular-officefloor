@@ -82,7 +82,7 @@ public class SheetRepository {
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString());
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -116,6 +116,30 @@ public class SheetRepository {
                             rs.getBigDecimal("setting_value"));
                 }, sheetId);
         return settings;
+    }
+
+    /** The permission matrix of the sheet: the roles set for each action, by action (an action not set is left out). */
+    public Map<String, String> permissions(String sheetId) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT action, roles FROM sheet_permission WHERE sheet_id = ?",
+                rs -> {
+                    out.put(rs.getString("action"), rs.getString("roles"));
+                }, sheetId);
+        return out;
+    }
+
+    /** Set the roles that may take an action on the sheet; blank or null returns it to the standing rule. */
+    public void setPermission(String sheetId, String action, String roles) {
+        jdbc.update("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?", sheetId, action);
+        if (roles != null && !roles.isBlank()) {
+            jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles) VALUES (?, ?, ?)", sheetId, action, roles);
+        }
+    }
+
+    /** Whether a user (by their role on the sheet) may take an action under the sheet's permission matrix. */
+    public boolean allowed(String sheetId, String action, String user) {
+        String set = permissions(sheetId).get(action);
+        return Permissions.allows(action, set, role(sheetId, user == null ? "" : user.trim()));
     }
 
     /** Record a dated setting's value (null: none) from a date; a value already recorded from that date is replaced. */

@@ -31,6 +31,15 @@ public class ApplyClaimStatus {
         repository.checkOpenPeriod(id, repository.claim(id, cid).date());
         String by = user == null ? "" : user.trim();
         boolean steward = "steward".equals(repository.role(id, by));
+        String perm = switch (action.kind()) {
+            case OPEN -> "open";
+            case SETTLE -> "settle";
+            case VOID -> "void";
+            default -> null;
+        };
+        if (perm != null && !repository.allowed(id, perm, by)) {
+            throw new InvalidClaimStatusException("Your role may not " + perm + " a claim", true);
+        }
         if (action.kind() == ClaimAction.Kind.RESETTLE) {
             return resettle(id, cid, current, steward, by, user, audit, repository, before);
         }

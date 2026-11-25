@@ -28,8 +28,8 @@ public class ApplyReassign {
         }
         repository.lockSheet(id);
         String by = user == null ? "" : user.trim();
-        if (!"steward".equals(repository.role(id, by))) {
-            throw new InvalidClaimStatusException("Only a steward can move a claim to another person", true);
+        if (!repository.allowed(id, "reassign", by)) {
+            throw new InvalidClaimStatusException("Your role may not move a claim to another person", true);
         }
         StoredClaim claim = repository.claim(id, cid);
         if (!MOVABLE.contains(claim.status())) {

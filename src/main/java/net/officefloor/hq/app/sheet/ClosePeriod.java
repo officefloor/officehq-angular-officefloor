@@ -19,6 +19,9 @@ public class ClosePeriod {
         Sheet current = repository.find(id);
         Period period = current.periods().stream().filter(p -> p.name().equals(periodName)).findFirst()
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + periodName + " on this sheet"));
+        if (!repository.allowed(id, "close", user)) {
+            throw new InvalidPeriodException("Your role may not close a period");
+        }
         if (period.closed()) {
             throw new InvalidPeriodException("Period " + period.name() + " is already closed");
         }

@@ -17,6 +17,8 @@ public class ApplySetting {
         Sheet before = repository.find(id);
         if (ValidateSetting.PERIOD_NUMBERING_FROM.equals(setting.key())) {
             repository.setPeriodNumberingFrom(id, setting.date());
+        } else if (Permissions.actionOf(setting.key()) != null) {
+            repository.setPermission(id, Permissions.actionOf(setting.key()), setting.roles());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
             repository.setPolicyDate(id, setting.date());
         } else {

@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
  * period-numbering-from, blank or a date (yyyy-mm-dd); or cap or proof-threshold, blank (none) or 0 or more with at most two decimals.
- * All but the policy date and period numbering from may carry a from-date (blank or yyyy-mm-dd).
+ * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
+ * separated list of roles (clerk, steward) that may take that action.
+ * All but the policy date, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
@@ -33,7 +35,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date and period numbering from are not dated");
+            throw new InvalidSettingException("The policy date, period numbering from and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -46,6 +48,20 @@ public class ValidateSetting {
     }
 
     private static ValidSetting parse(String key, String text) throws InvalidSettingException {
+        if (Permissions.actionOf(key) != null) {
+            if (text.isEmpty()) {
+                return ValidSetting.permission(key, "");
+            }
+            java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+            for (String r : text.split(",", -1)) {
+                String role = r.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!ValidateRole.ROLES.contains(role)) {
+                    throw new InvalidSettingException("A permission must be blank or a comma separated list of roles (clerk, steward)");
+                }
+                roles.add(role);
+            }
+            return ValidSetting.permission(key, String.join(",", roles));
+        }
         if (TERMS.equals(key)) {
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
