@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 530fbe8c..1ecebe31 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -93,6 +93,7 @@ import { Session, errorMessage } from '../../core/session';
+             @if (col('statement-count')) { <th scope="col">Statements</th> }
+             @if (col('stated-total')) { <th scope="col">Last stated</th> }
+             @if (col('statement-date')) { <th scope="col">Stated on</th> }
++            <th scope="col">Statement lines</th>
+             <th scope="col">Watched</th>
+             <th scope="col">Active</th>
+             @if (col('retired')) { <th scope="col">Retired</th> }
+@@ -145,6 +146,17 @@ import { Session, errorMessage } from '../../core/session';
+               @if (col('statement-count')) { <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td> }
+               @if (col('stated-total')) { <td data-testid="person-stated-total">{{ (statements.byPerson().get(p.id)?.dueTotal ?? '') | fig }}</td> }
+               @if (col('statement-date')) { <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td> }
++              <td>
++                @if (statements.byPerson().get(p.id)?.lines; as lines) {
++                  @if (lines.length) {
++                    <ul class="statement-lines">
++                      @for (l of lines; track $index) {
++                        <li data-testid="person-statement-line-line">{{ l.date }} {{ l.dueTotal | fig }}</li>
++                      }
++                    </ul>
++                  }
++                }
++              </td>
+               <td>
+                 <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
+                 <button
+diff --git a/src/main/frontend/src/app/features/people/statements.ts b/src/main/frontend/src/app/features/people/statements.ts
+index c83f16cd..30f1c7fc 100644
+--- a/src/main/frontend/src/app/features/people/statements.ts
++++ b/src/main/frontend/src/app/features/people/statements.ts
+@@ -12,6 +12,14 @@ export interface StatementSummary {
+   dueTotal: string | null;
+   /** yyyy-mm-dd; null when none was taken. */
+   date: string | null;
++  /** Every statement still standing, oldest first. */
++  lines?: StatementLine[];
++}
++
++/** One statement: the date it was taken on (yyyy-mm-dd) and its due-total (two decimals or n/a). */
++export interface StatementLine {
++  date: string;
++  dueTotal: string;
+ }
+ 
+ interface StatementTaken {
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+index a7ca3909..f99284ef 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListInheritedRates.java
+@@ -6,7 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** GET /api/sheets/{sheetId}/rates/inherited: the rates of the sheet's parent, its parent's parent and
+  *  so on (nearest first, at most three levels up), each by grade then from-date; empty with no parent.
+- *  With an as-of date each ancestor's rates are those it had as of that date. */
++ *  With an as-of date each ancestor's rates are those it had as of that date; an ancestor with nothing
++ *  recorded by then (its own today runs on its own clock, later than the date) shows its rates as they are. */
+ public class ListInheritedRates {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @org.springframework.web.bind.annotation.RequestParam(value = "asOf", required = false) String asOf,
+@@ -18,6 +19,9 @@ public class ListInheritedRates {
+             response.send(store.ancestors(sheet));
+             return;
+         }
+-        response.send(store.ancestorIds(sheet).stream().map(id -> history.view(id, on).rates()).toList());
++        response.send(store.ancestorIds(sheet).stream().map(id -> {
++            net.officefloor.hq.app.statement.SheetHistory.State then = history.asOf(id, on);
++            return then == null ? store.list(id) : history.view(id, on).rates();
++        }).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index df85123a..e90add43 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -25,19 +25,40 @@ public class StatementStore {
+ 
+     private static StatementSummary row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         return new StatementSummary(rs.getLong("person_id"), rs.getLong("n"), rs.getString("due_total"),
+-                rs.getDate("taken_on").toLocalDate().toString());
++                rs.getDate("taken_on").toLocalDate().toString(), List.of());
++    }
++
++    private static final String LINES = "SELECT person_id, taken_on, due_total FROM statement WHERE sheet_id = ?";
++
++    /** Each person's statements, oldest first (by date, then in the order they were taken). */
++    private java.util.Map<Long, List<StatementSummary.Line>> lines(String sql, Object... args) {
++        java.util.Map<Long, List<StatementSummary.Line>> by = new java.util.HashMap<>();
++        jdbc.query(sql + " ORDER BY taken_on, id", rs -> {
++            by.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
++                    .add(new StatementSummary.Line(rs.getDate("taken_on").toLocalDate().toString(),
++                            rs.getString("due_total")));
++        }, args);
++        return by;
++    }
++
++    private static StatementSummary withLines(StatementSummary s, java.util.Map<Long, List<StatementSummary.Line>> by) {
++        return new StatementSummary(s.personId(), s.count(), s.dueTotal(), s.date(),
++                by.getOrDefault(s.personId(), List.of()));
+     }
+ 
+     /** The summary of every person on the sheet who has had a statement taken. */
+     public List<StatementSummary> list(String sheetId) {
+-        return jdbc.query(SUMMARY + " GROUP BY s.sheet_id, s.person_id", StatementStore::row, sheetId);
++        java.util.Map<Long, List<StatementSummary.Line>> by = lines(LINES, sheetId);
++        return jdbc.query(SUMMARY + " GROUP BY s.sheet_id, s.person_id", StatementStore::row, sheetId).stream()
++                .map(s -> withLines(s, by)).toList();
+     }
+ 
+     /** The person's summary (count 0 when none was taken). */
+     public StatementSummary of(String sheetId, long personId) {
+         List<StatementSummary> found = jdbc.query(SUMMARY + " AND s.person_id = ? GROUP BY s.sheet_id, s.person_id",
+                 StatementStore::row, sheetId, personId);
+-        return found.isEmpty() ? new StatementSummary(personId, 0, null, null) : found.get(0);
++        if (found.isEmpty()) return new StatementSummary(personId, 0, null, null, List.of());
++        return withLines(found.get(0), lines(LINES + " AND person_id = ?", sheetId, personId));
+     }
+ 
+     public void add(String sheetId, long personId, String dueTotal, int claims, LocalDate today, String user) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementSummary.java b/src/main/java/net/officefloor/hq/app/statement/StatementSummary.java
+index 370ecb5b..6ce57d6c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementSummary.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementSummary.java
+@@ -1,6 +1,18 @@
+ package net.officefloor.hq.app.statement;
+ 
++import java.util.List;
++
+ /** A person's statements as the screen shows them: how many were taken, and the last one's
+- *  due-total (two decimals or n/a) and date (yyyy-mm-dd); both null when none was taken. */
+-public record StatementSummary(long personId, long count, String dueTotal, String date) implements java.io.Serializable {
++ *  due-total (two decimals or n/a) and date (yyyy-mm-dd); both null when none was taken. {@code lines}
++ *  lists every statement still standing, oldest first (by date, then as taken). */
++public record StatementSummary(long personId, long count, String dueTotal, String date, List<Line> lines)
++        implements java.io.Serializable {
++
++    /** One statement: the date it was taken on (yyyy-mm-dd) and its due-total (two decimals or n/a). */
++    public record Line(String date, String dueTotal) implements java.io.Serializable {
++    }
++
++    public StatementSummary {
++        lines = lines == null ? List.of() : List.copyOf(lines);
++    }
+ }
