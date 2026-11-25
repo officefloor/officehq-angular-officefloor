@@ -3,6 +3,8 @@ import { SheetReads } from '../../core/sheet-reads';
 import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { Claims, bound, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
@@ -57,6 +59,7 @@ import { Session, errorMessage } from '../../core/session';
         </select>
       </label>
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+      <button type="button" data-testid="export-tree" (click)="exportTree()">Export tree people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
       <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
       <fieldset>
@@ -1349,6 +1352,28 @@ export class PeopleList {
       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueTotal(p.id)].map(csvField).join(','));
     }
     downloadCsv(lines, 'people.csv');
+  }
+
+  private readonly http = inject(HttpClient);
+
+  /** Download the people of the sheet's whole tree as CSV: this sheet first (list order, figures as
+   *  shown), then the tree's other sheets by sheet id, each in its list order, as the server reports. */
+  protected async exportTree(): Promise<void> {
+    await this.reads.settled();
+    const sheet = this.session.sheetId() ?? '';
+    const lines = ['sheet,name,grade,due-total'];
+    for (const p of this.people.list()) {
+      lines.push([sheet, p.name, this.gradeToday(p), this.dueTotal(p.id)].map(csvField).join(','));
+    }
+    const others = await firstValueFrom(
+      this.http.get<{ sheet: string; name: string; grade: string | null; dueTotal: string | null }[]>(
+        `/api/sheets/${encodeURIComponent(sheet)}/tree/people`,
+      ),
+    );
+    for (const o of others) {
+      lines.push([o.sheet, o.name, o.grade ?? '', o.dueTotal ?? 'n/a'].map(csvField).join(','));
+    }
+    downloadCsv(lines, 'tree-people.csv');
   }
 
   private readonly rates = inject(Rates);

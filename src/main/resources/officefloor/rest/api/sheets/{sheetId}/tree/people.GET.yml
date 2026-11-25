@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/tree/people: the people of the other sheets of the sheet's whole tree, by sheet id.
+list:
+  class: net.officefloor.hq.app.sheet.ListTreePeople
+  govern: [ readonly-transaction ]
