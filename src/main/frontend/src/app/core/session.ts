@@ -44,6 +44,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs were added to the claim (0 unless raised). */
   proofs: number;
+  /** For a claim split off another: the number of the claim it was split from; else null. */
+  splitFrom: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -472,6 +474,19 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/defer`,
         { until: date }, this.byUser()),
       'The claim could not be deferred.',
+    );
+  }
+
+  /** Split an amount (more than 0.00, less than the claim's amount) off an OPEN claim of the active sheet into a new
+   *  OPEN claim of the same person. Rejects with a message and changes nothing when refused. */
+  async splitClaim(claimId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const value = amount.trim();
+    if (!value) throw new Error('Enter the amount to split off the claim.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/split`,
+        { amount: value }, this.byUser()),
+      'The claim could not be split.',
     );
   }
 

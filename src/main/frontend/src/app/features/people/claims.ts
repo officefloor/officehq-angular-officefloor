@@ -67,6 +67,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Deferred <span data-testid="claim-deferred">{{ c.deferred ? 'yes' : 'no' }}</span></span>
             <span>Until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
+            <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -97,6 +98,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (input)="setDeferDate(c.id, $any($event.target).value)" />
             <button type="button" data-testid="claim-defer" (click)="defer(c)"
               [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+            <label [for]="'claim-split-amount-' + c.id">Split off</label>
+            <input type="text" inputmode="decimal" [id]="'claim-split-amount-' + c.id" data-testid="claim-split-amount"
+              [value]="splitAmounts()[c.id] ?? ''"
+              (input)="setSplitAmount(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-split" (click)="split(c)"
+              [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date">Split</button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select [id]="'claim-reassign-to-' + c.id" data-testid="claim-reassign-to"
               (change)="setTarget(c.id, $any($event.target).value)">
@@ -137,6 +144,8 @@ export class Claims {
   protected readonly reasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
   protected readonly targets = signal<Record<number, number>>({});
   /** The other people of the sheet a claim of this person can be moved to. */
@@ -185,6 +194,22 @@ export class Claims {
     try {
       await this.session.deferClaim(c.id, this.deferDates()[c.id] ?? '');
       this.setDeferDate(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setSplitAmount(id: number, value: string): void {
+    this.clearRowError(id);
+    this.splitAmounts.update((a) => ({ ...a, [id]: value }));
+  }
+
+  protected async split(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.splitClaim(c.id, this.splitAmounts()[c.id] ?? '');
+      this.setSplitAmount(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

@@ -449,7 +449,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -489,7 +489,8 @@ public class SheetRepository {
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
-                            deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs")));
+                            deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
+                            rs.getString("split_from")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -1008,6 +1009,24 @@ public class SheetRepository {
         List<Long> ids = jdbc.queryForList("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?", Long.class,
                 claimId, sheetId);
         return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** The note of a claim of the sheet. */
+    public String claimNote(String sheetId, long claimId) {
+        return jdbc.queryForObject("SELECT note FROM claim WHERE id = ? AND sheet_id = ?", String.class, claimId,
+                sheetId);
+    }
+
+    /** Leave an OPEN claim of the sheet with the rest of its amount after a split, unbound from any statement (checked
+     *  OPEN in the same update); false when it is not OPEN. */
+    public boolean splitClaim(String sheetId, long claimId, BigDecimal rest) {
+        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL"
+                + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN'", rest, claimId, sheetId) == 1;
+    }
+
+    /** Record the number of the claim a claim of the sheet was split from. */
+    public void setSplitFrom(String sheetId, long claimId, String number) {
+        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
     }
 
     /** Lock a person of the sheet's row until the transaction ends. */
