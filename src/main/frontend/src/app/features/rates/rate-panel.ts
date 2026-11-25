@@ -104,6 +104,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
             <th scope="col">Versions</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -114,6 +115,17 @@ const RATE = /^\d+(\.\d{1,2})?$/;
               <td data-testid="rate-to">{{ r.to ?? 'open' }}</td>
               <td data-testid="rate-pct">{{ (r.rate) | fig }}</td>
               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
+                  (click)="withdraw(r.grade, r.from)"
+                >
+                  Withdraw
+                </button>
+              </td>
             </tr>
           }
         </tbody>
@@ -170,6 +182,19 @@ export class RatePanel {
   protected onTo(e: Event): void {
     this.to.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  protected async withdraw(grade: string, from: string | null): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.busy.set(true);
+    try {
+      await this.rates.withdraw(grade, from);
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not withdraw the rate.'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

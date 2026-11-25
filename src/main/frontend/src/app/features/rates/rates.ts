@@ -313,6 +313,23 @@ export class Rates {
     this.applied(sheet, [r]);
   }
 
+  /** Withdraw the newest version of a grade's rate from a from-date (null: from the start): the
+   *  version before it applies again, or the rate is gone. */
+  async withdraw(grade: string, from: string | null): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('Load the sheet first.');
+    const res = await firstValueFrom(
+      this.http.post<{ grade: string; from: string | null; restored: Rate | null }>(this.url(sheet) + '/withdraw', {
+        grade,
+        from: from ?? '',
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() !== sheet) return;
+    if (res.restored) this.applied(sheet, [res.restored]);
+    else this.list.update((l) => l.filter((x) => x.grade !== grade || x.from !== from));
+  }
+
   /** Import lines of grade,rate,from,to: every line is checked first, then each is set in order.
    *  Resolves to how many were set. */
   async import(text: string): Promise<number> {

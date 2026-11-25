@@ -76,6 +76,36 @@ public class RateStore {
         return saved.after() == null ? saved : withEarlier(sheetId, saved);
     }
 
+    /** Whether the sheet has a rate for the grade from the date (null: from the start). */
+    public boolean exists(String sheetId, String grade, LocalDate from) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rate WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", Integer.class, sheetId, grade,
+                from == null ? null : Date.valueOf(from));
+        return n != null && n > 0;
+    }
+
+    /** Withdraw the newest version of the grade's rate from the date: the newest older version is put
+     *  back in force (and returned), or, with none, the rate is removed (null returned). */
+    public synchronized Rate withdraw(String sheetId, String grade, LocalDate fromDate) {
+        Date from = fromDate == null ? null : Date.valueOf(fromDate);
+        String where = " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?";
+        List<Integer> prior = jdbc.queryForList("SELECT MAX(version) FROM rate_version" + where, Integer.class,
+                sheetId, grade, from);
+        Integer v = prior.isEmpty() ? null : prior.get(0);
+        if (v == null) {
+            jdbc.update("DELETE FROM rate" + where, sheetId, grade, from);
+            return null;
+        }
+        jdbc.update("UPDATE rate SET (rate_bp, to_date, set_by, set_at, version, forward_after) ="
+                + " (SELECT rate_bp, to_date, set_by, set_at, version, forward_after FROM rate_version"
+                + where + " AND version = ?)" + where,
+                sheetId, grade, from, v, sheetId, grade, from);
+        jdbc.update("DELETE FROM rate_version" + where + " AND version = ?", sheetId, grade, from, v);
+        Rate saved = jdbc.queryForObject("SELECT grade, rate_bp, from_date, to_date, version, forward_after FROM rate" + where,
+                RateStore::row, sheetId, grade, from);
+        return saved.after() == null ? saved : withEarlier(sheetId, saved);
+    }
+
     /** The rates the sheet's figures go by: its own, then its ancestors' (see {@link #ancestors}). */
     public RateChain chain(String sheetId) {
         return chain(sheetId, list(sheetId));
