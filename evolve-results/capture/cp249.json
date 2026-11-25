@@ -1,0 +1,64 @@
+{
+  "checkpoint": 249,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp249_policy-viewer",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the policy versions: one line per version, oldest first, as <version> <from or start>\n<key>=<value> <count of claims whose policy version it is>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "95149919f9e364eb6809039689cc2f45dd7c3738",
+  "reset_sha": "",
+  "preagent_sha": "104a1d857fdecebd9f17d14b9f0e27c4b58c2703",
+  "prev_sha": "104a1d857fdecebd9f17d14b9f0e27c4b58c2703",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9333627999999998,
+    "input_tokens": 50,
+    "output_tokens": 11691,
+    "cache_read_tokens": 1182594,
+    "cache_creation_tokens": 57853,
+    "num_turns": 25,
+    "duration_ms": 438264,
+    "duration_api_ms": 115444,
+    "model": "claude-opus-5-5",
+    "session_id": "da4bc391-aea3-4e8b-9372-ee80fcf32746",
+    "stop_reason": "success",
+    "result_text": "The policy versions can now be shown on the main screen, and all 4 tests in `bin/e2e` pass. Pressing \"Show policy versions\" lists one line per version, oldest first, like `1 2026-03-01 floor=2.00 1`. That's the version number, the date it applies from (or `start` if it has none), the setting and value it changed, and how many claims have that policy version.\n\n**What changed:**\n- **Stored data:** the app already kept which setting each policy version changed and its date, but not the value. A new migration, `V119__policy_version_value.sql`, adds a `setting_value` column.\n- **Server:**\n  - `SetSetting.java` now saves the value with each new version, in the same form the audit record uses (e.g. `2.00`, `5`, `half-up`).\n  - A new read-only endpoint, `GET /api/sheets/{sheetId}/policy-versions`, returns the list.\n  - `SheetCloner.java` copies the new column when a sheet is cloned.\n- **Front end:** a small new component, `features/settings/policy-versions.ts`, sits under \"Policy version\" in the settings panel. It fetches the list fresh each time the button is pressed.\n\n**How the claim count works:** it uses the same rule as the policy number shown on each claim row: the number of versions in force on the claim's date. So the count always matches what the rows show. It includes void claims and leaves out deleted ones, and it's worked out in the browser from the claims already loaded.\n\n**Things to know:**\n- Policy versions saved before this change have no stored value, so they show as `key=` with nothing after the `=`.\n- The list always shows the versions as they are now, even when the screen is set to an earlier \"as of\" date. The claim counts in that case come from the claims loaded for that date, so the two can disagree.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9333627999999998,
+        "num_turns": 25,
+        "duration_ms": 438264,
+        "duration_api_ms": 115444,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp249.agent.jsonl",
+  "agent_diff_file": "cp249.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,284 @@
+diff --git a/src/main/frontend/src/app/features/settings/policy-versions.ts b/src/main/frontend/src/app/features/settings/policy-versions.ts
+new file mode 100644
+index 00000000..bc8507b8
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/policy-versions.ts
+@@ -0,0 +1,75 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session, errorMessage } from '../../core/session';
++import { Claims } from '../claims/claims';
++
++/** A policy version as the store holds it: its number, the date it is in force from (null: none),
++ *  the policy setting it changed and the value it set. */
++interface PolicyVersion {
++  version: number;
++  from: string | null;
++  key: string;
++  value: string;
++}
++
++/** The sheet's policy versions, shown on request: one line per version, oldest first, as
++ *  `<version> <from or start> <key>=<value> <count>`, the count being the claims whose policy
++ *  version (the number of versions in force on the claim's date) it is. */
++@Component({
++  selector: 'app-policy-versions',
++  template: `
++    <section aria-labelledby="policy-versions-heading">
++      <h3 id="policy-versions-heading">Policy versions</h3>
++      <button type="button" data-testid="policy-show" [disabled]="busy()" (click)="show()">Show policy versions</button>
++      @if (error()) {
++        <p role="alert" data-testid="policy-error">{{ error() }}</p>
++      }
++      <ul aria-labelledby="policy-versions-heading">
++        @for (l of lines(); track $index) {
++          <li data-testid="policy-line">{{ l }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class PolicyVersions {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly claims = inject(Claims);
++  protected readonly lines = signal<string[]>([]);
++  protected readonly busy = signal(false);
++  protected readonly error = signal('');
++
++  protected async show(): Promise<void> {
++    const sheet = this.session.sheetId();
++    this.error.set('');
++    this.lines.set([]);
++    if (!sheet) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const versions = await firstValueFrom(
++        this.http.get<PolicyVersion[]>(`/api/sheets/${encodeURIComponent(sheet)}/policy-versions`),
++      );
++      if (this.session.sheetId() !== sheet) return;
++      const froms = versions.map((v) => v.from);
++      const versionOn = (date: string) => froms.filter((f) => f === null || f <= date).length;
++      const counts = new Map<number, number>();
++      for (const c of this.claims.list()) {
++        if (c.status === 'DELETED') continue;
++        const n = versionOn(c.date);
++        counts.set(n, (counts.get(n) ?? 0) + 1);
++      }
++      this.lines.set(
++        versions.map((v) => `${v.version} ${v.from ?? 'start'} ${v.key}=${v.value} ${counts.get(v.version) ?? 0}`),
++      );
++    } catch (e) {
++      this.error.set(errorMessage(e, 'The policy versions could not be read.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index f31ce1dd..350fc4cb 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -4,6 +4,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
+ import { errorMessage } from '../../core/session';
+ import { PERM_ACTIONS, Settings } from './settings';
+ import { GRADES } from '../people/people';
++import { PolicyVersions } from './policy-versions';
+ 
+ const MONEY = /^\d+(\.\d{1,2})?$/;
+ const DAYS = /^\d{1,4}$/;
+@@ -22,7 +23,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
+  *  force on the sheet's today, and the roles of user names, with a form for each. */
+ @Component({
+   selector: 'app-settings-panel',
+-  imports: [FigPipe],
++  imports: [FigPipe, PolicyVersions],
+   template: `
+     <section aria-labelledby="settings-heading">
+       <h2 id="settings-heading">Settings</h2>
+@@ -481,6 +482,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
+         Policy version:
+         <span data-testid="policy-version">{{ settings.pending() ? '' : settings.policyVersion() }}</span>
+       </p>
++      <app-policy-versions />
+       <p>
+         Cap in force (blank: no cap):
+         <span data-testid="setting-cap-current">{{ (settings.pending() ? '' : (settings.cap() ?? '')) | fig }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java b/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java
+new file mode 100644
+index 00000000..66a0d0c5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/ListPolicyVersions.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.settings;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** GET /api/sheets/{sheetId}/policy-versions: the sheet's policy versions, oldest first. */
++public class ListPolicyVersions {
++    public void list(@PathVariable("sheetId") String sheetId, SettingsStore store,
++            ObjectResponse<List<PolicyVersion>> response) {
++        response.send(store.policyVersionDetails(sheetId == null ? "" : sheetId.trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/PolicyVersion.java b/src/main/java/net/officefloor/hq/app/settings/PolicyVersion.java
+new file mode 100644
+index 00000000..0cea93ac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/PolicyVersion.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.settings;
++
++/** A policy version: its number (from 1 per sheet, in the order made), the date it is in force from
++ *  (yyyy-mm-dd; null for none, in force on every date), the policy setting it changed and the value it set it to. */
++public record PolicyVersion(int version, String from, String key, String value) implements java.io.Serializable {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index 6451ecac..3df32e9a 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -65,6 +65,7 @@ public class SetSetting {
+         if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
+         String fromText = request == null || request.from() == null ? "" : request.from().trim();
++        String policyValue = "";
+         if ("floor".equals(key)) {
+             if (!MONEY.matcher(value).matches())
+                 throw new InvalidSettingException("Enter a floor of 0.00 or more, with up to two decimals.");
+@@ -72,7 +73,8 @@ public class SetSetting {
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+             store.setDated(sheet, key, from, cents);
+-            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(cents), fromText));
++            policyValue = SettingsStore.money(cents);
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+             rollup.audit(sheet, user, before);
+         } else if (DatedSettings.ROUNDING.equals(key)) {
+             Long code = null;
+@@ -84,7 +86,8 @@ public class SetSetting {
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+             store.setDated(sheet, key, from, code);
+-            audit.change("SETTING_CHANGED", sheet, user, fields(key, code == null ? "" : value, fromText));
++            policyValue = code == null ? "" : value;
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+             rollup.audit(sheet, user, before);
+         } else if ("late-pct".equals(key)) {
+             if (!MONEY.matcher(value).matches())
+@@ -93,7 +96,8 @@ public class SetSetting {
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+             store.setDated(sheet, key, from, bp);
+-            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(bp), fromText));
++            policyValue = SettingsStore.money(bp);
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+             rollup.audit(sheet, user, before);
+         } else if ("policy-date".equals(key)) {
+             java.time.LocalDate date = null;
+@@ -267,8 +271,8 @@ public class SetSetting {
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+             store.setDated(sheet, key, from, cents);
+-            audit.change("SETTING_CHANGED", sheet, user,
+-                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
++            policyValue = cents == null ? "" : SettingsStore.money(cents);
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+             rollup.audit(sheet, user, before);
+         } else if ("proof-threshold".equals(key)) {
+             Long cents = null;
+@@ -338,15 +342,16 @@ public class SetSetting {
+             }
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             store.setDated(sheet, key, from, cents);
+-            audit.change("SETTING_CHANGED", sheet, user,
+-                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
++            policyValue = cents == null ? "" : SettingsStore.money(cents);
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+         } else if ("terms".equals(key)) {
+             if (!DAYS.matcher(value).matches())
+                 throw new InvalidSettingException("Enter terms as a whole number of days, 0 or more.");
+             int days = Integer.parseInt(value);
+             java.time.LocalDate from = from(fromText, sheets.today(sheet));
+             store.setDated(sheet, key, from, (long) days);
+-            audit.change("SETTING_CHANGED", sheet, user, fields(key, Integer.toString(days), fromText));
++            policyValue = Integer.toString(days);
++            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
+         } else if (key.startsWith("terms-") && GRADES.contains(key.substring("terms-".length()))) {
+             String grade = key.substring("terms-".length());
+             Integer days = null;
+@@ -393,7 +398,7 @@ public class SetSetting {
+         }
+         // every change to a policy setting is the sheet's next policy version
+         if (SettingsStore.POLICY_KEYS.contains(key))
+-            store.addPolicyVersion(sheet, key, from(fromText, sheets.today(sheet)), user);
++            store.addPolicyVersion(sheet, key, policyValue, from(fromText, sheets.today(sheet)), user);
+         response.send(store.get(sheet));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index 194c3f6e..4f22d8a8 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -79,11 +79,20 @@ public class SettingsStore {
+     }
+ 
+     /** Record a change to a policy setting as the sheet's next policy version, in force from {@code from}. */
+-    public synchronized void addPolicyVersion(String sheetId, String key, LocalDate from, String by) {
++    public synchronized void addPolicyVersion(String sheetId, String key, String value, LocalDate from, String by) {
+         Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(version), 0) FROM policy_version WHERE sheet_id = ?",
+                 Integer.class, sheetId);
+-        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
+-                sheetId, (last == null ? 0 : last) + 1, key, from == null ? null : java.sql.Date.valueOf(from), by);
++        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, setting_value, from_date, set_by)"
++                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, (last == null ? 0 : last) + 1, key, value == null ? "" : value,
++                from == null ? null : java.sql.Date.valueOf(from), by);
++    }
++
++    /** The sheet's policy versions in the order made, each with the setting it changed and the value it set. */
++    public List<PolicyVersion> policyVersionDetails(String sheetId) {
++        return jdbc.query("SELECT version, from_date, setting_key, setting_value FROM policy_version WHERE sheet_id = ?"
++                + " ORDER BY version", (rs, i) -> new PolicyVersion(rs.getInt("version"),
++                        rs.getDate("from_date") == null ? null : rs.getDate("from_date").toLocalDate().toString(),
++                        rs.getString("setting_key"), rs.getString("setting_value")), sheetId);
+     }
+ 
+     /** The number of policy versions in force on {@code date}: those whose from-date is on or before it, and those with none. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 74248f14..347a3e39 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -43,8 +43,8 @@ public class SheetCloner {
+                 + " pot, parent_id, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, id FROM sheet WHERE id = ?", to, user, from);
+         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, amount)"
+                 + " SELECT ?, setting_key, from_date, amount FROM setting_value WHERE sheet_id = ?", to, from);
+-        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, set_by, set_at)"
+-                + " SELECT ?, version, setting_key, from_date, set_by, set_at FROM policy_version WHERE sheet_id = ?", to, from);
++        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, setting_value, from_date, set_by, set_at)"
++                + " SELECT ?, version, setting_key, setting_value, from_date, set_by, set_at FROM policy_version WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles)"
+                 + " SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role, set_by, set_at)"
+diff --git a/src/main/resources/db/migration/V119__policy_version_value.sql b/src/main/resources/db/migration/V119__policy_version_value.sql
+new file mode 100644
+index 00000000..6e463d0c
+--- /dev/null
++++ b/src/main/resources/db/migration/V119__policy_version_value.sql
+@@ -0,0 +1,2 @@
++-- The value a policy version set its setting to, as shown (e.g. 2.00, 5, half-up; blank for none).
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(200) NOT NULL DEFAULT '';
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+new file mode 100644
+index 00000000..e60cd186
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/policy-versions: the sheet's policy versions, oldest first.
++list:
++  class: net.officefloor.hq.app.settings.ListPolicyVersions
++  govern: [ readonly-transaction ]
