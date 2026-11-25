@@ -4,7 +4,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Settings } from '../settings/settings';
-import { Claim, bound, isCorrection, overdue, toCents } from '../claims/claims';
+import { Claim, bound, boundWhole, isCorrection, overdue, toCents } from '../claims/claims';
 
 export interface Rate {
   grade: string;
@@ -145,10 +145,11 @@ export function addDays(date: string, days: number): string {
  *  for each full 30 days it is overdue, the late percent in force on that boundary date (the due-by
  *  plus 30, 60, 90 ... days, the due-by here being the one with the grade's grace — see lateFrom) of the figure plus the charges of the boundaries before it (compounding), each
  *  rounded as the policy date says, the charges added up; else 0.
- *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
+ *  It follows the sheet's today, except on a claim bound whole by a statement, which bears none beyond
+ *  its bound figure. A correction carries none. */
 export function lateCents(c: Claim, grade: string, figure: number, late: LateTerms): number {
   const from = lateFrom(c, grade, late);
-  if (isCorrection(c) || !overdue(c, late.today, from) || late.today === null) return 0;
+  if (isCorrection(c) || boundWhole(c) || !overdue(c, late.today, from) || late.today === null) return 0;
   const periods = Math.floor(daysBetween(from, late.today) / 30);
   const halfUp = roundsHalfUp(c, late);
   let sum = 0;
@@ -179,7 +180,7 @@ export function claimFigureCents(c: Claim, grade: string, rates: RateChain, roun
 export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn: (date: string) => number, late: LateTerms): number | undefined {
   const figure = claimFigureCents(c, grade, rates, late);
   if (figure === undefined) return undefined;
-  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
+  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c) || boundWhole(c)) return figure;
   return Math.max(floorOn(c.date), figure + lateCents(c, grade, figure, late));
 }
 

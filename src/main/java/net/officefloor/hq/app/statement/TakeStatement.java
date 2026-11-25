@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
  * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
  * OPEN ones dated within a hold and not yet bound) to the
- * due figure it shows now, and unbinds those that do not count.
+ * due it shows now, late charge and floor included (while bound, the claim shows and totals that
+ * figure and its late charge no longer follows the sheet's today; a settled claim keeps its frozen figure), and unbinds those that do not count.
  *
  * <p>Taken as of a date (on or before the sheet's today), it works from the sheet as it stood at
  * the end of that date (see {@link SheetHistory}): the claims that counted then are bound to their
@@ -101,11 +102,11 @@ public class TakeStatement {
                 // binds it — unless an earlier statement already binds it.
                 if (!Rollup.counts(c, person, on)) continue;
                 counted++;
-                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
+                // The statement binds the claim's due as shown, late charge and floor included (a claim an
+                // earlier statement binds shows its bound figure, so it stays as it is).
+                Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
                 if (cents != null) {
-                    // The statement binds the rate figure; its late charge keeps following the sheet's today,
-                    // and the floor is applied last.
-                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
+                    sum += cents;
                     figured = true;
                 }
                 bound.put(c.id(), cents);

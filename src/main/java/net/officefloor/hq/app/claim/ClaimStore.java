@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived, c.stated_whole,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"));
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -314,8 +314,8 @@ public class ClaimStore {
 
     /** Bind a claim to a figure (null: no rate applied), or unbind it when {@code stated} is false. */
     public void bind(String sheetId, long id, boolean stated, Long cents) {
-        jdbc.update("UPDATE claim SET stated = ?, stated_cents = ? WHERE id = ? AND sheet_id = ?",
-                stated, stated ? cents : null, id, sheetId);
+        jdbc.update("UPDATE claim SET stated = ?, stated_cents = ?, stated_whole = ? WHERE id = ? AND sheet_id = ?",
+                stated, stated ? cents : null, stated, id, sheetId);
     }
 
     /** True when the person has a SETTLED claim numbered {@code number} on the sheet. */
@@ -491,7 +491,7 @@ public class ClaimStore {
      * listing it as their newest claim; false when it is no longer at {@code from} or with {@code fromPerson}.
      */
     public synchronized boolean reassign(String sheetId, long id, long fromPerson, String from, long toPerson) {
-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL,"
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL, stated_whole = FALSE,"
                 + " list_seq = (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?)"
                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?",
                 toPerson, sheetId, id, sheetId, fromPerson, from) == 1;
@@ -502,7 +502,7 @@ public class ClaimStore {
      * statement; false when it is no longer OPEN or no longer of that amount.
      */
     public boolean shrink(String sheetId, long id, long fromCents, long toCents) {
-        return jdbc.update("UPDATE claim SET amount_cents = ?, stated = FALSE, stated_cents = NULL"
+        return jdbc.update("UPDATE claim SET amount_cents = ?, stated = FALSE, stated_cents = NULL, stated_whole = FALSE"
                 + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount_cents = ?",
                 toCents, id, sheetId, fromCents) == 1;
     }

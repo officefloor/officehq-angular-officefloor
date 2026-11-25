@@ -25,6 +25,9 @@ export interface Claim {
   stated: boolean;
   /** The figure the statement bound it to (two decimals); null when unbound or bound with no rate. */
   statedDue: string | null;
+  /** True when the bound figure is the claim's whole due as shown (late charge and floor included):
+   *  while bound it shows and totals that figure, its late charge no longer following the sheet's today. */
+  statedWhole?: boolean;
   /** The number of the settled claim this correction (a negative amount) corrects; null when it is not a correction. */
   corrects: string | null;
   /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
@@ -152,6 +155,12 @@ export function countsAsOf(
  *  like any other claim that counts, showing and totalling its bound figure). */
 export function bound(c: Claim): boolean {
   return c.stated;
+}
+
+/** True when the claim is bound to its whole due as shown (see Claim.statedWhole); a settled claim keeps its frozen figure. */
+export function boundWhole(c: Claim): boolean {
+  const settled = (c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null;
+  return !settled && bound(c) && c.statedWhole === true && c.statedDue !== null;
 }
 
 export interface ClaimValues {

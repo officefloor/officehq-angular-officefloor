@@ -22,8 +22,14 @@ final class Dues {
         return c.stated();
     }
 
+    /** True when the claim is bound to its whole due as shown (late charge and floor included): it
+     *  shows and totals that figure as it is, its late charge no longer following the sheet's today. */
+    static boolean boundWhole(Claim c) {
+        return !settled(c) && bound(c) && c.statedWhole() && c.statedDue() != null;
+    }
+
     /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
-     *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
+     *  else the figure a statement bound it to (its whole due when bound whole, see {@link #boundWhole}), else its amount times its grade's rate in force on
      *  its date (leaving out a forward-only rate saved after the claim was added), rounded as the policy date says (see {@link #round}); null when no figure applies. */
     static Long figure(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate policy) {
         if (settled(c)) return cents(c.due());
@@ -46,7 +52,7 @@ final class Dues {
      *  as the policy date says, the charges added up; else 0. The due-by
      *  here is the one the late rules go by (see {@link #lateFrom}). A waived claim bears none. */
     static long late(Claim c, String grade, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
-        if (correction(c)) return 0;
+        if (correction(c) || boundWhole(c)) return 0;
         if (figure == null || today == null || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
         if (c.deferredOn(today) || c.waived()) return 0;
         LocalDate dueBy = lateFrom(c, grade, dated);
@@ -69,14 +75,15 @@ final class Dues {
         return grace == null ? dueBy : dueBy.plusDays(grace);
     }
 
-    /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
+    /** The claim's due in cents: a settled claim's frozen figure; a claim bound whole, the figure it is
+     *  bound to; a correction's figure (no floor, no
      *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
      *  charge on {@code today}; null when no figure applies. */
     static Long total(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate today,
             LocalDate policy) {
         Long f = figure(c, grade, rates, dated, policy);
         if (f == null) return null;
-        if (settled(c) || correction(c)) return f;
+        if (settled(c) || correction(c) || boundWhole(c)) return f;
         return Math.max(dated.floorOn(c.date()), f + late(c, grade, f, today, dated, policy));
     }
 

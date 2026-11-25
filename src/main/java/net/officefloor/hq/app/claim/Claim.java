@@ -19,33 +19,34 @@ package net.officefloor.hq.app.claim;
  * and its lines (in the order added; empty when it has none): with lines its amount is their total,
  * and when it was added (the id it was first added under; a forward-only rate applies only to claims
  * added after it was saved), and whether a steward waived its late charge (a waived claim bears no
- * late charge from then on).
+ * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
+ * floor included; a statement binds that now) rather than a rate figure its late charge is added to.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
         java.util.List<String> tags, java.util.List<ClaimComment> comments, Integer batch,
-        java.util.List<ClaimLine> lines, long added, boolean waived) implements java.io.Serializable {
+        java.util.List<ClaimLine> lines, long added, boolean waived, boolean statedWhole) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole);
     }
 
     /** This claim with its comments, oldest first. */
     Claim withComments(java.util.List<ClaimComment> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                java.util.List.copyOf(entries), batch, lines, added, waived);
+                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole);
     }
 
     /** This claim with its lines, in the order added. */
     Claim withLines(java.util.List<ClaimLine> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                comments, batch, java.util.List.copyOf(entries), added, waived);
+                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole);
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -61,7 +62,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole);
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
