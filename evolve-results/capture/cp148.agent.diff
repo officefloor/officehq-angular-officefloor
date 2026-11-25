@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 5d00011f..706fb9c6 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -217,17 +217,17 @@ export class Claims {
+     return out;
+   });
+ 
+-  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only). */
++  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only; corrections left out). */
+   readonly claimedCents = computed(() => {
+     const out = new Map<number, number>();
+     const held = this.people.holdsById();
+     const today = this.session.today();
+-    for (const c of this.list()) if (counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
++    for (const c of this.list()) if (!c.corrects && counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+     return out;
+   });
+ 
+   readonly totalCents = computed(() =>
+-    this.list().reduce((n, c) => (counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
++    this.list().reduce((n, c) => (!c.corrects && counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
+   );
+ 
+   constructor() {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index ffb23cb5..3eaf6b1a 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -76,7 +76,8 @@ public class Rollup {
+             long overdue = 0;
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                 if (!counts(c, p, today)) continue;
+-                claimed += Dues.cents(c.amount());
++                // claimed leaves out corrections; their due still counts
++                if (c.corrects() == null) claimed += Dues.cents(c.amount());
+                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
+                 if (cents == null) continue;
