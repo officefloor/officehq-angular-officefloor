@@ -27,7 +27,7 @@ public record PoolMember(long personId, String name, String share, boolean retir
     }
 
     /** The member's key among its pool's members: the person's id, or pool-<name> for a member pool. */
-    String key() {
+    public String key() {
         return pool != null ? "pool-" + pool : "" + personId;
     }
 }

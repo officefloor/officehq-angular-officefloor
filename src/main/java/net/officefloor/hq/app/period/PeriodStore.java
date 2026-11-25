@@ -98,6 +98,13 @@ public class PeriodStore {
      *  figures afresh); a soft close needs an open period. False when it is not in a state to close. */
     public boolean close(String sheetId, String name, Map<Long, Long> byPerson, Map<Long, Long> carried, String user,
             boolean soft) {
+        return close(sheetId, name, byPerson, carried, Map.of(), user, soft);
+    }
+
+    /** Close as {@link #close(String, String, Map, Map, String, boolean)}, also fixing each pool member's
+     *  cut for the period as it stands now ({@code poolCuts}: by pool name, then member key). */
+    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, Map<Long, Long> carried,
+            Map<String, Map<String, String>> poolCuts, String user, boolean soft) {
         long cents = 0;
         for (long c : byPerson.values()) cents += c;
         String guard = soft ? " AND closed = FALSE AND soft = FALSE" : " AND closed = FALSE";
@@ -110,11 +117,30 @@ public class PeriodStore {
         for (Map.Entry<Long, Long> e : byPerson.entrySet())
             jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents, carried_cents) VALUES (?, ?, ?, ?)",
                     periodId, e.getKey(), e.getValue(), carried.getOrDefault(e.getKey(), 0L));
+        jdbc.update("DELETE FROM period_pool_cut WHERE period_id = ?", periodId);
+        for (Map.Entry<String, Map<String, String>> pool : poolCuts.entrySet())
+            for (Map.Entry<String, String> m : pool.getValue().entrySet())
+                jdbc.update("INSERT INTO period_pool_cut (period_id, pool_name, member_key, cut) VALUES (?, ?, ?, ?)",
+                        periodId, pool.getKey(), m.getKey(), m.getValue() == null ? "" : m.getValue());
         return true;
+    }
+
+    /** Each pool member's cut fixed when the sheet's named period was closed or soft-closed (by pool
+     *  name, then member key); empty when it is open or none. */
+    public Map<String, Map<String, String>> fixedPoolCuts(String sheetId, String name) {
+        Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        jdbc.query("SELECT c.pool_name, c.member_key, c.cut FROM period_pool_cut c JOIN period p ON p.id = c.period_id"
+                + " WHERE p.sheet_id = ? AND p.name = ? AND (p.closed = TRUE OR p.soft = TRUE)", rs -> {
+                    out.computeIfAbsent(rs.getString("pool_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getString("member_key"), rs.getString("cut"));
+                }, sheetId, name);
+        return out;
     }
 
     /** Reopen a closed or soft-closed period, dropping its fixed due-total; false when it is neither. */
     public boolean reopen(String sheetId, String name) {
+        jdbc.update("DELETE FROM period_pool_cut WHERE period_id IN"
+                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE) AND locked = FALSE)", sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE period_id IN"
                 + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE) AND locked = FALSE)", sheetId, name);
         return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_cents = NULL, closed_by = NULL"

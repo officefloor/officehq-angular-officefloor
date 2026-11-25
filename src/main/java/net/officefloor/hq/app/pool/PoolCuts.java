@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
  * The sheet's pools as the screen shows them: their cuts now, and each member's cut as it stood at
  * the end of every period whose to-date is on or before the sheet's today — the pools, their members,
  * the pot and the holds as they were then (from the sheet's history), with that day as the sheet's today.
+ * A closed or soft-closed period shows instead each member's cut fixed when it was closed (whatever its
+ * to-date; blank for a member or pool added since), until it is reopened.
  */
 @Service
 public class PoolCuts {
@@ -62,9 +64,17 @@ public class PoolCuts {
         if (today == null) return pools;
         Map<String, Map<String, Map<String, String>>> byPeriod = new java.util.LinkedHashMap<>();
         for (Period p : shown) {
-            if (p.to() == null) continue;
+            if (p.to() == null || byPeriod.containsKey(p.name())) continue;
+            if (p.closed() || p.soft()) {
+                // fixed at closing: shown from then on, whatever its to-date
+                Map<String, Map<String, String>> fixed = periods.fixedPoolCuts(sheetId, p.name());
+                if (!fixed.isEmpty() || on == null) {
+                    byPeriod.put(p.name(), fixed);
+                    continue;
+                }
+            }
             LocalDate end = LocalDate.parse(p.to());
-            if (end.isAfter(today) || byPeriod.containsKey(p.name())) continue;
+            if (end.isAfter(today)) continue;
             byPeriod.put(p.name(), cutsAt(sheetId, end, on == null && end.equals(today) ? pools : null));
         }
         List<Pool> out = new ArrayList<>();

@@ -5,6 +5,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.pool.Pool;
+import net.officefloor.hq.app.pool.PoolMember;
+import net.officefloor.hq.app.pool.PoolStore;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 import org.springframework.stereotype.Service;
@@ -18,8 +21,10 @@ public class PeriodCloser {
     private final SettingsStore settings;
     private final Rollup rollup;
     private final Audit audit;
+    private final PoolStore pools;
 
-    public PeriodCloser(PeriodStore store, SettingsStore settings, Rollup rollup, Audit audit) {
+    public PeriodCloser(PeriodStore store, SettingsStore settings, Rollup rollup, Audit audit, PoolStore pools) {
+        this.pools = pools;
         this.store = store;
         this.settings = settings;
         this.rollup = rollup;
@@ -31,7 +36,7 @@ public class PeriodCloser {
     public Period close(String sheet, Period p, String user, boolean auto) {
         Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
         Map<Long, Long> carried = rollup.carriedCentsByPerson(sheet, store.list(sheet), p);
-        if (!store.close(sheet, p.name(), byPerson, carried, user, false)) return null;
+        if (!store.close(sheet, p.name(), byPerson, carried, poolCuts(sheet), user, false)) return null;
         Period saved = store.find(sheet, p.name());
         if (auto)
             audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal(), "auto=yes");
@@ -45,7 +50,7 @@ public class PeriodCloser {
     public Period softClose(String sheet, Period p, String user) {
         Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
         Map<Long, Long> carried = rollup.carriedCentsByPerson(sheet, store.list(sheet), p);
-        if (!store.close(sheet, p.name(), byPerson, carried, user, true)) return null;
+        if (!store.close(sheet, p.name(), byPerson, carried, poolCuts(sheet), user, true)) return null;
         Period saved = store.find(sheet, p.name());
         audit.change("PERIOD_SOFT_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
         return saved;
@@ -61,5 +66,16 @@ public class PeriodCloser {
                 .sorted(Comparator.comparing(Period::to))
                 .toList();
         for (Period p : lapsed) close(sheet, p, user, true);
+    }
+
+    /** Each pool member's cut as the pools stand now (by pool name, then member key). */
+    private Map<String, Map<String, String>> poolCuts(String sheet) {
+        Map<String, Map<String, String>> out = new java.util.LinkedHashMap<>();
+        for (Pool pool : pools.list(sheet)) {
+            Map<String, String> cuts = new java.util.LinkedHashMap<>();
+            for (PoolMember m : pool.members()) cuts.put(m.key(), m.cut() == null ? "" : m.cut());
+            out.put(pool.name(), cuts);
+        }
+        return out;
     }
 }
