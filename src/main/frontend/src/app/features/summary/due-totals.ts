@@ -193,15 +193,16 @@ export class DueTotals {
     return out;
   });
 
-  /** The sheet's settled-total and open-total in cents: everyone's figure added up (not trimmed). */
+  /** The sheet's settled-total and open-total in cents: everyone's figure added up, trimmed (see
+   *  {@link trimmedSum}). */
   readonly sheetSplit = computed(() => {
-    let settled = 0;
-    let open = 0;
+    const settled: number[] = [];
+    const open: number[] = [];
     for (const v of this.splitByPerson().values()) {
-      settled += v.settled;
-      open += v.open;
+      settled.push(v.settled);
+      open.push(v.open);
     }
-    return { settled, open };
+    return { settled: trimmedSum(settled), open: trimmedSum(open) };
   });
 
   /** Each period's live due-total per person in cents: the due figures (as shown now) of the

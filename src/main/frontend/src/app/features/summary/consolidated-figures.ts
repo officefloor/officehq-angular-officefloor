@@ -33,6 +33,9 @@ interface PersonFigures {
   aliases: string[];
   dueTotal: string | null;
   overdueTotal: string;
+  settledTotal?: string;
+  openTotal?: string;
+  cutTotal?: string;
 }
 
 /** One person of the tree: their names, due figure in cents (null when n/a) and overdue figure. */
@@ -40,10 +43,20 @@ interface TreePerson {
   names: string[];
   due: number | null;
   overdue: number;
+  settled: number;
+  open: number;
+  cut: number;
 }
 
 function treePerson(p: PersonFigures): TreePerson {
-  return { names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal === null ? null : cents(p.dueTotal), overdue: cents(p.overdueTotal) };
+  return {
+    names: [p.name, ...(p.aliases ?? [])],
+    due: p.dueTotal === null ? null : cents(p.dueTotal),
+    overdue: cents(p.overdueTotal),
+    settled: cents(p.settledTotal ?? '0.00'),
+    open: cents(p.openTotal ?? '0.00'),
+    cut: cents(p.cutTotal ?? '0.00'),
+  };
 }
 
 /** How many distinct people there are: people whose names or aliases match (compared ignoring
@@ -80,7 +93,7 @@ function cents(v: string): number {
 
 /** Consolidated figures over the sheet and all its descendants (the sheets naming it as their
  *  parent, theirs, and so on): the people counted once each across the tree (matching names or
- *  aliases are one person); the due-total and overdue-total trimmed once over every person of the
+ *  aliases are one person); the due-total, overdue-total, settled-total, open-total and cut total trimmed once over every person of the
  *  tree (see {@link trimmedSum}). */
 @Component({
   selector: 'app-consolidated-figures',
@@ -99,6 +112,18 @@ function cents(v: string): number {
         <div>
           <dt>Consolidated overdue total</dt>
           <dd data-testid="consolidated-overdue-total">{{ (money(overdueCents())) | fig }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated settled total</dt>
+          <dd data-testid="consolidated-settled-total">{{ (money(settledCents())) | fig }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated open total</dt>
+          <dd data-testid="consolidated-open-total">{{ (money(openCents())) | fig }}</dd>
+        </div>
+        <div>
+          <dt>Consolidated cut total</dt>
+          <dd data-testid="consolidated-cut-total">{{ (money(cutCents())) | fig }}</dd>
         </div>
       </dl>
       <dl class="counters">
@@ -161,10 +186,15 @@ export class ConsolidatedFigures {
     if (!this.live()) return this.own();
     const due = this.dueTotals.byPerson();
     const overdue = this.dueTotals.overdueByPerson();
+    const split = this.dueTotals.splitByPerson();
+    const cut = this.dueTotals.cutByPerson();
     return this.people.list().map((p) => ({
       names: [p.name, ...(p.aliases ?? [])],
       due: due.get(p.id) ?? null,
       overdue: overdue.get(p.id)?.cents ?? 0,
+      settled: split.get(p.id)?.settled ?? 0,
+      open: split.get(p.id)?.open ?? 0,
+      cut: cut.get(p.id) ?? 0,
     }));
   });
 
@@ -174,6 +204,9 @@ export class ConsolidatedFigures {
   protected readonly dueCents = computed(() =>
     trimmedSum(this.treePeople().flatMap((p) => (p.due === null ? [] : [p.due]))));
   protected readonly overdueCents = computed(() => trimmedSum(this.treePeople().map((p) => p.overdue)));
+  protected readonly settledCents = computed(() => trimmedSum(this.treePeople().map((p) => p.settled)));
+  protected readonly openCents = computed(() => trimmedSum(this.treePeople().map((p) => p.open)));
+  protected readonly cutCents = computed(() => trimmedSum(this.treePeople().map((p) => p.cut)));
 
   constructor() {
     effect(() => {

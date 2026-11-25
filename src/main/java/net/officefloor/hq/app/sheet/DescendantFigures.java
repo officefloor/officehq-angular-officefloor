@@ -17,7 +17,8 @@ public record DescendantFigures(int sheets, int people, String dueTotal, String 
         int descendantOverdueCount) {
 
     /** One person's figures on a sheet of the tree: name, aliases, due-total (two decimals; null when
-     *  n/a) and overdue-total (two decimals). */
-    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {
+     *  n/a), overdue-total, settled-total, open-total and cut total (two decimals). */
+    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal,
+            String settledTotal, String openTotal, String cutTotal) {
     }
 }

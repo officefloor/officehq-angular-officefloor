@@ -17,7 +17,7 @@ import { People, Person, flagShownOn, gradeOn } from './people';
 import { Statements } from './statements';
 import { PeopleColumns } from './people-columns';
 import { SnapshotCompare } from './snapshot-compare';
-import { DueTotals } from '../summary/due-totals';
+import { DueTotals, trimmedSum } from '../summary/due-totals';
 import { Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -807,12 +807,11 @@ export class PeopleList {
   /** Each person's cut total in cents (see DueTotals.cutByPerson). */
   protected readonly cutTotals = inject(DueTotals).cutByPerson;
 
-  /** The sheet's cut total in cents: everyone's cut totals added up. */
+  /** The sheet's cut total in cents: everyone's cut total (0 with none) added up, trimmed (see
+   *  trimmedSum). */
   protected readonly cutRollup = computed(() => {
-    const ids = new Set(this.people.list().map((p) => p.id));
-    let n = 0;
-    for (const [id, cents] of this.cutTotals()) if (ids.has(id)) n += cents;
-    return n;
+    const cuts = this.cutTotals();
+    return trimmedSum(this.people.list().map((p) => cuts.get(p.id) ?? 0));
   });
 
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));

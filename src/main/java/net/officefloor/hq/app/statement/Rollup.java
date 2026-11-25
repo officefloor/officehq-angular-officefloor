@@ -35,8 +35,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class Rollup {
 
-    /** One person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
-    public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    /** One person's figures: claimed (two decimals) and due-total (two decimals or n/a); and in cents
+     *  their settled-total and open-total (their due before the cap split by status: SETTLED, and OPEN
+     *  or PENDING) and cut total. */
+    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, long settled, long open,
+            long cut) {
     }
 
     /** The sheet's figures at one moment: per person id (in the order added), and the totals. */
@@ -143,12 +146,14 @@ public class Rollup {
         Map<Long, Person> byId = new HashMap<>();
         for (Person p : peopleList) byId.put(p.id(), p);
         Map<Long, Long> parts = new HashMap<>();
+        Map<Long, Long> settledParts = new HashMap<>();
         for (Person p : peopleList)
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (c.shares() == null || c.shares().isEmpty() || !counts(c, p, today)) continue;
                 for (var s : c.shares()) {
                     Long part = part(c, s, byId.get(s.personId()), rateList, dated, policy);
                     if (part != null) parts.merge(s.personId(), part, Long::sum);
+                    if (part != null && "SETTLED".equals(c.status())) settledParts.merge(s.personId(), part, Long::sum);
                 }
             }
         Map<Long, Figures> out = new LinkedHashMap<>();
@@ -160,6 +165,8 @@ public class Rollup {
             long due = 0;
             boolean figured = false;
             long overdue = 0;
+            long settled = 0;
+            long open = 0;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 // a hold takes a claim out of no total (only out of pool cuts)
                 // claimed leaves out corrections; their due still counts
@@ -168,12 +175,18 @@ public class Rollup {
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;
-                due += ownPart(c, cents, byId::get, rateList, dated, policy);
+                long own = ownPart(c, cents, byId::get, rateList, dated, policy);
+                due += own;
+                if ("SETTLED".equals(c.status())) settled += own;
+                else open += own;
                 // a claim with a figure (its grade on its date had a rate, or it is fixed) shows the total
                 figured = true;
             }
             Long held = parts.get(p.id());
             if (held != null) {
+                long heldSettled = settledParts.getOrDefault(p.id(), 0L);
+                settled += heldSettled;
+                open += held - heldSettled;
                 due += held;
                 figured = true;
             }
@@ -187,10 +200,15 @@ public class Rollup {
                 shownDue = TakeStatement.money(due);
             }
             out.put(p.id(), new Figures(p.name(), TakeStatement.money(claimed), shownDue,
-                    TakeStatement.money(overdue)));
+                    TakeStatement.money(overdue), settled, open, cuts.getOrDefault(p.id(), 0L)));
         }
         return new Snapshot(out, TakeStatement.money(claimedTotal),
                 TakeStatement.money(trimmedSum(dueFigures)), TakeStatement.money(trimmedSum(overdueFigures)));
+    }
+
+    /** An amount in cents as money (two decimals). */
+    public static String money(long cents) {
+        return TakeStatement.money(cents);
     }
 
     /** The part of a claim's due (in cents) its own person holds: the due less its holders' parts

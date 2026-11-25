@@ -104,7 +104,8 @@ public class ListDescendantFigures {
             Rollup.Figures f = snap.people().get(p.id());
             if (f == null) continue;
             figures.add(new DescendantFigures.PersonFigures(p.name(), p.aliases() == null ? List.of() : p.aliases(),
-                    "n/a".equals(f.dueTotal()) ? null : f.dueTotal(), f.overdueTotal()));
+                    "n/a".equals(f.dueTotal()) ? null : f.dueTotal(), f.overdueTotal(),
+                    Rollup.money(f.settled()), Rollup.money(f.open()), Rollup.money(f.cut())));
         }
         for (Person p : people) {
             if (p.retiredFrom() != null) continue;
