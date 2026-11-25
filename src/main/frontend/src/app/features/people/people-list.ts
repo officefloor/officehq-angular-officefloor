@@ -4,6 +4,8 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
+import { PersonPlans } from '../plans/person-plans';
+import { GeneratePlans } from '../plans/generate-plans';
 import { ImportPeople } from './import-people';
 import { GRADES, People, Person, gradeOn } from './people';
 import { Statements } from './statements';
@@ -18,7 +20,7 @@ import { Session, errorMessage } from '../../core/session';
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
 @Component({
   selector: 'app-people-list',
-  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople],
+  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -26,6 +28,7 @@ import { Session, errorMessage } from '../../core/session';
       <app-quick-add />
       <app-import-people />
       <app-paste-claims />
+      <app-generate-plans />
       <label>
         <input
           type="checkbox"
@@ -74,6 +77,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
             <th scope="col">Claims</th>
+            <th scope="col">Plans</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -151,6 +155,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
               <td data-testid="person-backing">{{ backing(p) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
+              <td><app-person-plans [personId]="p.id" [personName]="p.name" /></td>
               <td>
                 <button
                   type="button"

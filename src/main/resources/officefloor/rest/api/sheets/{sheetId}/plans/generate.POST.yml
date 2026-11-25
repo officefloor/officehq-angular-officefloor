@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/plans/generate: make the DRAFT claims every plan is due.
+generate:
+  class: net.officefloor.hq.app.plan.GeneratePlans
+  govern: [ transaction ]

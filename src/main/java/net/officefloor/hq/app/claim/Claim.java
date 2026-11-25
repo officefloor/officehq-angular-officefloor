@@ -59,7 +59,7 @@ public record Claim(long id, long personId, String amount, String date, String n
                 && java.time.LocalDate.parse(deferredUntil).isAfter(today);
     }
 
-    static String money(long cents) {
+    public static String money(long cents) {
         long a = Math.abs(cents);
         return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
     }

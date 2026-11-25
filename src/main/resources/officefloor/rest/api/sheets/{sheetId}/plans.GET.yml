@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/plans: the sheet's plans, in the order they were added.
+list:
+  class: net.officefloor.hq.app.plan.ListPlans
+  govern: [ readonly-transaction ]

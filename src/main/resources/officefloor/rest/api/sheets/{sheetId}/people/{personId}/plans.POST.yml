@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/plans: add a plan to a person.
+add:
+  class: net.officefloor.hq.app.plan.AddPlan
+  govern: [ transaction ]
