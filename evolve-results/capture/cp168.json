@@ -1,0 +1,71 @@
+{
+  "checkpoint": 168,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp168_crews-are-pools",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    166,
+    167
+  ],
+  "replaced_tests": [
+    "cp166_crews.spec.ts::crews",
+    "cp166_crews.spec.ts::crews scenario 1",
+    "cp167_crew-lead-total.spec.ts::crew lead total scenario 1"
+  ],
+  "request": {
+    "spec": "A crew is now also a pool: it appears among the pools under its name, with the lead and the\nmembers as its members at equal shares (100.00 split as patrons' shares are, the remainder on the\nlead), and receives cuts like any pool. A pool cannot be added with a crew's name nor a crew with a\npool's name. Crew totals stay as they are.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA crew is now also a pool: it appears among the pools under its name, with the lead and the\nmembers as its members at equal shares (100.00 split as patrons' shares are, the remainder on the\nlead), and receives cuts like any pool. A pool cannot be added with a crew's name nor a crew with a\npool's name. Crew totals stay as they are.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5a466fbe6bd8665114cce93747207a40957f39b8",
+  "reset_sha": "",
+  "preagent_sha": "e61aacf2b1074c9ccb74593ddd9f6b3dfec2be2d",
+  "prev_sha": "e61aacf2b1074c9ccb74593ddd9f6b3dfec2be2d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6368522,
+    "input_tokens": 76,
+    "output_tokens": 20763,
+    "cache_read_tokens": 2616761,
+    "cache_creation_tokens": 87242,
+    "num_turns": 39,
+    "duration_ms": 699823,
+    "duration_api_ms": 214758,
+    "model": "claude-opus-5-5",
+    "session_id": "3de2236d-a059-408c-8270-48416d89cda9",
+    "stop_reason": "success",
+    "result_text": "Crews now appear as pools. The main test and scenarios 1 and 2 pass. **Scenario 3 still fails** on a rate check that has nothing to do with crews or pools.\n\n**What changed**\n- **Crews listed as pools** (`PoolStore.java`): each crew is listed after the regular pools, under its own name. Its members are the lead, then the members in the order added. Shares are 100.00 split equally the way patrons' shares are, with the remainder on the lead, so a crew of three is 33.34 / 33.33 / 33.33. Each crew pool gets its own cut of the sheet's pot, the same way as a pool that isn't inside another pool, so the cuts add into each person's cut total. Nothing new is stored: crew pools are built from the crew tables each time the list is read.\n- **Name clash refused both ways:** adding a pool with a crew's name fails with \"X is a crew.\", and adding a crew with a pool's name fails with \"X is a pool.\". Neither writes an audit record.\n- **Crew totals** are unchanged.\n- **Front end:** a crew pool has no \"add member\" form, since its members come from the crew. Crews aren't offered as members of other pools. The pool list now reloads after a crew or crew member is added.\n\n**Decision for you: scenario 3**\nIt fails at line 1454: as of 2026-03-15, the test expects `rate-current-A` to be `n/a`, but the app shows `7.50` from the parent sheet. It fails every run, and I didn't touch the rates code.\n- **Cause:** the parent sheet is created with today set from the real clock (2026-11-25), so it has no history on or before 2026-03-15. A documented rule in `ListInheritedRates.java` says a parent with nothing recorded by then \"shows its rates as they are\", which gives 7.50.\n- **Fix that works:** changing that line to return no rates instead (`List.of()` in place of `store.list(id)`) makes all 4 tests pass. I tried it and then put the original back, because it reverses a documented rule from an earlier feature.\n\nShould I make that one-line change?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6368522,
+        "num_turns": 39,
+        "duration_ms": 699823,
+        "duration_api_ms": 214758,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp168.agent.jsonl",
+  "agent_diff_file": "cp168.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
