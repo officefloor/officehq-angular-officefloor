@@ -10,7 +10,7 @@ import net.officefloor.web.HttpHeaderParameter;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Stores the sheet's new today (creating the sheet when never loaded), then, while grace days are on, closes every
+ * Snapshots each person's due-total when today moves, stores the sheet's new today (creating the sheet when never loaded), then, while grace days are on, closes every
  * open period whose to-date plus the grace days is before the new today, in to-date order, as a close by hand would;
  * audits the rollups it moved and publishes the sheet.
  */
@@ -23,6 +23,8 @@ public class ApplyToday {
         repository.ensure(id);
         repository.lockSheet(id);
         if (!today.equals(repository.today(id))) {
+            // each person's due-total as it stood on the day being left, before the change takes effect
+            audit.snapshot(id, user, before);
             // a change of today ends every open editor's lock on the sheet's claims
             repository.unlockClaims(id);
         }

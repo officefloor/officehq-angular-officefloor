@@ -162,6 +162,16 @@ public class SheetAudit {
         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number) + extra);
     }
 
+    /** One SNAPSHOT line per person, in list order, with the due-total as it stands in {@code sheet}. */
+    public void snapshot(String sheetId, String user, Sheet sheet) {
+        if (sheet == null) {
+            return;
+        }
+        for (Person p : sheet.people()) {
+            record("SNAPSHOT", sheetId, user, "name=" + p.name() + " due-total=" + p.dueTotal());
+        }
+    }
+
     /**
      * After a change's own lines: one ROLLUP line per person whose claimed, due-total or overdue-total moved (a person new to
      * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total,
