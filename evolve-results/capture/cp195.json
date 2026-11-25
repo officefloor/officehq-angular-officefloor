@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6b83fc037226bd42b3a797efff7268e2ba529c23",
+  "reset_sha": "",
+  "preagent_sha": "c8ecea2b8c71246f3ca4eba97a75ef07dc365995",
+  "prev_sha": "c8ecea2b8c71246f3ca4eba97a75ef07dc365995",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.48905859999999995,
+    "input_tokens": 6,
+    "output_tokens": 575,
+    "cache_read_tokens": 91887,
+    "cache_creation_tokens": 1298,
+    "num_turns": 2,
+    "duration_ms": 6895,
+    "duration_api_ms": 49486,
+    "model": "claude-opus-5-5",
+    "session_id": "3c7a506a-5f44-466b-a82d-f6fe8206b8e7",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a \"Statement (CSV)\" button that downloads their last statement, and all 4 acceptance tests pass under `bin/e2e`.\n\nThe file starts with the header `number,date,amount,figure,status`. After that comes one line per claim bound by that person's last statement, oldest first. The figure is the bound figure exactly as the claim's row shows it, including any late charge and floor for a claim bound whole. If no claims are bound, the file is just the header line.\n\n**What changed:** only the front end, in `src/main/frontend/src/app/features/people/people-list.ts`, which now has the button (`data-testid=\"person-export-statement\"`) and an `exportStatement()` method. The server and stored data didn't need to change, because each claim already comes back from the server marked as bound or not, with its bound figure. The new export works the same way as the existing \"Export claims\" one: it waits for the sheet's data to finish loading, so while an as-of date is set it shows the figures as of that date.\n\n**One choice to check:** figures are always written in the plain `1234.56` form, even when the user has picked German display. That keeps the file easy for other programs to read and matches the existing exports, but it means the CSV won't match the German on-screen format. The tests only check the English case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.48905859999999995,
+        "num_turns": 2,
+        "duration_ms": 6895,
+        "duration_api_ms": 49486,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
