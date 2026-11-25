@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7f93014314e8461dc262df2c4910272376a86b76",
+  "reset_sha": "",
+  "preagent_sha": "aab57cdcc809ce06dfc09c06670365d889831d59",
+  "prev_sha": "aab57cdcc809ce06dfc09c06670365d889831d59",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9617165999999998,
+    "input_tokens": 8,
+    "output_tokens": 947,
+    "cache_read_tokens": 216786,
+    "cache_creation_tokens": 1359,
+    "num_turns": 3,
+    "duration_ms": 317393,
+    "duration_api_ms": 124456,
+    "model": "claude-opus-5-5",
+    "session_id": "cacbf200-1dd2-440c-ac0d-e98af3da5b59",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes every pool member's cut at that moment, and reopening makes it live again. `bin/e2e` passes all 4 tests on the finished code.\n\n**One thing the tests don't settle:** my first run, meant to see how the tests did before the change, also passed all 4. It started while I was still editing, so it may already have built some of my changes. That means I can't say for sure that the tests failed before the change.\n\n**What changed (all server side; the front end already draws whatever per-period cuts the server sends):**\n- **Stored data:** a new table, `period_pool_cut` (migration `V109__period_pool_cut.sql`). It holds each pool member's fixed cut for a closed period, keyed by period, pool and member.\n- **Close and soft-close:** `PeriodCloser` takes each member's current cut and saves it along with the period's other closing figures. This covers a close by hand, a soft-close, and the automatic close when today moves past a period's grace days.\n- **Reopen:** `PeriodStore.reopen` deletes the fixed cuts, so the cell goes back to the live figure.\n- **Showing the cuts:** `PoolCuts` uses the fixed figure for a closed or soft-closed period. A member or pool added after the close shows a blank cell for that period.\n\n**Choices I made that you may want to check:**\n- **Early closes:** a closed period's cut cell now shows even if its to-date is still in the future. Before, a period only appeared once its to-date had passed. I read \"from then on\" as including this case.\n- **Past-date views:** the fixed figures are used only if the period is still closed now. If it has been reopened since, the view goes back to working the cut out from the sheet's history, as before.\n\nI also made `PoolMember.key()` public so the period code could use it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9617165999999998,
+        "num_turns": 3,
+        "duration_ms": 317393,
+        "duration_api_ms": 124456,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
