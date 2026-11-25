@@ -50,8 +50,11 @@ public class SheetCloner {
         jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegated_by, set_at)"
                 + " SELECT ?, user_name, from_date, to_date, delegated_by, set_at FROM sheet_delegation"
                 + " WHERE sheet_id = ? ORDER BY id", to, from);
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date)"
-                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date FROM rate WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
+                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
+                + " SELECT ?, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate_version WHERE sheet_id = ?",
+                to, from);
         jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date, added_by)"
                 + " SELECT ?, holiday_date, added_by FROM sheet_holiday WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason, added_by)"

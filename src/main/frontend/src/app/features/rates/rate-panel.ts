@@ -8,7 +8,7 @@ import { ImportRates } from './import-rates';
 
 const RATE = /^\d+(\.\d{1,2})?$/;
 
-/** Each grade's rate in force on the sheet's today, every rate with its from-date and to-date, and the form
+/** Each grade's rate in force on the sheet's today, every rate with its from-date, to-date and version count, and the form
  *  that sets one. */
 @Component({
   selector: 'app-rate-panel',
@@ -79,6 +79,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
+            <th scope="col">Versions</th>
           </tr>
         </thead>
         <tbody>
@@ -88,6 +89,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
               <td data-testid="rate-to">{{ r.to ?? 'open' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
+              <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
             </tr>
           }
         </tbody>

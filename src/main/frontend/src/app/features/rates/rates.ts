@@ -13,6 +13,8 @@ export interface Rate {
   from: string | null;
   /** The date it applies through (yyyy-mm-dd); null when it is open-ended. */
   to: string | null;
+  /** How many versions the rate has; the one in force is the newest. Absent on a what-if. */
+  version?: number;
 }
 
 /** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is

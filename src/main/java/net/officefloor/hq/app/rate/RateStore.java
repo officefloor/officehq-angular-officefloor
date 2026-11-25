@@ -17,31 +17,39 @@ public class RateStore {
     }
 
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate_bp, from_date, to_date FROM rate WHERE sheet_id = ?"
+        return jdbc.query("SELECT grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?"
                 + " ORDER BY grade, from_date NULLS FIRST",
                 (rs, i) -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");
                     return new Rate(rs.getString("grade"), Rate.percent(rs.getLong("rate_bp")),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString());
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt("version"));
                 }, sheetId);
     }
 
-    /** Set the grade's rate from the date on the sheet, replacing one with the same grade and from-date. */
+    /** Set the grade's rate from the date on the sheet. When the grade already has a rate from that
+     *  date, the value it replaces is kept as an older version and the new value is the next one. */
     public synchronized Rate set(String sheetId, RateInput in) {
         Date from = in.from() == null ? null : Date.valueOf(in.from());
         Date to = in.to() == null ? null : Date.valueOf(in.to());
-        int n = jdbc.update("UPDATE rate SET rate_bp = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
-                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+        String where = " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?";
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
+                + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate" + where,
+                sheetId, in.grade(), from);
+        int n = jdbc.update("UPDATE rate SET rate_bp = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP,"
+                + " version = version + 1" + where,
                 in.bp(), to, in.user(), sheetId, in.grade(), from);
+        int version = 1;
         if (n == 0) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date)"
-                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)", sheetId, in.grade(), in.bp(), in.user(), from, to);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
+                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 1)", sheetId, in.grade(), in.bp(), in.user(), from, to);
+        } else {
+            version = jdbc.queryForObject("SELECT version FROM rate" + where, Integer.class, sheetId, in.grade(), from);
         }
         LocalDate f = in.from();
         return new Rate(in.grade(), Rate.percent(in.bp()), f == null ? null : f.toString(),
-                in.to() == null ? null : in.to().toString());
+                in.to() == null ? null : in.to().toString(), version);
     }
 
     /** The rates the sheet's figures go by: its own, then its ancestors' (see {@link #ancestors}). */
