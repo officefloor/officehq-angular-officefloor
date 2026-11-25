@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.plan;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
@@ -20,7 +21,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** POST /api/sheets/{sheetId}/plans/generate: for every plan on the sheet, in the order they were
- *  added, add a DRAFT claim with the plan's amount for every plan date (the start, then every N days)
+ *  added, add a DRAFT claim with the plan's amount for every plan date (the start, then every N days;
+ *  or the plan's day in every month from the start's month, on or after the start)
  *  up to the end and the sheet's today that it has not made one for yet, dated that day with an
  *  empty note, by the claim form's rules: a date the form refuses is skipped (and tried again next
  *  time). Returns how many were made, the claims made and the sheet's plans. */
@@ -41,7 +43,7 @@ public class GeneratePlans {
         for (Plan plan : store.list(sheet)) {
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
-            for (LocalDate d = LocalDate.parse(plan.start()); !d.isAfter(last); d = d.plusDays(plan.every())) {
+            for (LocalDate d : dates(plan, last)) {
                 if (store.made(plan.id(), d)) continue;
                 try {
                     Claim c = ClaimForm.add(sheet, String.valueOf(plan.personId()),
@@ -55,5 +57,22 @@ public class GeneratePlans {
             }
         }
         response.send(new PlansGenerated(made.size(), made, store.list(sheet)));
+    }
+
+    /** The plan's dates from its start up to last, in order: every N days from the start, or its day in
+     *  every month from the start's month (on the month's last day when the month is shorter), dates
+     *  before the start left out. */
+    static List<LocalDate> dates(Plan plan, LocalDate last) {
+        List<LocalDate> out = new ArrayList<>();
+        LocalDate start = LocalDate.parse(plan.start());
+        if (plan.day() != null) {
+            for (YearMonth m = YearMonth.from(start); !m.atDay(1).isAfter(last); m = m.plusMonths(1)) {
+                LocalDate d = m.atDay(Math.min(plan.day(), m.lengthOfMonth()));
+                if (!d.isBefore(start) && !d.isAfter(last)) out.add(d);
+            }
+        } else {
+            for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(plan.every())) out.add(d);
+        }
+        return out;
     }
 }

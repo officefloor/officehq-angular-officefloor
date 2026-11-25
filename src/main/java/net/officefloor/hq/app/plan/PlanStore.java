@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PlanStore {
 
-    private static final String SELECT = "SELECT p.id, p.person_id, p.cents, p.start_on, p.every_days, p.end_on,"
+    private static final String SELECT = "SELECT p.id, p.person_id, p.cents, p.start_on, p.every_days, p.day_of_month, p.end_on,"
             + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
 
     private final JdbcTemplate jdbc;
@@ -24,17 +24,18 @@ public class PlanStore {
     public List<Plan> list(String sheetId) {
         return jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
-                        rs.getDate(4).toLocalDate().toString(), rs.getInt(5), rs.getDate(6).toLocalDate().toString(),
-                        rs.getInt(7)),
+                        rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
+                        (Integer) rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(),
+                        rs.getInt(8)),
                 sheetId);
     }
 
-    /** Add a plan; its id. */
-    public synchronized long add(String sheetId, long personId, long cents, LocalDate start, int every, LocalDate end,
-            String user) {
-        jdbc.update("INSERT INTO plan (sheet_id, person_id, cents, start_on, every_days, end_on, created_by)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, cents, Date.valueOf(start), every,
-                Date.valueOf(end), user);
+    /** Add a plan, every N days or monthly on a day of the month (the other null); its id. */
+    public synchronized long add(String sheetId, long personId, long cents, LocalDate start, Integer every,
+            Integer day, LocalDate end, String user) {
+        jdbc.update("INSERT INTO plan (sheet_id, person_id, cents, start_on, every_days, day_of_month, end_on,"
+                + " created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", sheetId, personId, cents, Date.valueOf(start),
+                every, day, Date.valueOf(end), user);
         return jdbc.queryForObject("SELECT MAX(id) FROM plan WHERE sheet_id = ?", Long.class, sheetId);
     }
 

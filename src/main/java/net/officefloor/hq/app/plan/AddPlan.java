@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** POST /api/sheets/{sheetId}/people/{personId}/plans: add a plan to a person: an amount (up to two
- *  decimals), a start date (blank = the sheet's today), every N days (a whole number, at least 1) and
- *  an end date on or after the start. Writes PLAN_ADDED; returns the sheet's plans. */
+ *  decimals), a start date (blank = the sheet's today), every N days (a whole number, at least 1) or
+ *  monthly on a day of the month (1 to 31), and an end date on or after the start. Writes PLAN_ADDED; returns the sheet's plans. */
 public class AddPlan {
 
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
@@ -51,18 +51,30 @@ public class AddPlan {
         String startText = trim(request.start());
         LocalDate start = startText.isEmpty() ? today : date(startText, "start");
         String everyText = trim(request.every());
-        int every;
-        if (!everyText.matches("\\d{1,6}")) throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
-        every = Integer.parseInt(everyText);
-        if (every < 1) throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
+        String dayText = trim(request.day());
+        Integer every = null;
+        Integer day = null;
+        if (!dayText.isEmpty()) {
+            if (!everyText.isEmpty())
+                throw new InvalidPlanException("Give either every N days or a day of the month, not both.");
+            if (!dayText.matches("\\d{1,2}")) throw new InvalidPlanException("The day of the month must be 1 to 31.");
+            day = Integer.parseInt(dayText);
+            if (day < 1 || day > 31) throw new InvalidPlanException("The day of the month must be 1 to 31.");
+        } else {
+            if (!everyText.matches("\\d{1,6}"))
+                throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
+            every = Integer.parseInt(everyText);
+            if (every < 1) throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
+        }
         String endText = trim(request.end());
         if (endText.isEmpty()) throw new InvalidPlanException("Enter an end date.");
         LocalDate end = date(endText, "end");
         if (end.isBefore(start)) throw new InvalidPlanException("The end date cannot be before the start.");
 
-        store.add(sheet, person, cents, start, every, end, user);
+        store.add(sheet, person, cents, start, every, day, end, user);
         audit.change("PLAN_ADDED", sheet, user, "name=" + claims.personName(sheet, person),
-                "amount=" + Claim.money(cents), "start=" + start, "every=" + every, "end=" + end);
+                "amount=" + Claim.money(cents), "start=" + start,
+                every != null ? "every=" + every : "day=" + day, "end=" + end);
         response.send(store.list(sheet));
     }
 

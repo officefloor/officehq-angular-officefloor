@@ -4,13 +4,15 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims } from '../claims/claims';
 
-/** A person's plan: an amount, a start, every N days, an end and how many claims it has made. */
+/** A person's plan: an amount, a start, every N days or monthly on a day of the month (the other
+ *  null), an end and how many claims it has made. */
 export interface Plan {
   id: number;
   personId: number;
   amount: string;
   start: string;
-  every: number;
+  every: number | null;
+  day: number | null;
   end: string;
   generated: number;
 }
@@ -20,6 +22,7 @@ export interface PlanValues {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 
