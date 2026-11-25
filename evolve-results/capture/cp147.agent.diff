@@ -1,0 +1,265 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 95248079..f5c1bf00 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -80,6 +80,7 @@ import { Session, errorMessage } from '../../core/session';
+             <th scope="col">Retired</th>
+             <th scope="col">Retired from</th>
+             <th scope="col">Past retirements</th>
++            <th scope="col">Snapshots</th>
+             <th scope="col">On hold</th>
+             <th scope="col">Overdue</th>
+             <th scope="col">Overdue total</th>
+@@ -150,6 +151,15 @@ import { Session, errorMessage } from '../../core/session';
+                   </ul>
+                 }
+               </td>
++              <td>
++                @if (people.snapshots().get(p.id); as lines) {
++                  <ul class="snapshots">
++                    @for (s of lines; track $index) {
++                      <li data-testid="person-snapshot-line">{{ s.day }} {{ s.dueTotal }}</li>
++                    }
++                  </ul>
++                }
++              </td>
+               <td>
+                 <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                 @if (p.holds?.length) {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f9ed11b5..eeb3ccc7 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -61,6 +61,13 @@ export interface Person {
+   tags?: string[];
+ }
+ 
++/** One snapshot line of a person: the day being left (yyyy-mm-dd) and their due-total on it. */
++export interface PersonSnapshot {
++  personId: number;
++  day: string;
++  dueTotal: string;
++}
++
+ /** A past retirement: from the date retired from to the day unretired (yyyy-mm-dd). */
+ export interface Retirement {
+   from: string;
+@@ -101,6 +108,8 @@ export class People {
+   /** Each person's retirement date (yyyy-mm-dd; null when not retired), by id: from the day the sheet's
+    *  today reaches it, their OPEN and PENDING claims, unless bound by a statement, count in no live total. */
+   readonly retiredById = computed(() => new Map(this.list().map((p) => [p.id, p.retiredFrom] as const)));
++  /** Each person's snapshot lines, oldest first, by person id. */
++  readonly snapshots = signal<ReadonlyMap<number, PersonSnapshot[]>>(new Map());
+   /** The ids of the people the signed-in user watches on the active sheet. */
+   readonly watched = signal<ReadonlySet<number>>(new Set());
+   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
+@@ -124,20 +133,23 @@ export class People {
+     const seq = ++this.seq;
+     this.list.set([]);
+     this.watched.set(new Set());
++    this.snapshots.set(new Map());
+     this.selected.set(new Set());
+     if (!sheet) return;
+     try {
+-      const [people, watched] = await Promise.all([
++      const [people, watched, snapshots] = await Promise.all([
+         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+         firstValueFrom(
+           this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`, {
+             params: { user: this.session.user() ?? '' },
+           }),
+         ),
++        this.fetchSnapshots(sheet),
+       ]);
+       if (seq === this.seq) {
+         this.list.set(people);
+         this.watched.set(new Set(watched));
++        this.snapshots.set(snapshots);
+       }
+     } catch {
+       /* the list stays empty; the next load tries again */
+@@ -268,15 +280,33 @@ export class People {
+   /** Re-read the sheet's people without clearing the list first. */
+   async refetch(sheet: string): Promise<void> {
+     const seq = ++this.seq;
+-    const people = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++    const [people, snapshots] = await Promise.all([
++      firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
++      this.fetchSnapshots(sheet),
++    ]);
+     if (seq === this.seq && this.session.sheetId() === sheet) {
+       this.list.set(people);
++      this.snapshots.set(snapshots);
+       const ids = new Set(people.map((p) => p.id));
+       this.watched.update((w) => new Set([...w].filter((id) => ids.has(id))));
+       this.selected.update((w) => new Set([...w].filter((id) => ids.has(id))));
+     }
+   }
+ 
++  /** The sheet's snapshot lines, oldest first, grouped by person id. */
++  private async fetchSnapshots(sheet: string): Promise<Map<number, PersonSnapshot[]>> {
++    const lines = await firstValueFrom(
++      this.http.get<PersonSnapshot[]>(`/api/sheets/${encodeURIComponent(sheet)}/snapshots`),
++    );
++    const byPerson = new Map<number, PersonSnapshot[]>();
++    for (const s of lines) {
++      const list = byPerson.get(s.personId) ?? [];
++      list.push(s);
++      byPerson.set(s.personId, list);
++    }
++    return byPerson;
++  }
++
+   /** Add an alias to the person. */
+   async addAlias(id: number, alias: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index ba315c51..c5014444 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -511,6 +511,7 @@ public class PersonStore {
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
+         joinStatements(sheetId, fromId, sheetId, intoId);
+         // dropped with the merged person
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+@@ -737,6 +738,7 @@ public class PersonStore {
+         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
+         joinStatements(from, personId, to, newId);
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", from, personId);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", from, personId);
+         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", from, personId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index f88dbd7c..95f541c1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
+             SheetStore store, Rollup rollup, SettingsStore roles, PeriodCloser closer, ClaimStore claims, Audit audit,
++            net.officefloor.hq.app.snapshot.SnapshotStore snapshots,
+             ObjectResponse<Sheet> response) throws InvalidSheetException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         String by = request == null || request.user() == null ? "" : request.user().trim();
+@@ -37,8 +38,11 @@ public class SetSheetToday {
+         // One SNAPSHOT per person, in list order, of the due-total on the day being left; written while
+         // the sheet is still on that day, so a delegation covering it is carried (for=) on each line.
+         if (!date.equals(was))
+-            for (Rollup.Figures f : before.people().values())
++            for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
++                Rollup.Figures f = e.getValue();
+                 audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
++                snapshots.add(id, e.getKey(), was, f.dueTotal(), by);
++            }
+         Sheet sheet = store.setToday(id, date);
+         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
+         // A changed today releases every claim editor's lock on the sheet.
+diff --git a/src/main/java/net/officefloor/hq/app/snapshot/ListSnapshots.java b/src/main/java/net/officefloor/hq/app/snapshot/ListSnapshots.java
+new file mode 100644
+index 00000000..7261a5aa
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/snapshot/ListSnapshots.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.snapshot;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** GET /api/sheets/{sheetId}/snapshots: every person's snapshot lines, oldest first (as of a date:
++ *  only those of days before it). */
++public class ListSnapshots {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asOf", required = false) String asOf, SnapshotStore store,
++            ObjectResponse<List<PersonSnapshot>> response) {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
++        response.send(store.list(sheet, on));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/snapshot/PersonSnapshot.java b/src/main/java/net/officefloor/hq/app/snapshot/PersonSnapshot.java
+new file mode 100644
+index 00000000..29d285ff
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/snapshot/PersonSnapshot.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.snapshot;
++
++/** One snapshot line of a person: the day being left (yyyy-mm-dd) and their due-total on it. */
++public record PersonSnapshot(long personId, String day, String dueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/snapshot/SnapshotStore.java b/src/main/java/net/officefloor/hq/app/snapshot/SnapshotStore.java
+new file mode 100644
+index 00000000..18e91b76
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/snapshot/SnapshotStore.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.snapshot;
++
++import java.time.LocalDate;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** The snapshot lines of the people on a sheet, one per SNAPSHOT written for them. */
++@Repository
++public class SnapshotStore {
++    private final JdbcTemplate jdbc;
++
++    public SnapshotStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** Record a person's due-total on the day being left. */
++    public void add(String sheetId, long personId, LocalDate day, String dueTotal, String user) {
++        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_day, due_total, created_by) VALUES (?, ?, ?, ?, ?)",
++                sheetId, personId, java.sql.Date.valueOf(day), dueTotal, user);
++    }
++
++    /** The sheet's snapshot lines, oldest first; with {@code before} set, only those of days before it. */
++    public List<PersonSnapshot> list(String sheetId, LocalDate before) {
++        String sql = "SELECT person_id, snapshot_day, due_total FROM person_snapshot WHERE sheet_id = ?"
++                + (before == null ? "" : " AND snapshot_day < ?") + " ORDER BY id";
++        Object[] args = before == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(before) };
++        return jdbc.query(sql, (rs, i) -> new PersonSnapshot(rs.getLong("person_id"),
++                rs.getDate("snapshot_day").toLocalDate().toString(), rs.getString("due_total")), args);
++    }
++
++    /** Drop the person's snapshot lines (they leave the sheet). */
++    public void drop(String sheetId, long personId) {
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, personId);
++    }
++}
+diff --git a/src/main/resources/db/migration/V79__person_snapshot.sql b/src/main/resources/db/migration/V79__person_snapshot.sql
+new file mode 100644
+index 00000000..370e33fb
+--- /dev/null
++++ b/src/main/resources/db/migration/V79__person_snapshot.sql
+@@ -0,0 +1,12 @@
++-- One row per SNAPSHOT written for a person when the sheet's today changes: the day being left and
++-- the person's due-total on it, as written in the audit line (a money figure, or n/a).
++CREATE TABLE person_snapshot (
++  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++  sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id),
++  person_id  BIGINT       NOT NULL REFERENCES person (id),
++  snapshot_day DATE         NOT NULL,
++  due_total  VARCHAR(40)  NOT NULL,
++  created_by VARCHAR(200) NOT NULL,
++  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++CREATE INDEX person_snapshot_sheet ON person_snapshot (sheet_id, person_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshots.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshots.GET.yml
+new file mode 100644
+index 00000000..0d988542
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/snapshots.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/snapshots: every person's snapshot lines, oldest first.
++list:
++  class: net.officefloor.hq.app.snapshot.ListSnapshots
++  govern: [ readonly-transaction ]
