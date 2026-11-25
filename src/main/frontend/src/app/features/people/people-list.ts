@@ -196,6 +196,28 @@ import { Session, errorMessage } from '../../core/session';
                   Edit
                 </button>
                 <label>
+                  <span class="visually-hidden">Grade of {{ p.name }}</span>
+                  <select
+                    data-testid="person-inline-grade"
+                    #inlineGrade
+                    [value]="gradeToday(p)"
+                    (change)="clearRowError(p.id)"
+                  >
+                    @for (g of grades; track g) {
+                      <option [value]="g" [selected]="g === gradeToday(p)">{{ g }}</option>
+                    }
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-inline-grade-save"
+                  [attr.aria-label]="'Save grade of ' + p.name"
+                  [disabled]="grading() === p.id"
+                  (click)="saveGrade(p, inlineGrade.value)"
+                >
+                  Save grade
+                </button>
+                <label>
                   <span class="visually-hidden">Statement of {{ p.name }} as of</span>
                   <input
                     type="date"
@@ -472,6 +494,7 @@ export class PeopleList {
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
+  protected readonly grading = signal<number | null>(null);
   protected readonly merging = signal<number | null>(null);
   protected readonly transferring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
@@ -630,6 +653,31 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not move the person.') });
     } finally {
       this.moving.set(null);
+    }
+  }
+
+  /** Record the chosen grade from the sheet's today, exactly as the person form would save it with
+   *  the person's other values unchanged; a refusal is shown on their row. */
+  protected async saveGrade(p: Person, grade: string): Promise<void> {
+    if (this.grading() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(p.id);
+    this.grading.set(p.id);
+    try {
+      await this.people.edit(
+        p.id,
+        p.version,
+        p.name,
+        grade,
+        '',
+        p.terms == null ? '' : String(p.terms),
+        p.contact ?? '',
+        (p.tags ?? []).join(', '),
+      );
+    } catch (err) {
+      this.rowError.set({ id: p.id, message: errorMessage(err, 'Could not save the grade.') });
+    } finally {
+      this.grading.set(null);
     }
   }
 
