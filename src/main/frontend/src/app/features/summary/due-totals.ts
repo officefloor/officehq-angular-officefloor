@@ -77,7 +77,8 @@ export class DueTotals {
 
   /** Each person's due-total before the cap split by status, in cents: settled (the frozen figures
    *  of their SETTLED claims, corrections included) and open (the figures of their OPEN and PENDING
-   *  claims that count). The two add up to the person's untrimmed due-total before the cap. */
+   *  claims that count). The two add up to the person's untrimmed due-total before the cap. Also
+   *  scored: the settled figures that go into the score, those of SETTLED claims that correct nothing. */
   readonly splitByPerson = computed(() => {
     const rates = this.rates.chain();
     const floor = this.settings.floorOn();
@@ -86,14 +87,16 @@ export class DueTotals {
     const today = this.session.today();
     const held = this.people.holdsById();
     const retired = this.people.retiredById();
-    const out = new Map<number, { settled: number; open: number }>();
+    const out = new Map<number, { settled: number; open: number; scored: number }>();
     for (const p of this.people.list()) {
-      const split = { settled: 0, open: 0 };
+      const split = { settled: 0, open: 0, scored: 0 };
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held, today, retired)) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
-        if (c.status === 'SETTLED') split.settled += cents;
-        else split.open += cents;
+        if (c.status === 'SETTLED') {
+          split.settled += cents;
+          if (c.corrects == null) split.scored += cents;
+        } else split.open += cents;
       }
       out.set(p.id, split);
     }

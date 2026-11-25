@@ -1306,15 +1306,16 @@ export class PeopleList {
   protected readonly splitRollup = inject(DueTotals).sheetSplit;
   protected readonly agedRollup = inject(DueTotals).sheetAged;
 
-  protected splitOf(personId: number): { settled: number; open: number } {
-    return this.splits().get(personId) ?? { settled: 0, open: 0 };
+  protected splitOf(personId: number): { settled: number; open: number; scored: number } {
+    return this.splits().get(personId) ?? { settled: 0, open: 0, scored: 0 };
   }
 
-  /** The person's score: their settled figures (due of SETTLED claims that count) divided by 100,
+  /** The person's score: their settled figures (due of SETTLED claims that count and correct
+   *  nothing) divided by 100,
    *  minus 5 for every overdue claim that counts, rounded half to even to a whole number. */
   protected scoreOf(personId: number): string {
     // In units of 1/10000 of the score: settled cents minus 5 * 100 * 100 per overdue claim.
-    const n = this.splitOf(personId).settled - 50000 * this.overdueOf(personId).count;
+    const n = this.splitOf(personId).scored - 50000 * this.overdueOf(personId).count;
     let q = Math.floor(n / 10000);
     const r = n - q * 10000;
     if (r > 5000 || (r === 5000 && q % 2 !== 0)) q++;

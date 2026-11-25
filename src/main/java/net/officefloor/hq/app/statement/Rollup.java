@@ -117,7 +117,7 @@ public class Rollup {
     }
 
     /** Each person's score as the screen shows it now, by name in list order (the order added): the due of
-     *  their SETTLED claims that count divided by 100, minus 5 for every overdue claim that counts, rounded
+     *  their SETTLED claims that count and correct nothing divided by 100, minus 5 for every overdue claim that counts, rounded
      *  half to even to a whole number. */
     public Map<Long, String[]> scores(String sheetId) {
         RateChain rateList = rates.chain(sheetId);
@@ -133,7 +133,7 @@ public class Rollup {
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p, today)) continue;
                 String grade = p.gradeOn(c.date());
-                if ("SETTLED".equals(c.status())) {
+                if ("SETTLED".equals(c.status()) && c.corrects() == null) {
                     Long cents = Dues.total(c, grade, rateList, dated, today, policy);
                     if (cents != null) settled += cents;
                 }
