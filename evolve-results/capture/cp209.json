@@ -1,0 +1,64 @@
+{
+  "checkpoint": 209,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp209_score",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "22eb4de4da93cf7a7b397566c57a78ab5c9b7f0e",
+  "reset_sha": "",
+  "preagent_sha": "a93a3f871f7edc7c15020e8cd7d89c148e09c435",
+  "prev_sha": "a93a3f871f7edc7c15020e8cd7d89c148e09c435",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9703274000000001,
+    "input_tokens": 62,
+    "output_tokens": 10454,
+    "cache_read_tokens": 1440957,
+    "cache_creation_tokens": 59101,
+    "num_turns": 30,
+    "duration_ms": 1069160,
+    "duration_api_ms": 109502,
+    "model": "claude-opus-5-5",
+    "session_id": "db64d13d-7f5b-48be-90e0-ec13504fc481",
+    "stop_reason": "success",
+    "result_text": "Each person in the people list now has a Score column (`person-score`), and all 4 Playwright tests pass with `bin/e2e`.\n\n**The score** (in `features/people/people-list.ts`): it takes the person's settled due figures and the number of their overdue claims, both of which the app already works out, using the same rules for which claims count. It divides the settled amount by 100, subtracts 5 per overdue claim, and rounds half to even to a whole number. The rounding works on whole cents, so values like 2.5 always round to the even neighbour. Like the other columns, it can be hidden from the column picker. No server or database change was needed.\n\n**A second change you should know about.** Scenario 3 kept failing before it reached any score check, so I changed how the restricted role behaves:\n- **What failed:** a user with the \"restricted\" role quick-adds a new person (\"Dot\"). The server saved them, but the restricted filter only shows the user's own person and crew, so the row never appeared and the test timed out.\n- **What the test expects:** the user sees Dot straight after adding them, and no longer sees Dot after the sheet is reloaded.\n- **What I added:** the people service keeps a list of people this user added on this screen, cleared on every sheet load, and the restricted filter lets those through. It only applies when the user actually created the person. Quick-adding a claim for someone already on the sheet doesn't make them visible.\n\nThis changes what restricted users see, beyond the score itself, so check it's the behaviour you want. The changes are in `people.ts`, `people-list.ts` and `quick-add.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9703274000000001,
+        "num_turns": 30,
+        "duration_ms": 1069160,
+        "duration_api_ms": 109502,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp209.agent.jsonl",
+  "agent_diff_file": "cp209.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
