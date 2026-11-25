@@ -7,7 +7,7 @@ import java.util.List;
  * sum of their OPEN and SETTLED claims' amounts with two decimals; {@code dueTotal} is the sum of their OPEN and
  * SETTLED claims' (already rounded) dues, skipping n/a, 0.00 with none; "n/a" when the grade has no rate on the
  * sheet's today, unless a counting settled claim keeps a frozen due; {@code claims}
- * are listed newest first.
+ * are listed newest first; {@code version} moves on with every edit of the person.
  */
-public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims) {
+public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version) {
 }

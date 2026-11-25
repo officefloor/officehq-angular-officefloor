@@ -79,6 +79,8 @@ export class Claims {
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     this.clearRowError(c.id);
@@ -116,6 +118,8 @@ export class Claims {
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
     this.error.set(null);
     const id = this.editingId();
     const claim = { amount: this.amount(), date: this.date(), note: this.note() };
@@ -125,6 +129,8 @@ export class Claims {
       this.reset();
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
     }
   }
 }

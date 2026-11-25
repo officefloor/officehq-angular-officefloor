@@ -49,7 +49,12 @@ export interface Person {
   dueTotal: string;
   /** The person's claims, newest first. */
   claims: Claim[];
+  /** Moves on with every edit of the person; an editor saves only while it is still the one it loaded. */
+  version: number;
 }
+
+/** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
+export class ConflictError extends Error {}
 
 /** A claim's fields as typed: a blank date takes the sheet's today. */
 export interface ClaimInput {
@@ -131,14 +136,27 @@ export class Session {
     );
   }
 
-  /** Change a person of the active sheet. Rejects with a message and changes nothing when refused. */
-  async updatePerson(id: number, name: string, grade: string): Promise<void> {
+  /**
+   * Change a person of the active sheet, as loaded at `version`. Rejects with a message and changes nothing when
+   * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
+   */
+  async updatePerson(id: number, name: string, grade: string, version: number): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
-    await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }, this.byUser()),
-      'The person could not be saved.',
-    );
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version },
+          this.byUser()),
+      );
+      if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+    } catch (e) {
+      const message = errorMessage(e, 'The person could not be saved.');
+      if (e instanceof HttpErrorResponse && e.status === 409) {
+        await this.loadSheet(sheet.id).catch(() => undefined);
+        throw new ConflictError(message);
+      }
+      throw new Error(message);
+    }
   }
 
   /** Add a claim to a person of the active sheet. Rejects with a message and changes nothing when refused. */

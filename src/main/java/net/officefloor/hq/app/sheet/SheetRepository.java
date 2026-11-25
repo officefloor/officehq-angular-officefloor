@@ -152,7 +152,7 @@ public class SheetRepository {
                         }
                     }
                 }, sheetId);
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = rs.getString("grade");
@@ -160,7 +160,7 @@ public class SheetRepository {
                     String dueTotal = rates.on(grade, today) == null && !frozen.contains(pid) ? NA
                             : dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
-                            List.copyOf(claims.getOrDefault(pid, List.of())));
+                            List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"));
                 }, sheetId);
     }
 
@@ -262,9 +262,13 @@ public class SheetRepository {
         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
     }
 
-    /** Change a person of the sheet; false when the sheet has no such person. */
-    public boolean updatePerson(String sheetId, long personId, String name, String grade) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                name, grade, personId, sheetId) == 1;
+    /**
+     * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
+     * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
+     */
+    public boolean updatePerson(String sheetId, long personId, String name, String grade, Integer version) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
+                name, grade, personId, sheetId, version, version) == 1;
     }
 }

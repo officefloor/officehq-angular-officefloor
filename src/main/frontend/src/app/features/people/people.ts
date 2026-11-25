@@ -1,5 +1,5 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { GRADES, Person, Session } from '../../core/session';
+import { ConflictError, GRADES, Person, Session } from '../../core/session';
 import { Claims } from './claims';
 
 // The people kept on the active sheet, in the order they were added, and the one form that adds a
@@ -83,9 +83,14 @@ export class People {
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly error = signal<string | null>(null);
+  /** The version of the person the open editor loaded. */
+  private version = 0;
+  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);
+    this.version = p.version;
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set(null);
@@ -100,14 +105,23 @@ export class People {
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
     this.error.set(null);
     const id = this.editingId();
     try {
       if (id === null) await this.session.addPerson(this.name(), this.grade());
-      else await this.session.updatePerson(id, this.name(), this.grade());
+      else await this.session.updatePerson(id, this.name(), this.grade(), this.version);
       this.reset();
     } catch (e) {
+      if (e instanceof ConflictError && id !== null) {
+        const current = this.people().find((p) => p.id === id);
+        if (current) this.edit(current);
+        else this.reset();
+      }
       this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
     }
   }
 }

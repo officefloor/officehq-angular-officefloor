@@ -90,13 +90,20 @@ export class Home {
     }
   }
 
+  /** A today change is waiting for its answer; a second submit meanwhile is ignored. */
+  private savingToday = false;
+
   protected async saveToday(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.savingToday) return;
+    this.savingToday = true;
     this.sheetActionError.set(null);
     try {
       await this.session.setToday(this.todayInput());
     } catch (e) {
       this.sheetActionError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.savingToday = false;
     }
   }
 }

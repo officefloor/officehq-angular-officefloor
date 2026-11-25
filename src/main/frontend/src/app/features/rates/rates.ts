@@ -87,9 +87,13 @@ export class Rates {
   protected readonly pct = signal('');
   protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
+  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
     this.error.set(null);
     try {
       await this.session.setRate(this.grade(), this.pct(), this.from());
@@ -97,6 +101,8 @@ export class Rates {
       this.from.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
     }
   }
 }
