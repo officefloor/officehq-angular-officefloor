@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index cc07b163..51b21543 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -85,6 +85,7 @@ import { Session, errorMessage } from '../../core/session';
+             <th scope="col">Due aged 61+ days</th>
+             @for (pd of periods.list(); track pd.name) {
+               <th scope="col">Due in {{ pd.name }}</th>
++              <th scope="col">Carried into {{ pd.name }}</th>
+             }
+             @if (col('excess')) { <th scope="col">Excess</th> }
+             <th scope="col">Cut total</th>
+@@ -136,6 +137,7 @@ import { Session, errorMessage } from '../../core/session';
+               <td data-testid="person-aged-61">{{ (money(agedOf(p.id).d61)) | fig }}</td>
+               @for (pd of periods.list(); track pd.name) {
+                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ (periodTotals.personPeriodShown(pd, p.id)) | fig }}</td>
++                <td [attr.data-testid]="'person-period-' + pd.name + '-carried'">{{ (periodTotals.personPeriodCarried(pd, p.id)) | fig }}</td>
+               }
+               @if (col('excess')) { <td data-testid="person-excess">{{ (money(excessOf(p.id))) | fig }}</td> }
+               <td data-testid="person-cut-total">{{ (money(cutTotals().get(p.id) ?? 0)) | fig }}</td>
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 6f4a2e6b..ede4ce6b 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { Claims, counts, countsAsOf, isOpen, money, overdue } from '../claims/claims';
++import { Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
+ import { People, gradeOn } from '../people/people';
+ import { Period, Periods, fixed, periodOf } from '../periods/periods';
+ import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
+@@ -130,6 +130,46 @@ export class DueTotals {
+     return out;
+   });
+ 
++  /** Each period's carried figure per person in cents: the due figures (as shown now) of the
++   *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
++   *  PENDING (by their status log) at the end of this period's last day. Every person has an entry
++   *  (0 with none) for every period. */
++  readonly carriedByPeriodPerson = computed(() => {
++    const periods = this.periods.list();
++    const rates = this.rates.chain();
++    const floor = this.settings.floorOn();
++    const late = this.settings.late();
++    const peopleList = this.people.list();
++    const people = new Map(peopleList.map((p) => [p.id, p]));
++    const out = new Map<string, Map<number, number>>(
++      periods.map((p) => [p.name, new Map(peopleList.map((x) => [x.id, 0]))]),
++    );
++    const held = this.people.holdsById();
++    const retired = this.people.retiredById();
++    const today = this.session.today();
++    for (const c of this.claims.list()) {
++      const home = periodOf(periods, c.dueBy);
++      const person = people.get(c.personId);
++      if (!home || person === undefined) continue;
++      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
++      if (cents === undefined) continue;
++      for (const period of periods) {
++        if (home.to >= period.from) continue;
++        const status = statusAsOf(c, period.to);
++        if (status !== 'OPEN' && status !== 'PENDING') continue;
++        if (!countsAsOf(c, period.to, held, today, retired)) continue;
++        const byPerson = out.get(period.name);
++        if (byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
++      }
++    }
++    return out;
++  });
++
++  /** A person's carried figure for a period, as money. */
++  personPeriodCarried(p: Period, personId: number): string {
++    return money(this.carriedByPeriodPerson().get(p.name)?.get(personId) ?? 0);
++  }
++
+   /** Each period's live due-total in cents: the sum of the people's live figures for it. */
+   readonly byPeriodLive = computed(() => {
+     const out = new Map<string, number>();
