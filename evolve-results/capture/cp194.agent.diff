@@ -1,0 +1,232 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 4b36dd4f..3c53ed2c 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -365,12 +365,13 @@ export class Claims {
+     }
+   }
+ 
+-  async changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
++  async changeStatus(id: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     const c = await firstValueFrom(
+       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/status`, {
+         action,
+         reason,
++        on,
+         user: this.session.user() ?? '',
+       }),
+     );
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index b8062264..38b7dbc1 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -266,6 +266,15 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
+           >
+             Open
+           </button>
++          <label>
++            <span class="visually-hidden">Date to settle claim of {{ c.amount }} on {{ c.date }} as of</span>
++            <input
++              type="date"
++              data-testid="claim-settle-date"
++              [value]="settleDates().get(c.id) ?? ''"
++              (input)="setSettleDate(c.id, value($event))"
++            />
++          </label>
+           <button
+             type="button"
+             data-testid="claim-settle"
+@@ -973,6 +982,14 @@ export class PersonClaims {
+     if (this.rowError()?.id === id) this.rowError.set(null);
+   }
+ 
++  /** The date typed to settle each claim as of (blank: the sheet's today), by claim id. */
++  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected setSettleDate(id: number, on: string): void {
++    this.rowError.update((e) => (e?.id === id ? null : e));
++    this.settleDates.update((m) => new Map(m).set(id, on));
++  }
++
+   protected setRejectReason(id: number, reason: string): void {
+     this.rejectReasons.update((m) => new Map(m).set(id, reason));
+   }
+@@ -985,7 +1002,9 @@ export class PersonClaims {
+     try {
+       const reason = action === 'reject' ? (this.rejectReasons().get(c.id) ?? '').trim()
+         : action === 'void' ? this.voidReasonOf(c.id) : '';
+-      await this.claims.changeStatus(c.id, action, reason);
++      const on = action === 'settle' ? (this.settleDates().get(c.id) ?? '').trim() : '';
++      await this.claims.changeStatus(c.id, action, reason, on);
++      if (action === 'settle') this.setSettleDate(c.id, '');
+       if (action === 'reject') this.setRejectReason(c.id, '');
+       if (action === 'void') {
+         this.voidChoices.update((m) => { const n = new Map(m); n.delete(c.id); return n; });
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 84e21089..9b48eb5c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class ChangeClaimStatus {
+     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup,
+-            ObjectResponse<Claim> response) throws InvalidClaimException {
++            net.officefloor.hq.app.statement.SheetHistory history, ObjectResponse<Claim> response) throws InvalidClaimException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         String action = request == null || request.action() == null ? "" : request.action().trim();
+@@ -30,6 +30,16 @@ public class ChangeClaimStatus {
+             throw new InvalidClaimException("No such claim on this sheet.");
+         }
+         String reason = request == null ? null : request.reason();
+-        response.send(ClaimStatusChanger.change(sheet, user, action, reason, id, store, periods, settings, audit, rollup));
++        String rawOn = request == null || request.on() == null ? "" : request.on().trim();
++        java.time.LocalDate on = null;
++        if (!rawOn.isEmpty()) {
++            try {
++                on = java.time.LocalDate.parse(rawOn);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidClaimException("Enter the settle date as yyyy-mm-dd.");
++            }
++        }
++        response.send(ClaimStatusChanger.change(sheet, user, action, reason, id, store, periods, settings, audit, rollup,
++                on, history));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 1bd5d914..7fcbb3c5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -34,7 +34,15 @@ final class ClaimStatusChanger {
+     private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly)
+             throws InvalidClaimException {
+-        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, checkOnly, false);
++        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, checkOnly, false, null, null);
++    }
++
++    /** Settle (or another action, when {@code on} is null) as {@link #change}; a settle with a date {@code on} freezes the
++     *  claim's due as the as-of view works it out for the end of that day, and its CLAIM_SETTLED line ends on=<date>. */
++    static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
++            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, LocalDate on,
++            net.officefloor.hq.app.statement.SheetHistory history) throws InvalidClaimException {
++        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, false, false, on, history);
+     }
+ 
+     /** Refuse part-settling the OPEN claim as a settle of it would be refused: the role, the four-eyes rules and the
+@@ -56,12 +64,13 @@ final class ClaimStatusChanger {
+      *  on the original claim. */
+     static Claim settleSplit(String sheet, String user, long id, ClaimStore store, PeriodStore periods,
+             SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+-        return change(sheet, user, "settle", null, id, store, periods, settings, audit, rollup, false, true);
++        return change(sheet, user, "settle", null, id, store, periods, settings, audit, rollup, false, true, null, null);
+     }
+ 
+     private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly,
+-            boolean splitOff) throws InvalidClaimException {
++            boolean splitOff, LocalDate on, net.officefloor.hq.app.statement.SheetHistory history)
++            throws InvalidClaimException {
+         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
+         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+@@ -72,9 +81,12 @@ final class ClaimStatusChanger {
+             if (checkOnly) throw new InvalidClaimException("Unknown claim action.");
+             return resettle(sheet, user, claim, store, settings, audit, rollup);
+         }
++        if (on != null && !"settle".equals(action))
++            throw new InvalidClaimException("Only a settle takes a date.");
+         String from = claim.status();
+         String to;
+         String event;
++        Long asOfCents = null;
+         switch (action) {
+             case "open" -> {
+                 permitted(sheet, user, "open", "open a claim", settings);
+@@ -109,12 +121,22 @@ final class ClaimStatusChanger {
+                         throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
+                     needsProof(sheet, claim, store, settings, rollup);
+                 }
++                // Settled as of a date: on or before the sheet's today, and the claim existed by the end of it.
++                if (on != null) {
++                    LocalDate today = store.today(sheet);
++                    if (today == null || on.isAfter(today))
++                        throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today.");
++                    Rollup.AsOfDue then = rollup.settleCentsAsOf(sheet, id, on, history);
++                    if (then == null)
++                        throw new InvalidClaimException("The claim did not exist on " + on + ".");
++                    asOfCents = then.cents();
++                }
+                 // A clerk settles only within the clerk limit (the person's grade's on today, else the sheet's); a due of n/a is within any limit.
+                 // Above it the claim goes PENDING, for a steward to approve or reject.
+                 boolean pending = false;
+                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
+                     Long limit = settings.clerkLimitFor(sheet, store.gradeOn(sheet, claim.personId(), store.today(sheet)));
+-                    Long due = limit == null ? null : rollup.settleCents(sheet, claim);
++                    Long due = limit == null ? null : on != null ? asOfCents : rollup.settleCents(sheet, claim);
+                     pending = due != null && due > limit;
+                 }
+                 to = pending ? "PENDING" : "SETTLED";
+@@ -188,7 +210,7 @@ final class ClaimStatusChanger {
+         // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
+         Long fixed = null;
+         if ("SETTLED".equals(to)) {
+-            fixed = rollup.settleCents(sheet, claim);
++            fixed = on != null ? asOfCents : rollup.settleCents(sheet, claim);
+         }
+         boolean changed = "SETTLED".equals(to) ? (splitOff ? store.settleSplit(sheet, id, fixed) : store.settle(sheet, id, from, user, fixed))
+                 : "open".equals(action) ? store.open(sheet, id, user, to)
+@@ -214,6 +236,10 @@ final class ClaimStatusChanger {
+         if ("SETTLED".equals(to)) {
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
++            if (on != null) {
++                fields = java.util.Arrays.copyOf(fields, fields.length + 1);
++                fields[fields.length - 1] = "on=" + on;
++            }
+         } else if ("VOID".equals(to) && "SETTLED".equals(from)) {
+             // The frozen figure leaves every total; the line says how much was reversed.
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+index 4a36df34..ff2328f8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** The body of a claim's status change: the action (open, settle, resettle, approve, reject or void), the user,
+- *  and the reason for a reject. */
+-public record ClaimStatusRequest(String action, String user, String reason) {
++ *  the reason for a reject, and the date (yyyy-mm-dd) a settle is made as of — blank: the sheet's today. */
++public record ClaimStatusRequest(String action, String user, String reason, String on) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 4369b76c..80406116 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -225,6 +225,24 @@ public class Rollup {
+                 sheets.today(sheetId), settings.policyDate(sheetId));
+     }
+ 
++    /** A claim's due (in cents; null for n/a) as the as-of view works it out. */
++    public record AsOfDue(Long cents) {
++    }
++
++    /** The due settling the claim as of {@code date} would freeze: its figure as the as-of view of that day works it
++     *  out (the sheet as it stood at the end of that day, with that date as its today); null when the claim (or its
++     *  person) did not exist then. */
++    public AsOfDue settleCentsAsOf(String sheetId, long claimId, LocalDate date, SheetHistory history) {
++        SheetHistory.State then = history.view(sheetId, date);
++        Claim c = null;
++        for (Claim x : then.claims()) if (x.id() == claimId) c = x;
++        if (c == null || "DELETED".equals(c.status())) return null;
++        Person p = then.person(c.personId());
++        if (p == null) return null;
++        RateChain chain = rates.chain(sheetId, then.rates(), ancestor -> history.view(ancestor, date).rates());
++        return new AsOfDue(Dues.total(c, p.gradeOn(c.date()), chain, then.dated(), date, then.policyDate(date)));
++    }
++
+     /** The claim's due as the screen shows it now, with any late charge (two decimals), or n/a. */
+     public String dueText(String sheetId, Claim c) {
+         Person p = people.find(sheetId, c.personId());
