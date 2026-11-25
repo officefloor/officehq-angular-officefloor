@@ -98,6 +98,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (input)="setDeferDate(c.id, $any($event.target).value)" />
             <button type="button" data-testid="claim-defer" (click)="defer(c)"
               [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+            <label [for]="'claim-date-new-' + c.id">New date</label>
+            <input type="date" [id]="'claim-date-new-' + c.id" data-testid="claim-date-new"
+              [value]="newDates()[c.id] ?? ''"
+              (input)="setNewDate(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-redate" (click)="redate(c)"
+              [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date">Re-date</button>
             <label [for]="'claim-split-amount-' + c.id">Split off</label>
             <input type="text" inputmode="decimal" [id]="'claim-split-amount-' + c.id" data-testid="claim-split-amount"
               [value]="splitAmounts()[c.id] ?? ''"
@@ -144,6 +150,8 @@ export class Claims {
   protected readonly reasons = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** The new date typed to re-date each claim, by claim id. */
+  protected readonly newDates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
@@ -194,6 +202,22 @@ export class Claims {
     try {
       await this.session.deferClaim(c.id, this.deferDates()[c.id] ?? '');
       this.setDeferDate(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setNewDate(id: number, value: string): void {
+    this.clearRowError(id);
+    this.newDates.update((d) => ({ ...d, [id]: value }));
+  }
+
+  protected async redate(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.redateClaim(c.id, this.newDates()[c.id] ?? '');
+      this.setNewDate(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

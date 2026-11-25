@@ -1056,6 +1056,30 @@ public class SheetRepository {
         return number;
     }
 
+    /** Whether period numbering is on: its date set and the sheet's today on or after it. */
+    public boolean periodNumberingOn(String sheetId) {
+        LocalDate from = periodNumberingFrom(sheetId);
+        LocalDate today = today(sheetId);
+        return from != null && today != null && !today.isBefore(from);
+    }
+
+    /** The name of the sheet's period whose dates contain a date, or null when none does. */
+    public String periodOf(String sheetId, LocalDate date) {
+        return periods(sheetId).stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
+                .orElse(null);
+    }
+
+    /** Change the date of a claim of the sheet, only while it is in one of {@code allowed} (checked in the same
+     *  update); its due-by and any statement binding are kept. False when not changed. */
+    public boolean redateClaim(String sheetId, long claimId, LocalDate date, Set<ClaimStatus> allowed) {
+        List<String> from = allowed.stream().map(Enum::name).toList();
+        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
+        List<Object> args = new ArrayList<>(List.of(Date.valueOf(date), claimId, sheetId));
+        args.addAll(from);
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
+                args.toArray()) == 1;
+    }
+
     /** Keep the reason a steward gave for rejecting a claim of the sheet. */
     public void setRejectReason(String sheetId, long claimId, String reason) {
         jdbc.update("UPDATE claim SET reject_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, sheetId);

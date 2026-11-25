@@ -525,6 +525,20 @@ export class Session {
     );
   }
 
+  /** Re-date an OPEN or PENDING claim of the active sheet (a steward only). Rejects with a message and changes
+   *  nothing when refused. */
+  async redateClaim(claimId: number, date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const d = date.trim();
+    if (!d) throw new Error("Enter the claim's new date.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error("Enter the claim's new date as yyyy-mm-dd.");
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/date`,
+        { date: d }, this.byUser()),
+      'The claim could not be re-dated.',
+    );
+  }
+
   /** Split an amount (more than 0.00, less than the claim's amount) off an OPEN claim of the active sheet into a new
    *  OPEN claim of the same person. Rejects with a message and changes nothing when refused. */
   async splitClaim(claimId: number, amount: string): Promise<void> {
