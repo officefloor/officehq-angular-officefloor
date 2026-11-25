@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index cfe2c2b6..3004d77b 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1306,15 +1306,16 @@ export class PeopleList {
+   protected readonly splitRollup = inject(DueTotals).sheetSplit;
+   protected readonly agedRollup = inject(DueTotals).sheetAged;
+ 
+-  protected splitOf(personId: number): { settled: number; open: number } {
+-    return this.splits().get(personId) ?? { settled: 0, open: 0 };
++  protected splitOf(personId: number): { settled: number; open: number; scored: number } {
++    return this.splits().get(personId) ?? { settled: 0, open: 0, scored: 0 };
+   }
+ 
+-  /** The person's score: their settled figures (due of SETTLED claims that count) divided by 100,
++  /** The person's score: their settled figures (due of SETTLED claims that count and correct
++   *  nothing) divided by 100,
+    *  minus 5 for every overdue claim that counts, rounded half to even to a whole number. */
+   protected scoreOf(personId: number): string {
+     // In units of 1/10000 of the score: settled cents minus 5 * 100 * 100 per overdue claim.
+-    const n = this.splitOf(personId).settled - 50000 * this.overdueOf(personId).count;
++    const n = this.splitOf(personId).scored - 50000 * this.overdueOf(personId).count;
+     let q = Math.floor(n / 10000);
+     const r = n - q * 10000;
+     if (r > 5000 || (r === 5000 && q % 2 !== 0)) q++;
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 1a93d7c6..e1f8a7c0 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -77,7 +77,8 @@ export class DueTotals {
+ 
+   /** Each person's due-total before the cap split by status, in cents: settled (the frozen figures
+    *  of their SETTLED claims, corrections included) and open (the figures of their OPEN and PENDING
+-   *  claims that count). The two add up to the person's untrimmed due-total before the cap. */
++   *  claims that count). The two add up to the person's untrimmed due-total before the cap. Also
++   *  scored: the settled figures that go into the score, those of SETTLED claims that correct nothing. */
+   readonly splitByPerson = computed(() => {
+     const rates = this.rates.chain();
+     const floor = this.settings.floorOn();
+@@ -86,14 +87,16 @@ export class DueTotals {
+     const today = this.session.today();
+     const held = this.people.holdsById();
+     const retired = this.people.retiredById();
+-    const out = new Map<number, { settled: number; open: number }>();
++    const out = new Map<number, { settled: number; open: number; scored: number }>();
+     for (const p of this.people.list()) {
+-      const split = { settled: 0, open: 0 };
++      const split = { settled: 0, open: 0, scored: 0 };
+       for (const c of byPerson.get(p.id) ?? []) {
+         if (!counts(c, held, today, retired)) continue;
+         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+-        if (c.status === 'SETTLED') split.settled += cents;
+-        else split.open += cents;
++        if (c.status === 'SETTLED') {
++          split.settled += cents;
++          if (c.corrects == null) split.scored += cents;
++        } else split.open += cents;
+       }
+       out.set(p.id, split);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 2b6a6361..b26d89bd 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -117,7 +117,7 @@ public class Rollup {
+     }
+ 
+     /** Each person's score as the screen shows it now, by name in list order (the order added): the due of
+-     *  their SETTLED claims that count divided by 100, minus 5 for every overdue claim that counts, rounded
++     *  their SETTLED claims that count and correct nothing divided by 100, minus 5 for every overdue claim that counts, rounded
+      *  half to even to a whole number. */
+     public Map<Long, String[]> scores(String sheetId) {
+         RateChain rateList = rates.chain(sheetId);
+@@ -133,7 +133,7 @@ public class Rollup {
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                 if (!counts(c, p, today)) continue;
+                 String grade = p.gradeOn(c.date());
+-                if ("SETTLED".equals(c.status())) {
++                if ("SETTLED".equals(c.status()) && c.corrects() == null) {
+                     Long cents = Dues.total(c, grade, rateList, dated, today, policy);
+                     if (cents != null) settled += cents;
+                 }
