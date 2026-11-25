@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index f63572e2..52ce9969 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -8,7 +8,9 @@ import { ImportPeople } from './import-people';
+ import { GRADES, People, Person, gradeOn } from './people';
+ import { Statements } from './statements';
+ import { DueTotals } from '../summary/due-totals';
+-import { Periods } from '../periods/periods';
++import { Periods, periodOf } from '../periods/periods';
++import { Rates, claimDueCents } from '../rates/rates';
++import { Settings } from '../settings/settings';
+ import { Pools } from '../pools/pools';
+ import { Session, errorMessage } from '../../core/session';
+ 
+@@ -34,6 +36,7 @@ import { Session, errorMessage } from '../../core/session';
+         Show retired
+       </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++      <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       <table data-testid="people-list">
+         <thead>
+           <tr>
+@@ -936,15 +939,41 @@ export class PeopleList {
+     for (const p of this.people.list()) {
+       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueTotal(p.id)].map(csvField).join(','));
+     }
+-    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+-    const url = URL.createObjectURL(blob);
+-    const a = document.createElement('a');
+-    a.href = url;
+-    a.download = 'people.csv';
+-    document.body.appendChild(a);
+-    a.click();
+-    a.remove();
+-    setTimeout(() => URL.revokeObjectURL(url), 1000);
++    downloadCsv(lines, 'people.csv');
++  }
++
++  private readonly rates = inject(Rates);
++  private readonly settings = inject(Settings);
++
++  /** Download every claim as CSV: people in list order (retired included), each person's claims
++   *  oldest first, with number, date, amount, due, status and period as the screen shows them. */
++  protected exportClaims(): void {
++    const lines = ['person,number,date,amount,due,status,period'];
++    const byPerson = this.claims.byPerson();
++    const chain = this.rates.chain();
++    const floorOn = this.settings.floorOn();
++    const late = this.settings.late();
++    const periods = this.periods.list();
++    for (const p of this.people.list()) {
++      const list = [...(byPerson.get(p.id) ?? [])].reverse();
++      for (const c of list) {
++        const cents = claimDueCents(c, gradeOn(p, c.date), chain, floorOn, late);
++        lines.push(
++          [
++            p.name,
++            c.number === null || c.number === undefined ? '' : String(c.number),
++            c.date,
++            c.amount,
++            cents === undefined ? 'n/a' : money(cents),
++            c.status,
++            periodOf(periods, c.dueBy)?.name ?? '',
++          ]
++            .map(csvField)
++            .join(','),
++        );
++      }
++    }
++    downloadCsv(lines, 'claims.csv');
+   }
+ 
+   protected claimed(personId: number): string {
+@@ -971,6 +1000,19 @@ function divHalfEven(n: bigint, d: bigint): number {
+   return Number(r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q);
+ }
+ 
++/** Hand the lines to the browser as a downloaded CSV file, each line ending in a line feed. */
++function downloadCsv(lines: string[], fileName: string): void {
++  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++  const url = URL.createObjectURL(blob);
++  const a = document.createElement('a');
++  a.href = url;
++  a.download = fileName;
++  document.body.appendChild(a);
++  a.click();
++  a.remove();
++  setTimeout(() => URL.revokeObjectURL(url), 1000);
++}
++
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+ }
