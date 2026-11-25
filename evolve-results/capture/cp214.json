@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6401c5a4870e7e9916749f0344f7db7b1b4aeba4",
+  "reset_sha": "",
+  "preagent_sha": "6de713246f17e3787b3b6e3695ff67a4fba905cf",
+  "prev_sha": "6de713246f17e3787b3b6e3695ff67a4fba905cf",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0222328,
+    "input_tokens": 40,
+    "output_tokens": 8125,
+    "cache_read_tokens": 1165704,
+    "cache_creation_tokens": 78304,
+    "num_turns": 21,
+    "duration_ms": 690943,
+    "duration_api_ms": 75887,
+    "model": "claude-opus-5-5",
+    "session_id": "4873c4e6-40fe-469a-8a5c-f1b325ddd5a9",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a \"maximum open claims per person\" setting, and `bin/e2e` passes all 4 tests: the new max-open test and the three other scenarios in the spec.\n\n**How it behaves**\n- **The setting:** a whole number, or blank for no limit. It isn't dated. Saving it writes `SETTING_CHANGED ... key=max-open value=<n>` to the audit file. A value that isn't a whole number is refused with an error and nothing is saved.\n- **The rule:** opening a claim is refused when the person already has that many OPEN or PENDING claims, and it applies everywhere a claim gets opened:\n  - **Single open:** shows the error and changes nothing.\n  - **Bulk open:** counts that claim as refused and opens the rest.\n  - **Paste:** refuses the whole paste and writes nothing.\n- **Claims in REVIEW:** these don't count toward the limit, since the request only names OPEN and PENDING. But a claim that would go to REVIEW when opened is still refused if the person is already at the limit.\n\n**What changed**\n- **Database:** a new `max_open` column on the sheet (`V108__max_open.sql`). Cloning a sheet copies it.\n- **Server:** `SetSetting`, `SettingsStore`, the `Settings` record and `ListSettings` handle the new setting. The check itself is in `ClaimStatusChanger`'s open step, which single open, bulk open and paste all go through.\n- **Front end:** the settings panel has a `setting-max-open` input and shows the value in force in `setting-max-open-current`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0222328,
+        "num_turns": 21,
+        "duration_ms": 690943,
+        "duration_api_ms": 75887,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
