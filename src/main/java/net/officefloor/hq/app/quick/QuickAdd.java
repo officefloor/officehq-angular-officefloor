@@ -44,7 +44,7 @@ public class QuickAdd {
         Person p = people.findByName(sheet, person.name());
         // the claim's period is the one containing the due-by it would be fixed with
         LocalDate dueBy = p != null ? claims.dueByFor(sheet, p.id(), claim.date())
-                : claims.businessDaysAfter(sheet, claim.date(), claims.termsForGrade(sheet, "A", claim.date()));
+                : claims.businessDaysAfter(sheet, claim.date(), claims.termsForGrade(sheet, "A", today));
         String closed = periods.closedOn(sheet, dueBy);
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");

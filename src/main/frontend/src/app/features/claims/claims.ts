@@ -32,8 +32,8 @@ export interface Claim {
   corrects: string | null;
   /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
   roundOn: string;
-  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its
-   *  person's grade in force on that date. It does not move when the terms or its date change. */
+  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms in force on
+   *  the day it was created (the sheet's today then): its person's own, else their grade's, else the sheet's. It does not move when the terms or its date change. */
   dueBy: string;
   /** Every status the claim has had, oldest first (the DRAFT line written when it was added first). */
   log: ClaimLogEntry[];

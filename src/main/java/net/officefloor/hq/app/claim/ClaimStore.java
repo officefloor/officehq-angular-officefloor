@@ -403,10 +403,22 @@ public class ClaimStore {
         return current.isEmpty() ? null : current.get(0);
     }
 
-    /** The due-by a claim of the person dated {@code date} would be fixed with: the terms-th
-     *  business day after its date (see {@link #businessDaysAfter}). */
+    /** The due-by a claim of the person dated {@code date} created now would be fixed with: the terms-th
+     *  business day after its date, the terms being those in force on the sheet's today (see {@link #businessDaysAfter}). */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return businessDaysAfter(sheetId, date, termsFor(sheetId, personId, date));
+        return businessDaysAfter(sheetId, date, termsNow(sheetId, personId));
+    }
+
+    /** The day whose terms fix the due-by of a claim created now: the sheet's today. */
+    public java.time.LocalDate termsDay(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
+        return today == null ? java.time.LocalDate.now() : today;
+    }
+
+    /** The terms in days fixing the due-by of the person's claim created now: those in force on the
+     *  sheet's today (the person's own, else those of the grade they have that day, else the sheet's). */
+    public int termsNow(String sheetId, long personId) {
+        return termsFor(sheetId, personId, termsDay(sheetId));
     }
 
     /** The {@code terms}-th business day after {@code date}: counting forward from the day after it,
@@ -458,9 +470,9 @@ public class ClaimStore {
         jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
-    /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
+    /** Add a claim, fixing its due-by: its date plus the terms for its person in force on the sheet's today. */
     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
-        int terms = termsFor(sheetId, personId, in.date());
+        int terms = termsNow(sheetId, personId);
         java.time.LocalDate dueBy = businessDaysAfter(sheetId, in.date(), terms);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
@@ -519,13 +531,13 @@ public class ClaimStore {
 
     /**
      * Add the OPEN claim split off {@code original}: {@code cents}, the original's person, date and
-     * note, opened by {@code user}, its due-by fixed now from the terms in force on its date, listed
+     * note, opened by {@code user}, its due-by fixed now from the terms in force on the sheet's today, listed
      * as the newest claim, carrying the original's tags, recording the original's number as split-from and, as a split is judged by
      * the original alone, a late entry when the original is one.
      */
     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
         java.time.LocalDate date = java.time.LocalDate.parse(original.date());
-        int terms = termsFor(sheetId, original.personId(), date);
+        int terms = termsNow(sheetId, original.personId());
         java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
