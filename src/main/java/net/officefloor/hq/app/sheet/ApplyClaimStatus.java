@@ -53,6 +53,9 @@ public class ApplyClaimStatus {
             case OPEN -> {
                 target = ClaimStatus.OPEN;
                 from = Set.of(ClaimStatus.DRAFT);
+                if (current == ClaimStatus.DRAFT) {
+                    checkNote(repository, id, cid);
+                }
             }
             case SETTLE -> {
                 target = ClaimStatus.SETTLED;
@@ -199,6 +202,22 @@ public class ApplyClaimStatus {
         if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0) {
             throw new InvalidClaimStatusException("A claim with a due above the proof threshold of " + threshold
                     + " cannot be " + verb + " without a proof", true);
+        }
+    }
+
+    /** Refuses opening a claim with an empty note whose due is above the note threshold in force on its date
+     *  (none: no threshold). */
+    private static void checkNote(SheetRepository repository, String id, long cid)
+            throws InvalidClaimStatusException {
+        BigDecimal threshold = repository.settings(id).noteThreshold(repository.claim(id, cid).date());
+        String note = repository.claimNote(id, cid);
+        if (threshold == null || (note != null && !note.isBlank())) {
+            return;
+        }
+        String due = settleDue(repository, id, cid);
+        if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0) {
+            throw new InvalidClaimStatusException("A claim with a due above the note threshold of " + threshold
+                    + " cannot be opened with an empty note", true);
         }
     }
 

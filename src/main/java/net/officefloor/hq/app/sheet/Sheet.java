@@ -25,7 +25,8 @@ import java.util.List;
  * is the grace days (not dated), null when off; {@code watchers} are the users watching each person, by person id,
  * in the order they started watching (a person no one watches is left out); {@code delegations} are the delegations of
  * the steward role made on the sheet, in the order they were made; {@code archived} is whether a steward
- * has archived the sheet (then every change to it is refused).
+ * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
+ * claim cannot be opened with an empty note, two decimals, null for none.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -33,5 +34,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         int terms, java.util.Map<String, Integer> gradeTerms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, String cap, String proofThreshold,
         java.util.Map<String, String> permissions, Integer graceDays,
-        java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived) {
+        java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
+        String noteThreshold) {
 }

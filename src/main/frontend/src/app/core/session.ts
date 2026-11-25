@@ -217,6 +217,9 @@ export interface Sheet {
   /** The due above which a claim needs a proof to be settled or approved (in force on the claim's date), two
    *  decimals; null for none. */
   proofThreshold: string | null;
+  /** The due above which a claim cannot be opened with an empty note (in force on the claim's date), two
+   *  decimals; null for none. */
+  noteThreshold?: string | null;
   /** The roles (comma separated) set for each action of the permission matrix; an action on its standing rule is left out. */
   permissions?: Record<string, string>;
   /** The grace days (not dated); null when off. */
@@ -829,6 +832,21 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'proof-threshold', value: v, from: f }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's note threshold (blank: none). Rejects with a message when refused. */
+  async setNoteThreshold(value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) {
+      throw new Error('A note threshold must be blank or 0.00 or more with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'note-threshold', value: v, from: f }, this.byUser()),
       'The setting could not be saved.',
     );
   }

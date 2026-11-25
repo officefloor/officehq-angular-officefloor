@@ -156,6 +156,23 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           [value]="fromInput()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', $any($event.target).value)"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteThresholdInput()"
+          (focus)="noteThresholdDirty = true"
+          (input)="noteThresholdInput.set($any($event.target).value); noteThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['note-threshold'] ?? ''"
+          (input)="setFrom('note-threshold', $any($event.target).value)"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated; blank: the standing rule)</legend>
           @for (a of actions; track a) {
@@ -187,6 +204,8 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
+      <p>Note threshold in force (blank: none):
+        <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong></p>
       @for (a of actions; track a) {
         <p>May {{ a }} (blank: {{ standing[a] }}):
           <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</strong></p>
@@ -309,6 +328,7 @@ export class Settings {
       case 'late-pct': this.latePctDirty = true; break;
       case 'cap': this.capDirty = true; break;
       case 'proof-threshold': this.proofThresholdDirty = true; break;
+      case 'note-threshold': this.noteThresholdDirty = true; break;
       default: this.gradeTermsDirty.add(key.slice('terms-'.length) as Grade);
     }
     this.settingsError.set(null);
@@ -351,6 +371,9 @@ export class Settings {
   /** Starts at the threshold in force, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly proofThresholdInput = linkedSignal(() => this.proofThreshold());
   protected proofThresholdDirty = false;
+  protected readonly noteThreshold = computed(() => this.session.sheet()?.noteThreshold ?? '');
+  protected readonly noteThresholdInput = linkedSignal(() => this.noteThreshold());
+  protected noteThresholdDirty = false;
   protected readonly actions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
@@ -393,10 +416,11 @@ export class Settings {
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
       const saveProofThreshold = this.proofThresholdDirty;
+      const saveNoteThreshold = this.noteThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
           && saveGradeTerms.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -444,6 +468,11 @@ export class Settings {
         await this.session.setProofThreshold(this.proofThresholdInput(), this.from('proof-threshold'));
         this.proofThresholdDirty = false;
         this.clearFrom('proof-threshold');
+      }
+      if (saveNoteThreshold) {
+        await this.session.setNoteThreshold(this.noteThresholdInput(), this.from('note-threshold'));
+        this.noteThresholdDirty = false;
+        this.clearFrom('note-threshold');
       }
       for (const a of savePerms) {
         await this.session.setPermission(a, this.permInput()[a] ?? '');

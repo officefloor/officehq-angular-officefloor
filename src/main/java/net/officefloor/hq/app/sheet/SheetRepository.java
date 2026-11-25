@@ -93,6 +93,7 @@ public class SheetRepository {
         BigDecimal clerkLimit = settings.clerkLimit(today);
         BigDecimal cap = settings.cap(today);
         BigDecimal proofThreshold = settings.proofThreshold(today);
+        BigDecimal noteThreshold = settings.noteThreshold(today);
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit == null ? null : clerkLimit.toPlainString(), settings.floor(today).toPlainString(),
@@ -102,7 +103,7 @@ public class SheetRepository {
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
-                delegations(id), isArchived(id));
+                delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
