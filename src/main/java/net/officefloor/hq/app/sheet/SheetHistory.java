@@ -190,10 +190,51 @@ public class SheetHistory implements InitializingBean {
         return renumbered;
     }
 
-    /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today. */
+    /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today; its consolidated
+     *  figures take in every sheet of its tree (its descendants now) as each stood at the end of {@code asOf}, with
+     *  {@code asOf} standing in for each one's today. */
     public Sheet findAsOf(String id, LocalDate asOf) throws SQLException {
-        // the consolidated figures are shown as they stand now
-        Sheet live = new SheetRepository(jdbc).find(id);
+        List<String> tree = new ArrayList<>();
+        tree.add(id);
+        tree.addAll(new SheetRepository(jdbc).descendants(id));
+        Map<String, Map<String, LinkedHashMap<String, Object[]>>> states = new LinkedHashMap<>();
+        for (String sheetId : tree) {
+            states.put(sheetId, stateAsOf(sheetId, asOf));
+        }
+        try (Connection c = dataSource.getConnection()) {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            ChangeLogTrigger.SUPPRESS.set(Boolean.TRUE);
+            try {
+                List<String> order = tables;
+                // every sheet of the tree is cleared before any is rebuilt, children's rows before their parents'
+                for (int i = order.size() - 1; i >= 0; i--) {
+                    String table = order.get(i);
+                    String column = metas.get(table).isSheet() ? "ID" : "SHEET_ID";
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "DELETE FROM \"" + table + "\" WHERE \"" + column + "\" = ?")) {
+                        for (String sheetId : tree) {
+                            ps.setString(1, sheetId);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+                for (String sheetId : tree) {
+                    rebuild(c, sheetId, states.get(sheetId), asOf);
+                }
+                SheetRepository repository = new SheetRepository(
+                        new JdbcTemplate(new SingleConnectionDataSource(c, true)), asOf);
+                return repository.find(id);
+            } finally {
+                ChangeLogTrigger.SUPPRESS.remove();
+                c.rollback();
+                c.setAutoCommit(auto);
+            }
+        }
+    }
+
+    /** Per table, the rows of the sheet as they stood at the end of {@code asOf} (row key to image). */
+    private Map<String, LinkedHashMap<String, Object[]>> stateAsOf(String id, LocalDate asOf) {
         Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
         jdbc.query("SELECT table_name, row_key, row_image, made_on FROM change_log WHERE sheet_id = ? ORDER BY id",
                 rs -> {
@@ -210,93 +251,76 @@ public class SheetHistory implements InitializingBean {
                         rows.put(rs.getString("row_key"), ChangeLogTrigger.deserialize(image));
                     }
                 }, id);
-        try (Connection c = dataSource.getConnection()) {
-            boolean auto = c.getAutoCommit();
-            c.setAutoCommit(false);
-            ChangeLogTrigger.SUPPRESS.set(Boolean.TRUE);
-            try {
-                List<String> order = tables;
-                for (int i = order.size() - 1; i >= 0; i--) {
-                    String table = order.get(i);
-                    String column = metas.get(table).isSheet() ? "ID" : "SHEET_ID";
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "DELETE FROM \"" + table + "\" WHERE \"" + column + "\" = ?")) {
-                        ps.setString(1, id);
-                        ps.executeUpdate();
+        return state;
+    }
+
+    /** Writes the sheet's rows (already cleared) back as they stood, with {@code asOf} as its today. Only ever used
+     *  inside the rolled back rebuild. */
+    private void rebuild(Connection c, String id, Map<String, LinkedHashMap<String, Object[]>> state, LocalDate asOf)
+            throws SQLException {
+        List<String> order = tables;
+        boolean sheetRow = false;
+        // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
+        // free id, and the rows referring to it follow
+        Map<String, Map<Object, Long>> moved = new HashMap<>();
+        for (String table : order) {
+            Map<String, Object[]> rows = state.get(table);
+            if (rows == null || rows.isEmpty()) {
+                continue;
+            }
+            ChangeLogTrigger.TableMeta meta = metas.get(table);
+            sheetRow |= meta.isSheet();
+            List<Object[]> images = new ArrayList<>();
+            for (Object[] row : rows.values()) {
+                images.add(row.clone());
+            }
+            Map<Object, Long> renumbered = renumberMoved(c, meta, images);
+            if (!renumbered.isEmpty()) {
+                moved.put(table, renumbered);
+            }
+            Map<Integer, String> refs = references.getOrDefault(table, Map.of());
+            for (Object[] row : images) {
+                for (Map.Entry<Integer, String> ref : refs.entrySet()) {
+                    Map<Object, Long> ids = moved.get(ref.getValue());
+                    Object value = row[ref.getKey()];
+                    if (ids != null && value != null && ids.containsKey(key(value))) {
+                        row[ref.getKey()] = ids.get(key(value));
                     }
                 }
-                boolean sheetRow = false;
-                // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
-                // free id, and the rows referring to it follow
-                Map<String, Map<Object, Long>> moved = new HashMap<>();
-                for (String table : order) {
-                    Map<String, Object[]> rows = state.get(table);
-                    if (rows == null || rows.isEmpty()) {
-                        continue;
-                    }
-                    ChangeLogTrigger.TableMeta meta = metas.get(table);
-                    sheetRow |= meta.isSheet();
-                    List<Object[]> images = new ArrayList<>();
-                    for (Object[] row : rows.values()) {
-                        images.add(row.clone());
-                    }
-                    Map<Object, Long> renumbered = renumberMoved(c, meta, images);
-                    if (!renumbered.isEmpty()) {
-                        moved.put(table, renumbered);
-                    }
-                    Map<Integer, String> refs = references.getOrDefault(table, Map.of());
-                    for (Object[] row : images) {
-                        for (Map.Entry<Integer, String> ref : refs.entrySet()) {
-                            Map<Object, Long> ids = moved.get(ref.getValue());
-                            Object value = row[ref.getKey()];
-                            if (ids != null && value != null && ids.containsKey(key(value))) {
-                                row[ref.getKey()] = ids.get(key(value));
-                            }
-                        }
-                    }
-                    List<Integer> stored = new ArrayList<>();
-                    for (int i = 0; i < meta.columns.size(); i++) {
-                        if (!meta.generated[i]) {
-                            stored.add(i);
-                        }
-                    }
-                    StringBuilder sql = new StringBuilder("INSERT INTO \"" + table + "\" (");
-                    StringBuilder values = new StringBuilder();
+            }
+            List<Integer> stored = new ArrayList<>();
+            for (int i = 0; i < meta.columns.size(); i++) {
+                if (!meta.generated[i]) {
+                    stored.add(i);
+                }
+            }
+            StringBuilder sql = new StringBuilder("INSERT INTO \"" + table + "\" (");
+            StringBuilder values = new StringBuilder();
+            for (int k = 0; k < stored.size(); k++) {
+                sql.append(k == 0 ? "" : ", ").append('"').append(meta.columns.get(stored.get(k))).append('"');
+                values.append(k == 0 ? "?" : ", ?");
+            }
+            sql.append(") VALUES (").append(values).append(')');
+            try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                for (Object[] row : images) {
                     for (int k = 0; k < stored.size(); k++) {
-                        sql.append(k == 0 ? "" : ", ").append('"').append(meta.columns.get(stored.get(k))).append('"');
-                        values.append(k == 0 ? "?" : ", ?");
+                        ps.setObject(k + 1, row[stored.get(k)]);
                     }
-                    sql.append(") VALUES (").append(values).append(')');
-                    try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
-                        for (Object[] row : images) {
-                            for (int k = 0; k < stored.size(); k++) {
-                                ps.setObject(k + 1, row[stored.get(k)]);
-                            }
-                            ps.executeUpdate();
-                        }
-                    }
-                }
-                if (!sheetRow) {
-                    try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet (id, today) VALUES (?, ?)")) {
-                        ps.setString(1, id);
-                        ps.setDate(2, Date.valueOf(asOf));
-                        ps.executeUpdate();
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-                    ps.setDate(1, Date.valueOf(asOf));
-                    ps.setString(2, id);
                     ps.executeUpdate();
                 }
-                SheetRepository repository = new SheetRepository(
-                        new JdbcTemplate(new SingleConnectionDataSource(c, true)), asOf);
-                Sheet found = repository.find(id);
-                return found == null ? null : found.withConsolidated(live);
-            } finally {
-                ChangeLogTrigger.SUPPRESS.remove();
-                c.rollback();
-                c.setAutoCommit(auto);
             }
+        }
+        if (!sheetRow) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet (id, today) VALUES (?, ?)")) {
+                ps.setString(1, id);
+                ps.setDate(2, Date.valueOf(asOf));
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(asOf));
+            ps.setString(2, id);
+            ps.executeUpdate();
         }
     }
 }

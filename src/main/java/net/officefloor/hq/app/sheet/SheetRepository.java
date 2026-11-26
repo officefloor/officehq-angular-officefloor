@@ -182,7 +182,8 @@ public class SheetRepository {
         return found;
     }
 
-    /** Load the sheet; with {@code consolidate} its consolidated figures take in its descendants as each shows itself. */
+    /** Load the sheet; with {@code consolidate} its consolidated figures take in its descendants as each shows itself (in the as-of view, each as
+     *  rebuilt as of the date). */
     private Sheet find(String id, boolean consolidate) {
         LocalDate today = today(id);
         if (today == null) {
@@ -731,10 +732,11 @@ public class SheetRepository {
         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
                 + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
         for (Person p : people) {
-            String due = p.periodDues().stream().filter(pd -> pd.period().equals(name)).map(PeriodDue::dueTotal)
-                    .findFirst().orElse("0.00");
-            jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total) VALUES (?, ?, ?, ?)",
-                    sheetId, name, p.id(), new BigDecimal(due));
+            PeriodDue pd = p.periodDues().stream().filter(d -> d.period().equals(name)).findFirst().orElse(null);
+            String due = pd == null ? "0.00" : pd.dueTotal();
+            String carried = pd == null || pd.carried() == null ? "0.00" : pd.carried();
+            jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total, carried)"
+                    + " VALUES (?, ?, ?, ?, ?)", sheetId, name, p.id(), new BigDecimal(due), new BigDecimal(carried));
         }
     }
 
@@ -750,6 +752,19 @@ public class SheetRepository {
             }
         }
         return sum;
+    }
+
+    /** The carried figures fixed for the closed periods of the sheet: period name to person id to carried (rows fixed
+     *  before carried was kept are left out, so show live). */
+    private Map<String, Map<Long, BigDecimal>> fixedPeriodCarried(String sheetId) {
+        Map<String, Map<Long, BigDecimal>> fixed = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, person_id, carried FROM person_period_due WHERE sheet_id = ?"
+                + " AND carried IS NOT NULL",
+                rs -> {
+                    fixed.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getLong("person_id"), rs.getBigDecimal("carried").setScale(2));
+                }, sheetId);
+        return fixed;
     }
 
     /** The figures fixed for the closed periods of the sheet: period name to person id to due-total. */
@@ -1284,6 +1299,7 @@ public class SheetRepository {
         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
         Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
+        Map<String, Map<Long, BigDecimal>> fixedPeriodCarried = fixedPeriodCarried(sheetId);
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
@@ -1450,8 +1466,14 @@ public class SheetRepository {
                                         BigDecimal.ZERO.setScale(2))
                                 : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
                                         BigDecimal.ZERO.setScale(2));
-                        BigDecimal carried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                        BigDecimal liveCarried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
                                 BigDecimal.ZERO.setScale(2));
+                        // a closed period keeps everyone's carried figure as fixed on closing (none: 0.00)
+                        BigDecimal carried = !sp.closed() ? liveCarried
+                                : fixedPeriodDues.getOrDefault(sp.name(), Map.of()).containsKey(pid)
+                                        ? fixedPeriodCarried.getOrDefault(sp.name(), Map.of()).getOrDefault(pid,
+                                                liveCarried)
+                                        : BigDecimal.ZERO.setScale(2);
                         periodDues.add(new PeriodDue(sp.name(), figure.toPlainString(), carried.toPlainString()));
                     }
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
@@ -1635,13 +1657,15 @@ public class SheetRepository {
                         fromId);
             }
         }
-        List<Object[]> periodDues = jdbc.query("SELECT period_name, due_total FROM person_period_due WHERE sheet_id = ?"
-                + " AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
-                        rs.getBigDecimal("due_total") }, sheetId, fromId);
+        List<Object[]> periodDues = jdbc.query("SELECT period_name, due_total, carried FROM person_period_due"
+                + " WHERE sheet_id = ? AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
+                        rs.getBigDecimal("due_total"), rs.getBigDecimal("carried") }, sheetId, fromId);
         for (Object[] pd : periodDues) {
             String period = (String) pd[0];
-            int added = jdbc.update("UPDATE person_period_due SET due_total = due_total + ? WHERE sheet_id = ?"
-                    + " AND period_name = ? AND person_id = ?", pd[1], sheetId, period, intoId);
+            int added = jdbc.update("UPDATE person_period_due SET due_total = due_total + ?,"
+                    + " carried = CASE WHEN carried IS NULL OR CAST(? AS DECIMAL(19, 2)) IS NULL THEN carried ELSE carried + CAST(? AS DECIMAL(19, 2)) END"
+                    + " WHERE sheet_id = ? AND period_name = ? AND person_id = ?", pd[1], pd[2], pd[2], sheetId,
+                    period, intoId);
             if (added == 0) {
                 jdbc.update("UPDATE person_period_due SET person_id = ? WHERE sheet_id = ? AND period_name = ?"
                         + " AND person_id = ?", intoId, sheetId, period, fromId);

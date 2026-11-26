@@ -44,7 +44,7 @@ import java.util.List;
  * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
  * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
  * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
- * as-of view shows them as they stand now; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
+ * as-of view shows every sheet of the tree as it stood at the end of the as-of date, that date as its today; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
  * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;
  * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals;
@@ -65,19 +65,4 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold) {
-
-    /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
-     *  now). */
-    public Sheet withConsolidated(Sheet from) {
-        if (from == null) {
-            return this;
-        }
-        return new Sheet(id, today, people, claimedTotal, rates, dueTotal, rateHistory, periods, roles, clerkLimit,
-                floor, terms, gradeTerms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, cap,
-                proofThreshold, permissions, graceDays, watchers, delegations, archived, noteThreshold, entryDate,
-                settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
-                gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
-                from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal(), plans,
-                fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
-    }
 }
