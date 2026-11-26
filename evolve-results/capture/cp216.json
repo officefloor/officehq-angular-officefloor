@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4be9433b49beb117394e92006e430570d31f2758",
+  "reset_sha": "",
+  "preagent_sha": "54fd49ae9d25795d1b981fc89f9c4129fd246e22",
+  "prev_sha": "54fd49ae9d25795d1b981fc89f9c4129fd246e22",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7959286,
+    "input_tokens": 36,
+    "output_tokens": 7579,
+    "cache_read_tokens": 849223,
+    "cache_creation_tokens": 59295,
+    "num_turns": 18,
+    "duration_ms": 322285,
+    "duration_api_ms": 80684,
+    "model": "claude-opus-5-5",
+    "session_id": "033515f8-9c96-42bb-ad6d-05a86e13d78a",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes every pool member's per-period cut at that moment. Reopening makes it live again. `bin/e2e` passes all 4 tests, including the main \"cuts frozen at close\" scenario.\n\n**How it works**\n- **New table** (`V115__period_pool_cut.sql`): holds each pool member's fixed cut per period. A member with no cut at close time gets an empty value.\n- **On close and soft-close** (`SheetRepository.closePeriod`): it saves every pool member's current cut. Both actions go through this method, and so does the automatic close when the sheet's today changes. Closing a period that is already soft-closed clears its fixed cuts and records them again from the current figures. That matches how its other figures are already re-fixed.\n- **On reopen** (`reopenPeriod`): the fixed cuts are deleted, so the cell goes back to the live calculation.\n- **What the cell shows** (`withPeriodCuts`): a closed or soft-closed period shows its fixed figure, even if it closed after its to-date. It also shows one if it closed before its to-date. Open periods work as before: the cut as it stood on the period's to-date.\n\nIn the main scenario, P1's cut showed 5.00 while P1 was still open (using the pot on its to-date). Closing it fixed 10.00 (using the pot when it was closed). Later pot changes and holds don't change that figure.\n\n**Behaviour to know about:** a pool or member added after a period was closed has no fixed figure for that period, so its cell for that period is blank.\n\nThe front end needed only comment updates in `session.ts` and `pools.ts`. I made the `session.ts` comment edit after the passing run and didn't re-run the tests.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7959286,
+        "num_turns": 18,
+        "duration_ms": 322285,
+        "duration_api_ms": 80684,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
