@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 5262da2b..043c1781 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -169,7 +169,7 @@ export interface Period {
+ /** A role the sheet assigns to a user name; a name without one is a clerk. */
+ export interface Role {
+   user: string;
+-  role: 'clerk' | 'steward' | 'viewer';
++  role: 'clerk' | 'steward' | 'viewer' | 'restricted';
+ }
+ 
+ export interface Person {
+@@ -1768,12 +1768,12 @@ export class Session {
+     );
+   }
+ 
+-  /** Assign a role (clerk, steward or viewer) to a user name on the active sheet. Rejects with a message when refused. */
++  /** Assign a role (clerk, steward, viewer or restricted) to a user name on the active sheet. Rejects with a message when refused. */
+   async setRole(user: string, role: string): Promise<void> {
+     const sheet = this.requireSheet();
+     const body = { user: user.trim(), role: role.trim() };
+     if (!body.user) throw new Error('Enter a user name.');
+-    if (body.role !== 'clerk' && body.role !== 'steward' && body.role !== 'viewer') throw new Error('A role must be clerk, steward or viewer.');
++    if (!['clerk', 'steward', 'viewer', 'restricted'].includes(body.role)) throw new Error('A role must be clerk, steward, viewer or restricted.');
+     await this.putSheet(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, body, this.byUser()),
+       'The role could not be set.',
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b9d8d56e..31dc7763 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -746,10 +746,35 @@ export class People {
+     const user = foldName(this.session.user() ?? '');
+     this.sortByUser.update((m) => ({ ...m, [user]: key }));
+   }
++  /** For a user whose role on the sheet is restricted, the ids of the people they may see listed: the person with
++   *  their name (by name or alias, case and surrounding spaces ignored) and the leads and members of the crews that
++   *  person leads or belongs to. Null for any other role: everyone is listed. Only the list is narrowed; every
++   *  figure stays over the whole sheet. */
++  private readonly visibleTo = computed<Set<number> | null>(() => {
++    const sheet = this.session.sheet();
++    const key = foldName(this.session.user() ?? '');
++    if (!sheet) return null;
++    const role = sheet.roles.find((r) => foldName(r.user) === key)?.role;
++    if (role !== 'restricted') return null;
++    const visible = new Set<number>();
++    const me = sheet.people.find((p) => foldName(p.name) === key)
++      ?? sheet.people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key));
++    if (!key || !me) return visible;
++    visible.add(me.id);
++    for (const crew of sheet.crews ?? []) {
++      const ids = crew.members.map((m) => m.personId);
++      if (crew.leadId !== null) ids.push(crew.leadId);
++      if (!ids.includes(me.id)) continue;
++      for (const id of ids) visible.add(id);
++    }
++    return visible;
++  });
+   /** The people listed: retired people only while "show retired" is on, in the screen's sort. Sorting changes
+    *  only what is shown: list order (positions, rollups, actions) stays the store's. */
+   protected readonly people = computed(() => {
+-    const listed = this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired);
++    const visible = this.visibleTo();
++    const all = visible ? this.allPeople().filter((p) => visible.has(p.id)) : this.allPeople();
++    const listed = this.showRetired() ? all : all.filter((p) => !p.retired);
+     const key = this.sortBy();
+     if (key === 'added') return listed;
+     const compare = PERSON_COMPARE[key];
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 6f2215e6..32520da4 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,7 +2,7 @@ import { FigurePipe } from '../../shared/figure.pipe';
+ import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+ import { GRADES, Grade, Session } from '../../core/session';
+ 
+-// The sheet's settings: the permission matrix (not dated), the clerk limit (and each grade's own clerk limit, dated), the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
++// The sheet's settings: the permission matrix (not dated), the clerk limit (and each grade's own clerk limit, dated), the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward, viewer or restricted).
+ // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
+ // today), and the value shown in force is the one in force on the sheet's today.
+ /** The actions of the permission matrix. */
+@@ -411,7 +411,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           [value]="user()"
+           (input)="user.set($any($event.target).value); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
++        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -423,6 +423,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           <option value="clerk"></option>
+           <option value="steward"></option>
+           <option value="viewer"></option>
++          <option value="restricted"></option>
+         </datalist>
+         <button type="submit" data-testid="role-form-submit">Set role</button>
+         @if (roleError(); as err) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidRoleException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidRoleException.java
+index dc2c9b13..d7196ea0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/InvalidRoleException.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidRoleException.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The role assignment has no user name or a role other than clerk, steward or viewer. */
++/** The role assignment has no user name or a role other than clerk, steward, viewer or restricted. */
+ public class InvalidRoleException extends Exception {
+     public InvalidRoleException(String message) {
+         super(message);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+index 45c55d69..d682e549 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+@@ -25,6 +25,9 @@ public final class Permissions {
+ 
+     /** Whether a role may take an action, given the roles set for it (null or blank: the standing rule). */
+     public static boolean allows(String action, String setRoles, String role) {
++        if ("restricted".equals(role)) {
++            role = "clerk"; // a restricted user sees fewer people, and acts as a clerk
++        }
+         String roles = setRoles == null || setRoles.isBlank() ? STANDING.get(action) : setRoles;
+         for (String r : roles.split(",")) {
+             if (r.trim().equals(role)) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Role.java b/src/main/java/net/officefloor/hq/app/sheet/Role.java
+index 9f6e2203..9af8c5f2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Role.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Role.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A role a sheet assigns to a user name, as sent to the screen: {@code role} is clerk, steward or viewer. */
++/** A role a sheet assigns to a user name, as sent to the screen: {@code role} is clerk, steward, viewer or restricted. */
+ public record Role(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+index 361f073c..5017c6d4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** Body of assigning a role: the user name and the role (clerk, steward or viewer). */
++/** Body of assigning a role: the user name and the role (clerk, steward, viewer or restricted). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidRole.java b/src/main/java/net/officefloor/hq/app/sheet/ValidRole.java
+index bc1094fd..32bb27fa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidRole.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidRole.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A validated role assignment: a non-blank user name (trimmed) and clerk, steward or viewer. */
++/** A validated role assignment: a non-blank user name (trimmed) and clerk, steward, viewer or restricted. */
+ public record ValidRole(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateRole.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateRole.java
+index 6f60dc43..d1ce83f2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateRole.java
+@@ -4,9 +4,9 @@ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Validates a role assignment: a user name is given and the role is clerk, steward or viewer. */
++/** Validates a role assignment: a user name is given and the role is clerk, steward, viewer or restricted. */
+ public class ValidateRole {
+-    static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
++    static final Set<String> ROLES = Set.of("clerk", "steward", "viewer", "restricted");
+     /** The roles a permission may name: a viewer may take no action. */
+     static final Set<String> ACTING_ROLES = Set.of("clerk", "steward");
+ 
+@@ -17,7 +17,7 @@ public class ValidateRole {
+             throw new InvalidRoleException("Enter a user name");
+         }
+         if (!ROLES.contains(r)) {
+-            throw new InvalidRoleException("A role must be clerk, steward or viewer");
++            throw new InvalidRoleException("A role must be clerk, steward, viewer or restricted");
+         }
+         role.set(new ValidRole(user, r));
+     }
+diff --git a/src/main/resources/db/migration/V110__restricted_role.sql b/src/main/resources/db/migration/V110__restricted_role.sql
+new file mode 100644
+index 00000000..db9a1e4c
+--- /dev/null
++++ b/src/main/resources/db/migration/V110__restricted_role.sql
+@@ -0,0 +1,4 @@
++-- A fourth role, RESTRICTED: sees on the people list only the people of the crews they lead or belong to (by a
++-- person with the user's name) and that person. Replace the role column's check to allow it.
++ALTER TABLE sheet_role DROP CONSTRAINT sheet_role_role;
++ALTER TABLE sheet_role ADD CONSTRAINT sheet_role_role CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted'));
