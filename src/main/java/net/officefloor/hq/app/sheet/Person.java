@@ -15,8 +15,10 @@ import java.util.List;
  * period total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
  * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
- * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
- * {@code backing} those patrons' frozen dues of their SETTLED claims dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. With a cap on the sheet the
+ * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name share" (100.00 split equally in
+ * the order named, rounded half to even, the remainder to the first-named), sorted by name, and {@code backing} the
+ * sum over the patrons of their frozen dues of SETTLED claims dated within the 90 days up to and including the
+ * sheet's today (n/a skipped) times their share / 100, rounded half to even; 0.00 with none. With a cap on the sheet the
  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
  * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is

@@ -1061,7 +1061,7 @@ public class SheetRepository {
         Map<Long, Person> byId = new LinkedHashMap<>();
         people.forEach(p -> byId.put(p.id(), p));
         Map<Long, List<Long>> patrons = new LinkedHashMap<>();
-        jdbc.query("SELECT person_id, patron_id FROM patron WHERE sheet_id = ?",
+        jdbc.query("SELECT person_id, patron_id FROM patron WHERE sheet_id = ? ORDER BY named",
                 rs -> {
                     patrons.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getLong("patron_id"));
                 }, sheetId);
@@ -1073,25 +1073,42 @@ public class SheetRepository {
         aliases.values().forEach(a -> a.sort(NAME_ORDER));
         List<Person> result = new ArrayList<>();
         for (Person p : people) {
-            List<String> names = new ArrayList<>();
-            BigDecimal backing = BigDecimal.ZERO.setScale(2);
+            List<Person> named = new ArrayList<>();
             for (Long patronId : patrons.getOrDefault(p.id(), List.of())) {
                 Person patron = byId.get(patronId);
-                if (patron == null) {
-                    continue;
+                if (patron != null) {
+                    named.add(patron);
                 }
-                names.add(patron.name());
+            }
+            List<BigDecimal> shares = patronShares(named.size());
+            List<Person> sortedPatrons = new ArrayList<>();
+            Map<Person, BigDecimal> shareOf = new java.util.IdentityHashMap<>();
+            BigDecimal backingExact = BigDecimal.ZERO;
+            for (int i = 0; i < named.size(); i++) {
+                Person patron = named.get(i);
+                BigDecimal share = shares.get(i);
+                shareOf.put(patron, share);
+                sortedPatrons.add(patron);
+                BigDecimal figure = BigDecimal.ZERO;
                 for (Claim c : patron.claims()) {
                     if (!"SETTLED".equals(c.status()) || NA.equals(c.due())) {
                         continue;
                     }
                     LocalDate d = LocalDate.parse(c.date());
                     if (!d.isBefore(backingFrom) && !d.isAfter(today)) {
-                        backing = backing.add(new BigDecimal(c.due()));
+                        figure = figure.add(new BigDecimal(c.due()));
                     }
                 }
+                backingExact = backingExact.add(figure.multiply(share).divide(HUNDRED));
             }
-            names.sort(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()));
+            BigDecimal backing = backingExact.setScale(2, RoundingMode.HALF_EVEN);
+            java.util.Comparator<String> byName = String.CASE_INSENSITIVE_ORDER
+                    .thenComparing(java.util.Comparator.naturalOrder());
+            sortedPatrons.sort((a, b) -> byName.compare(a.name(), b.name()));
+            List<String> names = new ArrayList<>();
+            for (Person patron : sortedPatrons) {
+                names.add(patron.name() + " " + shareOf.get(patron).toPlainString());
+            }
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
@@ -1100,6 +1117,24 @@ public class SheetRepository {
                     aliases.getOrDefault(p.id(), List.of())));
         }
         return result;
+    }
+
+    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+
+    /** The shares of n patrons in the order they were named: 100.00 split equally, each rounded half to even to two
+     *  decimals, the remainder going to the first-named. */
+    private static List<BigDecimal> patronShares(int n) {
+        List<BigDecimal> shares = new ArrayList<>();
+        if (n == 0) {
+            return shares;
+        }
+        BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+        BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+        shares.add(first.setScale(2));
+        for (int i = 1; i < n; i++) {
+            shares.add(each);
+        }
+        return shares;
     }
 
     /** Whether a person of the sheet already names another as patron. */
@@ -1133,8 +1168,8 @@ public class SheetRepository {
         if (!aliasInUse(sheetId, name)) {
             addAlias(sheetId, intoId, name);
         }
-        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM patron WHERE sheet_id = ? AND person_id = ?",
-                Long.class, sheetId, fromId);
+        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM patron WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY named", Long.class, sheetId, fromId);
         for (long patronId : patrons) {
             if (patronId != intoId && patronId != fromId && !isPatron(sheetId, intoId, patronId)) {
                 addPatron(sheetId, intoId, patronId);

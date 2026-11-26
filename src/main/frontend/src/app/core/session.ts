@@ -150,11 +150,11 @@ export interface Person {
   overdueCount: number;
   /** The dues of those overdue claims added up (n/a skipped), two decimals. */
   overdueTotal: string;
-  /** The names of the people they named as patrons, sorted. */
+  /** The people they named as patrons, each as "<name> <share>", sorted by name. */
   patrons: string[];
   /** The other names they are found by (quick-add, paste), sorted as names are compared. */
   aliases: string[];
-  /** Their patrons' due-totals added up (n/a skipped), two decimals; 0.00 with no patrons. */
+  /** Their patrons' settled figures of the last 90 days, each times its share / 100, added up and rounded half to even; 0.00 with no patrons. */
   backing: string;
   /** How far the sum of their dues is above the sheet's cap, two decimals; 0.00 when not above it (or n/a). */
   excess: string;
