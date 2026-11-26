@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2801ad41..f00ef794 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -60,6 +60,8 @@ import { QuickAdd } from './quick-add';
+         Show retired
+       </label>
+ 
++      <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
++
+       <table>
+         <thead>
+           <tr>
+@@ -241,6 +243,24 @@ export class People {
+     this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+   );
+ 
++  /** Download every person (retired included, list order) as CSV. */
++  protected exportCsv(): void {
++    const field = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++    const lines = ['name,grade,retired-from,due-total'];
++    for (const p of this.people()) {
++      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal ?? 'n/a'].map(field).join(','));
++    }
++    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${this.sheetId()}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected checked(e: Event): boolean {
+     return (e.target as HTMLInputElement).checked;
+   }
