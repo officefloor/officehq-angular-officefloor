@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6c928ed029c36ca93590f50f8170d20e184f4773",
+  "reset_sha": "",
+  "preagent_sha": "ade023f81141e819600a0ce849b0aed6aa788447",
+  "prev_sha": "ade023f81141e819600a0ce849b0aed6aa788447",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5038492,
+    "input_tokens": 36,
+    "output_tokens": 4397,
+    "cache_read_tokens": 622586,
+    "cache_creation_tokens": 36406,
+    "num_turns": 18,
+    "duration_ms": 295080,
+    "duration_api_ms": 46868,
+    "model": "claude-opus-5-5",
+    "session_id": "95de3784-d743-4717-88b2-13cdfe23425e",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now includes **today**, controlling who may change the sheet's today. All 4 tests in `bin/e2e` pass.\n\nHow it behaves:\n- **Saving the setting:** `perm-today` works like the other permission keys. It takes blank or a list of roles (clerk, steward), isn't dated, and is written to the audit file as `SETTING_CHANGED \u2026 key=perm-today value=<roles>`.\n- **Blank:** keeps the standing rule, which is clerk and steward. That means anyone but a viewer, since users with no assigned role count as clerks and restricted users act as clerks. Viewers stay blocked by the existing viewer check, whatever the setting says.\n- **Refusal:** if a role that isn't allowed tries to change today, the server refuses with \"Your role may not change the sheet's today\". Nothing is stored or audited, and the message appears in the sheet's error.\n\nWhat changed:\n- **Server:** `Permissions.java` adds `today` to the list of actions and gives it the standing rule `clerk,steward`. `ApplyToday.java` checks the permission before reading or writing anything. I also updated the doc comment in `ValidateSetting.java` to list `perm-today`.\n- **Front end:** the settings screen lists `today` as a permission. It gets the same `setting-perm-today` and `setting-perm-today-current` test ids as the other permissions and shows its standing rule.\n- **Database:** no migration was needed, because the existing `sheet_permission` table already accepts any action name. The comment in `V38__permission.sql` still lists only the original six actions. I left it alone, since editing an applied migration would break its checksum.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5038492,
+        "num_turns": 18,
+        "duration_ms": 295080,
+        "duration_api_ms": 46868,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

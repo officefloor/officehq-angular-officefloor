@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index b2a79f8a..2cb50a2b 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -6,7 +6,7 @@ import { GRADES, Grade, Session } from '../../core/session';
+ // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
+ // today), and the value shown in force is the one in force on the sheet's today.
+ /** The actions of the permission matrix. */
+-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ @Component({
+   selector: 'app-settings',
+@@ -736,7 +736,7 @@ export class Settings {
+   protected readonly actions = PERM_ACTIONS;
+   protected readonly standing: Record<string, string> = {
+     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+-    reassign: 'steward', reopen: 'steward',
++    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
+   };
+   protected readonly permissions = computed(() => this.session.sheet()?.permissions ?? {});
+   protected readonly permInput = signal<Record<string, string>>({});
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 58f0d7d8..f637268d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -17,8 +17,11 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class ApplyToday {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today,
+             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+-            Out<Sheet> sheet) throws InvalidSheetIdException {
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidTodayException {
+         String id = SheetIds.valid(sheetId);
++        if (!repository.allowed(id, "today", user)) {
++            throw new InvalidTodayException("Your role may not change the sheet's today");
++        }
+         Sheet before = repository.find(id);
+         repository.ensure(id);
+         repository.lockSheet(id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+index d682e549..16953443 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+@@ -4,12 +4,14 @@ import java.util.List;
+ import java.util.Map;
+ 
+ /** The permission matrix: the actions it covers, the key a setting gives each, and the standing rule an action
+- *  without an entry keeps (open, settle, void and close by clerk and steward; reassign and reopen by steward). */
++ *  without an entry keeps (open, settle, void and close by clerk and steward; reassign and reopen by steward; the sheet's today by
++ *  anyone but a viewer). */
+ public final class Permissions {
+     public static final String PREFIX = "perm-";
+-    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
+-            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
++            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward",
++            "today", "clerk,steward");
+ 
+     private Permissions() {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index b0996efb..032df22a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
+  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
+  * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold, note-threshold or review-threshold, blank (none) or 0 or more with at most two decimals.
+- * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
++ * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen or perm-today: blank (the standing rule) or a comma
+  * separated list of roles (clerk, steward) that may take that action.
+  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+  * Or escalate-after, the escalation gap: blank (off) or a whole number of days (0 to 9999), not dated.
