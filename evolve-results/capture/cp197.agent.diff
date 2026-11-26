@@ -1,0 +1,186 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index bfea6092..7d51e0dc 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -586,6 +586,20 @@ export class Session {
+     }
+   }
+ 
++  /** The active sheet's activity: one line "<user> <EVENT> <count>" per user and event of its audit lines, sorted by
++   *  user then event. Reads the file; records nothing. Rejects with a message. */
++  async activityLines(): Promise<string[]> {
++    const sheet = this.requireSheet();
++    try {
++      const activity = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`),
++      );
++      return activity.lines;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The activity could not be read.'));
++    }
++  }
++
+   /** The active sheet's audit lines exactly as the audit file holds them, newest first; with a name, only the lines
+    *  about that person. Reads the file; records nothing. Rejects with a message. */
+   async auditLines(name: string): Promise<string[]> {
+diff --git a/src/main/frontend/src/app/features/activity/activity.ts b/src/main/frontend/src/app/features/activity/activity.ts
+new file mode 100644
+index 00000000..ef260f6b
+--- /dev/null
++++ b/src/main/frontend/src/app/features/activity/activity.ts
+@@ -0,0 +1,41 @@
++import { Component, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The sheet's activity: per user and event of its audit lines, one line "<user> <EVENT> <count>", sorted by user then
++// event. It reads the audit file; it is not a second record.
++@Component({
++  selector: 'app-activity',
++  template: `
++    <section aria-labelledby="activity-heading">
++      <h2 id="activity-heading">Activity</h2>
++      <button type="button" data-testid="activity-show" (click)="show()">Show activity</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="activity-error">{{ err }}</p>
++      }
++      <ul aria-label="Activity lines">
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Activity {
++  private readonly session = inject(Session);
++  protected readonly lines = signal<readonly string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  /** Counts presses so only the latest press's answer is shown. */
++  private request = 0;
++
++  protected async show(): Promise<void> {
++    const mine = ++this.request;
++    this.error.set(null);
++    this.lines.set([]);
++    try {
++      const lines = await this.session.activityLines();
++      if (mine === this.request) this.lines.set(lines);
++    } catch (e) {
++      if (mine === this.request) this.error.set(e instanceof Error ? e.message : String(e));
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 9d22a944..1d236ded 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -15,12 +15,13 @@ import { Settings } from '../settings/settings';
+ import { Summary } from '../summary/summary';
+ import { Dashboard } from '../dashboard/dashboard';
+ import { AuditViewer } from '../audit-viewer/audit-viewer';
++import { Activity } from '../activity/activity';
+ import { TreeSearch } from '../tree-search/tree-search';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
++  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+   template: `
+     <app-header />
+     @if (session.user(); as user) {
+@@ -123,6 +124,7 @@ import { TreeSearch } from '../tree-search/tree-search';
+           <app-summary />
+           <app-tree-search />
+           <app-audit-viewer />
++          <app-activity />
+         } @else {
+           <p data-testid="sheet-none">No sheet loaded.</p>
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Activity.java b/src/main/java/net/officefloor/hq/app/sheet/Activity.java
+new file mode 100644
+index 00000000..cf945894
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/Activity.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The activity of a sheet: one line {@code <user> <EVENT> <count>} per user and event of its audit lines, sorted by
++ *  user then event. */
++public record Activity(List<String> lines) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadActivity.java b/src/main/java/net/officefloor/hq/app/sheet/LoadActivity.java
+new file mode 100644
+index 00000000..b455992f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadActivity.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Counts the audit lines of the sheet named by the path by the user who made them ({@code by=}) and their event,
++ * giving one line {@code <user> <EVENT> <count>} each, sorted by user then event. It reads the file; it writes nothing.
++ */
++public class LoadActivity {
++
++    public void load(@PathVariable("sheetId") String sheetId, Audit audit, Out<Activity> activity)
++            throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        String sheetField = " sheet=" + id + " by=";
++        Map<String, Map<String, Integer>> counts = new TreeMap<>();
++        for (String line : audit.lines()) {
++            int space = line.indexOf(' ');
++            if (space < 0 || !line.startsWith(sheetField, space)) {
++                continue;
++            }
++            String event = line.substring(0, space);
++            int start = space + sheetField.length();
++            int end = line.indexOf(' ', start);
++            String user = end < 0 ? line.substring(start) : line.substring(start, end);
++            counts.computeIfAbsent(user, u -> new TreeMap<>()).merge(event, 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        activity.set(new Activity(lines));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithActivity.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithActivity.java
+new file mode 100644
+index 00000000..80c60f57
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithActivity.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the activity counted for the sheet. */
++public class RespondWithActivity {
++    public void respond(@Val Activity activity, ObjectResponse<Activity> response) {
++        response.send(activity);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 00000000..b26f0e0a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,7 @@
++# The sheet's activity: per user and event of its audit lines, one line "<user> <EVENT> <count>", sorted by user then
++# event. Read only: the file is not written.
++load:
++  class: net.officefloor.hq.app.sheet.LoadActivity
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithActivity

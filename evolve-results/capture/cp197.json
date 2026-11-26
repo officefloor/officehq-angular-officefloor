@@ -1,0 +1,64 @@
+{
+  "checkpoint": 197,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp197_activity-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7c96469787aff806c5297e631b45a27b5ec1c604",
+  "reset_sha": "",
+  "preagent_sha": "2a4bfc0015dc27e7561cbeed8d758540bf8c9c95",
+  "prev_sha": "2a4bfc0015dc27e7561cbeed8d758540bf8c9c95",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5143698,
+    "input_tokens": 22,
+    "output_tokens": 4655,
+    "cache_read_tokens": 384269,
+    "cache_creation_tokens": 43041,
+    "num_turns": 12,
+    "duration_ms": 287851,
+    "duration_api_ms": 44089,
+    "model": "claude-opus-5-5",
+    "session_id": "1c33e3d0-69e5-454c-a7a8-0515db1abc5c",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an activity view. Pressing **Show activity** lists one line per user and event, `<user> <EVENT> <count>`, sorted by user then event. `bin/e2e` passes all 4 tests in the spec.\n\n**Server**\n- New read-only endpoint `GET /api/sheets/{sheetId}/activity`, defined in `src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml`.\n- `LoadActivity.java` reads the audit file through the existing `Audit` service and keeps only this sheet's lines (`sheet=<id> by=`). It counts them by `by=` user and event name.\n- `RespondWithActivity.java` sends the result, held in a new `Activity.java`.\n- It writes nothing to the store or the audit file, so no database change was needed.\n\n**Front end**\n- New `features/activity/activity.ts` component with the `activity-show` button, `activity-line` items and an `activity-error` alert. Each press clears the old lines first, and only the latest press's answer is shown.\n- `Session.activityLines()` calls the new endpoint.\n- The component sits on the home screen right after the audit viewer.\n\nThe sort is by exact character order, so a capitalised user name would come before all lowercase ones.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5143698,
+        "num_turns": 12,
+        "duration_ms": 287851,
+        "duration_api_ms": 44089,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp197.agent.jsonl",
+  "agent_diff_file": "cp197.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
