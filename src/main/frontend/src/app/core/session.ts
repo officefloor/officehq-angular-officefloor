@@ -423,6 +423,10 @@ export interface Sheet {
   graceDays?: number | null;
   /** The escalation gap in days (not dated); null when off. */
   escalateAfter?: number | null;
+  /** The mid score threshold (not dated, whole number); null when blank. */
+  scoreMid?: number | null;
+  /** The high score threshold (not dated, whole number); null when blank. */
+  scoreHigh?: number | null;
   /** The review SLA in days (not dated); null for none. */
   reviewSla?: number | null;
   /** How many claims are review-late. */
@@ -2019,6 +2023,18 @@ export class Session {
   }
 
   /** Set the date period numbering starts from (blank: off). Rejects with a message when refused. */
+  /** Set a score threshold, score-mid or score-high (not dated; blank: none). Rejects with a message when refused. */
+  async setScoreThreshold(key: 'score-mid' | 'score-high', value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^-?\d{1,5}$/.test(v)) throw new Error('A score threshold must be blank or a whole number.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key, value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
   /** Set the sheet's escalation gap (not dated; blank: off). Rejects with a message when refused. */
   async setEscalateAfter(value: string): Promise<void> {
     const sheet = this.requireSheet();

@@ -50,6 +50,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
                 && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
                 && !ValidateSetting.PROOF_KINDS.equals(key) && !ValidateSetting.DEFAULT_GRADE.equals(key)
+                && !ValidateSetting.SCORE_MID.equals(key) && !ValidateSetting.SCORE_HIGH.equals(key)
                 && Permissions.actionOf(key) == null;
     }
 

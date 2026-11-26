@@ -65,7 +65,9 @@ import java.util.List;
  * {@code consolidatedGradeDueTotals} is, per grade (A, B, C), the due-totals of the people on that grade (retired people
  * left out, n/a counted as nothing) added up over the sheet and all its descendants, two decimals;
  * {@code consolidatedStatusCounts} is, per claim status (DELETED left out), the count of claims in that status over the
- * sheet and all its descendants.
+ * sheet and all its descendants;
+ * {@code scoreMid} and {@code scoreHigh} are the score thresholds (not dated, whole numbers), null when blank; while
+ * both are set each person shows a band (HIGH, MID or LOW).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -85,5 +87,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
         String proofKinds, List<SheetNote> notes, String defaultGrade,
         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
-        java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts) {
+        java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
+        Integer scoreMid, Integer scoreHigh) {
 }

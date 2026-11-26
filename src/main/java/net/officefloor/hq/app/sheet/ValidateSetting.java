@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
  * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
  * Or default-grade, blank (A) or one of the grades A, B or C (not dated).
+ * Or score-mid or score-high, a score threshold: blank (none) or a whole number, -99999 to 99999 (not dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -50,6 +51,8 @@ public class ValidateSetting {
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
     public static final String PROOF_KINDS = "proof-kinds";
     public static final String DEFAULT_GRADE = "default-grade";
+    public static final String SCORE_MID = "score-mid";
+    public static final String SCORE_HIGH = "score-high";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -62,7 +65,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, score thresholds, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -126,6 +129,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Grace days must be blank or a whole number of days, 0 to 9999");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
+        if (SCORE_MID.equals(key) || SCORE_HIGH.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("-?\\d{1,5}")) {
+                throw new InvalidSettingException("A score threshold must be blank or a whole number");
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }

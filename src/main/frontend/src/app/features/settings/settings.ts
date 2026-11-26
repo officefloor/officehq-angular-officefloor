@@ -194,6 +194,24 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="escalateAfterDirty = true"
           (input)="escalateAfterInput.set($any($event.target).value); escalateAfterDirty = true; settingsError.set(null)"
         />
+        <label for="setting-score-mid">Mid score threshold (blank: none; with both thresholds set, a score at or above it is MID)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          [value]="scoreMidInput()"
+          (focus)="scoreMidDirty = true"
+          (input)="scoreMidInput.set($any($event.target).value); scoreMidDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-score-high">High score threshold (blank: none; with both thresholds set, a score at or above it is HIGH)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          [value]="scoreHighInput()"
+          (focus)="scoreHighDirty = true"
+          (input)="scoreHighInput.set($any($event.target).value); scoreHighDirty = true; settingsError.set(null)"
+        />
         <label for="setting-review-sla">Review SLA in days (blank: none; a claim in REVIEW longer than this is review-late)</label>
         <input
           id="setting-review-sla"
@@ -379,6 +397,8 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
+      <p>Mid score threshold (blank: none): <strong data-testid="setting-score-mid-current">{{ scoreMid() }}</strong></p>
+      <p>High score threshold (blank: none): <strong data-testid="setting-score-high-current">{{ scoreHigh() }}</strong></p>
       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
       <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
@@ -626,6 +646,12 @@ export class Settings {
   /** Starts at the escalation gap, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly escalateAfterInput = linkedSignal(() => this.escalateAfter());
   protected escalateAfterDirty = false;
+  protected readonly scoreMid = computed(() => this.session.sheet()?.scoreMid?.toString() ?? '');
+  protected readonly scoreMidInput = linkedSignal(() => this.scoreMid());
+  protected scoreMidDirty = false;
+  protected readonly scoreHigh = computed(() => this.session.sheet()?.scoreHigh?.toString() ?? '');
+  protected readonly scoreHighInput = linkedSignal(() => this.scoreHigh());
+  protected scoreHighDirty = false;
   protected readonly reviewSla = computed(() => this.session.sheet()?.reviewSla?.toString() ?? '');
   /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
@@ -715,6 +741,8 @@ export class Settings {
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
       const saveEscalateAfter = this.escalateAfterDirty;
+      const saveScoreMid = this.scoreMidDirty;
+      const saveScoreHigh = this.scoreHighDirty;
       const saveReviewSla = this.reviewSlaDirty;
       const savePot = this.potDirty;
       const saveAlertThreshold = this.alertThresholdDirty;
@@ -731,7 +759,7 @@ export class Settings {
       const saveGradeClerkLimit = GRADES.filter((g) => this.gradeClerkLimitDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && saveGradeClerkLimit.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -792,6 +820,14 @@ export class Settings {
       if (saveEscalateAfter) {
         await this.session.setEscalateAfter(this.escalateAfterInput());
         this.escalateAfterDirty = false;
+      }
+      if (saveScoreMid) {
+        await this.session.setScoreThreshold('score-mid', this.scoreMidInput());
+        this.scoreMidDirty = false;
+      }
+      if (saveScoreHigh) {
+        await this.session.setScoreThreshold('score-high', this.scoreHighInput());
+        this.scoreHighDirty = false;
       }
       if (saveReviewSla) {
         await this.session.setReviewSla(this.reviewSlaInput());

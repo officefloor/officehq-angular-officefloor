@@ -324,7 +324,7 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts);
+                statusCounts, scoreMid(id), scoreHigh(id));
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -686,6 +686,26 @@ public class SheetRepository {
 
     public void setFiscalStartMonth(String sheetId, int month) {
         jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
+    }
+
+    /** The sheet's mid score threshold, or null when blank. */
+    public Integer scoreMid(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT score_mid FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setScoreMid(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, sheetId);
+    }
+
+    /** The sheet's high score threshold, or null when blank. */
+    public Integer scoreHigh(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT score_high FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setScoreHigh(String sheetId, Integer value) {
+        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
     }
 
     /** The sheet's escalation gap in days, or null when off. */
