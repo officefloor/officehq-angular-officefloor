@@ -69,6 +69,10 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today when the last statement was taken (yyyy-mm-dd); null when none was taken. */
   statementDate: string | null;
+  /** Whether the person is retired: a retirement date is set, whatever it is. */
+  retired: boolean;
+  /** The date the person is retired from (yyyy-mm-dd); null when not retired. */
+  retiredFrom: string | null;
 }
 
 export interface Claim {
@@ -120,6 +124,8 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<Sheet | null>(null);
+  /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+  readonly showRetired = signal(false);
 
   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
   signIn(name: string): string | null {
@@ -253,6 +259,31 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The statement could not be taken.';
+    }
+  }
+
+  /**
+   * Retire a person on the active sheet from a date (blank = the sheet's today). Returns an error, or null
+   * once the sheet shows it.
+   */
+  async retirePerson(personId: number, date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The retirement date must be a date (yyyy-mm-dd).';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/retire`,
+          { date: d },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be retired.';
     }
   }
 

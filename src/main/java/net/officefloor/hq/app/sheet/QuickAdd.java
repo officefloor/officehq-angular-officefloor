@@ -36,6 +36,9 @@ public class QuickAdd {
                 audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + GRADE));
                 Rollup.record(before, id, user, store, audit);
             }
+            if (pid != null) {
+                store.checkNotRetired(id, pid, date);
+            }
             Rollup before = Rollup.of(id, store);
             if (pid == null || !store.addClaim(id, pid, amount, date, note)) {
                 throw new InvalidSheetException("No such person on this sheet.");

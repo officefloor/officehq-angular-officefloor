@@ -23,6 +23,7 @@ public class AddClaim {
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
         store.checkOpenPeriod(id, date);
+        store.checkNotRetired(id, pid, date);
         if (!store.addClaim(id, pid, amount, date, note)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }

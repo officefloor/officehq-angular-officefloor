@@ -34,6 +34,10 @@ public class ApplyClaim {
         }
         store.checkOpenPeriod(id, store.claimDate(id, cid));
         store.checkOpenPeriod(id, date);
+        Long pid = store.claimPersonId(id, cid);
+        if (pid != null) {
+            store.checkNotRetired(id, pid, date);
+        }
         if (!store.updateDraftClaim(id, cid, amount, date, note)) {
             throw new InvalidSheetException("Only a draft claim can be edited.");
         }

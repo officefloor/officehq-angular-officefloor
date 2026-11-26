@@ -104,7 +104,7 @@ public class SheetStore {
                         }
                     }
                 }, id);
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date "
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from "
                 + "FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
@@ -115,10 +115,12 @@ public class SheetStore {
                     : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
             BigDecimal statedTotal = rs.getBigDecimal("stated_total");
             Date statementDate = rs.getDate("statement_date");
+            Date retiredFrom = rs.getDate("retired_from");
             return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
                     dueTotal, claims.getOrDefault(pid, List.of()), rs.getLong("version"),
                     rs.getInt("statement_count"), statedTotal == null ? null : statedTotal.setScale(2).toPlainString(),
-                    statementDate == null ? null : statementDate.toLocalDate().toString());
+                    statementDate == null ? null : statementDate.toLocalDate().toString(),
+                    retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString());
         }, id);
     }
 
@@ -180,6 +182,29 @@ public class SheetStore {
         }
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", id, name,
                 Date.valueOf(from), Date.valueOf(to));
+    }
+
+    /** Retire a person on the sheet from a date; false when the sheet has no such person. */
+    public synchronized boolean retirePerson(String id, long personId, LocalDate from) {
+        return jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from),
+                personId, id) == 1;
+    }
+
+    /** Refuse a claim of a person on the sheet dated after the person's retirement date. */
+    public void checkNotRetired(String id, long personId, LocalDate date) throws InvalidSheetException {
+        List<Date> from = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?",
+                Date.class, personId, id);
+        if (!from.isEmpty() && from.get(0) != null && date.isAfter(from.get(0).toLocalDate())) {
+            throw new InvalidSheetException("The person is retired from " + from.get(0).toLocalDate()
+                    + "; a claim cannot be dated after that.");
+        }
+    }
+
+    /** The id of the person a claim on the sheet belongs to; null when the sheet has no such claim. */
+    public Long claimPersonId(String id, long claimId) {
+        List<Long> p = jdbc.queryForList("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?", Long.class,
+                claimId, id);
+        return p.isEmpty() ? null : p.get(0);
     }
 
     /** Add a claim to a person on the sheet; false when the sheet has no such person. */

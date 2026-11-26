@@ -1,4 +1,4 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Person, Session } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
@@ -43,6 +43,16 @@ import { QuickAdd } from './quick-add';
         }
       </form>
 
+      <label>
+        <input
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="session.showRetired()"
+          (change)="session.showRetired.set(checked($event))"
+        />
+        Show retired
+      </label>
+
       <table>
         <thead>
           <tr>
@@ -51,12 +61,13 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
             <th scope="col">Statements</th>
+            <th scope="col">Retired</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          @for (p of people(); track p.id) {
+          @for (p of listed(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
@@ -70,6 +81,11 @@ import { QuickAdd } from './quick-add';
                 }}</span>
                 on
                 <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+              </td>
+              <td>
+                <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+                from
+                <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
               </td>
               <td><app-claims [person]="p" /></td>
               <td>
@@ -90,6 +106,23 @@ import { QuickAdd } from './quick-add';
                 >
                   Statement
                 </button>
+                <label [for]="'person-retire-date-' + p.id">Retire from</label>
+                <input
+                  [id]="'person-retire-date-' + p.id"
+                  type="date"
+                  data-testid="person-retire-date"
+                  [value]="retireDates()[p.id] ?? ''"
+                  (input)="setRetireDate(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-retire"
+                  [attr.aria-label]="'Retire ' + p.name"
+                  [disabled]="retiringId() === p.id"
+                  (click)="retire(p)"
+                >
+                  Retire
+                </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
                     <p role="alert" data-testid="person-error">{{ pe.message }}</p>
@@ -104,7 +137,7 @@ import { QuickAdd } from './quick-add';
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
-            <td colspan="3"></td>
+            <td colspan="4"></td>
           </tr>
         </tfoot>
       </table>
@@ -112,7 +145,7 @@ import { QuickAdd } from './quick-add';
   `,
 })
 export class People {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   readonly sheetId = input.required<string>();
   readonly people = input.required<Person[]>();
   readonly claimedTotal = input.required<string>();
@@ -129,6 +162,35 @@ export class People {
   /** The refusal of the last action taken on a person's row; cleared by the next action on a row. */
   protected readonly personError = signal<{ id: number; message: string } | null>(null);
   protected readonly statingId = signal<number | null>(null);
+  protected readonly retiringId = signal<number | null>(null);
+  /** The retirement date typed on each row (blank = the sheet's today). */
+  protected readonly retireDates = signal<Record<number, string>>({});
+  /** The people listed: retired people only when show-retired is on. */
+  protected readonly listed = computed(() =>
+    this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+  );
+
+  protected checked(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
+  }
+
+  protected setRetireDate(id: number, date: string): void {
+    this.retireDates.update((d) => ({ ...d, [id]: date }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async retire(p: Person): Promise<void> {
+    if (this.retiringId() !== null) return;
+    this.personError.set(null);
+    this.retiringId.set(p.id);
+    try {
+      const err = await this.session.retirePerson(p.id, this.retireDates()[p.id] ?? '');
+      if (err) this.personError.set({ id: p.id, message: err });
+      else this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
+    } finally {
+      this.retiringId.set(null);
+    }
+  }
 
   protected async takeStatement(p: Person): Promise<void> {
     if (this.statingId() !== null) return;
