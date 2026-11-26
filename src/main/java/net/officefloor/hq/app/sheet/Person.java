@@ -37,6 +37,8 @@ import java.util.List;
  * {@code retirements} are their past retirements (each ended by unretiring them), oldest first, as "from to to".
  * {@code tags} are their tags, sorted (empty for none); a claim counts for a tag in the tag totals when it or its
  * person carries the tag (once).
+ * {@code snapshots} are their snapshot lines, one per SNAPSHOT written for them, oldest first, as "day due-total"
+ * (the day being left and their due-total on it).
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
@@ -44,7 +46,7 @@ public record Person(long id, String name, String grade, String claimed, String 
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
         boolean active, String aged0to30, String aged31to60, String aged61,
         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
-        List<String> retirements, List<String> tags) {
+        List<String> retirements, List<String> tags, List<String> snapshots) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

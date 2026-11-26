@@ -1335,6 +1335,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
+        Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
@@ -1378,7 +1379,8 @@ public class SheetRepository {
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
-                            List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")));
+                            List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")),
+                            List.copyOf(snapshotLines.getOrDefault(pid, List.of())));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1452,7 +1454,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements(), p.tags()));
+                    p.retirements(), p.tags(), p.snapshots()));
         }
         return result;
     }
@@ -1557,7 +1559,7 @@ public class SheetRepository {
         }
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
-                "person_watch", "person_statement", "person_retirement")) {
+                "person_watch", "person_statement", "person_retirement", "person_snapshot")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         }
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
@@ -1673,6 +1675,8 @@ public class SheetRepository {
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
         jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
+                fromSheet, personId);
+        jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
                 fromSheet, personId);
         for (Map<String, Object> c : claims) {
             long cid = ((Number) c.get("ID")).longValue();
@@ -2567,6 +2571,25 @@ public class SheetRepository {
                 + " AND retired_from IS NOT NULL", Date.valueOf(on), personId, sheetId);
         jdbc.update("UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?",
                 personId, sheetId);
+    }
+
+    /** The snapshot lines of each person of the sheet, as "day due-total" lines, oldest first. */
+    private Map<Long, List<String>> snapshotLines(String sheetId) {
+        Map<Long, List<String>> lines = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, snapshot_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
+                }, sheetId);
+        return lines;
+    }
+
+    /** Keep one snapshot line per person of {@code sheet}: the day being left and their due-total on it. */
+    public void addSnapshots(String sheetId, LocalDate day, Sheet sheet) {
+        for (Person p : sheet.people()) {
+            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_day, due_total) VALUES (?, ?, ?, ?)",
+                    sheetId, p.id(), Date.valueOf(day), p.dueTotal());
+        }
     }
 
     /** The past retirements of each person of the sheet, as "from to to" lines, oldest first. */

@@ -308,6 +308,13 @@ function csvCell(v: string): string {
                   <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
                   <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
                   <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) }}</span></span>
+                  @if (p.snapshots.length) {
+                    <ul aria-label="Snapshots">
+                      @for (line of p.snapshots; track $index) {
+                        <li data-testid="person-snapshot-line">{{ line }}</li>
+                      }
+                    </ul>
+                  }
                 </td>
                 <td>
                   @for (pd of p.periodDues; track pd.period) {

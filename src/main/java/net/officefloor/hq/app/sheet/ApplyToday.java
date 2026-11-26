@@ -22,9 +22,13 @@ public class ApplyToday {
         Sheet before = repository.find(id);
         repository.ensure(id);
         repository.lockSheet(id);
-        if (!today.equals(repository.today(id))) {
+        LocalDate leaving = repository.today(id);
+        if (!today.equals(leaving)) {
             // each person's due-total as it stood on the day being left, before the change takes effect
             audit.snapshot(id, user, before);
+            if (before != null) {
+                repository.addSnapshots(id, leaving, before);
+            }
             // a change of today ends every open editor's lock on the sheet's claims
             repository.unlockClaims(id);
         }
