@@ -1,0 +1,342 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e3d1ccb1..b71fb2d8 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -99,6 +99,10 @@ export interface Person {
+   overdueCount: number;
+   /** The dues of the person's counted overdue claims added up, two decimals. */
+   overdueTotal: string;
++  /** The names of the person's patrons, sorted. */
++  patrons: string[];
++  /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
++  backing: string;
+ }
+ 
+ export interface Claim {
+@@ -406,6 +410,27 @@ export class Session {
+     }
+   }
+ 
++  /** Name another person as a person's patron. Returns an error, or null once the sheet shows it. */
++  async addPatron(personId: number, patronId: number | null): Promise<string | null> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    if (patronId === null) return 'Choose a patron.';
++    try {
++      const updated = await firstValueFrom(
++        this.http.post<Sheet>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/patrons`,
++          { patronId },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(updated);
++      return null;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The patron could not be added.';
++    }
++  }
++
+   /** Close a period of the active sheet. Returns an error, or null once the sheet shows it closed. */
+   async closePeriod(name: string): Promise<string | null> {
+     const sheet = this.sheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 66cabfab..cddb0c49 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -64,6 +64,8 @@ import { QuickAdd } from './quick-add';
+             <th scope="col">Retired</th>
+             <th scope="col">On hold</th>
+             <th scope="col">Overdue</th>
++            <th scope="col">Patrons</th>
++            <th scope="col">Backing</th>
+             <th scope="col">Claims</th>
+             <th scope="col"><span class="visually-hidden">Actions</span></th>
+           </tr>
+@@ -95,13 +97,42 @@ import { QuickAdd } from './quick-add';
+                 totalling
+                 <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+               </td>
++              <td>
++                <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
++                <label class="visually-hidden" [for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
++                <select
++                  [id]="'person-patron-select-' + p.id"
++                  data-testid="person-patron-select"
++                  (change)="setPatronChoice(p.id, value($event))"
++                >
++                  <option value="" [selected]="!patronChoices()[p.id]">Choose patron</option>
++                  @for (o of people(); track o.id) {
++                    <option [value]="o.id" [selected]="patronChoices()[p.id] === '' + o.id">{{ o.name }}</option>
++                  }
++                </select>
++                <button
++                  type="button"
++                  data-testid="person-patron-add"
++                  [attr.aria-label]="'Add patron for ' + p.name"
++                  [disabled]="patronAddingId() === p.id"
++                  (click)="addPatron(p)"
++                >
++                  Add patron
++                </button>
++                @if (patronError(); as pe) {
++                  @if (pe.id === p.id) {
++                    <p role="alert" data-testid="person-patron-error">{{ pe.message }}</p>
++                  }
++                }
++              </td>
++              <td data-testid="person-backing">{{ p.backing }}</td>
+               <td><app-claims [person]="p" /></td>
+               <td>
+                 <button
+                   type="button"
+                   [attr.data-testid]="'person-edit-' + p.id"
+                   [attr.aria-label]="'Edit ' + p.name"
+-                  (click)="personError.set(null); edit(p)"
++                  (click)="personError.set(null); patronError.set(null); edit(p)"
+                 >
+                   Edit
+                 </button>
+@@ -160,7 +191,7 @@ import { QuickAdd } from './quick-add';
+               totalling
+               <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
+             </td>
+-            <td colspan="2"></td>
++            <td colspan="4"></td>
+           </tr>
+         </tfoot>
+       </table>
+@@ -189,6 +220,11 @@ export class People {
+   protected readonly statingId = signal<number | null>(null);
+   protected readonly retiringId = signal<number | null>(null);
+   protected readonly holdingId = signal<number | null>(null);
++  protected readonly patronAddingId = signal<number | null>(null);
++  /** The refusal of the last patron added on a row; cleared by the next action on a row. */
++  protected readonly patronError = signal<{ id: number; message: string } | null>(null);
++  /** The patron chosen on each row (a person id; blank = none). */
++  protected readonly patronChoices = signal<Record<number, string>>({});
+   /** The retirement date typed on each row (blank = the sheet's today). */
+   protected readonly retireDates = signal<Record<number, string>>({});
+   /** The people listed: retired people only when show-retired is on. */
+@@ -208,6 +244,7 @@ export class People {
+   protected async retire(p: Person): Promise<void> {
+     if (this.retiringId() !== null) return;
+     this.personError.set(null);
++    this.patronError.set(null);
+     this.retiringId.set(p.id);
+     try {
+       const err = await this.session.retirePerson(p.id, this.retireDates()[p.id] ?? '');
+@@ -218,9 +255,30 @@ export class People {
+     }
+   }
+ 
++  protected setPatronChoice(id: number, choice: string): void {
++    this.patronChoices.update((c) => ({ ...c, [id]: choice }));
++    if (this.patronError()?.id === id) this.patronError.set(null);
++  }
++
++  protected async addPatron(p: Person): Promise<void> {
++    if (this.patronAddingId() !== null) return;
++    this.personError.set(null);
++    this.patronError.set(null);
++    this.patronAddingId.set(p.id);
++    try {
++      const choice = this.patronChoices()[p.id] ?? '';
++      const err = await this.session.addPatron(p.id, choice === '' ? null : Number(choice));
++      if (err) this.patronError.set({ id: p.id, message: err });
++      else this.patronChoices.update((c) => ({ ...c, [p.id]: '' }));
++    } finally {
++      this.patronAddingId.set(null);
++    }
++  }
++
+   protected async toggleHold(p: Person): Promise<void> {
+     if (this.holdingId() !== null) return;
+     this.personError.set(null);
++    this.patronError.set(null);
+     this.holdingId.set(p.id);
+     try {
+       const err = await this.session.toggleHold(p.id);
+@@ -233,6 +291,7 @@ export class People {
+   protected async takeStatement(p: Person): Promise<void> {
+     if (this.statingId() !== null) return;
+     this.personError.set(null);
++    this.patronError.set(null);
+     this.statingId.set(p.id);
+     try {
+       const err = await this.session.takeStatement(p.id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java b/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java
+new file mode 100644
+index 00000000..e78a462a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java
+@@ -0,0 +1,30 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Name another person on the sheet as a person's patron. Refused, changing nothing, when either is not on
++ * the sheet, when the patron is the person themselves, or when they are already a patron of the person.
++ */
++public class AddPatron {
++    public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody PatronRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        long pid = Claims.id(personId, "No such person on this sheet.");
++        if (request == null || request.patronId() == null) {
++            throw new InvalidSheetException("Choose a patron.");
++        }
++        long patron = request.patronId();
++        store.ensure(id);
++        store.addPatron(id, pid, patron);
++        audit.record(AuditLines.line("PATRON_ADDED", id, user, "name=" + store.personName(id, pid),
++                "patron=" + store.personName(id, patron)));
++        sheet.set(SheetResponse.of(id, store));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PatronRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PatronRequest.java
+new file mode 100644
+index 00000000..1d10ee91
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PatronRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of naming a patron of a person: the id of the person on the sheet who becomes their patron. */
++public record PatronRequest(Long patronId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 04e1d125..914f49a3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -9,10 +9,11 @@ import java.util.List;
+  * when none was taken or it was n/a) and its date (null when none was taken), and whether they are retired
+  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
+  * on hold (while held, their OPEN claims count in no live total), and how many of their counted claims are
+- * overdue and the sum of those claims' dues (two decimals).
++ * overdue and the sum of those claims' dues (two decimals), and their patrons' names (sorted) and backing (their
++ * patrons' due-totals added up, skipping n/a; 0.00 with no patrons).
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+-        int overdueCount, String overdueTotal) {
++        int overdueCount, String overdueTotal, List<String> patrons, String backing) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 773b8eab..9b0fca83 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -185,15 +185,32 @@ public class SheetStore {
+                         }
+                     }
+                 }, id);
++        // Each person's due-total (null = n/a): the sum of the counted claims' (already rounded) figures; n/a
++        // when the grade has no rate today, unless a settled claim keeps a figure.
++        Map<Long, String> dueTotals = new LinkedHashMap<>();
++        grades.forEach((pid, grade) -> dueTotals.put(pid,
++                rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
++                        : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString()));
++        Map<Long, List<String>> patronNames = new LinkedHashMap<>();
++        Map<Long, BigDecimal> backings = new LinkedHashMap<>();
++        jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
++                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ?",
++                rs -> {
++                    long pid = rs.getLong("person_id");
++                    patronNames.computeIfAbsent(pid, k -> new ArrayList<>()).add(rs.getString("name"));
++                    String patronDue = dueTotals.get(rs.getLong("patron_id"));
++                    if (patronDue != null) {
++                        backings.merge(pid, new BigDecimal(patronDue), BigDecimal::add);
++                    }
++                }, id);
++        patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
++                .thenComparing(java.util.Comparator.naturalOrder())));
+         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
+                 + "held FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+             long pid = rs.getLong("id");
+             String grade = rs.getString("grade");
+             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+-            // The sum of the counted claims' (already rounded) figures; n/a when the grade has no rate today,
+-            // unless a settled claim keeps a figure.
+-            String dueTotal = rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
+-                    : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
++            String dueTotal = dueTotals.get(pid);
+             BigDecimal statedTotal = rs.getBigDecimal("stated_total");
+             Date statementDate = rs.getDate("statement_date");
+             Date retiredFrom = rs.getDate("retired_from");
+@@ -203,7 +220,9 @@ public class SheetStore {
+                     statementDate == null ? null : statementDate.toLocalDate().toString(),
+                     retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
+                     rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
+-                    overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
++                    overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
++                    patronNames.getOrDefault(pid, List.of()),
++                    backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
+         }, id);
+     }
+ 
+@@ -221,6 +240,29 @@ public class SheetStore {
+                 personId, id);
+     }
+ 
++    /**
++     * Name a person on the sheet as another's patron; refused when either is not on the sheet, when the
++     * patron is the person themselves, or when they already are the person's patron.
++     */
++    public synchronized void addPatron(String id, long personId, long patronId) throws InvalidSheetException {
++        Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id IN (?, ?)",
++                Integer.class, id, personId, patronId);
++        if (known == null || known < (personId == patronId ? 1 : 2)) {
++            throw new InvalidSheetException("No such person on this sheet.");
++        }
++        if (personId == patronId) {
++            throw new InvalidSheetException("A person cannot be their own patron.");
++        }
++        Integer already = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?", Integer.class,
++                personId, patronId);
++        if (already != null && already > 0) {
++            throw new InvalidSheetException("That person is already a patron.");
++        }
++        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", id, personId,
++                patronId);
++    }
++
+     /** The sheet's periods, in date order. */
+     public List<Period> periods(String id) {
+         return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+diff --git a/src/main/resources/db/migration/V22__person_patron.sql b/src/main/resources/db/migration/V22__person_patron.sql
+new file mode 100644
+index 00000000..239f4a4a
+--- /dev/null
++++ b/src/main/resources/db/migration/V22__person_patron.sql
+@@ -0,0 +1,8 @@
++-- A person's patrons: other people on the same sheet they named, each at most once.
++CREATE TABLE person_patron (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    patron_id BIGINT       NOT NULL REFERENCES person (id),
++    PRIMARY KEY (person_id, patron_id)
++);
++CREATE INDEX person_patron_sheet ON person_patron (sheet_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+new file mode 100644
+index 00000000..ac052300
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/patrons.POST.yml
+@@ -0,0 +1,7 @@
++add:
++  class: net.officefloor.hq.app.sheet.AddPatron
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
