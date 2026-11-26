@@ -407,6 +407,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', '
           <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeClerkLimit()[g] | figure }}</strong></p>
       }
       <p>Policy version: <strong data-testid="policy-version">{{ policyVersion() }}</strong></p>
+      <button type="button" data-testid="policy-show" [attr.aria-expanded]="policyShown()"
+        (click)="policyShown.set(true)">Show policy versions</button>
+      @if (policyShown()) {
+        <ul aria-label="Policy versions (version, from, setting, claims)">
+          @for (v of policyVersions(); track v.version) {
+            <li data-testid="policy-line">{{ v.version }} {{ v.from }} {{ v.key }}={{ v.value }} {{ v.claims }}</li>
+          }
+        </ul>
+      }
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() | figure }}</strong></p>
       <p>Rounding mode in force (blank: none): <strong data-testid="setting-rounding-current">{{ rounding() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
@@ -752,6 +761,8 @@ export class Settings {
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   protected readonly policyVersion = computed(() => this.session.sheet()?.policyVersion ?? 0);
+  protected readonly policyVersions = computed(() => this.session.sheet()?.policyVersions ?? []);
+  protected readonly policyShown = signal(false);
   protected readonly rounding = computed(() => this.session.sheet()?.rounding ?? '');
   protected readonly roundingInput = signal('');
   protected roundingDirty = false;

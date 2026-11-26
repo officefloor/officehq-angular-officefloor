@@ -17,8 +17,45 @@ public final class PolicyVersions {
     /** The from-dates of the versions, in the order made (null: no from-date). */
     private final List<LocalDate> froms = new ArrayList<>();
 
+    /** The setting changed by each version and its value as shown, in the order made. */
+    private final List<String> keys = new ArrayList<>();
+    private final List<String> values = new ArrayList<>();
+
     void add(LocalDate from) {
+        add(from, null, null);
+    }
+
+    void add(LocalDate from, String key, String value) {
         froms.add(from);
+        keys.add(key);
+        values.add(value);
+    }
+
+    /** The versions, oldest first, each with how many of the given claims' policy version it is. */
+    public List<PolicyVersion> list(List<Claim> claims) {
+        List<PolicyVersion> out = new ArrayList<>();
+        for (int i = 0; i < froms.size(); i++) {
+            int version = i + 1;
+            int count = (int) claims.stream().filter(c -> c.policy() == version).count();
+            LocalDate from = froms.get(i);
+            out.add(new PolicyVersion(version, from == null ? "start" : from.toString(), keys.get(i),
+                    values.get(i) == null ? "" : values.get(i), count));
+        }
+        return out;
+    }
+
+    /** A setting's stored value as shown: rounding by name, terms whole, others two decimals (blank: none). */
+    static String shown(String key, java.math.BigDecimal value) {
+        if (ValidateSetting.ROUNDING.equals(key)) {
+            return RoundingSetting.text(value);
+        }
+        if (value == null) {
+            return "";
+        }
+        if (ValidateSetting.TERMS.equals(key)) {
+            return String.valueOf(value.intValue());
+        }
+        return value.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString();
     }
 
     /** The current version number: how many versions have been made (0 with none). */

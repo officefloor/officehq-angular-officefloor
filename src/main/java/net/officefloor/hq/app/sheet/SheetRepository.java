@@ -342,7 +342,8 @@ public class SheetRepository {
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count(),
                 cutTotal.toPlainString(), trimmedSum(treeSettledFigures).toPlainString(),
                 trimmedSum(treeOpenFigures).toPlainString(), trimmedSum(treeCutFigures).toPlainString(),
-                policyVersions(id).current());
+                policyVersions(id).current(),
+                policyVersions(id).list(people.stream().flatMap(p -> p.claims().stream()).toList()));
     }
 
     /** Each person's cut total (two decimals, 0.00 with none): their cuts across every pool they are a direct member of,
@@ -622,10 +623,12 @@ public class SheetRepository {
     /** The sheet's policy versions, from the log of its dated settings (every change to a policy setting, in order). */
     public PolicyVersions policyVersions(String sheetId) {
         PolicyVersions versions = new PolicyVersions();
-        jdbc.query("SELECT setting_key, from_date FROM setting_log WHERE sheet_id = ? ORDER BY id", rs -> {
-            if (PolicyVersions.KEYS.contains(rs.getString("setting_key"))) {
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM setting_log WHERE sheet_id = ? ORDER BY id", rs -> {
+            String key = rs.getString("setting_key");
+            if (PolicyVersions.KEYS.contains(key)) {
                 Date from = rs.getDate("from_date");
-                versions.add(from == null ? null : from.toLocalDate());
+                versions.add(from == null ? null : from.toLocalDate(), key,
+                        PolicyVersions.shown(key, rs.getBigDecimal("setting_value")));
             }
         }, sheetId);
         return versions;

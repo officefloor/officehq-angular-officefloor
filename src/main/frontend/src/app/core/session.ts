@@ -341,6 +341,15 @@ export interface SheetNote {
   text: string;
 }
 
+/** One policy version of a sheet. */
+export interface PolicyVersion {
+  version: number;
+  from: string;
+  key: string;
+  value: string;
+  claims: number;
+}
+
 export interface Sheet {
   id: string;
   /** The sheet's own today (yyyy-MM-dd). Every date decision and default date uses it. */
@@ -486,6 +495,9 @@ export interface Sheet {
   consolidatedCutTotal?: string;
   /** The current policy version: how many changes to the policy settings have been made (0 with none). */
   policyVersion?: number;
+  /** The policy versions, oldest first: each its number, from-date (or start), the setting it changed and its value,
+   *  and how many claims it is the policy version of. */
+  policyVersions?: PolicyVersion[];
   /** Everyone's cut total added up, the single highest and lowest left out when three or more, two decimals. */
   cutTotal?: string;
   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
