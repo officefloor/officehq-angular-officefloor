@@ -37,6 +37,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
         @if (session.sheet(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong></p>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="saveToday($event)" aria-label="Sheet today">

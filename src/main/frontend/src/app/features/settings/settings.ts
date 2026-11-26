@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the parent sheet (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -149,6 +149,14 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="graceDaysDirty = true"
           (input)="graceDaysInput.set($any($event.target).value); graceDaysDirty = true; settingsError.set(null)"
         />
+        <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parentInput()"
+          (focus)="parentDirty = true"
+          (input)="parentInput.set($any($event.target).value); parentDirty = true; settingsError.set(null)"
+        />
         <label for="setting-pot">Pot (shared out across each balanced pool; blank: none)</label>
         <input
           id="setting-pot"
@@ -260,6 +268,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
+      <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
@@ -472,6 +481,10 @@ export class Settings {
   /** Starts at the grace days in force, so clearing them is an edit; focusing it marks it to be saved. */
   protected readonly graceDaysInput = linkedSignal(() => this.graceDays());
   protected graceDaysDirty = false;
+  protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
+  /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly parentInput = linkedSignal(() => this.parent());
+  protected parentDirty = false;
   protected readonly pot = computed(() => this.session.sheet()?.pot ?? '');
   /** Starts at the pot, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly potInput = linkedSignal(() => this.pot());
@@ -530,6 +543,7 @@ export class Settings {
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
       const savePot = this.potDirty;
+      const saveParent = this.parentDirty;
       const saveProofThreshold = this.proofThresholdDirty;
       const saveNoteThreshold = this.noteThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
@@ -537,7 +551,7 @@ export class Settings {
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveCap && !saveProofThreshold && !saveNoteThreshold
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -588,6 +602,10 @@ export class Settings {
       if (savePot) {
         await this.session.setPot(this.potInput());
         this.potDirty = false;
+      }
+      if (saveParent) {
+        await this.session.setParent(this.parentInput());
+        this.parentDirty = false;
       }
       if (saveCap) {
         await this.session.setCap(this.capInput(), this.from('cap'));

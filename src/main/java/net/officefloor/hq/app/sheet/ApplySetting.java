@@ -11,8 +11,20 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplySetting {
     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidSetting setting,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
-            Out<Sheet> sheet) throws InvalidSheetIdException {
+            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidSettingException {
         String id = SheetIds.valid(sheetId);
+        if (ValidateSetting.PARENT.equals(setting.key()) && !setting.parent().isEmpty()) {
+            String parent = setting.parent();
+            if (parent.equals(id)) {
+                throw new InvalidSettingException("A sheet cannot be its own parent");
+            }
+            if (repository.today(parent) == null) {
+                throw new InvalidSettingException("The parent sheet does not exist (it has never been loaded)");
+            }
+            if (repository.ancestors(parent).contains(id)) {
+                throw new InvalidSettingException("The parent sheet has this sheet as an ancestor");
+            }
+        }
         repository.ensure(id);
         Sheet before = repository.find(id);
         if (ValidateSetting.PERIOD_NUMBERING_FROM.equals(setting.key())) {
@@ -21,6 +33,8 @@ public class ApplySetting {
             repository.setPermission(id, Permissions.actionOf(setting.key()), setting.roles());
         } else if (ValidateSetting.GRACE_DAYS.equals(setting.key())) {
             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
+        } else if (ValidateSetting.PARENT.equals(setting.key())) {
+            repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
         } else if (ValidateSetting.POT.equals(setting.key())) {
             repository.setPot(id, setting.value());
         } else if (ValidateSetting.ENTRY_DATE.equals(setting.key())) {

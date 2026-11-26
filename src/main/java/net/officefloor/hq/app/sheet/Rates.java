@@ -18,6 +18,13 @@ public final class Rates {
 
     private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
 
+    /** The parent sheet's rates (with their own parents), used for a grade with no rate in force here; null: none. */
+    private Rates parent;
+
+    void inherit(Rates parent) {
+        this.parent = parent;
+    }
+
     void put(String grade, LocalDate from, BigDecimal rate, LocalDate to) {
         byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
                 new Entry(rate, to));
@@ -44,7 +51,10 @@ public final class Rates {
      *  is not after its to-date; null when none. */
     public BigDecimal on(String grade, LocalDate date) {
         Map.Entry<LocalDate, Entry> e = inForce(byGrade.get(grade), date);
-        return e == null ? null : e.getValue().rate();
+        if (e != null) {
+            return e.getValue().rate();
+        }
+        return parent == null ? null : parent.on(grade, date);
     }
 
     /** Every rate, in grade then from-date order (no from-date first). */
@@ -54,21 +64,28 @@ public final class Rates {
         return list;
     }
 
-    /** Each grade's rate in force on the date, in grade order; a grade with none in force is left out. */
+    /** Each grade's rate in force on the date (here, else inherited from the parents), in grade order; a grade with
+     *  none in force is left out. */
     public List<Rate> current(LocalDate date) {
-        List<Rate> list = new ArrayList<>();
+        Map<String, Rate> found = new TreeMap<>();
         byGrade.forEach((grade, rates) -> {
             Map.Entry<LocalDate, Entry> e = inForce(rates, date);
             if (e != null) {
-                list.add(toRate(grade, e.getKey(), e.getValue()));
+                found.put(grade, toRate(grade, e.getKey(), e.getValue()));
             }
         });
-        return list;
+        if (parent != null) {
+            for (Rate r : parent.current(date)) {
+                found.putIfAbsent(r.grade(), r);
+            }
+        }
+        return new ArrayList<>(found.values());
     }
 
     /** A copy of these rates with the grade's every rate replaced by one rate that applies on every date. */
     public Rates withOnly(String grade, BigDecimal rate) {
         Rates copy = new Rates();
+        copy.parent = parent;
         byGrade.forEach((g, rates) -> copy.byGrade.put(g, new TreeMap<>(rates)));
         NavigableMap<LocalDate, Entry> only = new TreeMap<>();
         only.put(LocalDate.MIN, new Entry(rate, null));

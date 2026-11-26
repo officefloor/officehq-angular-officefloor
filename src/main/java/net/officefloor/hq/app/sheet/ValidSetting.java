@@ -6,7 +6,16 @@ import java.time.LocalDate;
 /** A validated setting change: the key and its value, null when cleared; a date setting carries its date instead.
  *  {@code from} is the from-date given for a dated setting, null when none was (it then applies from the sheet's
  *  today). */
-public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from, String roles) {
+public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from, String roles, String parent) {
+    public ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from, String roles) {
+        this(key, value, date, from, roles, null);
+    }
+
+    /** The parent sheet setting: the parent's id (blank: none). */
+    public static ValidSetting parentSheet(String parent) {
+        return new ValidSetting(ValidateSetting.PARENT, null, null, null, null, parent);
+    }
+
     public ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from) {
         this(key, value, date, from, null);
     }
@@ -28,12 +37,12 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
     public boolean dated() {
         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
                 && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
-                && !ValidateSetting.POT.equals(key)
+                && !ValidateSetting.POT.equals(key) && !ValidateSetting.PARENT.equals(key)
                 && Permissions.actionOf(key) == null;
     }
 
     /** The value as audited: blank when cleared. */
     public String text() {
-        return roles != null ? roles : date != null ? date.toString() : value == null ? "" : value.toPlainString();
+        return parent != null ? parent : roles != null ? roles : date != null ? date.toString() : value == null ? "" : value.toPlainString();
     }
 }

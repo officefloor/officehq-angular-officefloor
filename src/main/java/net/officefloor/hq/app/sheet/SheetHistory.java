@@ -206,7 +206,7 @@ public class SheetHistory implements InitializingBean {
                     ps.executeUpdate();
                 }
                 SheetRepository repository = new SheetRepository(
-                        new JdbcTemplate(new SingleConnectionDataSource(c, true)));
+                        new JdbcTemplate(new SingleConnectionDataSource(c, true)), asOf);
                 return repository.find(id);
             } finally {
                 ChangeLogTrigger.SUPPRESS.remove();

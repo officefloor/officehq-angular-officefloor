@@ -20,8 +20,60 @@ public class SheetRepository {
 
     private final JdbcTemplate jdbc;
 
+    /** The date the sheet is read as of (the as-of view), null when read as it stands now: the parents' rates are
+     *  then read as they stood at the end of it. */
+    private final LocalDate asOf;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public SheetRepository(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    public SheetRepository(JdbcTemplate jdbc, LocalDate asOf) {
         this.jdbc = jdbc;
+        this.asOf = asOf;
+    }
+
+    /** How many levels up a grade's rate is looked for on the parent sheets. */
+    static final int PARENT_LEVELS = 3;
+
+    /** The id of the sheet's parent sheet, null when none. */
+    public String parent(String sheetId) {
+        List<String> p = jdbc.queryForList("SELECT parent_id FROM sheet_parent WHERE child_id = ?", String.class, sheetId);
+        return p.isEmpty() ? null : p.get(0);
+    }
+
+    /** Name the sheet's parent sheet (null: none). */
+    public void setParent(String sheetId, String parentId) {
+        jdbc.update("DELETE FROM sheet_parent WHERE child_id = ?", sheetId);
+        if (parentId != null) {
+            jdbc.update("INSERT INTO sheet_parent (child_id, parent_id) VALUES (?, ?)", sheetId, parentId);
+        }
+    }
+
+    /** The sheet's ancestors, nearest first (every level, stopping at a repeat). */
+    public List<String> ancestors(String sheetId) {
+        List<String> chain = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String p = parent(sheetId);
+        while (p != null && seen.add(p)) {
+            chain.add(p);
+            p = parent(p);
+        }
+        return chain;
+    }
+
+    /** Chain the parent sheets' rates (up to three levels up) under the sheet's own. */
+    private Rates withParents(String sheetId, Rates own, java.util.function.Function<String, Rates> ratesOf) {
+        Rates child = own;
+        List<String> chain = ancestors(sheetId);
+        for (int i = 0; i < Math.min(PARENT_LEVELS, chain.size()); i++) {
+            Rates up = ratesOf.apply(chain.get(i));
+            child.inherit(up);
+            child = up;
+        }
+        return own;
     }
 
     /** Ensure the sheet exists, creating it empty (today = the real date) when never loaded before. */
@@ -163,7 +215,7 @@ public class SheetRepository {
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
                 lastBatch(id), templates(id), pools(id, people, pot(id)),
-                pot(id) == null ? null : pot(id).toPlainString());
+                pot(id) == null ? null : pot(id).toPlainString(), parent(id));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -733,6 +785,12 @@ public class SheetRepository {
 
     /** The rates set on the sheet, each a percent with two decimals, by grade and from-date. */
     public Rates rates(String sheetId) {
+        return withParents(sheetId, ownRates(sheetId),
+                parent -> asOf == null ? ownRates(parent) : ownRatesAsOf(parent, asOf));
+    }
+
+    /** The rates set on the sheet itself (none inherited). */
+    private Rates ownRates(String sheetId) {
         Rates rates = new Rates();
         jdbc.query("SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?",
                 rs -> {
@@ -2039,6 +2097,10 @@ public class SheetRepository {
 
     /** The rates as they stood at the end of a date: every rate set while the sheet's today was on or before it. */
     public Rates ratesAsOf(String sheetId, LocalDate asOf) {
+        return withParents(sheetId, ownRatesAsOf(sheetId, asOf), parent -> ownRatesAsOf(parent, asOf));
+    }
+
+    private Rates ownRatesAsOf(String sheetId, LocalDate asOf) {
         Rates rates = new Rates();
         jdbc.query("SELECT grade, rate, from_date, to_date, made_on FROM rate_log WHERE sheet_id = ? ORDER BY id",
                 rs -> {

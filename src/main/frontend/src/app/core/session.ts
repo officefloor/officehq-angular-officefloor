@@ -285,6 +285,8 @@ export interface Sheet {
   graceDays?: number | null;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
+  /** The id of the parent sheet (not dated); null when none. */
+  parent?: string | null;
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
    *  left out. */
   watchers?: Record<string, string[]>;
@@ -1243,6 +1245,17 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'grace-days', value: v }, this.byUser()),
       'The setting could not be saved.',
+    );
+  }
+
+  /** Name the sheet's parent sheet (not dated; blank: none). Rejects with a message when refused. */
+  async setParent(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && v === sheet.id) throw new Error('A sheet cannot be its own parent.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'parent', value: v }, this.byUser()),
+      'The parent sheet could not be set.',
     );
   }
 
