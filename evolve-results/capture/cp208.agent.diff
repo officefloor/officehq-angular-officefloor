@@ -1,0 +1,79 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 9ab2014c..8adbacd7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -228,13 +228,13 @@ public class ApplyClaimStatus {
+         if (target == ClaimStatus.SETTLED) {
+             due = settling;
+             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
++            if (number == null) {
++                number = repository.numberClaim(id, cid); // a claim takes its number when it is settled or approved
++            }
+         }
+         if (action.kind() == ClaimAction.Kind.OPEN) {
+-            if (target == ClaimStatus.OPEN) {
+-                number = repository.numberClaim(id, cid);
+-            }
+             repository.setOpenedBy(id, cid, by);
+-        } // a voided claim keeps its number; the number is never given again
++        } // a voided claim keeps its number (if it had one); the number is never given again
+         if (action.kind() == ClaimAction.Kind.REJECT) {
+             repository.setRejectReason(id, cid, action.reason());
+         }
+@@ -330,8 +330,8 @@ public class ApplyClaimStatus {
+         return after;
+     }
+ 
+-    /** Reviews a REVIEW claim (a steward only): it becomes OPEN and takes its number; writes CLAIM_REVIEWED then
+-     *  CLAIM_OPENED (with the number). Who opened it stays recorded as it was. */
++    /** Reviews a REVIEW claim (a steward only): it becomes OPEN, still unnumbered; writes CLAIM_REVIEWED then
++     *  CLAIM_OPENED. Who opened it stays recorded as it was. */
+     private static Sheet review(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
+             SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
+         if (current != ClaimStatus.REVIEW) {
+@@ -344,11 +344,10 @@ public class ApplyClaimStatus {
+         if (!repository.moveClaim(id, cid, ClaimStatus.OPEN, Set.of(ClaimStatus.REVIEW))) {
+             throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
+         }
+-        String number = repository.numberClaim(id, cid);
+         repository.logClaimStatus(id, cid, by);
+         StoredClaim claim = repository.claim(id, cid);
+         audit.claimEvent(id, user, "CLAIM_REVIEWED", claim.person(), claim.amount(), claim.date(), null, "");
+-        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), number, "");
++        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), claim.number(), "");
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
+         return after;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
+index 4d261cc4..d1e05f85 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
+@@ -61,13 +61,13 @@ public class ApplySplit {
+         // the new claim is a late entry when the due-by it is fixed with lies in a soft-closed period
+         long nid = repository.addClaim(id, pid, amount, claim.date(), repository.claimNote(id, cid), null);
+         repository.moveClaim(id, nid, ClaimStatus.OPEN, java.util.Set.of(ClaimStatus.DRAFT));
+-        String number = repository.numberClaim(id, nid);
++        String number = null; // numbered only when it is settled
+         repository.setOpenedBy(id, nid, by);
+         repository.setSplitFrom(id, nid, claim.number());
+         repository.copyClaimTags(id, cid, nid);
+         repository.logClaimStatus(id, nid, by);
+         audit.claimEvent(id, user, "CLAIM_SPLIT", claim.person(), rest, claim.date(), claim.number(),
+-                " into=" + number);
++                " into=" + (number == null ? "" : number));
+         audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), amount, claim.date(), number, "");
+         return nid;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 90c7f91c..575db006 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -3029,7 +3029,7 @@ public class SheetRepository {
+     }
+ 
+     /**
+-     * Give a just-opened claim of the sheet its number. While period numbering is on (its date set and the sheet's
++     * Give a just-settled (or approved) claim of the sheet its number. While period numbering is on (its date set and the sheet's
+      * today on or after it) that is the next number in the claim's period, {@code <period>-<n>}, or {@code X-<n>} in
+      * its own sequence for a claim in no period; otherwise the tree's next number in the fiscal year of the claim's
+      * due-by, {@code FY<yyyy>-<n>}. A counter is taken and bumped in
