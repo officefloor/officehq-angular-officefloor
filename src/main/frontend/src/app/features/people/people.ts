@@ -274,7 +274,7 @@ function csvCell(v: string): string {
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Flag</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -384,6 +384,7 @@ function csvCell(v: string): string {
                     </ul>
                   }
                 </td>
+                <td><span data-testid="person-flag-shown">{{ p.flag ?? '' }}</span></td>
                 <td>
                   <span data-testid="person-watched">{{ session.isWatching(p.id) ? 'yes' : 'no' }}</span>
                   <button type="button" data-testid="person-watch" (click)="watch(p)"
@@ -488,6 +489,24 @@ function csvCell(v: string): string {
                   />
                   <button type="button" data-testid="person-hold-toggle" (click)="hold(p)"
                     [attr.aria-label]="'Hold ' + p.name">Hold</button>
+                  <label [attr.for]="'person-flag-reason-' + p.id">Flag reason</label>
+                  <input
+                    [id]="'person-flag-reason-' + p.id"
+                    type="text"
+                    data-testid="person-flag-reason"
+                    [value]="flagReasons()[p.id] ?? ''"
+                    (input)="setFlagReason(p.id, $any($event.target).value)"
+                  />
+                  <label [attr.for]="'person-flag-until-' + p.id">until</label>
+                  <input
+                    [id]="'person-flag-until-' + p.id"
+                    type="date"
+                    data-testid="person-flag-until"
+                    [value]="flagUntils()[p.id] ?? ''"
+                    (input)="setFlagUntil(p.id, $any($event.target).value)"
+                  />
+                  <button type="button" data-testid="person-flag" (click)="flag(p)"
+                    [attr.aria-label]="'Flag ' + p.name">Flag</button>
                   @if (rowErrors()[p.id]; as err) {
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
@@ -1026,6 +1045,36 @@ export class People {
         const { [p.id]: _, ...rest } = g;
         return rest;
       });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  /** The flag reason and until-date typed on each person's row, by person id. */
+  protected readonly flagReasons = signal<Record<number, string>>({});
+  protected readonly flagUntils = signal<Record<number, string>>({});
+
+  protected setFlagReason(id: number, value: string): void {
+    this.flagReasons.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected setFlagUntil(id: number, value: string): void {
+    this.flagUntils.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected async flag(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.flagPerson(p.id, this.flagReasons()[p.id] ?? '', this.flagUntils()[p.id] ?? '');
+      const drop = (d: Record<number, string>) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      };
+      this.flagReasons.update(drop);
+      this.flagUntils.update(drop);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

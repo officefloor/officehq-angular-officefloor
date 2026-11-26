@@ -74,6 +74,10 @@ public class ApplyClaimStatus {
                 target = ClaimStatus.OPEN;
                 from = Set.of(ClaimStatus.DRAFT);
                 if (current == ClaimStatus.DRAFT) {
+                    if (!steward && repository.claimPersonFlagged(id, cid)) {
+                        throw new InvalidClaimStatusException(
+                                "This person is flagged: only a steward may open their claims", true);
+                    }
                     checkNote(repository, id, cid);
                     checkPeriodCap(repository, id, cid);
                     if (aboveReviewThreshold(repository, id, cid)) {

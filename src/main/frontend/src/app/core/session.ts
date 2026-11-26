@@ -195,6 +195,9 @@ export interface Person {
   /** Snapshot lines, one per SNAPSHOT written for them (when today moved), oldest first, as "day due-total". */
   snapshots: string[];
   statements: string[];
+  /** The reason the person is flagged for while the sheet's today is on or before the flag's until-date (then only a
+   *  steward may open their claims); null otherwise. */
+  flag?: string | null;
   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
@@ -785,6 +788,18 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { from, to },
         this.byUser()),
       'The person could not be put on hold.',
+    );
+  }
+
+  /** Flag a person of the active sheet with a reason until a date (a steward only). Rejects with a message when refused. */
+  async flagPerson(personId: number, reason: string, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (!reason.trim()) throw new Error('Enter a reason for the flag.');
+    if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new Error("Enter a flag's until-date as yyyy-mm-dd.");
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/flag`, { reason, until },
+        this.byUser()),
+      'The person could not be flagged.',
     );
   }
 
