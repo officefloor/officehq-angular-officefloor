@@ -1,0 +1,117 @@
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Pool, Session } from '../../core/session';
+
+// One pool: its total share, whether it is balanced, its members with their shares, and the entry adding a member.
+@Component({
+  selector: 'app-pool-row',
+  template: `
+    @let p = pool();
+    <h3>{{ p.name }}</h3>
+    <p>
+      Total share: <span data-testid="pool-total-share">{{ p.totalShare }}</span>
+      · Balanced: <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
+    </p>
+    <ul [attr.aria-label]="'Members of ' + p.name">
+      @for (m of p.members; track m.personId) {
+        <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
+          {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
+          @if (m.retired) { (retired) }
+        </li>
+      }
+    </ul>
+    <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + p.name">
+      <label [for]="'pool-member-select-' + p.name">Person</label>
+      <select [id]="'pool-member-select-' + p.name" data-testid="pool-member-select"
+        (change)="personId.set(toId($any($event.target).value)); error.set(null)">
+        <option value="" [selected]="personId() === null">Choose a person</option>
+        @for (person of people(); track person.id) {
+          <option [value]="person.id" [selected]="personId() === person.id">{{ person.name }}</option>
+        }
+      </select>
+      <label [for]="'pool-member-share-' + p.name">Share %</label>
+      <input [id]="'pool-member-share-' + p.name" inputmode="decimal" data-testid="pool-member-share"
+        [value]="share()" (input)="share.set($any($event.target).value); error.set(null)" />
+      <button type="submit" data-testid="pool-member-add">Add member</button>
+      @if (error(); as err) {
+        <p role="alert" data-testid="pool-error">{{ err }}</p>
+      }
+    </form>
+  `,
+})
+export class PoolRow {
+  private readonly session = inject(Session);
+  readonly pool = input.required<Pool>();
+  protected readonly people = computed(() => this.session.sheet()?.people ?? []);
+  protected readonly personId = signal<number | null>(null);
+  protected readonly share = signal('');
+  protected readonly error = signal<string | null>(null);
+  /** An add is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
+
+  protected toId(value: string): number | null {
+    return value === '' ? null : Number(value);
+  }
+
+  protected async add(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    try {
+      await this.session.addPoolMember(this.pool().name, this.personId(), this.share());
+      this.share.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+// The sheet's pools and the form that adds one.
+@Component({
+  selector: 'app-pools',
+  imports: [PoolRow],
+  template: `
+    <section aria-labelledby="pools-heading">
+      <h2 id="pools-heading">Pools</h2>
+      <form (submit)="save($event)" aria-label="Add pool">
+        <label for="pool-form-name">Name</label>
+        <input id="pool-form-name" type="text" data-testid="pool-form-name" [value]="name()"
+          (input)="name.set($any($event.target).value); error.set(null)" />
+        <button type="submit" data-testid="pool-form-submit">Add pool</button>
+        @if (error(); as err) {
+          <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="All pools">
+        @for (p of pools(); track p.name) {
+          <li [attr.data-testid]="'pool-row-' + p.name"><app-pool-row [pool]="p" /></li>
+        }
+      </ul>
+    </section>
+  `,
+})
+export class Pools {
+  private readonly session = inject(Session);
+  protected readonly pools = computed(() => this.session.sheet()?.pools ?? []);
+  protected readonly name = signal('');
+  protected readonly error = signal<string | null>(null);
+  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
+
+  protected async save(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    try {
+      await this.session.addPool(this.name());
+      this.name.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+}

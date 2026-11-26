@@ -162,7 +162,7 @@ public class SheetRepository {
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
-                lastBatch(id), templates(id));
+                lastBatch(id), templates(id), pools(id, people));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -595,6 +595,62 @@ public class SheetRepository {
             jdbc.update("INSERT INTO claim_template (sheet_id, name, amount, note) VALUES (?, ?, ?, ?)", sheetId, name,
                     amount, note);
         }
+    }
+
+    /** The sheet's pools in the order they were added, each with its members (in the order added) and total share: a
+     *  member with a retirement date set (whatever the date) counts 0.00 toward the total. */
+    private List<Pool> pools(String sheetId, List<Person> people) {
+        Map<Long, Person> byId = new java.util.HashMap<>();
+        for (Person p : people) {
+            byId.put(p.id(), p);
+        }
+        Map<Long, String> names = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
+                rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, sheetId);
+        Map<Long, List<PoolMember>> members = new java.util.HashMap<>();
+        jdbc.query("SELECT m.pool_id, m.person_id, m.share, p.name, p.retired_from FROM pool_member m"
+                + " JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    long pid = rs.getLong("person_id");
+                    Person person = byId.get(pid);
+                    boolean retired = person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
+                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>()).add(new PoolMember(pid,
+                            rs.getString("name"), rs.getBigDecimal("share").setScale(2).toPlainString(), retired));
+                }, sheetId);
+        List<Pool> pools = new ArrayList<>();
+        BigDecimal hundred = new BigDecimal("100.00");
+        names.forEach((poolId, name) -> {
+            List<PoolMember> list = members.getOrDefault(poolId, List.of());
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (PoolMember m : list) {
+                if (!m.retired()) {
+                    total = total.add(new BigDecimal(m.share()));
+                }
+            }
+            pools.add(new Pool(name, list, total.toPlainString(), total.compareTo(hundred) == 0));
+        });
+        return pools;
+    }
+
+    /** The id of the sheet's pool of that name, or null when it has none. */
+    public Long poolId(String sheetId, String name) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM pool WHERE sheet_id = ? AND name = ?", Long.class, sheetId,
+                name);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    public void addPool(String sheetId, String name) {
+        jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
+    }
+
+    public boolean isPoolMember(long poolId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE pool_id = ? AND person_id = ?",
+                Integer.class, poolId, personId);
+        return n != null && n > 0;
+    }
+
+    public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId, poolId,
+                personId, share);
     }
 
     /** The void reasons of the sheet, in the order they were added. */

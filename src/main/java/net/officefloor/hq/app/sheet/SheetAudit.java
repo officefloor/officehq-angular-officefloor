@@ -33,6 +33,16 @@ public class SheetAudit {
         record("DELEGATED", sheetId, user, "user=" + name + " from=" + from + " to=" + to);
     }
 
+    /** POOL_ADDED: a pool was added to the sheet. */
+    public void poolAdded(String sheetId, String user, String name) {
+        record("POOL_ADDED", sheetId, user, "name=" + name);
+    }
+
+    /** POOL_MEMBER_ADDED: a person was added to a pool with a share (two decimals). */
+    public void poolMemberAdded(String sheetId, String user, String pool, String name, String share) {
+        record("POOL_MEMBER_ADDED", sheetId, user, "pool=" + pool + " name=" + name + " share=" + share);
+    }
+
     /** SHEET_ARCHIVED: a steward archived the sheet. */
     public void sheetArchived(String sheetId, String user) {
         record("SHEET_ARCHIVED", sheetId, user, "");

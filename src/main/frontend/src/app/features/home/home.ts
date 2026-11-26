@@ -5,6 +5,7 @@ import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
 import { VoidReasons } from '../void-reasons/void-reasons';
 import { Templates } from '../templates/templates';
+import { Pools } from '../pools/pools';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -14,7 +15,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, Header, Holidays, People, Periods, Rates, Settings, Summary, Templates, VoidReasons],
+  imports: [AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -75,6 +76,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
           <app-void-reasons />
           <app-templates />
           <app-people />
+          <app-pools />
           <app-summary />
           <app-audit-viewer />
         } @else {

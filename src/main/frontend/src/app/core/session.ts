@@ -255,6 +255,8 @@ export interface Sheet {
   voidReasons?: string[];
   /** The sheet's claim templates, by name: a claim made from one copies its amount and note at that moment. */
   templates?: ClaimTemplate[];
+  /** The sheet's pools, in the order they were added. */
+  pools?: Pool[];
   /** Per void reason on the list, the count of VOID claims voided with it. */
   voidReasonCounts?: Record<string, number>;
   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
@@ -934,6 +936,41 @@ export class Session {
   }
 
   /**
+   * Add a pool to the active sheet. Rejects with a message and changes nothing when refused (blank, or a name
+   * already taken).
+   */
+  async addPool(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { name: name.trim() };
+    if (!body.name) throw new Error('Enter a pool name.');
+    if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools`, body, this.byUser()),
+      'The pool could not be added.',
+    );
+  }
+
+  /**
+   * Add a person to a pool with a share percent (two decimals, more than 0.00 and at most 100.00). Rejects with a
+   * message and changes nothing when refused (no person chosen, a bad share, or a person already in the pool).
+   */
+  async addPoolMember(pool: string, personId: number | null, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (personId === null) throw new Error('Choose a person.');
+    const s = share.trim();
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) throw new Error('A share is a percent with at most two decimals.');
+    const n = Number(s);
+    if (!(n > 0) || n > 100) throw new Error('A share is more than 0.00 and at most 100.00.');
+    const found = (sheet.pools ?? []).find((p) => p.name === pool);
+    if (found?.members.some((m) => m.personId === personId)) throw new Error('This person is already in the pool.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
+        { pool, personId, share: s }, this.byUser()),
+      'The member could not be added.',
+    );
+  }
+
+  /**
    * Add a holiday (yyyy-mm-dd) to the active sheet's list. Rejects with a message and changes nothing when refused
    * (a bad date, or a date already on the list).
    */
@@ -1262,6 +1299,22 @@ function checkTerms(terms: string): string {
   const t = terms.trim();
   if (t && !/^\d{1,4}$/.test(t)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
   return t;
+}
+
+/** A member of a pool: the person, their share percent (two decimals) and whether they are retired. */
+export interface PoolMember {
+  personId: number;
+  name: string;
+  share: string;
+  retired: boolean;
+}
+
+/** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
+export interface Pool {
+  name: string;
+  members: PoolMember[];
+  totalShare: string;
+  balanced: boolean;
 }
 
 /** A claim template of a sheet: its name, amount (two decimals) and note. */
