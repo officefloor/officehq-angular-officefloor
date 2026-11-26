@@ -16,7 +16,8 @@ import { Person, Session } from '../../core/session';
           }
           from <span data-testid="plan-start">{{ pl.start }}</span>
           to <span data-testid="plan-end">{{ pl.end }}</span>;
-          made <span data-testid="plan-generated">{{ pl.generated }}</span>
+          made <span data-testid="plan-generated">{{ pl.generated }}</span>;
+          next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
         </li>
       }
     </ul>

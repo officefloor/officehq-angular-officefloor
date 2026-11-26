@@ -595,6 +595,32 @@ public class SheetRepository {
             }
             return out;
         }
+
+        /** The first {@code count} plan dates after {@code after} and on or before the end. */
+        public List<LocalDate> nextDates(LocalDate after, int count) {
+            List<LocalDate> out = new ArrayList<>();
+            if (day != null) {
+                for (java.time.YearMonth m = java.time.YearMonth.from(start); out.size() < count
+                        && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
+                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
+                    if (!d.isBefore(start) && d.isAfter(after) && !d.isAfter(end)) {
+                        out.add(d);
+                    }
+                }
+            } else {
+                LocalDate d = start;
+                if (after.isAfter(start)) {
+                    long steps = java.time.temporal.ChronoUnit.DAYS.between(start, after) / every + 1;
+                    d = start.plusDays(steps * every);
+                }
+                for (; out.size() < count && !d.isAfter(end); d = d.plusDays(every)) {
+                    if (d.isAfter(after)) {
+                        out.add(d);
+                    }
+                }
+            }
+            return out;
+        }
     }
 
     /** The sheet's plans, in the order they were added. */
@@ -632,10 +658,13 @@ public class SheetRepository {
         Map<Long, Integer> counts = new HashMap<>();
         jdbc.query("SELECT plan_id, COUNT(*) AS n FROM plan_made WHERE sheet_id = ? GROUP BY plan_id",
                 rs -> { counts.put(rs.getLong("plan_id"), rs.getInt("n")); }, sheetId);
+        LocalDate today = today(sheetId);
         List<Plan> out = new ArrayList<>();
         for (StoredPlan p : storedPlans(sheetId)) {
+            String next = today == null ? "" : String.join(", ",
+                    p.nextDates(today, 5).stream().map(LocalDate::toString).toList());
             out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0)));
+                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next));
         }
         return out;
     }

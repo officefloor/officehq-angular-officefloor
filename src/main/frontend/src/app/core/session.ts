@@ -232,6 +232,8 @@ export interface Plan {
   end: string;
   /** How many claims it has made so far. */
   generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+  nextDates: string;
 }
 
 /** The fields of the plan form, as typed. */
