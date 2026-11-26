@@ -1087,23 +1087,28 @@ public class SheetRepository {
     /** The rates set on the sheet itself (none inherited). */
     private Rates ownRates(String sheetId) {
         Rates rates = new Rates();
-        jdbc.query("SELECT grade, rate, from_date, to_date FROM rate WHERE sheet_id = ?",
+        jdbc.query("SELECT grade, rate, from_date, to_date, version FROM rate WHERE sheet_id = ?",
                 rs -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");
                     rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
-                            rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate());
+                            rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate(),
+                            rs.getInt("version"));
                 }, sheetId);
         return rates;
     }
 
-    /** Set the rate of a grade from a date (null: from the beginning) through a date (null: no end), replacing the
-     *  one already set for the grade and from-date. */
+    /** Set the rate of a grade from a date (null: from the beginning) through a date (null: no end). When the grade
+     *  and from-date already have a rate, the value it replaces is kept as an older version and the new one becomes
+     *  the newest version (the one in force). */
     public void setRate(String sheetId, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
         Date fromDate = from == null ? null : Date.valueOf(from);
         Date toDate = to == null ? null : Date.valueOf(to);
-        int updated = jdbc.update("UPDATE rate SET rate = ?, to_date = ? WHERE sheet_id = ? AND grade = ?"
-                + " AND from_date IS NOT DISTINCT FROM ?", rate, toDate, sheetId, grade, fromDate);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate, to_date)"
+                + " SELECT sheet_id, grade, from_date, version, rate, to_date FROM rate WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", sheetId, grade, fromDate);
+        int updated = jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = version + 1 WHERE sheet_id = ?"
+                + " AND grade = ? AND from_date IS NOT DISTINCT FROM ?", rate, toDate, sheetId, grade, fromDate);
         if (updated == 0) {
             jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
                     sheetId, grade, rate, fromDate, toDate);
@@ -3042,6 +3047,7 @@ public class SheetRepository {
         copyRows("sheet_delegation", from, to, "id", none);
         copyRows("rate", from, to, null, none);
         copyRows("rate_log", from, to, "id", none);
+        copyRows("rate_version", from, to, "id", none);
         copyRows("holiday", from, to, "id", none);
         copyRows("void_reason", from, to, "id", none);
         copyRows("claim_template", from, to, "id", none);

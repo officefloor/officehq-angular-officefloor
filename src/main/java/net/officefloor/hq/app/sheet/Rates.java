@@ -13,7 +13,7 @@ import java.util.TreeMap;
  * no from-date, which applies from the beginning of time), optionally ending on a to-date it applies through.
  */
 public final class Rates {
-    private record Entry(BigDecimal rate, LocalDate to) {
+    private record Entry(BigDecimal rate, LocalDate to, int version) {
     }
 
     private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
@@ -25,9 +25,18 @@ public final class Rates {
         this.parent = parent;
     }
 
+    /** Set the grade's rate from the date as a newer version of any already put for it (as when replaying the log). */
     void put(String grade, LocalDate from, BigDecimal rate, LocalDate to) {
+        NavigableMap<LocalDate, Entry> rates = byGrade.computeIfAbsent(grade, g -> new TreeMap<>());
+        LocalDate key = from == null ? LocalDate.MIN : from;
+        Entry was = rates.get(key);
+        rates.put(key, new Entry(rate, to, was == null ? 1 : was.version() + 1));
+    }
+
+    /** Set the grade's rate from the date as the given version (its newest). */
+    void put(String grade, LocalDate from, BigDecimal rate, LocalDate to, int version) {
         byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
-                new Entry(rate, to));
+                new Entry(rate, to, version));
     }
 
     /** The rate in force on the date: the one with the latest from-date on or before it, unless it ended before. */
@@ -44,7 +53,7 @@ public final class Rates {
 
     private static Rate toRate(String grade, LocalDate from, Entry entry) {
         return new Rate(grade, entry.rate().toPlainString(), LocalDate.MIN.equals(from) ? null : from.toString(),
-                entry.to() == null ? null : entry.to().toString());
+                entry.to() == null ? null : entry.to().toString(), entry.version());
     }
 
     /** The rate of the grade in force on the date: the one with the latest from-date on or before it, when the date
@@ -88,7 +97,7 @@ public final class Rates {
         copy.parent = parent;
         byGrade.forEach((g, rates) -> copy.byGrade.put(g, new TreeMap<>(rates)));
         NavigableMap<LocalDate, Entry> only = new TreeMap<>();
-        only.put(LocalDate.MIN, new Entry(rate, null));
+        only.put(LocalDate.MIN, new Entry(rate, null, 1));
         copy.byGrade.put(grade, only);
         return copy;
     }

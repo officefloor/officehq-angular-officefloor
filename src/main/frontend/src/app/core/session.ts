@@ -96,6 +96,8 @@ export interface Rate {
   from: string | null;
   /** yyyy-MM-dd the rate applies through, or null when it has no end. */
   to: string | null;
+  /** How many versions the rate has been set as (1 for the first); the rate shown is the newest. */
+  version: number;
 }
 
 /** A period of the sheet: a unique name and from and to dates, inclusive; periods never overlap. */
