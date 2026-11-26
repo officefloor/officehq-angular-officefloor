@@ -1,0 +1,364 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 4056a1d4..e2df55c5 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -303,6 +303,13 @@ export interface PlanInput {
+   end: string;
+ }
+ 
++/** A note on a sheet: the sheet's today when it was added (yyyy-mm-dd), who added it, and its text. */
++export interface SheetNote {
++  date: string;
++  user: string;
++  text: string;
++}
++
+ export interface Sheet {
+   id: string;
+   /** The sheet's own today (yyyy-MM-dd). Every date decision and default date uses it. */
+@@ -365,6 +372,8 @@ export interface Sheet {
+   voidReasonCounts?: Record<string, number>;
+   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
+   holidays: string[];
++  /** The sheet's notes, newest first: the sheet's today when each was added, its user and its text. */
++  notes?: SheetNote[];
+   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure plus the charges before every full 30 days (compounding). */
+   latePct: string;
+   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
+@@ -1509,6 +1518,17 @@ export class Session {
+     );
+   }
+ 
++  /** Add a note to the active sheet. Rejects with a message and changes nothing when refused (a blank text). */
++  async addNote(text: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const body = { text: text.trim() };
++    if (!body.text) throw new Error('Enter the note\'s text.');
++    await this.putSheet(
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/notes`, body, this.byUser()),
++      'The note could not be added.',
++    );
++  }
++
+   /**
+    * Add a holiday (yyyy-mm-dd) to the active sheet's list. Rejects with a message and changes nothing when refused
+    * (a bad date, or a date already on the list).
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 107ab4ce..9d22a944 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,6 +4,7 @@ import { LOCALES, Session } from '../../core/session';
+ import { Header } from '../header/header';
+ import { People } from '../people/people';
+ import { Holidays } from '../holidays/holidays';
++import { Notes } from '../notes/notes';
+ import { VoidReasons } from '../void-reasons/void-reasons';
+ import { Templates } from '../templates/templates';
+ import { Pools } from '../pools/pools';
+@@ -19,7 +20,7 @@ import { TreeSearch } from '../tree-search/tree-search';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, Dashboard, Header, Holidays, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
++  imports: [FigurePipe, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+   template: `
+     <app-header />
+     @if (session.user(); as user) {
+@@ -112,6 +113,7 @@ import { TreeSearch } from '../tree-search/tree-search';
+           <app-rates />
+           <app-periods />
+           <app-holidays />
++          <app-notes />
+           <app-void-reasons />
+           <app-templates />
+           <app-people />
+diff --git a/src/main/frontend/src/app/features/notes/notes.ts b/src/main/frontend/src/app/features/notes/notes.ts
+new file mode 100644
+index 00000000..dad93896
+--- /dev/null
++++ b/src/main/frontend/src/app/features/notes/notes.ts
+@@ -0,0 +1,54 @@
++import { Component, computed, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The sheet's notes, newest first, and the entry that adds one.
++@Component({
++  selector: 'app-notes',
++  template: `
++    <section aria-labelledby="notes-heading">
++      <h2 id="notes-heading">Notes</h2>
++      <form (submit)="add($event)" aria-label="Add note">
++        <label for="note-text">Note</label>
++        <input
++          id="note-text"
++          type="text"
++          data-testid="note-text"
++          [value]="text()"
++          (input)="text.set($any($event.target).value); error.set(null)"
++        />
++        <button type="submit" data-testid="note-add">Add note</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="note-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="All notes">
++        @for (n of notes(); track $index) {
++          <li data-testid="note-line">{{ n.date }} {{ n.user }}: {{ n.text }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Notes {
++  private readonly session = inject(Session);
++  protected readonly notes = computed(() => this.session.sheet()?.notes ?? []);
++  protected readonly text = signal('');
++  protected readonly error = signal<string | null>(null);
++  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
++  private busy = false;
++
++  protected async add(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    this.error.set(null);
++    try {
++      await this.session.addNote(this.text());
++      this.text.set('');
++    } catch (e) {
++      this.error.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyNote.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyNote.java
+new file mode 100644
+index 00000000..d608d05e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyNote.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Adds the validated note to the sheet (creating the sheet when never loaded), stamped with the sheet's today and the
++ * user, writes NOTE_ADDED and publishes the sheet.
++ */
++public class ApplyNote {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidNote note,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        String by = user == null ? "" : user.trim();
++        repository.addNote(id, by, note.text());
++        audit.noteAdded(id, by, note.text());
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidNote.java b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidNote.java
+new file mode 100644
+index 00000000..df0591e2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidNote.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Refuses an invalid note with 400. */
++public class HandleInvalidNote {
++    public void handle(@Parameter InvalidNoteException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidNoteException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidNoteException.java
+new file mode 100644
+index 00000000..0ffa15ae
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidNoteException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++/** The note given is blank. */
++public class InvalidNoteException extends Exception {
++    public InvalidNoteException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java b/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java
+new file mode 100644
+index 00000000..67b27aab
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of adding a sheet note: its text. */
++public record NoteRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index b3888706..aae771bb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -54,7 +54,8 @@ import java.util.List;
+  * lead, members and due-total (see {@link Crew}); {@code rateCalendar} is, for each month (yyyy-MM) of the sheet's
+  * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
+  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
+- * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none.
++ * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
++ * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -72,5 +73,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
+         Integer escalateAfter, List<Crew> crews,
+         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
+-        String proofKinds) {
++        String proofKinds, List<SheetNote> notes) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index c6378493..3c5b42a8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -185,6 +185,11 @@ public class SheetAudit {
+         record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
+     }
+ 
++    /** NOTE_ADDED: a note was added to the sheet. */
++    public void noteAdded(String sheetId, String user, String text) {
++        record("NOTE_ADDED", sheetId, user, "text=" + text);
++    }
++
+     public void templateSaved(String sheetId, String user, String name, java.math.BigDecimal amount, String note) {
+         record("TEMPLATE_SAVED", sheetId, user, "name=" + name + " amount=" + amount.toPlainString() + " note=" + note);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetNote.java b/src/main/java/net/officefloor/hq/app/sheet/SheetNote.java
+new file mode 100644
+index 00000000..fee9fa28
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetNote.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A note on a sheet: the sheet's today when it was added (yyyy-MM-dd), the user who added it, and its text. */
++public record SheetNote(String date, String user, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index a776990d..00ae681c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -273,7 +273,7 @@ public class SheetRepository {
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
+                 rateCalendar(rates, today), reviewSla(id),
+                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
+-                proofKinds(id));
++                proofKinds(id), notes(id));
+     }
+ 
+     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
+@@ -1294,6 +1294,19 @@ public class SheetRepository {
+     }
+ 
+     /** The void reasons of the sheet, in the order they were added. */
++    /** The sheet's notes, newest first. */
++    public List<SheetNote> notes(String sheetId) {
++        return jdbc.query("SELECT added_on, added_by, note_text FROM sheet_note WHERE sheet_id = ? ORDER BY id DESC",
++                (rs, n) -> new SheetNote(rs.getDate("added_on").toLocalDate().toString(), rs.getString("added_by"),
++                        rs.getString("note_text")), sheetId);
++    }
++
++    /** Adds a note by the user, stamped with the sheet's today. */
++    public void addNote(String sheetId, String user, String text) {
++        jdbc.update("INSERT INTO sheet_note (sheet_id, added_on, added_by, note_text) VALUES (?, ?, ?, ?)", sheetId,
++                Date.valueOf(today(sheetId)), user, text);
++    }
++
+     public List<String> voidReasons(String sheetId) {
+         return jdbc.queryForList("SELECT reason FROM void_reason WHERE sheet_id = ? ORDER BY id", String.class,
+                 sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidNote.java b/src/main/java/net/officefloor/hq/app/sheet/ValidNote.java
+new file mode 100644
+index 00000000..6a19e74a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidNote.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A validated sheet note: its text, trimmed and not blank. */
++public record ValidNote(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateNote.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateNote.java
+new file mode 100644
+index 00000000..b0c3a96d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateNote.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a sheet note: its text, trimmed, must not be blank. */
++public class ValidateNote {
++    public void validate(@RequestBody NoteRequest request, Out<ValidNote> note) throws InvalidNoteException {
++        String text = request == null || request.text() == null ? "" : request.text().trim();
++        if (text.isEmpty()) {
++            throw new InvalidNoteException("Enter the note's text");
++        }
++        note.set(new ValidNote(text));
++    }
++}
+diff --git a/src/main/resources/db/migration/V101__sheet_note.sql b/src/main/resources/db/migration/V101__sheet_note.sql
+new file mode 100644
+index 00000000..318fd47e
+--- /dev/null
++++ b/src/main/resources/db/migration/V101__sheet_note.sql
+@@ -0,0 +1,8 @@
++-- Notes of a sheet: a text, who added it and the sheet's today when it was added, listed newest first.
++CREATE TABLE sheet_note (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    added_on DATE NOT NULL,
++    added_by VARCHAR(200) NOT NULL,
++    note_text VARCHAR(4000) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidNoteException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidNoteException.yml
+new file mode 100644
+index 00000000..ca735ac7
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidNoteException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.sheet.HandleInvalidNote
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+new file mode 100644
+index 00000000..d3f421d5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+@@ -0,0 +1,14 @@
++# Add a note to a sheet. A viewer, an as-of screen or an archived sheet is refused before anything is read or written;
++# a blank text is a 400.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateNote
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyNote
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
