@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a8f42936ceb70e3743ce5d17bfb45bc30299de3d",
+  "reset_sha": "",
+  "preagent_sha": "bd14767121ba19853737be16f00bcdec7381d634",
+  "prev_sha": "bd14767121ba19853737be16f00bcdec7381d634",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9991633999999999,
+    "input_tokens": 6,
+    "output_tokens": 739,
+    "cache_read_tokens": 163487,
+    "cache_creation_tokens": 1332,
+    "num_turns": 2,
+    "duration_ms": 9247,
+    "duration_api_ms": 99761,
+    "model": "claude-opus-5-5",
+    "session_id": "78bec49e-462a-402a-b152-25dd1382c6fe",
+    "stop_reason": "success",
+    "result_text": "I added the classic summary beside the existing one, and all 4 acceptance tests pass under `bin/e2e`. The existing summary works as before.\n\n**What the classic summary shows**\n- **Per period (`classic-period-<name>-due-total`):** the dues of the claims whose due-by date falls in the period, counted by each claim's status now. OPEN, SETTLED and PENDING count; n/a dues are skipped. Deferred claims, held people and retirements are handled the same way as in the live totals. The existing summary differs in one way: it counts a claim by its status at the end of the period's last day. So a claim opened after a period ended shows in the classic figure but not the existing one; the tests expect exactly that (2.29 vs 0.00 for 2026-02 in scenario 3).\n- **Closed periods:** the classic figure is now saved when a period is closed, whether by hand, by soft-close or automatically when today moves past it. It is cleared again when the period is reopened. It needs one new column, added in migration `V86__period_classic_total.sql`.\n- **Sheet total (`classic-due-total`):** everyone's due-total added up, skipping n/a, with no trimming.\n\n**Where the changes are**\n- **Server:** the figures are worked out in `SheetRepository.java`. `Period` and `Sheet` each gain a `classicDueTotal` field, added at the end of the record.\n- **Screen:** `summary.ts` gets a \"Classic summary\" table and `session.ts` gets the matching types. The front end only displays what the server sends.\n\nThe classic figure for a closed period is stored as one number for the whole period, not per person as the existing period figures are. When people are merged, the existing per-person figures get moved over but this total doesn't change; that should still give the right period total.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9991633999999999,
+        "num_turns": 2,
+        "duration_ms": 9247,
+        "duration_api_ms": 99761,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
