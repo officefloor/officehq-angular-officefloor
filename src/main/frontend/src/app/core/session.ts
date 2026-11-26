@@ -423,6 +423,8 @@ export interface Sheet {
   proofKinds?: string | null;
   /** The id of the parent sheet (not dated); null when none. */
   parent?: string | null;
+  /** The default grade (not dated) a quick-added person, or an import line with a blank grade, gets; null when unset (A). */
+  defaultGrade?: string | null;
   /** People count of the sheet and all its descendants (each sheet as it shows itself). */
   consolidatedPeopleCount?: number;
   /** Due-total of the sheet and all its descendants added up, two decimals. */
@@ -1942,6 +1944,19 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'parent', value: v }, this.byUser()),
       'The parent sheet could not be set.',
+    );
+  }
+
+  /** Set the sheet's default grade (blank: A; not dated). Rejects with a message when refused. */
+  async setDefaultGrade(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !(GRADES as readonly string[]).includes(v)) {
+      throw new Error('A default grade must be blank (A) or a grade of A, B or C.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'default-grade', value: v }, this.byUser()),
+      'The default grade could not be set.',
     );
   }
 

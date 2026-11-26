@@ -293,7 +293,7 @@ public class SheetRepository {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
                 rateCalendar(rates, today), reviewSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
-                proofKinds(id), notes(id));
+                proofKinds(id), notes(id), defaultGradeSetting(id));
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -1258,6 +1258,23 @@ public class SheetRepository {
     public BigDecimal pot(String sheetId) {
         List<BigDecimal> p = jdbc.queryForList("SELECT pot FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
         return p.isEmpty() || p.get(0) == null ? null : p.get(0).setScale(2);
+    }
+
+    /** The sheet's default grade (not dated): the grade a quick-added person, or an import line with a blank grade,
+     *  gets; null when unset (A applies). */
+    public String defaultGradeSetting(String sheetId) {
+        List<String> g = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, sheetId);
+        return g.isEmpty() || g.get(0) == null || g.get(0).isEmpty() ? null : g.get(0);
+    }
+
+    /** The grade a new person gets when none is given: the default grade, else A. */
+    public String defaultGrade(String sheetId) {
+        String g = defaultGradeSetting(sheetId);
+        return g == null ? "A" : g;
+    }
+
+    public void setDefaultGrade(String sheetId, String grade) {
+        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade, sheetId);
     }
 
     /** The sheet's proof kinds (not dated): comma separated, null when none. */

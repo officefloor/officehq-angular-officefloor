@@ -2,7 +2,7 @@ import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -193,6 +193,14 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="proofKindsDirty = true"
           (input)="proofKindsInput.set($any($event.target).value); proofKindsDirty = true; settingsError.set(null)"
         />
+        <label for="setting-default-grade">Default grade (a quick-added person, or an import line with a blank grade, gets it; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGradeInput()"
+          (focus)="defaultGradeDirty = true"
+          (input)="defaultGradeInput.set($any($event.target).value); defaultGradeDirty = true; settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
         <input
           id="setting-parent"
@@ -351,6 +359,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
+      <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
       <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
@@ -582,6 +591,10 @@ export class Settings {
   /** Starts at the proof kinds, so clearing them is an edit; focusing it marks it to be saved. */
   protected readonly proofKindsInput = linkedSignal(() => this.proofKinds());
   protected proofKindsDirty = false;
+  protected readonly defaultGrade = computed(() => this.session.sheet()?.defaultGrade ?? '');
+  /** Starts at the default grade, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly defaultGradeInput = linkedSignal(() => this.defaultGrade());
+  protected defaultGradeDirty = false;
   protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
   /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly parentInput = linkedSignal(() => this.parent());
@@ -664,6 +677,7 @@ export class Settings {
       const saveAlertThreshold = this.alertThresholdDirty;
       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
       const saveParent = this.parentDirty;
+      const saveDefaultGrade = this.defaultGradeDirty;
       const saveProofKinds = this.proofKindsDirty;
       const saveProofThreshold = this.proofThresholdDirty;
       const saveNoteThreshold = this.noteThresholdDirty;
@@ -673,7 +687,7 @@ export class Settings {
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -749,6 +763,10 @@ export class Settings {
       if (saveProofKinds) {
         await this.session.setProofKinds(this.proofKindsInput());
         this.proofKindsDirty = false;
+      }
+      if (saveDefaultGrade) {
+        await this.session.setDefaultGrade(this.defaultGradeInput());
+        this.defaultGradeDirty = false;
       }
       if (saveParent) {
         await this.session.setParent(this.parentInput());

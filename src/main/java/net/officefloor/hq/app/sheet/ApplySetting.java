@@ -39,6 +39,8 @@ public class ApplySetting {
             repository.setReviewSla(id, setting.value() == null ? null : setting.value().intValue());
         } else if (ValidateSetting.PARENT.equals(setting.key())) {
             repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
+        } else if (ValidateSetting.DEFAULT_GRADE.equals(setting.key())) {
+            repository.setDefaultGrade(id, setting.parent().isEmpty() ? null : setting.parent());
         } else if (ValidateSetting.PROOF_KINDS.equals(setting.key())) {
             repository.setProofKinds(id, setting.parent().isEmpty() ? null : setting.parent());
         } else if (ValidateSetting.FISCAL_START_MONTH.equals(setting.key())) {

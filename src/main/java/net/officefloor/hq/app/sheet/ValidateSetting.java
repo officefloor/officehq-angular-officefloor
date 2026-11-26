@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or proof-kinds, blank (none) or a comma separated list of proof kinds (receipt, photo) (not dated).
  * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
  * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
+ * Or default-grade, blank (A) or one of the grades A, B or C (not dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -47,6 +48,7 @@ public class ValidateSetting {
     public static final String PARENT = "parent";
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
     public static final String PROOF_KINDS = "proof-kinds";
+    public static final String DEFAULT_GRADE = "default-grade";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -59,7 +61,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -90,6 +92,12 @@ public class ValidateSetting {
                 }
             }
             return ValidSetting.proofKinds(String.join(",", kinds));
+        }
+        if (DEFAULT_GRADE.equals(key)) {
+            if (!text.isEmpty() && !java.util.Set.of("A", "B", "C").contains(text)) {
+                throw new InvalidSettingException("A default grade must be blank (A) or a grade of A, B or C");
+            }
+            return ValidSetting.defaultGrade(text);
         }
         if (PARENT.equals(key)) {
             if (text.length() > 200) {

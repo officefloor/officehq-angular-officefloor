@@ -55,6 +55,7 @@ import java.util.List;
  * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
  * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
+ * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
  * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
@@ -73,5 +74,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
         Integer escalateAfter, List<Crew> crews,
         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
-        String proofKinds, List<SheetNote> notes) {
+        String proofKinds, List<SheetNote> notes, String defaultGrade) {
 }

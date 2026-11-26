@@ -6,16 +6,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Validates an import of people: each non-blank line is {@code name,grade,terms,contact} (terms and contact may be
- * blank or absent), passing exactly the person form's rules; a name (ignoring case) or a contact used twice in the
+ * blank or absent; a blank or absent grade takes the sheet's default grade, A unless set), passing exactly the person form's rules; a name (ignoring case) or a contact used twice in the
  * import is refused. At least one line is required.
  */
 public class ValidateImportPeople {
-    public void validate(@RequestBody ImportPeopleRequest request, Out<ValidImport> people)
-            throws InvalidPersonException {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request,
+            SheetRepository repository, Out<ValidImport> people) throws InvalidPersonException {
+        String defaultGrade = repository.defaultGrade(sheetId); // a blank grade takes the sheet's default grade
         String text = request == null || request.text() == null ? "" : request.text();
         List<PersonRequest> lines = new ArrayList<>();
         Set<String> names = new HashSet<>();
@@ -30,7 +32,7 @@ public class ValidateImportPeople {
             String where = "Line " + (i + 1) + ": ";
             PersonRequest person;
             try {
-                person = PersonRules.check(new PersonRequest(f[0], f.length > 1 ? f[1] : null, null, null,
+                person = PersonRules.check(new PersonRequest(f[0], f.length > 1 && !f[1].isBlank() ? f[1] : defaultGrade, null, null,
                         f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null, null));
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException(where + e.getMessage());

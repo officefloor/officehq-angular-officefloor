@@ -16,6 +16,11 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
         return new ValidSetting(ValidateSetting.PARENT, null, null, null, null, parent);
     }
 
+    /** The default grade setting: the grade (blank: none, A applies), carried like the parent's text. */
+    public static ValidSetting defaultGrade(String grade) {
+        return new ValidSetting(ValidateSetting.DEFAULT_GRADE, null, null, null, null, grade);
+    }
+
     /** The proof kinds setting: the kinds (comma separated; blank: none), carried like the parent's text. */
     public static ValidSetting proofKinds(String kinds) {
         return new ValidSetting(ValidateSetting.PROOF_KINDS, null, null, null, null, kinds);
@@ -44,7 +49,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
                 && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key)
                 && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
-                && !ValidateSetting.PROOF_KINDS.equals(key)
+                && !ValidateSetting.PROOF_KINDS.equals(key) && !ValidateSetting.DEFAULT_GRADE.equals(key)
                 && Permissions.actionOf(key) == null;
     }
 
