@@ -1,6 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ConflictError, GRADES, Person, Session } from '../../core/session';
 import { Claims } from './claims';
+import { PlanGenerate, Plans } from './plans';
 
 /** A CSV cell: quoted (inner quotes doubled) when it holds a quote, comma or line end. */
 function csvCell(v: string): string {
@@ -11,10 +12,11 @@ function csvCell(v: string): string {
 // person or, once a person's editor is opened, edits them.
 @Component({
   selector: 'app-people',
-  imports: [Claims],
+  imports: [Claims, Plans, PlanGenerate],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
+      <app-plan-generate />
       <form (submit)="save($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -224,7 +226,7 @@ function csvCell(v: string): string {
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -411,6 +413,7 @@ function csvCell(v: string): string {
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
                 </td>
+                <td><app-plans [person]="p" /></td>
                 <td (click)="clearRowError(p.id)"><app-claims [person]="p" /></td>
               </tr>
             }

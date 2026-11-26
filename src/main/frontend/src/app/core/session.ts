@@ -212,6 +212,29 @@ export interface ClaimInput {
   tags?: string;
 }
 
+/** A person's plan: a DRAFT claim of `amount` every `every` days from `start` to `end`. */
+export interface Plan {
+  id: number;
+  personId: number;
+  /** Two decimals. */
+  amount: string;
+  /** yyyy-MM-dd. */
+  start: string;
+  every: number;
+  /** yyyy-MM-dd. */
+  end: string;
+  /** How many claims it has made so far. */
+  generated: number;
+}
+
+/** The fields of the plan form, as typed. */
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
 export interface Sheet {
   id: string;
   /** The sheet's own today (yyyy-MM-dd). Every date decision and default date uses it. */
@@ -301,6 +324,8 @@ export interface Sheet {
   consolidatedDueTotal?: string;
   /** Overdue-total of the sheet and all its descendants added up, two decimals. */
   consolidatedOverdueTotal?: string;
+  /** The sheet's plans, in the order they were added. */
+  plans?: Plan[];
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
    *  left out. */
   watchers?: Record<string, string[]>;
@@ -619,6 +644,39 @@ export class Session {
         this.byUser()),
       'The patron could not be added.',
     );
+  }
+
+  /** Add a plan to a person of the active sheet. Rejects with a message and changes nothing when refused. */
+  async addPlan(personId: number, plan: PlanInput): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { amount: plan.amount.trim(), start: plan.start.trim(), every: plan.every.trim(), end: plan.end.trim() };
+    if (!/^\d{1,12}(\.\d{1,2})?$/.test(body.amount)) throw new Error('An amount must be a number with at most two decimals.');
+    if (body.start && !/^\d{4}-\d{2}-\d{2}$/.test(body.start)) throw new Error('Enter a start date as yyyy-mm-dd.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.end)) throw new Error('Enter an end date as yyyy-mm-dd.');
+    if (!/^\d+$/.test(body.every) || Number(body.every) < 1) throw new Error('Every must be a whole number of days, at least 1.');
+    if (body.end < (body.start || sheet.today)) throw new Error('The end date cannot be before the start date.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`, body, this.byUser()),
+      'The plan could not be added.',
+    );
+  }
+
+  /**
+   * Make, for every plan on the active sheet, a DRAFT claim for each plan date up to its end and the sheet's today
+   * that has none yet. Resolves with how many were made; rejects with a message when refused.
+   */
+  async generatePlans(): Promise<number> {
+    const sheet = this.requireSheet();
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/plans/generate`, {}, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The plans could not be generated.'));
+    }
   }
 
   /** Add a claim to a person of the active sheet. Rejects with a message and changes nothing when refused. */

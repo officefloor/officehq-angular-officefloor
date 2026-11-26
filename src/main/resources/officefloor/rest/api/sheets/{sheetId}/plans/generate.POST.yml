@@ -1,0 +1,11 @@
+# Generate the plans' claims: a DRAFT claim for every plan date up to its end and the sheet's today that has none yet.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyGeneratePlans
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGeneratePlans

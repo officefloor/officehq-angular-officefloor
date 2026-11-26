@@ -33,6 +33,13 @@ public class SheetAudit {
         record("DELEGATED", sheetId, user, "user=" + name + " from=" + from + " to=" + to);
     }
 
+    /** PLAN_ADDED: a plan was added to a person: its amount (two decimals), start, every N days and end. */
+    public void planAdded(String sheetId, String user, String name, BigDecimal amount, LocalDate start, int every,
+            LocalDate end) {
+        record("PLAN_ADDED", sheetId, user, "name=" + name + " amount=" + amount.setScale(2).toPlainString() + " start="
+                + start + " every=" + every + " end=" + end);
+    }
+
     /** POOL_ADDED: a pool was added to the sheet. */
     public void poolAdded(String sheetId, String user, String name) {
         record("POOL_ADDED", sheetId, user, "name=" + name);

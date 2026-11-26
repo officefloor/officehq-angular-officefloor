@@ -257,7 +257,7 @@ public class SheetRepository {
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
                 lastBatch(id), templates(id), pools(id, people, pot(id), today),
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
-                consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString());
+                consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -559,6 +559,49 @@ public class SheetRepository {
                 (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), rs.getString("corrects"),
                         byNumber), claimId, sheetId);
         return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(d.get(0), policyDate(sheetId), today);
+    }
+
+    /** A plan as stored. */
+    public record StoredPlan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+    }
+
+    /** The sheet's plans, in the order they were added. */
+    public List<StoredPlan> storedPlans(String sheetId) {
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date FROM plan WHERE sheet_id = ?"
+                + " ORDER BY id", (rs, n) -> new StoredPlan(rs.getLong("id"), rs.getLong("person_id"),
+                        rs.getBigDecimal("amount").setScale(2), rs.getDate("start_date").toLocalDate(),
+                        rs.getInt("every_days"), rs.getDate("end_date").toLocalDate()), sheetId);
+    }
+
+    /** Add a plan to a person of the sheet. */
+    public void addPlan(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, personId, amount, Date.valueOf(start), every, Date.valueOf(end));
+    }
+
+    /** The plan dates a plan of the sheet has made its claim for. */
+    public Set<LocalDate> planDatesMade(String sheetId, long planId) {
+        return new java.util.HashSet<>(jdbc.query("SELECT plan_date FROM plan_made WHERE sheet_id = ? AND plan_id = ?",
+                (rs, n) -> rs.getDate("plan_date").toLocalDate(), sheetId, planId));
+    }
+
+    /** Record that a plan of the sheet made its claim for a plan date. */
+    public void planMade(String sheetId, long planId, LocalDate date, long claimId) {
+        jdbc.update("INSERT INTO plan_made (sheet_id, plan_id, plan_date, claim_id) VALUES (?, ?, ?, ?)", sheetId,
+                planId, Date.valueOf(date), claimId);
+    }
+
+    /** The sheet's plans as the screen shows them, in the order they were added. */
+    public List<Plan> plans(String sheetId) {
+        Map<Long, Integer> counts = new HashMap<>();
+        jdbc.query("SELECT plan_id, COUNT(*) AS n FROM plan_made WHERE sheet_id = ? GROUP BY plan_id",
+                rs -> { counts.put(rs.getLong("plan_id"), rs.getInt("n")); }, sheetId);
+        List<Plan> out = new ArrayList<>();
+        for (StoredPlan p : storedPlans(sheetId)) {
+            out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
+                    p.end().toString(), counts.getOrDefault(p.id(), 0)));
+        }
+        return out;
     }
 
     /** A period as stored. */
@@ -1413,6 +1456,7 @@ public class SheetRepository {
                         + " AND person_id = ?", intoId, sheetId, period, fromId);
             }
         }
+        jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
                 "person_watch", "person_statement", "person_retirement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
@@ -1477,6 +1521,9 @@ public class SheetRepository {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet,
                     personId, personId);
         }
+        jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
+                + " AND person_id = ?)", fromSheet, fromSheet, personId);
+        jdbc.update("DELETE FROM plan WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch",
                 "person_statement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);

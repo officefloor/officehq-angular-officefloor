@@ -58,7 +58,7 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
-        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
+        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans) {
 
     /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
      *  now). */
@@ -71,6 +71,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
                 proofThreshold, permissions, graceDays, watchers, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
                 gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
-                from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal());
+                from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal(), plans);
     }
 }
