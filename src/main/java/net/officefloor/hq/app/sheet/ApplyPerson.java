@@ -1,0 +1,27 @@
+package net.officefloor.hq.app.sheet;
+
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Edit a person on a sheet. A blank name, an unknown grade or an unknown person is refused. */
+public class ApplyPerson {
+    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @RequestBody PersonRequest request, SheetStore store, Out<SheetResponse> sheet)
+            throws InvalidSheetException {
+        String id = SheetIds.check(sheetId);
+        String name = People.name(request);
+        String grade = People.grade(request);
+        long pid;
+        try {
+            pid = Long.parseLong(personId == null ? "" : personId.trim());
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        store.ensure(id);
+        if (!store.updatePerson(id, pid, name, grade)) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        sheet.set(SheetResponse.of(id, store));
+    }
+}

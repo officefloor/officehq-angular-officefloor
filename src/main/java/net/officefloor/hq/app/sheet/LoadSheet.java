@@ -9,6 +9,6 @@ public class LoadSheet {
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         store.ensure(id);
-        sheet.set(new SheetResponse(id, store.today(id).toString()));
+        sheet.set(SheetResponse.of(id, store));
     }
 }

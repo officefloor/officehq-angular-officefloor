@@ -1,6 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
-/** A sheet id that is blank or too long. */
+/** A request on a sheet that is refused: a bad sheet id, or a field that is not valid. */
 public class InvalidSheetException extends Exception {
     private static final long serialVersionUID = 1L;
 

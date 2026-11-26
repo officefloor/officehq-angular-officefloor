@@ -7,6 +7,22 @@ export interface Sheet {
   id: string;
   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
   today: string;
+  /** The sheet's people, in the order they were added. */
+  people: Person[];
+}
+
+export type Grade = 'A' | 'B' | 'C';
+
+export interface Person {
+  id: number;
+  name: string;
+  grade: Grade;
+}
+
+/** The fields of the person form. */
+export interface PersonInput {
+  name: string;
+  grade: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -62,6 +78,41 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'Today could not be changed.';
+    }
+  }
+
+  /** Add a person to the active sheet. Returns an error, or null once the sheet shows them. */
+  addPerson(p: PersonInput): Promise<string | null> {
+    return this.savePerson('post', '/people', p, 'The person could not be added.');
+  }
+
+  /** Change a person on the active sheet. Returns an error, or null once the sheet shows it. */
+  updatePerson(id: number, p: PersonInput): Promise<string | null> {
+    return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.');
+  }
+
+  private async savePerson(
+    method: 'post' | 'put',
+    path: string,
+    p: PersonInput,
+    fallback: string,
+  ): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!p.name.trim()) return 'A name is required.';
+    if (!['A', 'B', 'C'].includes(p.grade)) return 'The grade must be A, B or C.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
+          body: { name: p.name, grade: p.grade },
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || fallback;
     }
   }
 }

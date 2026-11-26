@@ -24,6 +24,6 @@ public class ApplySheetToday {
         store.ensure(id);
         store.setToday(id, today);
         audit.record("sheet-today sheet=" + id + " by=" + (user == null ? "" : user.trim()) + " date=" + today);
-        sheet.set(new SheetResponse(id, today.toString()));
+        sheet.set(SheetResponse.of(id, store));
     }
 }

@@ -1,0 +1,31 @@
+package net.officefloor.hq.app.sheet;
+
+import java.util.Set;
+
+/** Checks a person's fields; a refusal throws and nothing is written. */
+final class People {
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+
+    private People() {
+    }
+
+    /** The name as typed; refused when blank. */
+    static String name(PersonRequest request) throws InvalidSheetException {
+        String name = request == null || request.name() == null ? "" : request.name();
+        if (name.isBlank()) {
+            throw new InvalidSheetException("A name is required.");
+        }
+        if (name.length() > 500) {
+            throw new InvalidSheetException("A name must be at most 500 characters.");
+        }
+        return name;
+    }
+
+    static String grade(PersonRequest request) throws InvalidSheetException {
+        String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+        if (!GRADES.contains(grade)) {
+            throw new InvalidSheetException("The grade must be A, B or C.");
+        }
+        return grade;
+    }
+}
