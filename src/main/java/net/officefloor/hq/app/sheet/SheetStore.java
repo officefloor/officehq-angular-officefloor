@@ -64,7 +64,8 @@ public class SheetStore {
     /**
      * The sheet's people, in the order they were added, each with their claims (newest first), and each
      * claim's due (its settled due when fixed at settling, else at the rate in force on its date) and
-     * person's dueTotal (at the rate in force on {@code today}).
+     * person's dueTotal (the sum of their counted claims' dues; null when their grade has no rate in force on
+     * {@code today} and none of those claims keeps a settled due).
      */
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         Map<Long, String> grades = new LinkedHashMap<>();
@@ -74,6 +75,8 @@ public class SheetStore {
                 }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
+        Map<Long, BigDecimal> dues = new LinkedHashMap<>();
+        Map<Long, Boolean> keepsFigure = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
                 + "WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
@@ -89,14 +92,24 @@ public class SheetStore {
                             rs.getString("note"), due, status, rs.getObject("number", Long.class)));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
+                        if (due != null) {
+                            dues.merge(pid, new BigDecimal(due), BigDecimal::add);
+                        }
+                        if (frozen != null) {
+                            keepsFigure.put(pid, true);
+                        }
                     }
                 }, id);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+            // The sum of the counted claims' (already rounded) figures; n/a when the grade has no rate today,
+            // unless a settled claim keeps a figure.
+            String dueTotal = rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
+                    : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
             return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
-                    Rates.due(claimed, grade, today, rates), claims.getOrDefault(pid, List.of()));
+                    dueTotal, claims.getOrDefault(pid, List.of()));
         }, id);
     }
 

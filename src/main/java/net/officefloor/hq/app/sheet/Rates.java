@@ -48,7 +48,7 @@ final class Rates {
     }
 
     /**
-     * {@code amount} times the grade's rate in force on {@code date}, divided by 100, rounded half up to two
+     * {@code amount} times the grade's rate in force on {@code date}, divided by 100, rounded half to even to two
      * decimals; null when no rate of the grade is in force on that date.
      */
     static String due(BigDecimal amount, String grade, LocalDate date, RateTable rates) {
@@ -56,6 +56,6 @@ final class Rates {
         if (rate == null) {
             return null;
         }
-        return amount.multiply(rate).divide(HUNDRED).setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return amount.multiply(rate).divide(HUNDRED).setScale(2, RoundingMode.HALF_EVEN).toPlainString();
     }
 }
