@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d3bffa3f693cb14f04882f9a73c1c1115f3b98d1",
+  "reset_sha": "",
+  "preagent_sha": "f0e9d8a64bf50307b0c6ea7568a741cee49457c4",
+  "prev_sha": "f0e9d8a64bf50307b0c6ea7568a741cee49457c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5141720000000001,
+    "input_tokens": 8,
+    "output_tokens": 880,
+    "cache_read_tokens": 133702,
+    "cache_creation_tokens": 2197,
+    "num_turns": 3,
+    "duration_ms": 241214,
+    "duration_api_ms": 60933,
+    "model": "claude-opus-5-5",
+    "session_id": "15aa02c5-3d30-4b1d-817f-075b9c99fdc2",
+    "stop_reason": "success",
+    "result_text": "Exports taken while a preview date is set now use the preview figures. The last `bin/e2e` run, built with my change, passed all 4 tests.\n\n**What was wrong:** the people and claims exports are built in the browser from whatever sheet is on screen. When you set or cleared a preview date, the date label (`sheet-preview`) changed straight away, but the preview figures were fetched in the background and arrived a moment later. An export taken in that gap used the old figures.\n\n**What I changed** (front end only; no server or stored-data changes were needed):\n- `src/main/frontend/src/app/core/session.ts`: setting or clearing a preview now waits until the new figures are on screen. A new value, `shownPreview`, records the preview date only once its figures are showing.\n- `src/main/frontend/src/app/features/home/home.ts`: the `sheet-preview` label now shows `shownPreview`, so it only changes after the figures do. Anything read off the screen once the label has changed, including an export, uses the matching figures.\n\n**Caveats:**\n- My first `bin/e2e` run also passed all 4 tests, and its build probably started before my edit. So the gap was real but didn't make the test fail that time, which means a passing test doesn't prove the fix. The reasoning above is what shows it closes the gap.\n- If reloading the sheet fails while setting or clearing a preview, the date label can end up out of step with the stored preview date. That's an edge case and I didn't handle it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5141720000000001,
+        "num_turns": 3,
+        "duration_ms": 241214,
+        "duration_api_ms": 60933,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
