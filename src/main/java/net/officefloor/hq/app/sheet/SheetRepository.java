@@ -4155,4 +4155,65 @@ public class SheetRepository {
             }
         }
     }
+
+    /** The last rollover of a sheet, kept so it can be undone: who, on which sheet-today, the old fiscal year, the
+     *  periods it generated and the openings it added (period name to person id to amount). */
+    public record LastRollover(String by, LocalDate on, String fy, List<String> periods,
+            Map<String, Map<Long, BigDecimal>> openings) {
+    }
+
+    /** Records the sheet's last rollover, replacing the one before. */
+    public void saveLastRollover(String sheetId, String by, LocalDate on, String fy, List<String> periods,
+            Map<String, Map<Long, BigDecimal>> openings) {
+        clearLastRollover(sheetId);
+        jdbc.update("INSERT INTO rollover_last (sheet_id, made_by, made_on, fy, periods) VALUES (?, ?, ?, ?, ?)",
+                sheetId, by, Date.valueOf(on), fy, String.join(",", periods));
+        for (Map.Entry<String, Map<Long, BigDecimal>> p : openings.entrySet()) {
+            for (Map.Entry<Long, BigDecimal> e : p.getValue().entrySet()) {
+                jdbc.update("INSERT INTO rollover_last_opening (sheet_id, period_name, person_id, amount)"
+                        + " VALUES (?, ?, ?, ?)", sheetId, p.getKey(), e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    /** The sheet's last rollover not yet undone, or null when none. */
+    public LastRollover lastRollover(String sheetId) {
+        List<LastRollover> found = jdbc.query("SELECT made_by, made_on, fy, periods FROM rollover_last WHERE sheet_id = ?",
+                (rs, n) -> {
+                    String names = rs.getString("periods");
+                    return new LastRollover(rs.getString("made_by"), rs.getDate("made_on").toLocalDate(),
+                            rs.getString("fy"), names == null || names.isEmpty() ? List.of() : List.of(names.split(",")),
+                            new LinkedHashMap<>());
+                }, sheetId);
+        if (found.isEmpty()) {
+            return null;
+        }
+        LastRollover last = found.get(0);
+        jdbc.query("SELECT period_name, person_id, amount FROM rollover_last_opening WHERE sheet_id = ?", rs -> {
+            last.openings().computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                    .put(rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2));
+        }, sheetId);
+        return last;
+    }
+
+    /** Forgets the sheet's last rollover. */
+    public void clearLastRollover(String sheetId) {
+        jdbc.update("DELETE FROM rollover_last_opening WHERE sheet_id = ?", sheetId);
+        jdbc.update("DELETE FROM rollover_last WHERE sheet_id = ?", sheetId);
+    }
+
+    /** Takes an amount back from a person's opening balance for a period, removing it when nothing is left. */
+    public void takeOpening(String sheetId, long personId, String period, BigDecimal amount) {
+        jdbc.update("UPDATE person_opening SET amount = amount - ? WHERE sheet_id = ? AND period_name = ?"
+                + " AND person_id = ?", amount, sheetId, period, personId);
+        jdbc.update("DELETE FROM person_opening WHERE sheet_id = ? AND period_name = ? AND person_id = ? AND amount = 0",
+                sheetId, period, personId);
+    }
+
+    /** Removes a period of the sheet, with the figures fixed for it. */
+    public void removePeriod(String sheetId, String name) {
+        jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period WHERE sheet_id = ? AND name = ?", sheetId, name);
+    }
 }

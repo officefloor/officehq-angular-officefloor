@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Rolls a fiscal year over (a steward only; the old year must have periods): makes the next fiscal year's twelve
  * periods exactly as the fiscal year generator does, then adds each person's open figure at the end of the old year's
  * last period (the due of their counting claims belonging to a period of the old year, OPEN or PENDING at that
- * period's end) to their opening for the new year's first period (writing OPENING_SET), then writes ROLLOVER.
+ * period's end) to their opening for the new year's first period (writing OPENING_SET), then writes ROLLOVER. What
+ * it made and added is kept as the sheet's last rollover, so it can be undone the same sheet-today.
  */
 public class ApplyRollover {
     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidRollover request,
@@ -58,20 +59,24 @@ public class ApplyRollover {
         }
 
         int next = request.year() + 1;
+        List<String> madeNames = new java.util.ArrayList<>();
         int made = ApplyGeneratePeriods.generate(id, FiscalYear.firstDay(next, start), FiscalYear.lastDay(next, start),
-                user, audit, repository);
+                user, audit, repository, madeNames);
+        Map<String, Map<Long, BigDecimal>> added = new LinkedHashMap<>();
         String newFy = "FY" + next;
         SheetRepository.StoredPeriod first = repository.periods(id).stream()
                 .filter(p -> newFy.equals(FiscalYear.nameOf(p.from(), start)))
                 .min((a, b) -> a.from().compareTo(b.from())).orElse(null);
-        if (first != null) {
+        if (first != null && madeNames.contains(first.name())) {
             for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
                 if (e.getValue().signum() != 0) {
                     repository.addOpening(id, e.getKey(), first.name(), e.getValue());
+                    added.computeIfAbsent(first.name(), k -> new LinkedHashMap<>()).put(e.getKey(), e.getValue());
                     audit.openingSet(id, user, names.get(e.getKey()), first.name(), e.getValue());
                 }
             }
         }
+        repository.saveLastRollover(id, by, repository.today(id), oldFy, madeNames, added);
         audit.rollover(id, user, oldFy, made);
         result.set(new GeneratePeriodsResult(repository.find(id), made));
     }

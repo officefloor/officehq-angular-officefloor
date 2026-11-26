@@ -92,6 +92,7 @@ import { Session } from '../../core/session';
           (input)="rolloverYear.set($any($event.target).value); rolloverError.set(null)"
         />
         <button type="submit" data-testid="rollover">Roll year over</button>
+        <button type="button" data-testid="rollover-undo" (click)="rolloverUndo()">Undo last rollover</button>
         @if (rolloverMade() !== null) {
           <span role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span></span>
         }
@@ -280,6 +281,20 @@ export class Periods {
     this.rolloverMade.set(null);
     try {
       this.rolloverMade.set(await this.session.rollover(this.rolloverYear()));
+    } catch (e) {
+      this.rolloverError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.rollingOver = false;
+    }
+  }
+
+  protected async rolloverUndo(): Promise<void> {
+    if (this.rollingOver) return;
+    this.rollingOver = true;
+    this.rolloverError.set(null);
+    this.rolloverMade.set(null);
+    try {
+      await this.session.rolloverUndo();
     } catch (e) {
       this.rolloverError.set(e instanceof Error ? e.message : String(e));
     } finally {

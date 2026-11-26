@@ -194,6 +194,10 @@ public class SheetAudit {
         record("ROLLOVER", sheetId, user, "fy=" + fy + " periods=" + periods);
     }
 
+    public void rolloverUndone(String sheetId, String user, String fy) {
+        record("ROLLOVER_UNDONE", sheetId, user, "fy=" + fy);
+    }
+
     public void roleSet(String sheetId, String user, String name, String role) {
         record("ROLE_SET", sheetId, user, "user=" + name + " role=" + role);
     }

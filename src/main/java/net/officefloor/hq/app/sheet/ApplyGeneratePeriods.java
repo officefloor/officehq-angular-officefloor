@@ -31,6 +31,12 @@ public class ApplyGeneratePeriods {
     /** Makes the monthly periods from the from-date's month to the to-date's month: how many were made. */
     static int generate(String id, LocalDate fromDate, LocalDate toDate, String user, SheetAudit audit,
             SheetRepository repository) {
+        return generate(id, fromDate, toDate, user, audit, repository, new java.util.ArrayList<>());
+    }
+
+    /** As above, adding the name of each period made to the list. */
+    static int generate(String id, LocalDate fromDate, LocalDate toDate, String user, SheetAudit audit,
+            SheetRepository repository, java.util.List<String> names) {
         int made = 0;
         YearMonth last = YearMonth.from(toDate);
         for (YearMonth m = YearMonth.from(fromDate); !m.isAfter(last); m = m.plusMonths(1)) {
@@ -42,6 +48,7 @@ public class ApplyGeneratePeriods {
             }
             repository.addPeriod(id, name, from, to, null);
             audit.periodAdded(id, user, name, from, to, null);
+            names.add(name);
             made++;
         }
         return made;

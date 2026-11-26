@@ -1,0 +1,12 @@
+# Undo the last rollover (the steward who made it, on the same sheet-today): remove the periods it generated and take
+# back the openings it set, then write ROLLOVER_UNDONE. Refused when a claim now belongs to one of those periods.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyRolloverUndo
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGeneratePeriods
