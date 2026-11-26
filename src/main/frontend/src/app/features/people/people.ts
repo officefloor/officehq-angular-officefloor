@@ -9,6 +9,12 @@ function csvCell(v: string): string {
   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
 
+/** The cells of a person's row that its CSV export carries, in order. */
+const PERSON_EXPORT_CELLS = [
+  'person-name', 'person-grade', 'person-claimed', 'person-due-total', 'person-statement-count',
+  'person-overdue-total', 'person-hold', 'person-retired', 'person-aliases', 'person-score',
+];
+
 // The people kept on the active sheet, in the order they were added, and the one form that adds a
 // person or, once a person's editor is opened, edits them.
 @Component({
@@ -503,6 +509,8 @@ function csvCell(v: string): string {
                     [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
                   <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)"
                     [attr.aria-label]="'Download last statement of ' + p.name + ' (CSV)'">Statement CSV</button>
+                  <button type="button" data-testid="person-export" (click)="exportPerson(p, $event)"
+                    [attr.aria-label]="'Download row of ' + p.name + ' (CSV)'">Row CSV</button>
                   <button type="button" data-testid="person-unstate" (click)="unstate(p)"
                     [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
                   <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
@@ -1012,6 +1020,17 @@ export class People {
       lines.push([c.number ?? '', c.date, c.amount, c.figure, c.status].map(csvCell).join(','));
     }
     this.downloadCsv('statement-' + p.id, lines);
+  }
+
+  /** Downloads the person's row as a CSV file: one line per cell, with the value as the row shows it. */
+  protected exportPerson(p: Person, event: Event): void {
+    const row = (event.target as HTMLElement).closest('tr');
+    const lines = ['cell,value'];
+    for (const cell of PERSON_EXPORT_CELLS) {
+      const text = row?.querySelector('[data-testid="' + cell + '"]')?.textContent?.trim() ?? '';
+      lines.push([cell, text].map(csvCell).join(','));
+    }
+    this.downloadCsv('person-' + p.id, lines);
   }
 
   private downloadCsv(kind: string, lines: string[]): void {
