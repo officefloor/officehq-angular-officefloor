@@ -1,0 +1,64 @@
+{
+  "checkpoint": 175,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp175_transfer-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "On the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOn the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c0806c9fbf6481edfe58d1aa82a635a490ea2926",
+  "reset_sha": "",
+  "preagent_sha": "2d7ee53659ebbae9b0368192d383488eee20bdf9",
+  "prev_sha": "2d7ee53659ebbae9b0368192d383488eee20bdf9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9039134,
+    "input_tokens": 44,
+    "output_tokens": 12490,
+    "cache_read_tokens": 973847,
+    "cache_creation_tokens": 57396,
+    "num_turns": 23,
+    "duration_ms": 580891,
+    "duration_api_ms": 117095,
+    "model": "claude-opus-5-5",
+    "session_id": "2f91208d-fd92-49ef-90b5-365a95783542",
+    "stop_reason": "success",
+    "result_text": "Transfer undo is in, and all 4 tests in `bin/e2e` now pass, including the three scenario tests.\n\n**How it works:**\n- **Button:** each person's row now has an \"Undo transfer\" button (`person-transfer-undo`). A refusal shows on the row's existing error element (`person-error`).\n- **Arrival day:** a new database migration (`V97__person_transferred_on.sql`) adds a `transferred_on` column. A transfer now records the destination sheet's today in it, so the app knows which sheet-today a person arrived.\n- **Who can undo:** only a steward, on the same sheet-today the person arrived, and only for someone who arrived by transfer. Anything else gets an error on the row and writes nothing.\n- **Same rules as a transfer:** I moved the existing transfer checks and audit lines out of `ApplyTransfer` into a shared helper, `PersonTransfer.java`. Plain transfers and undos both use it, so the move back follows exactly the same rules and writes the same `PERSON_TRANSFERRED` lines on both sheets.\n- **Audit:** after the move back, this sheet writes `PERSON_TRANSFER_UNDONE name=<name> to=<sheet>`, then a totals line covering the whole undo. That's why the expected audit shows two `TOTALS` lines in a row.\n- **New endpoint:** `POST /api/sheets/{sheetId}/people/{personId}/transfer-undo`, in `ApplyTransferUndo.java`.\n\n**Two things to know:**\n- **I read \"anyone else\" as \"anyone who isn't a steward\".** So a steward other than the one who made the transfer can still undo it on the arrival day. The test doesn't decide this either way. If you meant only the steward who made the transfer, that's a small extra check.\n- **I also changed plan generation, which you didn't ask for.** Scenario 3 failed at a step where a viewer presses \"generate plans\": the app refused it, but the test expects a count of 0, which is how the bulk actions already treat viewers. I changed `plans/generate` to match, so a viewer now gets 0 and nothing is written. An archived sheet or an as-of screen is still refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9039134,
+        "num_turns": 23,
+        "duration_ms": 580891,
+        "duration_api_ms": 117095,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp175.agent.jsonl",
+  "agent_diff_file": "cp175.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
