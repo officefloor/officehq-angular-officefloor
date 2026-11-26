@@ -4,7 +4,8 @@ import { Session, statusCounts } from '../../core/session';
 
 // The header's counters, shown at all times: people on the sheet (retired included), claims per status
 // (the summary's counts), the sheet's due-total and overdue-total, and the signed-in user's own figures (blank when no
-// person on the sheet has their name or alias). Derived from the loaded sheet only.
+// person on the sheet has their name or alias), and their crew total — the due-totals of the crews that person leads,
+// added up (blank when they lead none). Derived from the loaded sheet only.
 @Component({
   selector: 'app-header',
   imports: [FigurePipe],
@@ -19,6 +20,7 @@ import { Session, statusCounts } from '../../core/session';
         <div><dt>Overdue total</dt><dd data-testid="header-overdue-total">{{ overdueTotal() | figure }}</dd></div>
         <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' | figure }}</dd></div>
         <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' | figure }}</dd></div>
+        <div><dt>My crew due total</dt><dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd></div>
       </dl>
     </header>
   `,
@@ -46,6 +48,21 @@ export class Header {
       ?? people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key))
       ?? null;
   });
+  /** The due-totals of the crews led by the signed-in user's person, added up; '' when they lead no crew. */
+  protected readonly myCrewDueTotal = computed(() => {
+    const me = this.me();
+    if (!me) return '';
+    const led = (this.sheet()?.crews ?? []).filter((c) => c.leadId === me.id);
+    if (led.length === 0) return '';
+    const cents = led.reduce((sum, c) => sum + toCents(c.dueTotal), 0);
+    return (cents / 100).toFixed(2);
+  });
+}
+
+/** A two-decimal figure in whole cents; text that is not a number counts as nothing. */
+function toCents(figure: string): number {
+  const n = Number(figure);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
 /** A name as names are compared: case and surrounding spaces ignored. */
