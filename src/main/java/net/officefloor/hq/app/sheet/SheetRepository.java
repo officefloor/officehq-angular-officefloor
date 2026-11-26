@@ -693,7 +693,9 @@ public class SheetRepository {
     }
 
     /** The sheet's pools in the order they were added, each with its members (in the order added) and total share: a
-     *  member with a retirement date set (whatever the date) counts 0.00 toward the total. */
+     *  member with a retirement date set (whatever the date) counts 0.00 toward the total. A pool that is a member of
+     *  none has the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when
+     *  the pool above is unbalanced or has no pot). */
     private List<Pool> pools(String sheetId, List<Person> people, BigDecimal pot) {
         Map<Long, Person> byId = new java.util.HashMap<>();
         for (Person p : people) {
@@ -703,17 +705,40 @@ public class SheetRepository {
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
                 rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, sheetId);
         Map<Long, List<PoolMember>> members = new java.util.HashMap<>();
-        jdbc.query("SELECT m.pool_id, m.person_id, m.share, p.name, p.retired_from FROM pool_member m"
-                + " JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+        Map<Long, Long> parentOf = new java.util.HashMap<>();
+        jdbc.query("SELECT m.pool_id, m.person_id, m.member_pool_id, m.share, p.name, p.retired_from FROM pool_member m"
+                + " LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    long poolId = rs.getLong("pool_id");
+                    String share = rs.getBigDecimal("share").setScale(2).toPlainString();
+                    long inner = rs.getLong("member_pool_id");
+                    if (!rs.wasNull()) {
+                        parentOf.put(inner, poolId);
+                        String innerName = names.get(inner);
+                        members.computeIfAbsent(poolId, k -> new ArrayList<>())
+                                .add(new PoolMember(null, innerName, innerName, share, false));
+                        return;
+                    }
                     long pid = rs.getLong("person_id");
                     Person person = byId.get(pid);
                     boolean retired = person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
-                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>()).add(new PoolMember(pid,
-                            rs.getString("name"), rs.getBigDecimal("share").setScale(2).toPlainString(), retired));
+                    members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(new PoolMember(pid, null,
+                            rs.getString("name"), share, retired));
                 }, sheetId);
-        List<Pool> pools = new ArrayList<>();
+        Map<String, Long> idOf = new java.util.HashMap<>();
+        names.forEach((poolId, name) -> idOf.put(name, poolId));
         BigDecimal hundred = new BigDecimal("100.00");
-        names.forEach((poolId, name) -> {
+        Map<Long, Pool> built = new java.util.HashMap<>();
+        // pools that are members of none first, then each pool's members below it, so a pool's pot is known in time
+        java.util.Deque<Long> queue = new java.util.ArrayDeque<>();
+        Map<Long, BigDecimal> potOf = new java.util.HashMap<>();
+        for (Long poolId : names.keySet()) {
+            if (!parentOf.containsKey(poolId)) {
+                queue.add(poolId);
+                potOf.put(poolId, pot);
+            }
+        }
+        while (!queue.isEmpty()) {
+            long poolId = queue.poll();
             List<PoolMember> list = members.getOrDefault(poolId, List.of());
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (PoolMember m : list) {
@@ -722,8 +747,28 @@ public class SheetRepository {
                 }
             }
             boolean balanced = total.compareTo(hundred) == 0;
-            pools.add(new Pool(name, balanced && pot != null ? withCuts(list, pot) : list, total.toPlainString(), balanced));
-        });
+            BigDecimal own = potOf.get(poolId);
+            List<PoolMember> shown = balanced && own != null ? withCuts(list, own) : list;
+            built.put(poolId, new Pool(names.get(poolId), shown, total.toPlainString(), balanced));
+            for (PoolMember m : shown) {
+                if (m.pool() != null) {
+                    Long inner = idOf.get(m.pool());
+                    if (inner != null && !built.containsKey(inner) && !potOf.containsKey(inner)) {
+                        potOf.put(inner, m.cut() == null ? null : new BigDecimal(m.cut()));
+                        queue.add(inner);
+                    }
+                }
+            }
+        }
+        List<Pool> pools = new ArrayList<>();
+        for (Long poolId : names.keySet()) {
+            Pool p = built.get(poolId);
+            if (p == null) { // only on a cycle, which adding a member refuses
+                List<PoolMember> list = members.getOrDefault(poolId, List.of());
+                p = new Pool(names.get(poolId), list, "0.00", false);
+            }
+            pools.add(p);
+        }
         return pools;
     }
 
@@ -781,6 +826,28 @@ public class SheetRepository {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE pool_id = ? AND person_id = ?",
                 Integer.class, poolId, personId);
         return n != null && n > 0;
+    }
+
+    /** The id of the pool that the pool is a member of, or null when it is a member of none. */
+    public Long parentPool(long poolId) {
+        List<Long> ids = jdbc.queryForList("SELECT pool_id FROM pool_member WHERE member_pool_id = ?", Long.class,
+                poolId);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** How many pools deep the chain below the pool goes, the pool itself counted: 1 when no member is a pool. */
+    public int poolDepth(long poolId) {
+        int deepest = 0;
+        for (Long inner : jdbc.queryForList("SELECT member_pool_id FROM pool_member WHERE pool_id = ?"
+                + " AND member_pool_id IS NOT NULL", Long.class, poolId)) {
+            deepest = Math.max(deepest, poolDepth(inner));
+        }
+        return deepest + 1;
+    }
+
+    public void addPoolPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share) VALUES (?, ?, ?, ?)", sheetId,
+                poolId, memberPoolId, share);
     }
 
     public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share) {

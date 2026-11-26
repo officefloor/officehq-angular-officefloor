@@ -38,7 +38,7 @@ public class SheetAudit {
         record("POOL_ADDED", sheetId, user, "name=" + name);
     }
 
-    /** POOL_MEMBER_ADDED: a person was added to a pool with a share (two decimals). */
+    /** POOL_MEMBER_ADDED: a person, or another pool (name is its name), was added to a pool with a share (two decimals). */
     public void poolMemberAdded(String sheetId, String user, String pool, String name, String share) {
         record("POOL_MEMBER_ADDED", sheetId, user, "pool=" + pool + " name=" + name + " share=" + share);
     }

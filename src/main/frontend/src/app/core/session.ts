@@ -1009,21 +1009,29 @@ export class Session {
   }
 
   /**
-   * Add a person to a pool with a share percent (two decimals, more than 0.00 and at most 100.00). Rejects with a
-   * message and changes nothing when refused (no person chosen, a bad share, or a person already in the pool).
+   * Add a member to a pool with a share percent (two decimals, more than 0.00 and at most 100.00): a person
+   * (`{ personId }`) or another pool of the sheet (`{ pool }`). Rejects with a message and changes nothing when refused
+   * (nothing chosen, a bad share, a person already in the pool, or a pool the server refuses: itself, one already in a
+   * pool, one containing this pool, or a chain of pools more than three deep).
    */
-  async addPoolMember(pool: string, personId: number | null, share: string): Promise<void> {
+  async addPoolMember(pool: string, member: PoolMemberChoice | null, share: string): Promise<void> {
     const sheet = this.requireSheet();
-    if (personId === null) throw new Error('Choose a person.');
+    if (member === null) throw new Error('Choose a person or a pool.');
     const s = share.trim();
     if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) throw new Error('A share is a percent with at most two decimals.');
     const n = Number(s);
     if (!(n > 0) || n > 100) throw new Error('A share is more than 0.00 and at most 100.00.');
     const found = (sheet.pools ?? []).find((p) => p.name === pool);
-    if (found?.members.some((m) => m.personId === personId)) throw new Error('This person is already in the pool.');
+    if ('personId' in member) {
+      if (found?.members.some((m) => m.personId === member.personId)) throw new Error('This person is already in the pool.');
+    } else if (member.pool === pool) {
+      throw new Error('A pool cannot be a member of itself.');
+    }
+    const body = 'personId' in member
+      ? { pool, personId: member.personId, share: s }
+      : { pool, memberPool: member.pool, share: s };
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
-        { pool, personId, share: s }, this.byUser()),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, body, this.byUser()),
       'The member could not be added.',
     );
   }
@@ -1381,13 +1389,21 @@ function checkTerms(terms: string): string {
   return t;
 }
 
-/** A member of a pool: the person, their share percent (two decimals) and whether they are retired. */
+/** What is chosen to add to a pool: a person of the sheet, or another pool of it. */
+export type PoolMemberChoice = { personId: number } | { pool: string };
+
+/**
+ * A member of a pool: a person (personId set) or another pool (pool set, its name), the share percent (two decimals)
+ * and whether the person is retired (a pool never is).
+ */
 export interface PoolMember {
-  personId: number;
+  personId: number | null;
+  /** The member pool's name; null for a person. */
+  pool?: string | null;
   name: string;
   share: string;
   retired: boolean;
-  /** Their cut of the pot, two decimals; null when the pool is unbalanced or there is no pot. */
+  /** Their cut of the pool's pot, two decimals; null when the pool is unbalanced or has no pot. */
   cut?: string | null;
 }
 

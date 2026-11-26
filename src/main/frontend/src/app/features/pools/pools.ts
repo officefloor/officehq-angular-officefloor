@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { Pool, Session } from '../../core/session';
+import { Pool, PoolMember, PoolMemberChoice, Session } from '../../core/session';
 
-// One pool: its total share, whether it is balanced, its members with their shares and cuts of the pot, and the entry adding a member.
+// One pool: its total share, its members (people or other pools), whether it is balanced, its members with their shares and cuts of the pot, and the entry adding a member.
 @Component({
   selector: 'app-pool-row',
   template: `
@@ -12,21 +12,24 @@ import { Pool, Session } from '../../core/session';
       · Balanced: <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
     </p>
     <ul [attr.aria-label]="'Members of ' + p.name">
-      @for (m of p.members; track m.personId) {
-        <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
-          {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
+      @for (m of p.members; track memberKey(m)) {
+        <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
+          @if (m.pool) { Pool {{ m.name }} } @else { {{ m.name }} }: <span data-testid="pool-share">{{ m.share }}</span>%
           @if (m.retired) { (retired) }
           · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
         </li>
       }
     </ul>
     <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + p.name">
-      <label [for]="'pool-member-select-' + p.name">Person</label>
+      <label [for]="'pool-member-select-' + p.name">Person or pool</label>
       <select [id]="'pool-member-select-' + p.name" data-testid="pool-member-select"
-        (change)="personId.set(toId($any($event.target).value)); error.set(null)">
-        <option value="" [selected]="personId() === null">Choose a person</option>
+        (change)="choice.set($any($event.target).value); error.set(null)">
+        <option value="" [selected]="choice() === ''">Choose a person or a pool</option>
         @for (person of people(); track person.id) {
-          <option [value]="person.id" [selected]="personId() === person.id">{{ person.name }}</option>
+          <option [value]="'person:' + person.id" [selected]="choice() === 'person:' + person.id">{{ person.name }}</option>
+        }
+        @for (other of pools(); track other.name) {
+          <option [value]="'pool:' + other.name" [selected]="choice() === 'pool:' + other.name">pool:{{ other.name }}</option>
         }
       </select>
       <label [for]="'pool-member-share-' + p.name">Share %</label>
@@ -43,14 +46,24 @@ export class PoolRow {
   private readonly session = inject(Session);
   readonly pool = input.required<Pool>();
   protected readonly people = computed(() => this.session.sheet()?.people ?? []);
-  protected readonly personId = signal<number | null>(null);
+  protected readonly pools = computed(() => this.session.sheet()?.pools ?? []);
+  /** The chosen member: '' for none, 'person:<id>' or 'pool:<name>'. */
+  protected readonly choice = signal('');
   protected readonly share = signal('');
   protected readonly error = signal<string | null>(null);
   /** An add is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 
-  protected toId(value: string): number | null {
-    return value === '' ? null : Number(value);
+  /** A member's key in its row's data-testid: the person's id, or pool-<name> for a pool. */
+  protected memberKey(m: PoolMember): string {
+    return m.pool ? 'pool-' + m.pool : String(m.personId);
+  }
+
+  private chosen(): PoolMemberChoice | null {
+    const c = this.choice();
+    if (c.startsWith('person:')) return { personId: Number(c.slice('person:'.length)) };
+    if (c.startsWith('pool:')) return { pool: c.slice('pool:'.length) };
+    return null;
   }
 
   protected async add(event: Event): Promise<void> {
@@ -59,7 +72,7 @@ export class PoolRow {
     this.busy = true;
     this.error.set(null);
     try {
-      await this.session.addPoolMember(this.pool().name, this.personId(), this.share());
+      await this.session.addPoolMember(this.pool().name, this.chosen(), this.share());
       this.share.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
