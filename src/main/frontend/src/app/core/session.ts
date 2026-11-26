@@ -347,6 +347,8 @@ export interface Sheet {
   templates?: ClaimTemplate[];
   /** The sheet's pools, in the order they were added. */
   pools?: Pool[];
+  /** The sheet's crews, in the order they were added. */
+  crews?: Crew[];
   /** Per void reason on the list, the count of VOID claims voided with it. */
   voidReasonCounts?: Record<string, number>;
   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
@@ -1349,6 +1351,38 @@ export class Session {
   }
 
   /**
+   * Add a crew with its lead (a person of the sheet) to the active sheet. Rejects with a message and changes nothing
+   * when refused (blank, a name already taken, or no lead chosen).
+   */
+  async addCrew(name: string, leadId: number | null): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { name: name.trim(), leadId };
+    if (!body.name) throw new Error('Enter a crew name.');
+    if ((sheet.crews ?? []).some((c) => c.name === body.name)) throw new Error(`${body.name} is already a crew.`);
+    if (leadId === null) throw new Error('Choose a lead.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/crews`, body, this.byUser()),
+      'The crew could not be added.',
+    );
+  }
+
+  /**
+   * Add a person of the sheet to a crew. Rejects with a message and changes nothing when refused (nobody chosen, the
+   * crew's lead, or a person already in the crew).
+   */
+  async addCrewMember(crew: string, personId: number | null): Promise<void> {
+    const sheet = this.requireSheet();
+    if (personId === null) throw new Error('Choose a person.');
+    const found = (sheet.crews ?? []).find((c) => c.name === crew);
+    if (found?.leadId === personId) throw new Error('This person leads the crew.');
+    if (found?.members.some((m) => m.personId === personId)) throw new Error('This person is already in the crew.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/crew-members`, { crew, personId }, this.byUser()),
+      'The member could not be added.',
+    );
+  }
+
+  /**
    * Add a pool to the active sheet. Rejects with a message and changes nothing when refused (blank, or a name
    * already taken).
    */
@@ -1859,6 +1893,24 @@ export interface Pool {
   members: PoolMember[];
   totalShare: string;
   balanced: boolean;
+}
+
+/** A member of a crew: a person of the sheet. */
+export interface CrewMember {
+  personId: number;
+  name: string;
+}
+
+/**
+ * A crew of a sheet: its lead (null once they left the sheet), its members in the order added, and its due-total (the
+ * lead's and the members' due-totals added up, n/a skipped, two decimals).
+ */
+export interface Crew {
+  name: string;
+  leadId: number | null;
+  lead: string | null;
+  members: CrewMember[];
+  dueTotal: string;
 }
 
 /** A claim template of a sheet: its name, amount (two decimals) and note. */

@@ -270,7 +270,7 @@ public class SheetRepository {
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
                 settings.roundingText(today), classicDueTotal.toPlainString(),
-                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id));
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -1055,6 +1055,69 @@ public class SheetRepository {
         jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", threshold, sheetId);
     }
 
+    /** The sheet's crews in the order they were added, each with its lead, its members (in the order added) and its
+     *  due-total: the lead's and the members' due-totals as shown added up, n/a skipped, two decimals. */
+    private List<Crew> crews(String sheetId, List<Person> people) {
+        Map<Long, Person> byId = new HashMap<>();
+        for (Person p : people) {
+            byId.put(p.id(), p);
+        }
+        Map<Long, List<CrewMember>> members = new HashMap<>();
+        jdbc.query("SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id"
+                + " AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    members.computeIfAbsent(rs.getLong("crew_id"), k -> new ArrayList<>())
+                            .add(new CrewMember(rs.getLong("person_id"), rs.getString("name")));
+                }, sheetId);
+        return jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name FROM crew c LEFT JOIN person p"
+                + " ON p.id = c.lead_id AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.id", (rs, n) -> {
+                    long crewId = rs.getLong("id");
+                    Long leadId = rs.getObject("lead_id") == null ? null : rs.getLong("lead_id");
+                    String leadName = leadId == null ? null : rs.getString("lead_name");
+                    List<CrewMember> list = members.getOrDefault(crewId, List.of());
+                    List<Long> ids = new ArrayList<>();
+                    if (leadId != null) {
+                        ids.add(leadId);
+                    }
+                    list.forEach(m -> ids.add(m.personId()));
+                    BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    for (Long pid : ids) {
+                        Person p = byId.get(pid);
+                        if (p != null && !NA.equals(p.dueTotal())) {
+                            due = due.add(new BigDecimal(p.dueTotal()));
+                        }
+                    }
+                    return new Crew(rs.getString("name"), leadId, leadName, List.copyOf(list), due.toPlainString());
+                }, sheetId);
+    }
+
+    /** The id of the sheet's crew of that name, or null when it has none. */
+    public Long crewId(String sheetId, String name) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, sheetId,
+                name);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    public void addCrew(String sheetId, String name, long leadId) {
+        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", sheetId, name, leadId);
+    }
+
+    /** The person id of the crew's lead, or null when it has none. */
+    public Long crewLead(long crewId) {
+        List<Long> ids = jdbc.queryForList("SELECT lead_id FROM crew WHERE id = ?", Long.class, crewId);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    public boolean isCrewMember(long crewId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew_member WHERE crew_id = ? AND person_id = ?",
+                Integer.class, crewId, personId);
+        return n != null && n > 0;
+    }
+
+    public void addCrewMember(String sheetId, long crewId, long personId) {
+        jdbc.update("INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)", sheetId, crewId,
+                personId);
+    }
+
     /** The id of the sheet's pool of that name, or null when it has none. */
     public Long poolId(String sheetId, String name) {
         List<Long> ids = jdbc.queryForList("SELECT id FROM pool WHERE sheet_id = ? AND name = ?", Long.class, sheetId,
@@ -1695,8 +1758,17 @@ public class SheetRepository {
                         + " AND person_id = ?", intoId, sheetId, period, fromId);
             }
         }
+        // crews: the crews the person leads are led by the other (who leaves them as a member); the person's
+        // memberships pass to the other where the other is neither the lead nor already a member
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND crew_id IN"
+                + " (SELECT id FROM crew WHERE sheet_id = ? AND lead_id = ?)", sheetId, intoId, sheetId, intoId);
+        jdbc.update("UPDATE crew_member m SET person_id = ? WHERE sheet_id = ? AND person_id = ?"
+                + " AND NOT EXISTS (SELECT 1 FROM crew_member o WHERE o.crew_id = m.crew_id AND o.person_id = ?)"
+                + " AND NOT EXISTS (SELECT 1 FROM crew c WHERE c.id = m.crew_id AND c.lead_id = ?)",
+                intoId, sheetId, fromId, intoId, intoId);
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
-        for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
+        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
                 "person_watch", "person_statement", "person_retirement", "person_snapshot")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         }
@@ -1796,7 +1868,8 @@ public class SheetRepository {
         jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
-        for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch")) {
+        jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", fromSheet, personId);
+        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_hold", "person_watch")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         }
         String personTags = jdbc.queryForObject("SELECT tags FROM person WHERE id = ? AND sheet_id = ?", String.class,
@@ -3238,6 +3311,17 @@ public class SheetRepository {
         }
         copyMappedRows("pool_member", from, to, "id", Map.of("POOL_ID", pools, "PERSON_ID", people, "MEMBER_POOL_ID",
                 pools), none);
+
+        // crews (their leads mapped), then their members
+        Map<Long, Long> crews = new HashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
+            Map<String, Object> with = new HashMap<>();
+            with.put("SHEET_ID", to);
+            Object lead = row.get("LEAD_ID");
+            with.put("LEAD_ID", lead == null ? null : people.get(((Number) lead).longValue()));
+            crews.put(idOf(row, "ID"), insertCopy("crew", row, with, true));
+        }
+        copyMappedRows("crew_member", from, to, "id", Map.of("CREW_ID", crews, "PERSON_ID", people), none);
 
         // claims, person by person in list order, each person's in the order added
         Map<Long, Long> claims = new LinkedHashMap<>();

@@ -50,7 +50,8 @@ import java.util.List;
  * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals;
  * {@code reviewThreshold} is the review threshold in force on the sheet's today (a claim opened with a due above the
  * one in force on its date goes to REVIEW), two decimals, null for none; {@code escalateAfter} is the escalation gap
- * in days (not dated), null when off.
+ * in days (not dated), null when off; {@code crews} are the sheet's crews in the order they were added, each with its
+ * lead, members and due-total (see {@link Crew}).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -66,5 +67,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
-        Integer escalateAfter) {
+        Integer escalateAfter, List<Crew> crews) {
 }

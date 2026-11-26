@@ -54,6 +54,16 @@ public class SheetAudit {
                 + (from != null ? " from=" + from : "") + (to != null ? " to=" + to : ""));
     }
 
+    /** CREW_ADDED: a crew was added to the sheet with its lead. */
+    public void crewAdded(String sheetId, String user, String name, String lead) {
+        record("CREW_ADDED", sheetId, user, "name=" + name + " lead=" + lead);
+    }
+
+    /** CREW_MEMBER_ADDED: a person was added to a crew. */
+    public void crewMemberAdded(String sheetId, String user, String crew, String name) {
+        record("CREW_MEMBER_ADDED", sheetId, user, "crew=" + crew + " name=" + name);
+    }
+
     /** SHEET_CLONE_MADE on the sheet cloned: {@code to=} the sheet the clone was made on. */
     public void sheetCloneMade(String sheetId, String user, String to) {
         record("SHEET_CLONE_MADE", sheetId, user, "to=" + to);

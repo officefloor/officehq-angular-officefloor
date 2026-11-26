@@ -7,6 +7,7 @@ import { Holidays } from '../holidays/holidays';
 import { VoidReasons } from '../void-reasons/void-reasons';
 import { Templates } from '../templates/templates';
 import { Pools } from '../pools/pools';
+import { Crews } from '../crews/crews';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -17,7 +18,7 @@ import { TreeSearch } from '../tree-search/tree-search';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+  imports: [FigurePipe, AuditViewer, Header, Holidays, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -114,6 +115,7 @@ import { TreeSearch } from '../tree-search/tree-search';
           <app-templates />
           <app-people />
           <app-pools />
+          <app-crews />
           <app-summary />
           <app-tree-search />
           <app-audit-viewer />
