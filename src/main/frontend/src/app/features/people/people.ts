@@ -1,5 +1,5 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { ConflictError, GRADES, Person, Session } from '../../core/session';
+import { ConflictError, GRADES, Grade, Person, Session } from '../../core/session';
 import { Claims } from './claims';
 import { PlanGenerate, Plans } from './plans';
 
@@ -141,6 +141,16 @@ function csvCell(v: string): string {
           (change)="showRetired.set($any($event.target).checked)"
         />
         <label for="show-retired">Show retired</label>
+      </p>
+      <p>
+        <label for="sort-by">Sort people by</label>
+        <select id="sort-by" data-testid="sort-by" [value]="sortBy()"
+          (change)="setSortBy($any($event.target).value)">
+          <option value="added">Added</option>
+          <option value="name">Name</option>
+          <option value="grade">Grade</option>
+          <option value="due-total">Due total</option>
+        </select>
       </p>
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
@@ -563,9 +573,25 @@ export class People {
       this.bulkRetireBusy = false;
     }
   }
-  /** The people listed: retired people only while "show retired" is on. */
-  protected readonly people = computed(() =>
-    this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));
+  /** The sort chosen on each signed-in user's screen (by folded user name); "added" is list order. */
+  private readonly sortByUser = signal<Record<string, SortKey>>({});
+  protected readonly sortBy = computed<SortKey>(() =>
+    this.sortByUser()[foldName(this.session.user() ?? '')] ?? 'added');
+  protected setSortBy(value: string): void {
+    const key: SortKey = (SORT_KEYS as readonly string[]).includes(value) ? (value as SortKey) : 'added';
+    const user = foldName(this.session.user() ?? '');
+    this.sortByUser.update((m) => ({ ...m, [user]: key }));
+  }
+  /** The people listed: retired people only while "show retired" is on, in the screen's sort. Sorting changes
+   *  only what is shown: list order (positions, rollups, actions) stays the store's. */
+  protected readonly people = computed(() => {
+    const listed = this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired);
+    const key = this.sortBy();
+    if (key === 'added') return listed;
+    const compare = PERSON_COMPARE[key];
+    // Array.prototype.sort is stable: equal keys keep list order.
+    return [...listed].sort(compare);
+  });
   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
@@ -1014,3 +1040,31 @@ function fromCents(cents: number): string {
   const abs = Math.abs(cents);
   return sign + Math.floor(abs / 100) + '.' + String(abs % 100).padStart(2, '0');
 }
+
+type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+const SORT_KEYS: readonly SortKey[] = ['added', 'name', 'grade', 'due-total'];
+
+/** A name as names are compared: case and surrounding spaces ignored. */
+function foldName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** A due total in cents, null for n/a. */
+function dueCents(due: string): number | null {
+  if (!/^-?\d+(\.\d+)?$/.test(due.trim())) return null;
+  return Math.round(Number(due) * 100);
+}
+
+type Listed = { name: string; grade: Grade; dueTotal: string };
+const PERSON_COMPARE: Record<Exclude<SortKey, 'added'>, (a: Listed, b: Listed) => number> = {
+  name: (a, b) => {
+    const x = foldName(a.name), y = foldName(b.name);
+    return x < y ? -1 : x > y ? 1 : 0;
+  },
+  grade: (a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade),
+  'due-total': (a, b) => {
+    const x = dueCents(a.dueTotal), y = dueCents(b.dueTotal);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return x - y;
+  },
+};

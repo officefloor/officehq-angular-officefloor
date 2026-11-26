@@ -1598,10 +1598,10 @@ public class SheetRepository {
         touchPerson(toSheet, personId);
     }
 
-    /** Whether a claim is deferred now: OPEN and deferred until a date after the sheet's today. From that date on it is
-     *  an OPEN claim like any other. */
+    /** Whether a claim is deferred now: deferred (when OPEN) until a date after the sheet's today; a claim voided while
+     *  deferred keeps its deferral. From that date on it is a claim like any other. */
     public static boolean deferred(ClaimStatus status, LocalDate deferredUntil, LocalDate today) {
-        return status == ClaimStatus.OPEN && deferredUntil != null && deferredUntil.isAfter(today);
+        return deferredUntil != null && deferredUntil.isAfter(today);
     }
 
     /** Whether a claim of the sheet is deferred on the sheet's today. */
