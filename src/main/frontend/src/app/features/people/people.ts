@@ -255,7 +255,22 @@ function csvCell(v: string): string {
                     [attr.aria-label]="'Select ' + p.name" />
                 </td>
                 <td data-testid="person-name">{{ p.name }}</td>
-                <td data-testid="person-grade">{{ p.grade }}</td>
+                <td>
+                  <span data-testid="person-grade">{{ p.grade }}</span>
+                  <label [attr.for]="'person-inline-grade-' + p.id" class="visually-hidden">New grade for {{ p.name }}</label>
+                  <select
+                    [id]="'person-inline-grade-' + p.id"
+                    data-testid="person-inline-grade"
+                    [value]="inlineGrades()[p.id] ?? p.grade"
+                    (change)="setInlineGrade(p.id, $any($event.target).value)"
+                  >
+                    @for (g of grades; track g) {
+                      <option [value]="g" [selected]="g === (inlineGrades()[p.id] ?? p.grade)">{{ g }}</option>
+                    }
+                  </select>
+                  <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)"
+                    [attr.aria-label]="'Save grade of ' + p.name">Save grade</button>
+                </td>
                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
                 <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
@@ -904,6 +919,31 @@ export class People {
     this.clearRowError(p.id);
     try {
       await this.session.unretirePerson(p.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  /** The grade chosen in each person's row select, by person id (absent: the person's grade). */
+  protected readonly inlineGrades = signal<Record<number, string>>({});
+
+  protected setInlineGrade(id: number, value: string): void {
+    this.inlineGrades.update((g) => ({ ...g, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  /** Records the grade chosen on the row from the sheet's today, exactly as the person form would. */
+  protected async saveInlineGrade(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    const grade = this.inlineGrades()[p.id] ?? p.grade;
+    const terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
+    try {
+      await this.session.updatePerson(p.id, p.name, grade, '', p.version, terms, p.contact ?? '', (p.tags ?? []).join(', '));
+      this.inlineGrades.update((g) => {
+        const { [p.id]: _, ...rest } = g;
+        return rest;
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

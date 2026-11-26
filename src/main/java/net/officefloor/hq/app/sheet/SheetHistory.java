@@ -41,6 +41,8 @@ public class SheetHistory implements InitializingBean {
     /** The tracked tables, parents before the tables referring to them. */
     private volatile List<String> tables = List.of();
     private final Map<String, ChangeLogTrigger.TableMeta> metas = new HashMap<>();
+    /** Per tracked table, its foreign key columns (by column index) and the tracked table each refers to. */
+    private final Map<String, Map<Integer, String>> references = new HashMap<>();
 
     public SheetHistory(DataSource dataSource, JdbcTemplate jdbc) {
         this.dataSource = dataSource;
@@ -103,14 +105,22 @@ public class SheetHistory implements InitializingBean {
             Map<String, Set<String>> parents = new HashMap<>();
             for (String table : found) {
                 Set<String> p = new HashSet<>();
+                Map<Integer, String> refs = new HashMap<>();
                 try (ResultSet rs = c.getMetaData().getImportedKeys(null, SCHEMA, table)) {
                     while (rs.next()) {
                         String parent = rs.getString("PKTABLE_NAME");
-                        if (!parent.equals(table) && found.contains(parent)) {
-                            p.add(parent);
+                        if (found.contains(parent)) {
+                            int column = metas.get(table).columns.indexOf(rs.getString("FKCOLUMN_NAME"));
+                            if (column >= 0) {
+                                refs.put(column, parent);
+                            }
+                            if (!parent.equals(table)) {
+                                p.add(parent);
+                            }
                         }
                     }
                 }
+                references.put(table, refs);
                 parents.put(table, p);
             }
             LinkedHashSet<String> ordered = new LinkedHashSet<>();
@@ -128,6 +138,56 @@ public class SheetHistory implements InitializingBean {
             }
             tables = List.copyOf(ordered);
         }
+    }
+
+    /** A numeric id as a map key, whatever number type it was read as. */
+    private static Object key(Object value) {
+        return value instanceof Number n ? (Object) n.longValue() : value;
+    }
+
+    /**
+     * Gives each row of a table keyed by a single numeric id that another sheet's row now holds a free id (in the
+     * images given), answering the ids changed, old to new. Only ever used inside the rolled back rebuild.
+     */
+    private static Map<Object, Long> renumberMoved(Connection c, ChangeLogTrigger.TableMeta meta, List<Object[]> images)
+            throws SQLException {
+        Map<Object, Long> renumbered = new HashMap<>();
+        if (meta.keyIndexes.length != 1 || meta.isSheet()) {
+            return renumbered;
+        }
+        int keyIndex = meta.keyIndexes[0];
+        if (images.stream().anyMatch(row -> !(row[keyIndex] instanceof Number))) {
+            return renumbered;
+        }
+        String column = meta.columns.get(keyIndex);
+        long next = Long.MIN_VALUE;
+        try (PreparedStatement exists = c.prepareStatement(
+                "SELECT 1 FROM \"" + meta.table + "\" WHERE \"" + column + "\" = ?")) {
+            for (Object[] row : images) {
+                exists.setObject(1, row[keyIndex]);
+                try (ResultSet rs = exists.executeQuery()) {
+                    if (!rs.next()) {
+                        continue;
+                    }
+                }
+                if (next == Long.MIN_VALUE) {
+                    long max = 0;
+                    try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
+                            "SELECT MAX(\"" + column + "\") FROM \"" + meta.table + "\"")) {
+                        if (rs.next()) {
+                            max = rs.getLong(1);
+                        }
+                    }
+                    for (Object[] other : images) {
+                        max = Math.max(max, ((Number) other[keyIndex]).longValue());
+                    }
+                    next = max + 1;
+                }
+                renumbered.put(key(row[keyIndex]), next);
+                row[keyIndex] = next++;
+            }
+        }
+        return renumbered;
     }
 
     /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today. */
@@ -166,6 +226,9 @@ public class SheetHistory implements InitializingBean {
                     }
                 }
                 boolean sheetRow = false;
+                // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
+                // free id, and the rows referring to it follow
+                Map<String, Map<Object, Long>> moved = new HashMap<>();
                 for (String table : order) {
                     Map<String, Object[]> rows = state.get(table);
                     if (rows == null || rows.isEmpty()) {
@@ -173,6 +236,24 @@ public class SheetHistory implements InitializingBean {
                     }
                     ChangeLogTrigger.TableMeta meta = metas.get(table);
                     sheetRow |= meta.isSheet();
+                    List<Object[]> images = new ArrayList<>();
+                    for (Object[] row : rows.values()) {
+                        images.add(row.clone());
+                    }
+                    Map<Object, Long> renumbered = renumberMoved(c, meta, images);
+                    if (!renumbered.isEmpty()) {
+                        moved.put(table, renumbered);
+                    }
+                    Map<Integer, String> refs = references.getOrDefault(table, Map.of());
+                    for (Object[] row : images) {
+                        for (Map.Entry<Integer, String> ref : refs.entrySet()) {
+                            Map<Object, Long> ids = moved.get(ref.getValue());
+                            Object value = row[ref.getKey()];
+                            if (ids != null && value != null && ids.containsKey(key(value))) {
+                                row[ref.getKey()] = ids.get(key(value));
+                            }
+                        }
+                    }
                     List<Integer> stored = new ArrayList<>();
                     for (int i = 0; i < meta.columns.size(); i++) {
                         if (!meta.generated[i]) {
@@ -187,7 +268,7 @@ public class SheetHistory implements InitializingBean {
                     }
                     sql.append(") VALUES (").append(values).append(')');
                     try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
-                        for (Object[] row : rows.values()) {
+                        for (Object[] row : images) {
                             for (int k = 0; k < stored.size(); k++) {
                                 ps.setObject(k + 1, row[stored.get(k)]);
                             }
