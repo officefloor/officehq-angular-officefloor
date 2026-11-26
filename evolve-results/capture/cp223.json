@@ -1,0 +1,64 @@
+{
+  "checkpoint": 223,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp223_grade-retire",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "42b751e77f9dabd63fa175f524f28cb62210fd90",
+  "reset_sha": "",
+  "preagent_sha": "c44f848cc500675a9e0aad345e488c5592582b86",
+  "prev_sha": "c44f848cc500675a9e0aad345e488c5592582b86",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0936142000000002,
+    "input_tokens": 46,
+    "output_tokens": 12976,
+    "cache_read_tokens": 1243031,
+    "cache_creation_tokens": 73163,
+    "num_turns": 24,
+    "duration_ms": 374241,
+    "duration_api_ms": 116477,
+    "model": "claude-opus-5-5",
+    "session_id": "be59fcfd-3cbf-4afd-b511-d4d38ff28927",
+    "stop_reason": "success",
+    "result_text": "Grades can now be retired, and all 4 tests in `bin/e2e` pass.\n\n**On screen:** a new \"Grades\" section lists A, B and C, each with a `grade-retired` value of yes/no. Below it are the grade select (`grade-retire-select`), the \"Retire grade\" button (`grade-retire`) and an error message (`grade-error`), which clears when you change the select or press the button again. Retiring a grade that is already retired is refused, and anything that isn't A, B or C is refused by the server and isn't offered in the select.\n\n**Stored data:** a new migration, `V119__grade_retired.sql`, adds a `grade_retired` table, one row per sheet and grade. Cloning a sheet copies it. The sheet now includes a `retiredGrades` list.\n\n**Server:** a new endpoint, `POST /api/sheets/{sheetId}/grades/retire`, follows the same steps as the holidays one. It writes `GRADE_RETIRED sheet=<id> by=<user> grade=<grade>` to the audit file. Where a retired grade is refused:\n- **Add-person form:** refused.\n- **Edit and the row's inline grade:** refused, unless the grade is the person's current one and no from-date is given. A person on a retired grade can still be edited and keep it.\n- **Import:** a new person on a retired grade is refused. An existing person who keeps their current grade is allowed.\n- **Quick-add:** if the default grade is retired, the new person gets A.\n- **Bulk grade:** the same rule as editing.\n\nThree behaviours the request didn't spell out:\n- **Bulk grade is covered too.** I treated the bulk-grade action as another way of editing, so it follows the same rule.\n- **Blank-grade import lines also fall back to A** when the default grade is retired, just like quick-add.\n- **Setting the default grade to a retired one is still accepted.** The test expects that setting change to go through; only the people it creates fall back to A.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0936142000000002,
+        "num_turns": 24,
+        "duration_ms": 374241,
+        "duration_api_ms": 116477,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp223.agent.jsonl",
+  "agent_diff_file": "cp223.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
