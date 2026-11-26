@@ -730,6 +730,28 @@ export class Session {
   }
 
   /**
+   * Retire the selected people of the active sheet together from a date (blank: the sheet's today), in list order,
+   * each exactly as the row's retire would. Resolves with how many were retired, and clears the selection. Rejects
+   * with a message, changing nothing, when refused.
+   */
+  async bulkRetire(from: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const personIds = [...this.selectedPeople()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; retired: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-retire`,
+          { personIds, from: from.trim() }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.retired;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The people could not be retired.'));
+    }
+  }
+
+  /**
    * Open the selected claims of the active sheet together, in list order; each that cannot be opened is left as it
    * is. Resolves with how many were opened and refused, and clears the selection. Rejects with a message when the
    * request itself fails.

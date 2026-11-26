@@ -198,6 +198,23 @@ import { Claims } from './claims';
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkRetire($event)" aria-label="Retire selected people">
+        <label for="bulk-retire-date">Retire selected people from (blank: today)</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          [value]="bulkRetireFrom()"
+          (input)="bulkRetireFrom.set($any($event.target).value); bulkRetireError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-retire">Retire selected people</button>
+        @if (bulkRetired() !== null) {
+          <span role="status">Retired <span data-testid="bulk-retired">{{ bulkRetired() }}</span></span>
+        }
+        @if (bulkRetireError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       @if (allPeople().length) {
         <table>
           <thead>
@@ -496,6 +513,28 @@ export class People {
       this.bulkGradeError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkGradeBusy = false;
+    }
+  }
+  /** The bulk retire form: its from-date (blank: the sheet's today), how many the last one retired (cleared while
+   *  the next one runs) and why it was refused. */
+  protected readonly bulkRetireFrom = signal('');
+  protected readonly bulkRetired = signal<number | null>(null);
+  protected readonly bulkRetireError = signal<string | null>(null);
+  private bulkRetireBusy = false;
+
+  protected async bulkRetire(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkRetireBusy) return;
+    this.bulkRetireBusy = true;
+    this.bulkRetired.set(null);
+    this.bulkRetireError.set(null);
+    this.session.selectedPeople().forEach((id) => this.clearRowError(id));
+    try {
+      this.bulkRetired.set(await this.session.bulkRetire(this.bulkRetireFrom()));
+    } catch (e) {
+      this.bulkRetireError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkRetireBusy = false;
     }
   }
   /** The people listed: retired people only while "show retired" is on. */
