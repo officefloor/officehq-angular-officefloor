@@ -710,6 +710,20 @@ export class Session {
     }
   }
 
+  /** The people of the active sheet's whole tree, one row each as [sheet, name, grade, due-total]: this sheet's
+   *  first in list order, then the other sheets' by sheet id. Rejects with a message. */
+  async treePeople(): Promise<string[][]> {
+    const sheet = this.requireSheet();
+    try {
+      const found = await firstValueFrom(
+        this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-people`),
+      );
+      return found.rows;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The tree could not be exported.'));
+    }
+  }
+
   /** Wraps the shown-sheet signal so that a sheet set while a preview date is on is swapped for its preview view. */
   private previewing(inner: WritableSignal<Sheet | null>): WritableSignal<Sheet | null> {
     const setRaw = inner.set.bind(inner);

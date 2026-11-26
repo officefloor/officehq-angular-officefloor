@@ -28,6 +28,10 @@ import { Session } from '../../core/session';
           <li data-testid="search-line">{{ line }}</li>
         }
       </ol>
+      <button type="button" data-testid="export-tree" (click)="exportTree()">Export the tree's people (CSV)</button>
+      @if (exportError(); as err) {
+        <p role="alert" data-testid="export-tree-error">{{ err }}</p>
+      }
     </section>
   `,
 })
@@ -37,6 +41,7 @@ export class TreeSearch {
   protected readonly lines = signal<readonly string[]>([]);
   protected readonly count = signal('');
   protected readonly error = signal<string | null>(null);
+  protected readonly exportError = signal<string | null>(null);
   /** Counts presses so only the latest press's answer is shown. */
   private request = 0;
 
@@ -55,4 +60,28 @@ export class TreeSearch {
       if (mine === this.request) this.error.set(e instanceof Error ? e.message : String(e));
     }
   }
+
+  /** Downloads the people of the whole tree as a CSV file: sheet,name,grade,due-total, this sheet first. */
+  protected async exportTree(): Promise<void> {
+    this.exportError.set(null);
+    try {
+      const rows = await this.session.treePeople();
+      const lines = ['sheet,name,grade,due-total', ...rows.map((r) => r.map((v) => csvCell(v ?? '')).join(','))];
+      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'tree-' + (this.session.sheet()?.id ?? 'sheet') + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      this.exportError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+}
+
+function csvCell(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }

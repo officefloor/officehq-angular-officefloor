@@ -1,0 +1,7 @@
+# The people of the sheet's whole tree, for the tree export: one row each as [sheet, name, grade, due-total], this
+# sheet's first in list order, then the other sheets' by sheet id. Read only.
+load:
+  class: net.officefloor.hq.app.sheet.LoadTreePeople
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithTreePeople
