@@ -1,0 +1,64 @@
+{
+  "checkpoint": 235,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp235_bulk-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8ccb2cfbb5b46b74527085119128fc8531c9c0ec",
+  "reset_sha": "",
+  "preagent_sha": "6be8f89335ac693f865c351709ce03a1bb9bc837",
+  "prev_sha": "6be8f89335ac693f865c351709ce03a1bb9bc837",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6987653999999999,
+    "input_tokens": 32,
+    "output_tokens": 8363,
+    "cache_read_tokens": 621847,
+    "cache_creation_tokens": 50876,
+    "num_turns": 17,
+    "duration_ms": 545119,
+    "duration_api_ms": 73795,
+    "model": "claude-opus-5-5",
+    "session_id": "fa4fec77-8819-4b7b-87e6-0fe6c12056da",
+    "stop_reason": "success",
+    "result_text": "Bulk hold is in, and all 4 tests in `bin/e2e` pass on the second run. On the first run the first two tests couldn't connect to the app because it wasn't up yet; the other two passed. Nothing changed between the two runs, so that was the app starting slowly, not a bug in the change.\n\n**What it does:** next to the other bulk buttons there is now a \"Hold selected people\" form with a from-date, a to-date and a button. Each selected person is held in list order (not the order they were ticked), the same way the hold button on their row does it. The same `PERSON_HELD` audit record is written for each person. The form shows how many were held.\n\n**How it behaves, copying bulk retire and bulk grade:**\n- A blank from-date means the sheet's today; a blank to-date means the hold has no end.\n- A viewer holds no one: the count shows 0 and nothing is written. This differs from the row's own hold button, which shows an error to a viewer.\n- If the to-date is before the from-date, the whole action is refused with an error and nothing is held. The same happens if the sheet is archived, a selected person isn't on the sheet, or the user is viewing the sheet as of a past date.\n- The count clears while the action runs, and the people you selected are unticked afterwards.\n\n**Files:**\n- Server: a new endpoint `rest/api/sheets/{sheetId}/people/bulk-hold.POST.yml`, with new classes `BulkHoldRequest`, `BulkHoldResult`, `ValidateBulkHold`, `ApplyBulkHold` and `RespondWithBulkHold` in `net.officefloor.hq.app.sheet`.\n- Front end: `bulkHold()` in `core/session.ts`, and the form and its state in `features/people/people.ts`.\n\nNo database change was needed, because it reuses the storage the row's hold already uses.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6987653999999999,
+        "num_turns": 17,
+        "duration_ms": 545119,
+        "duration_api_ms": 73795,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp235.agent.jsonl",
+  "agent_diff_file": "cp235.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
