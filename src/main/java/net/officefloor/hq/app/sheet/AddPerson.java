@@ -1,18 +1,22 @@
 package net.officefloor.hq.app.sheet;
 
+import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 /** Add a person to a sheet. A blank name or an unknown grade is refused and nothing changes. */
 public class AddPerson {
-    public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request, SheetStore store,
+    public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         String name = People.name(request);
         String grade = People.grade(request);
         store.ensure(id);
         store.addPerson(id, name, grade);
+        audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade));
         sheet.set(SheetResponse.of(id, store));
     }
 }

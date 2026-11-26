@@ -1,13 +1,17 @@
 package net.officefloor.hq.app.sheet;
 
+import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 /** Edit a person on a sheet. A blank name, an unknown grade or an unknown person is refused. */
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody PersonRequest request, SheetStore store, Out<SheetResponse> sheet)
+            @RequestBody PersonRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+            Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         String name = People.name(request);
@@ -22,6 +26,7 @@ public class ApplyPerson {
         if (!store.updatePerson(id, pid, name, grade)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
+        audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));
         sheet.set(SheetResponse.of(id, store));
     }
 }

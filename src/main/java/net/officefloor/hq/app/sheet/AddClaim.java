@@ -2,14 +2,18 @@ package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 /** Add a claim to a person. A bad amount or date, or an unknown person, is refused and nothing changes. */
 public class AddClaim {
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody ClaimRequest request, SheetStore store, Out<SheetResponse> sheet)
+            @RequestBody ClaimRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+            Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         long pid = Claims.id(personId, "No such person on this sheet.");
@@ -20,6 +24,8 @@ public class AddClaim {
         if (!store.addClaim(id, pid, amount, date, note)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
+        audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
+                "amount=" + amount.toPlainString(), "date=" + date));
         sheet.set(SheetResponse.of(id, store));
     }
 }

@@ -70,6 +70,18 @@ public class SheetStore {
                 amount, Date.valueOf(date), note, claimId, id) == 1;
     }
 
+    /** The name of a person on the sheet. */
+    public String personName(String id, long personId) {
+        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
+                personId, id);
+    }
+
+    /** The name of the person a claim on the sheet belongs to. */
+    public String claimPersonName(String id, long claimId) {
+        return jdbc.queryForObject("SELECT p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                + "WHERE c.id = ? AND c.sheet_id = ?", String.class, claimId, id);
+    }
+
     /** Whether another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
     private boolean nameTaken(String id, String name, long exceptId) {
         Integer n = jdbc.queryForObject(
