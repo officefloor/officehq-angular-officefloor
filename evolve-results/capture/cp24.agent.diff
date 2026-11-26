@@ -1,0 +1,333 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ea40f3e4..d039cfa4 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -23,6 +23,8 @@ export interface Sheet {
+   roles: Role[];
+   /** The clerk limit, two decimals; null when there is none. */
+   clerkLimit: string | null;
++  /** The floor a claim's live due is at least, two decimals. */
++  floor: string;
+ }
+ 
+ /** A role assigned to a user name on a sheet. */
+@@ -225,12 +227,23 @@ export class Session {
+   }
+ 
+   /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */
+-  async saveSettings(clerkLimit: string): Promise<string | null> {
++  /** Save the settings given; a setting left undefined is not changed. */
++  async saveSettings(changes: { clerkLimit?: string; floor?: string }): Promise<string | null> {
+     const sheet = this.sheet();
+     if (!sheet) return 'Load a sheet first.';
+-    const l = clerkLimit.trim();
+-    if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
+-    return this.putSheet('/settings', { clerkLimit: l }, 'The settings could not be saved.');
++    const body: { clerkLimit?: string; floor?: string } = {};
++    if (changes.clerkLimit !== undefined) {
++      const l = changes.clerkLimit.trim();
++      if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
++      body.clerkLimit = l;
++    }
++    if (changes.floor !== undefined) {
++      const f = changes.floor.trim();
++      if (!AMOUNT_PATTERN.test(f)) return 'The floor must be a number of 0.00 or more with at most two decimals.';
++      body.floor = f;
++    }
++    if (body.clerkLimit === undefined && body.floor === undefined) return null;
++    return this.putSheet('/settings', body, 'The settings could not be saved.');
+   }
+ 
+   private async putSheet(path: string, body: object, fallback: string): Promise<string | null> {
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 25b7682f..bcfcec6c 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -54,7 +54,7 @@ import { Settings } from '../settings/settings';
+ 
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
+ 
+-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" />
++        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" />
+ 
+         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 02a121a5..f7c6e582 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,7 +1,9 @@
+-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { Component, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
+ import { Role, Session } from '../../core/session';
+ 
+-// The sheet's settings: the role of each user name (clerk by default, or steward) and the clerk limit.
++// The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
++// floor. The fields start at the values in force; saving changes only the settings whose field was edited or
++// differs from the value in force.
+ @Component({
+   selector: 'app-settings',
+   template: `
+@@ -61,7 +63,15 @@ import { Role, Session } from '../../core/session';
+           data-testid="setting-clerk-limit"
+           inputmode="decimal"
+           [value]="limit()"
+-          (input)="limit.set(value($event)); settingsError.set(null)"
++          (input)="limit.set(value($event)); limitEdited.set(true); settingsError.set(null)"
++        />
++        <label for="setting-floor">Floor (a claim's live due is at least it)</label>
++        <input
++          id="setting-floor"
++          data-testid="setting-floor"
++          inputmode="decimal"
++          [value]="floorText()"
++          (input)="floorText.set(value($event)); floorEdited.set(true); settingsError.set(null)"
+         />
+         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
+         @if (settingsError(); as err) {
+@@ -75,6 +85,10 @@ import { Role, Session } from '../../core/session';
+           <span>(no limit)</span>
+         }
+       </p>
++      <p>
++        Floor in force:
++        <span data-testid="setting-floor-current">{{ floor() }}</span>
++      </p>
+     </section>
+   `,
+ })
+@@ -83,12 +97,16 @@ export class Settings {
+   readonly sheetId = input.required<string>();
+   readonly roles = input.required<Role[]>();
+   readonly clerkLimit = input.required<string | null>();
++  readonly floor = input.required<string>();
+ 
+   protected readonly roleUser = signal('');
+   protected readonly roleName = signal('');
+   protected readonly roleError = signal<string | null>(null);
+   protected readonly savingRole = signal(false);
+-  protected readonly limit = signal('');
++  protected readonly limit = linkedSignal(() => this.clerkLimit() ?? '');
++  protected readonly limitEdited = signal(false);
++  protected readonly floorText = linkedSignal(() => this.floor());
++  protected readonly floorEdited = signal(false);
+   protected readonly settingsError = signal<string | null>(null);
+   protected readonly savingSettings = signal(false);
+ 
+@@ -100,7 +118,8 @@ export class Settings {
+         this.roleUser.set('');
+         this.roleName.set('');
+         this.roleError.set(null);
+-        this.limit.set('');
++        this.limitEdited.set(false);
++        this.floorEdited.set(false);
+         this.settingsError.set(null);
+       });
+     });
+@@ -128,7 +147,16 @@ export class Settings {
+     this.settingsError.set(null);
+     this.savingSettings.set(true);
+     try {
+-      this.settingsError.set(await this.session.saveSettings(this.limit()));
++      const error = await this.session.saveSettings({
++        clerkLimit:
++          this.limitEdited() || this.limit().trim() !== (this.clerkLimit() ?? '') ? this.limit() : undefined,
++        floor: this.floorEdited() || this.floorText().trim() !== this.floor() ? this.floorText() : undefined,
++      });
++      this.settingsError.set(error);
++      if (error === null) {
++        this.limitEdited.set(false);
++        this.floorEdited.set(false);
++      }
+     } finally {
+       this.savingSettings.set(false);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index eccdd527..59f62124 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -7,25 +7,47 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit). */
++/**
++ * Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit) and the floor
++ * (0.00 or more, at most two decimals). Only the settings sent are changed; both are checked before either is
++ * saved. A floor change moves live dues, so its rollup is audited.
++ */
+ public class ApplySettings {
++    private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
++
+     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+-        String text = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
++        String limitText = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
++        String floorText = request == null || request.floor() == null ? null : request.floor().trim();
+         BigDecimal limit = null;
+-        if (!text.isEmpty()) {
+-            if (!text.matches("\\d{1,12}(\\.\\d{1,2})?")) {
++        if (limitText != null && !limitText.isEmpty()) {
++            if (!limitText.matches(AMOUNT)) {
+                 throw new InvalidSheetException(
+                         "The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.");
+             }
+-            limit = new BigDecimal(text).setScale(2);
++            limit = new BigDecimal(limitText).setScale(2);
++        }
++        BigDecimal floor = null;
++        if (floorText != null) {
++            if (!floorText.matches(AMOUNT)) {
++                throw new InvalidSheetException("The floor must be a number of 0.00 or more with at most two decimals.");
++            }
++            floor = new BigDecimal(floorText).setScale(2);
+         }
+         store.ensure(id);
+-        store.setClerkLimit(id, limit);
+-        audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=clerk-limit",
+-                "value=" + (limit == null ? "" : limit.toPlainString())));
++        if (limitText != null) {
++            store.setClerkLimit(id, limit);
++            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=clerk-limit",
++                    "value=" + (limit == null ? "" : limit.toPlainString())));
++        }
++        if (floor != null) {
++            Rollup before = Rollup.of(id, store);
++            store.setFloor(id, floor);
++            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=floor", "value=" + floor.toPlainString()));
++            Rollup.record(before, id, user, store, audit);
++        }
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+index ccbbecec..9620d7eb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+@@ -1,5 +1,8 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The body of saving a sheet's settings: the clerk limit (two decimals; blank = no limit). */
+-public record SettingsRequest(String clerkLimit) {
++/**
++ * The body of saving a sheet's settings: the clerk limit (two decimals; blank = no limit) and the floor (two
++ * decimals). A setting left out (null) is not changed.
++ */
++public record SettingsRequest(String clerkLimit, String floor) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 55a57ca6..bc3347be 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -12,11 +12,12 @@ import java.util.Map;
+  * dueTotal, skipping those with none. rates holds each grade's rate in force on the sheet's today;
+  * rateList holds every rate with its from-date. periods holds the periods in date order, each with its
+  * due-total (a closed period's fixed when it was closed) and whether it is closed. roles holds the roles set
+- * by user name; clerkLimit is the clerk limit with two decimals (null = no limit).
++ * by user name; clerkLimit is the clerk limit with two decimals (null = no limit); floor is the floor a
++ * claim's live due is at least, with two decimals.
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
+-        List<RoleResponse> roles, String clerkLimit) {
++        List<RoleResponse> roles, String clerkLimit, String floor) {
+ 
+     /** The sheet as the store holds it now. */
+     static SheetResponse of(String id, SheetStore store) {
+@@ -30,7 +31,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
+                 due.toPlainString(), rates.all(), periods(store.periods(id), people),
+-                store.roles(id), limit == null ? null : limit.toPlainString());
++                store.roles(id), limit == null ? null : limit.toPlainString(),
++                store.floor(id).toPlainString());
+     }
+ 
+     /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 9c099019..42304227 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -73,6 +73,16 @@ public class SheetStore {
+         jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, id);
+     }
+ 
++    /** The sheet's floor: a claim's live due is at least it. */
++    public BigDecimal floor(String id) {
++        return jdbc.queryForObject("SELECT due_floor FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
++    }
++
++    /** Change the sheet's floor. */
++    public synchronized void setFloor(String id, BigDecimal floor) {
++        jdbc.update("UPDATE sheet SET due_floor = ? WHERE id = ?", floor, id);
++    }
++
+     /** The sheet's rates, per grade by from-date. */
+     public RateTable rates(String id) {
+         RateTable rates = new RateTable();
+@@ -102,6 +112,7 @@ public class SheetStore {
+      */
+     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
+         List<Period> periods = periods(id);
++        BigDecimal floor = floor(id);
+         Map<Long, String> grades = new LinkedHashMap<>();
+         Set<Long> held = new java.util.HashSet<>();
+         jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
+@@ -126,7 +137,7 @@ public class SheetStore {
+                     boolean stated = rs.getBoolean("stated");
+                     BigDecimal bound = rs.getBigDecimal("stated_due");
+                     LocalDate date = rs.getDate("claim_date").toLocalDate();
+-                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates);
++                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor);
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
+                             amount.toPlainString(), date.toString(),
+                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
+@@ -306,28 +317,34 @@ public class SheetStore {
+      * is none.
+      */
+     public String claimDue(String id, long claimId, RateTable rates) {
++        BigDecimal floor = floor(id);
+         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, p.grade, "
+                 + "c.claim_date FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+                 (rs, n) -> figure(rs.getBigDecimal("settled_due"), rs.getBoolean("stated"),
+                         rs.getBigDecimal("stated_due"), rs.getBigDecimal("amount").setScale(2),
+-                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates),
++                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates, floor),
+                 claimId, id);
+         return due.isEmpty() ? null : due.get(0);
+     }
+ 
+     /**
+      * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
+-     * bound it to, else its live due at the rate in force on its date; null when there is none.
++     * bound it to, else its live due at the rate in force on its date, at least the sheet's floor; null when
++     * there is none (no rate in force: the floor does not apply).
+      */
+     private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
+-            String grade, LocalDate date, RateTable rates) {
++            String grade, LocalDate date, RateTable rates, BigDecimal floor) {
+         if (frozen != null) {
+             return frozen.setScale(2).toPlainString();
+         }
+         if (stated) {
+             return bound == null ? null : bound.setScale(2).toPlainString();
+         }
+-        return Rates.due(amount, grade, date, rates);
++        String due = Rates.due(amount, grade, date, rates);
++        if (due == null) {
++            return null;
++        }
++        return new BigDecimal(due).max(floor).setScale(2).toPlainString();
+     }
+ 
+     /** What a statement recorded: the person's name, their due-total (null = n/a) and the claims it bound. */
+diff --git a/src/main/resources/db/migration/V19__sheet_floor.sql b/src/main/resources/db/migration/V19__sheet_floor.sql
+new file mode 100644
+index 00000000..ed9ab277
+--- /dev/null
++++ b/src/main/resources/db/migration/V19__sheet_floor.sql
+@@ -0,0 +1,2 @@
++-- The sheet's floor: a claim's live due is at least it. Starts at 1.00.
++ALTER TABLE sheet ADD COLUMN due_floor DECIMAL(14, 2) NOT NULL DEFAULT 1.00;
