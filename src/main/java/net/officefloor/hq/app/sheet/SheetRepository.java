@@ -218,7 +218,14 @@ public class SheetRepository {
         List<BigDecimal> overdueFigures = new ArrayList<>();
         BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal aged0to30 = BigDecimal.ZERO.setScale(2);
+        BigDecimal aged31to60 = BigDecimal.ZERO.setScale(2);
+        BigDecimal aged61 = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
+            // the sheet's age buckets: the people's added up, not trimmed
+            aged0to30 = aged0to30.add(new BigDecimal(p.aged0to30()));
+            aged31to60 = aged31to60.add(new BigDecimal(p.aged31to60()));
+            aged61 = aged61.add(new BigDecimal(p.aged61()));
             settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
             openTotal = openTotal.add(new BigDecimal(p.openTotal()));
             overdueCount += p.overdueCount();
@@ -293,7 +300,8 @@ public class SheetRepository {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
                 rateCalendar(rates, today), reviewSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
-                proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today));
+                proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today),
+                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString());
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -3263,12 +3271,12 @@ public class SheetRepository {
         return lines;
     }
 
-    /** The standing statements of each person of the sheet, as "statement-date due-total" lines, oldest first
-     *  (by statement date, then in the order taken). */
+    /** The standing statements of each person of the sheet, as "statement-date due-total" lines, in the order
+     *  taken (an as-of statement falls where it was taken, not by its date). */
     private Map<Long, List<String>> statementLines(String sheetId) {
         Map<Long, List<String>> lines = new LinkedHashMap<>();
         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
-                + " ORDER BY person_id, statement_date, seq",
+                + " ORDER BY person_id, seq",
                 rs -> {
                     Date date = rs.getDate("statement_date");
                     String total = rs.getString("due_total");

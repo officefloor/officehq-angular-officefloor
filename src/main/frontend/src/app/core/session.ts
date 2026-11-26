@@ -367,6 +367,12 @@ export interface Sheet {
   settledTotal: string;
   /** Everyone's open-total added up (not trimmed), two decimals. */
   openTotal: string;
+  /** The people's aged0to30 added up (not trimmed), two decimals. */
+  aged0to30?: string;
+  /** The people's aged31to60 added up (not trimmed), two decimals. */
+  aged31to60?: string;
+  /** The people's aged61 added up (not trimmed), two decimals. */
+  aged61?: string;
   /** The sheet's void reasons, in the order they were added: while any, a void needs one of them. */
   voidReasons?: string[];
   /** The sheet's claim templates, by name: a claim made from one copies its amount and note at that moment. */

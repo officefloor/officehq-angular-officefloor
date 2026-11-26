@@ -58,7 +58,9 @@ import java.util.List;
  * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
  * {@code gradeClerkLimit} are the grades' own clerk limits in force on the sheet's today, by grade (two decimals; a
  * grade without one is left out: the sheet's clerk limit applies);
- * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
+ * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user;
+ * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the sheet's age buckets: the people's (see {@link Person})
+ * added up, not trimmed, two decimals.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -77,5 +79,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         Integer escalateAfter, List<Crew> crews,
         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
         String proofKinds, List<SheetNote> notes, String defaultGrade,
-        java.util.Map<String, String> gradeClerkLimit) {
+        java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61) {
 }

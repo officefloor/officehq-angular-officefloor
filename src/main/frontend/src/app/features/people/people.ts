@@ -546,6 +546,9 @@ function csvCell(v: string): string {
         open total: <strong data-testid="rollup-open-total">{{ openTotal() | figure }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() | figure }}</strong></p>
+      <p>Due by age: 0–30 days: <strong data-testid="rollup-aged-0-30">{{ aged0to30() | figure }}</strong>,
+        31–60: <strong data-testid="rollup-aged-31-60">{{ aged31to60() | figure }}</strong>,
+        61+: <strong data-testid="rollup-aged-61">{{ aged61() | figure }}</strong></p>
       <p>Cut total: <strong data-testid="rollup-cut-total">{{ sheetCutTotal() | figure }}</strong></p>
       @if (tagTotals().length) {
         <h3>Due by tag</h3>
@@ -741,6 +744,9 @@ export class People {
   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
+  protected readonly aged0to30 = computed(() => this.session.sheet()?.aged0to30 ?? '0.00');
+  protected readonly aged31to60 = computed(() => this.session.sheet()?.aged31to60 ?? '0.00');
+  protected readonly aged61 = computed(() => this.session.sheet()?.aged61 ?? '0.00');
   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
   protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
   protected readonly tagTotals = computed(() =>

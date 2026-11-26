@@ -39,9 +39,9 @@ import java.util.List;
  * person carries the tag (once).
  * {@code snapshots} are their snapshot lines, one per SNAPSHOT written for them, oldest first, as "day due-total"
  * (the day being left and their due-total on it).
- * {@code statements} are their statement lines, one per statement still standing (a cancelled one is gone), oldest
- * first by statement date (then in the order taken; those a merge or transfer brought over fall among them by date),
- * as "statement-date due-total".
+ * {@code statements} are their statement lines, one per statement still standing (a cancelled one is gone), in the
+ * order taken (an as-of statement where it was taken; those a merge brought over after their own), as
+ * "statement-date due-total".
  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
  * null otherwise (then the flag has no effect).
  */
