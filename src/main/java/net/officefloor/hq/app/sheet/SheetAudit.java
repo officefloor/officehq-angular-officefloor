@@ -216,6 +216,11 @@ public class SheetAudit {
         record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
     }
 
+    /** GRADE_RETIRED: a grade was retired on the sheet. */
+    public void gradeRetired(String sheetId, String user, String grade) {
+        record("GRADE_RETIRED", sheetId, user, "grade=" + grade);
+    }
+
     /** NOTE_ADDED: a note was added to the sheet. */
     public void noteAdded(String sheetId, String user, String text) {
         record("NOTE_ADDED", sheetId, user, "text=" + text);

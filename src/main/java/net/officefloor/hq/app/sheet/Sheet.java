@@ -56,6 +56,7 @@ import java.util.List;
  * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
  * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
+ * {@code retiredGrades} are the grades retired on the sheet (kept by people on them, chosen for no one else);
  * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
  * {@code gradeClerkLimit} are the grades' own clerk limits in force on the sheet's today, by grade (two decimals; a
  * grade without one is left out: the sheet's clerk limit applies);
@@ -91,5 +92,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String proofKinds, List<SheetNote> notes, String defaultGrade,
         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
-        Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount) {
+        Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
+        List<String> retiredGrades) {
 }

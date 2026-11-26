@@ -21,7 +21,7 @@ public class BuildQuickAdd {
         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
         Sheet before = repository.find(id);
         LocalDate today = repository.claimDefaultDate(id); // the entry date while set
-        String grade = repository.defaultGrade(id); // a new person gets the sheet's default grade
+        String grade = repository.defaultGradeForNew(id); // a new person gets the sheet's default grade (A when it is retired)
         Long pid = repository.personIdByName(id, quickAdd.name());
         if (pid == null && repository.nameInTree(id, quickAdd.name(), null)) {
             throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");

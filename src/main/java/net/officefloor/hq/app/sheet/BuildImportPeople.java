@@ -48,6 +48,10 @@ public class BuildImportPeople {
                 throw new InvalidPersonException(where + "The name " + person.name()
                         + " is already in use on a sheet of this sheet's tree");
             }
+            LocalDate gradeToday = repository.today(id);
+            if (pid == null || !person.grade().equals(repository.grades(id).on(pid, gradeToday))) {
+                repository.checkGradeNotRetired(id, person.grade(), where);
+            }
             if (!person.contact().isEmpty() && repository.contactInUse(id, person.contact(), pid)) {
                 throw new InvalidPersonException(where + "The contact " + person.contact()
                         + " is already in use on this sheet");

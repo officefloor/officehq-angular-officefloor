@@ -468,6 +468,8 @@ export interface Sheet {
   consolidatedStatusCounts?: Record<string, number>;
   /** The count of overdue claims that count over the sheet and its descendants. */
   consolidatedOverdueCount?: number;
+  /** The grades retired on the sheet: kept by the people on them, chosen for no one else. */
+  retiredGrades?: string[];
   /** The sheet's plans, in the order they were added. */
   plans?: Plan[];
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
@@ -1700,6 +1702,15 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/notes`, body, this.byUser()),
       'The note could not be added.',
+    );
+  }
+
+  /** Retire a grade of the active sheet. Rejects with a message and changes nothing when refused. */
+  async retireGrade(grade: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/grades/retire`, { grade }, this.byUser()),
+      'The grade could not be retired.',
     );
   }
 

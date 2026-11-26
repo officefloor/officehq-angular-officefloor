@@ -326,7 +326,7 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount);
+                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id));
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -1519,6 +1519,36 @@ public class SheetRepository {
     public String defaultGrade(String sheetId) {
         String g = defaultGradeSetting(sheetId);
         return g == null ? "A" : g;
+    }
+
+    /** The grade a new person gets when none is given: the default grade, else A; A too when the default grade is retired. */
+    public String defaultGradeForNew(String sheetId) {
+        String g = defaultGrade(sheetId);
+        return isGradeRetired(sheetId, g) ? "A" : g;
+    }
+
+    /** The grades retired on the sheet, in grade order. */
+    public List<String> retiredGrades(String sheetId) {
+        return jdbc.queryForList("SELECT grade FROM grade_retired WHERE sheet_id = ? ORDER BY grade", String.class, sheetId);
+    }
+
+    /** Whether the grade is retired on the sheet. */
+    public boolean isGradeRetired(String sheetId, String grade) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM grade_retired WHERE sheet_id = ? AND grade = ?",
+                Integer.class, sheetId, grade);
+        return n != null && n > 0;
+    }
+
+    /** Retires the grade on the sheet. */
+    public void retireGrade(String sheetId, String grade) {
+        jdbc.update("INSERT INTO grade_retired (sheet_id, grade) VALUES (?, ?)", sheetId, grade);
+    }
+
+    /** Refuses a retired grade chosen for a person. */
+    public void checkGradeNotRetired(String sheetId, String grade, String where) throws InvalidPersonException {
+        if (isGradeRetired(sheetId, grade)) {
+            throw new InvalidPersonException(where + "Grade " + grade + " is retired");
+        }
     }
 
     public void setDefaultGrade(String sheetId, String grade) {
@@ -4053,6 +4083,7 @@ public class SheetRepository {
         copyRows("rate_log", from, to, "id", none);
         copyRows("rate_version", from, to, "id", none);
         copyRows("holiday", from, to, "id", none);
+        copyRows("grade_retired", from, to, null, none);
         copyRows("void_reason", from, to, "id", none);
         copyRows("claim_template", from, to, "id", none);
         copyRows("sheet_tag", from, to, null, none);

@@ -4,6 +4,7 @@ import { CLAIM_STATUSES, GRADES, LOCALES, Session } from '../../core/session';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
+import { Grades } from '../grades/grades';
 import { Notes } from '../notes/notes';
 import { VoidReasons } from '../void-reasons/void-reasons';
 import { Templates } from '../templates/templates';
@@ -24,7 +25,8 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, SheetCompare, VoidReasons],
+  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays,
+    Grades, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, SheetCompare, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -140,6 +142,7 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
           <app-settings />
           <app-rates />
           <app-periods />
+          <app-grades />
           <app-holidays />
           <app-notes />
           <app-void-reasons />

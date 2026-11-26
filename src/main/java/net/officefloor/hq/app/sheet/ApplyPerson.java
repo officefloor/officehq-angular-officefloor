@@ -40,8 +40,12 @@ public class ApplyPerson {
         if (contact != null && repository.contactInUse(id, contact, pid)) {
             throw new InvalidPersonException("That contact is already in use on this sheet");
         }
-        String contactBefore = repository.personContact(id, pid);
         LocalDate today = repository.today(id);
+        // a retired grade may be kept (left as it was, with no from-date) but not chosen
+        if (!(person.gradeFrom().isEmpty() && person.grade().equals(repository.grades(id).on(pid, today)))) {
+            repository.checkGradeNotRetired(id, person.grade(), "");
+        }
+        String contactBefore = repository.personContact(id, pid);
         Integer baseBefore = repository.personTerms(id, pid);
         Integer inForceBefore = repository.personTermsOn(id, pid, today);
         Integer terms = PersonTerms.of(person.terms());

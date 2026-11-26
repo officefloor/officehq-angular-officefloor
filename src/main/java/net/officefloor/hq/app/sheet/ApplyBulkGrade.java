@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyBulkGrade {
     public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
-            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException, SheetArchivedException {
+            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException, SheetArchivedException, InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         Sheet sheet = repository.find(id);
         if (sheet != null && repository.isViewer(id, user)) {
@@ -44,6 +44,14 @@ public class ApplyBulkGrade {
             listed.add(pid); // on the sheet but not listed: after those listed
         }
         boolean blank = request.from().isEmpty();
+        if (repository.isGradeRetired(id, request.grade())) {
+            LocalDate on = repository.today(id);
+            for (long pid : listed) { // a retired grade may be kept (left as it was, with no from-date) but not chosen
+                if (!(blank && request.grade().equals(repository.grades(id).on(pid, on)))) {
+                    repository.checkGradeNotRetired(id, request.grade(), "");
+                }
+            }
+        }
         int graded = 0;
         for (long pid : listed) {
             Sheet before = repository.find(id);

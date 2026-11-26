@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateImportPeople {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request,
             SheetRepository repository, Out<ValidImport> people) throws InvalidPersonException {
-        String defaultGrade = repository.defaultGrade(sheetId); // a blank grade takes the sheet's default grade
+        String defaultGrade = repository.defaultGradeForNew(sheetId); // a blank grade takes the sheet's default grade (A when it is retired)
         String text = request == null || request.text() == null ? "" : request.text();
         List<PersonRequest> lines = new ArrayList<>();
         Set<String> names = new HashSet<>();
