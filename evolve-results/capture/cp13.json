@@ -1,0 +1,64 @@
+{
+  "checkpoint": 13,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp13_four-eyes",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim records who opened it; show opened-by on the claim. The user who opened a claim cannot\nsettle it: the settle action is refused with an error on the claim, and the status is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim records who opened it; show opened-by on the claim. The user who opened a claim cannot\nsettle it: the settle action is refused with an error on the claim, and the status is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "17475f4613f00512f756113a3a22500ad575112c",
+  "reset_sha": "",
+  "preagent_sha": "9c998ce7b7192ae1389b03bf849d1c2a4321f71b",
+  "prev_sha": "9c998ce7b7192ae1389b03bf849d1c2a4321f71b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.47203799999999996,
+    "input_tokens": 22,
+    "output_tokens": 4159,
+    "cache_read_tokens": 369290,
+    "cache_creation_tokens": 39364,
+    "num_turns": 11,
+    "duration_ms": 167489,
+    "duration_api_ms": 40656,
+    "model": "claude-opus-5-5",
+    "session_id": "e3845bf8-e8d0-497b-ac3a-9c41240f518a",
+    "stop_reason": "success",
+    "result_text": "Each claim now records who opened it and shows that name, and the person who opened a claim can no longer settle it. `bin/e2e` builds and runs the app, and all 4 tests pass.\n\n- **Stored data:** a new migration, `V11__claim_opened_by.sql`, adds an `opened_by` column to claims. It is set to the signed-in user when a claim is opened and stays empty for claims never opened (drafts, or claims voided straight from draft).\n- **Server:** opening a claim saves the opener in `SheetStore`, and each claim sent to the screen now includes `openedBy`. In `ApplyClaimStatus.java`, a settle by the opener is refused with \"The user who opened a claim cannot settle it.\" On a refusal nothing is changed and nothing is written to the audit file.\n- **Front end:** each claim row shows \"opened by\" with the name in `claim-opened-by` (blank if never opened). A refused settle shows its message in the claim's existing `claim-error` element.\n\nTwo behaviours the test doesn't cover:\n- A claim with no recorded opener can be settled by anyone. That includes claims opened before this change and claims opened without a signed-in user.\n- A claim that is opened and then voided keeps the opener's name.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.47203799999999996,
+        "num_turns": 11,
+        "duration_ms": 167489,
+        "duration_api_ms": 40656,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp13.agent.jsonl",
+  "agent_diff_file": "cp13.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
