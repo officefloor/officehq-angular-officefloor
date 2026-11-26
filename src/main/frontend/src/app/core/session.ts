@@ -761,6 +761,16 @@ export class Session {
     );
   }
 
+  /** Undo the transfer that brought a person to the active sheet. Rejects with a message when refused. */
+  async undoTransfer(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/transfer-undo`, {},
+        this.byUser()),
+      'The transfer could not be undone.',
+    );
+  }
+
   /** Add a hold to a person of the active sheet: from `from` (blank: the sheet's today) to `to` (blank: no end).
    *  Rejects with a message when refused. */
   async holdPerson(personId: number, from: string, to: string): Promise<void> {

@@ -468,6 +468,8 @@ function csvCell(v: string): string {
                   />
                   <button type="button" data-testid="person-transfer" (click)="transfer(p)"
                     [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'">Transfer</button>
+                  <button type="button" data-testid="person-transfer-undo" (click)="undoTransfer(p)"
+                    [attr.aria-label]="'Undo the transfer that brought ' + p.name + ' here'">Undo transfer</button>
                   <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
                   <input
                     [id]="'person-hold-from-' + p.id"
@@ -965,6 +967,16 @@ export class People {
         const { [p.id]: _, ...rest } = t;
         return rest;
       });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async undoTransfer(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.undoTransfer(p.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

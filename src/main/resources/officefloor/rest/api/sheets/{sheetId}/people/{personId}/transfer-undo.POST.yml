@@ -1,0 +1,12 @@
+# Undo the transfer that brought this person to this sheet: they are transferred back to the sheet they came from.
+# Refused (400) unless a steward does it on the sheet-today they arrived, for a person who arrived by transfer.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyTransferUndo
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

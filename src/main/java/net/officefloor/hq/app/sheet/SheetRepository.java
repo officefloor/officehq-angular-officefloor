@@ -1972,6 +1972,20 @@ public class SheetRepository {
         touchPerson(toSheet, intoId);
     }
 
+    /** The sheet a person of the sheet last arrived from by transfer; null when they never arrived by transfer. */
+    public String originSheet(String sheetId, long personId) {
+        List<String> r = jdbc.queryForList("SELECT origin_sheet FROM person WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, personId);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
+    /** The sheet-today on which a person of the sheet last arrived on it by transfer; null when never. */
+    public java.time.LocalDate transferredOn(String sheetId, long personId) {
+        List<java.sql.Date> r = jdbc.queryForList("SELECT transferred_on FROM person WHERE sheet_id = ? AND id = ?",
+                java.sql.Date.class, sheetId, personId);
+        return r.isEmpty() || r.get(0) == null ? null : r.get(0).toLocalDate();
+    }
+
     /** Whether anyone on the sheet has this name or alias, ignoring case. */
     public boolean nameOrAliasInUse(String sheetId, String name) {
         return nameInUse(sheetId, name, null);
@@ -2010,8 +2024,8 @@ public class SheetRepository {
         for (String tag : storedTags(personTags)) {
             jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
         }
-        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet,
-                fromSheet, personId, fromSheet);
+        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ?, transferred_on = (SELECT today FROM sheet"
+                + " WHERE id = ?) WHERE id = ? AND sheet_id = ?", toSheet, fromSheet, toSheet, personId, fromSheet);
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
                 fromSheet, personId);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,

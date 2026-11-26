@@ -1,7 +1,8 @@
 # Generate the plans' claims: a DRAFT claim for every plan date up to its end and the sheet's today that has none yet.
-# A viewer may change nothing: refuse before anything is read or written.
+# A viewer changes nothing: as with the bulk actions, no claim is made (0). A change from a screen showing the sheet
+# as of a date is refused before anything is read or written; an archived sheet is refused.
 authorize:
-  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
   next: apply
 apply:
   class: net.officefloor.hq.app.sheet.ApplyGeneratePlans

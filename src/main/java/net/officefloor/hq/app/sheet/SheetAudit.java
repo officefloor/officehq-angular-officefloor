@@ -111,6 +111,11 @@ public class SheetAudit {
         record("PERSON_TRANSFERRED", sheetId, user, "name=" + name + " to=" + to);
     }
 
+    /** PERSON_TRANSFER_UNDONE on the sheet a person was transferred back from: {@code to=} the sheet they went back to. */
+    public void personTransferUndone(String sheetId, String user, String name, String to) {
+        record("PERSON_TRANSFER_UNDONE", sheetId, user, "name=" + name + " to=" + to);
+    }
+
     /** PERSON_TRANSFERRED on the sheet a person arrived on: {@code from=} the sheet they came from. */
     public void personTransferredFrom(String sheetId, String user, String name, String from) {
         record("PERSON_TRANSFERRED", sheetId, user, "name=" + name + " from=" + from);
