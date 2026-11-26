@@ -17,10 +17,11 @@ public class ValidateClaimStatus {
             case "RESETTLE" -> ClaimAction.Kind.RESETTLE;
             case "DELETE" -> ClaimAction.Kind.DELETE;
             case "RESTORE" -> ClaimAction.Kind.RESTORE;
+            case "REVIEW" -> ClaimAction.Kind.REVIEW;
             default -> null;
         };
         if (kind == null) {
-            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected, re-settled, deleted or restored",
+            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected, re-settled, deleted, restored or reviewed",
                     false);
         }
         String reason = request.reason() == null ? "" : request.reason().trim();

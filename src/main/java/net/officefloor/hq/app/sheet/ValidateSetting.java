@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
- * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold or note-threshold, blank (none) or 0 or more with at most two decimals.
+ * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold, note-threshold or review-threshold, blank (none) or 0 or more with at most two decimals.
  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
@@ -28,6 +28,7 @@ public class ValidateSetting {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     public static final String FLOOR = "floor";
     public static final String ROUNDING = "rounding";
     public static final String TERMS = "terms";
@@ -168,6 +169,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A note threshold must be blank or 0.00 or more with at most two decimals");
+            }
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
+        }
+        if (REVIEW_THRESHOLD.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A review threshold must be blank or 0.00 or more with at most two decimals");
             }
             return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }

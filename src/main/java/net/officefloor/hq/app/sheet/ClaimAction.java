@@ -4,6 +4,6 @@ package net.officefloor.hq.app.sheet;
  *  for a void, the void reason chosen (trimmed), null when none was. */
 public record ClaimAction(Kind kind, String reason) {
     public enum Kind {
-        OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE, DELETE, RESTORE
+        OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE, DELETE, RESTORE, REVIEW
     }
 }

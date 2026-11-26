@@ -269,6 +269,23 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           [value]="fromInput()['note-threshold'] ?? ''"
           (input)="setFrom('note-threshold', $any($event.target).value)"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above it goes to REVIEW when opened; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewThresholdInput()"
+          (focus)="reviewThresholdDirty = true"
+          (input)="reviewThresholdInput.set($any($event.target).value); reviewThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['review-threshold'] ?? ''"
+          (input)="setFrom('review-threshold', $any($event.target).value)"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated; blank: the standing rule)</legend>
           @for (a of actions; track a) {
@@ -316,6 +333,8 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       }
       <p>Note threshold in force (blank: none):
         <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong></p>
+      <p>Review threshold in force (blank: none):
+        <strong data-testid="setting-review-threshold-current">{{ reviewThreshold() }}</strong></p>
       @for (a of actions; track a) {
         <p>May {{ a }} (blank: {{ standing[a] }}):
           <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</strong></p>
@@ -472,6 +491,7 @@ export class Settings {
       case 'cap': this.capDirty = true; break;
       case 'proof-threshold': this.proofThresholdDirty = true; break;
       case 'note-threshold': this.noteThresholdDirty = true; break;
+      case 'review-threshold': this.reviewThresholdDirty = true; break;
       default:
         if (key.startsWith('proof-threshold-')) {
           this.gradeProofThresholdDirty.add(key.slice('proof-threshold-'.length) as Grade);
@@ -546,6 +566,9 @@ export class Settings {
   protected readonly noteThreshold = computed(() => this.session.sheet()?.noteThreshold ?? '');
   protected readonly noteThresholdInput = linkedSignal(() => this.noteThreshold());
   protected noteThresholdDirty = false;
+  protected readonly reviewThreshold = computed(() => this.session.sheet()?.reviewThreshold ?? '');
+  protected readonly reviewThresholdInput = linkedSignal(() => this.reviewThreshold());
+  protected reviewThresholdDirty = false;
   protected readonly actions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
@@ -598,12 +621,13 @@ export class Settings {
       const saveParent = this.parentDirty;
       const saveProofThreshold = this.proofThresholdDirty;
       const saveNoteThreshold = this.noteThresholdDirty;
+      const saveReviewThreshold = this.reviewThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveGradeGrace = GRADES.filter((g) => this.gradeGraceDirty.has(g));
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -691,6 +715,11 @@ export class Settings {
         await this.session.setNoteThreshold(this.noteThresholdInput(), this.from('note-threshold'));
         this.noteThresholdDirty = false;
         this.clearFrom('note-threshold');
+      }
+      if (saveReviewThreshold) {
+        await this.session.setReviewThreshold(this.reviewThresholdInput(), this.from('review-threshold'));
+        this.reviewThresholdDirty = false;
+        this.clearFrom('review-threshold');
       }
       for (const a of savePerms) {
         await this.session.setPermission(a, this.permInput()[a] ?? '');

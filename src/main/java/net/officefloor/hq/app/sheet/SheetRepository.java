@@ -249,6 +249,7 @@ public class SheetRepository {
         BigDecimal cap = settings.cap(today);
         BigDecimal proofThreshold = settings.proofThreshold(today);
         BigDecimal noteThreshold = settings.noteThreshold(today);
+        BigDecimal reviewThreshold = settings.reviewThreshold(today);
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit == null ? null : clerkLimit.toPlainString(), settings.floor(today).toPlainString(),
@@ -267,7 +268,8 @@ public class SheetRepository {
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
-                settings.roundingText(today), classicDueTotal.toPlainString());
+                settings.roundingText(today), classicDueTotal.toPlainString(),
+                reviewThreshold == null ? null : reviewThreshold.toPlainString());
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */

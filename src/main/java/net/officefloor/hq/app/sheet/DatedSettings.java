@@ -8,7 +8,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The dated settings of a sheet: for each key (floor, late-pct, terms, terms-&lt;grade&gt;, clerk-limit, cap, proof-threshold, note-threshold) its values
+ * The dated settings of a sheet: for each key (floor, late-pct, terms, terms-&lt;grade&gt;, clerk-limit, cap, proof-threshold, note-threshold, review-threshold) its values
  * by from-date. The value in force on a date is the one with the latest from-date on or before it; before every
  * from-date the starting value applies (floor 1.00, late-pct 0.00, terms 14; none for the others).
  */
@@ -148,5 +148,10 @@ public final class DatedSettings {
     /** The note threshold in force on a date, or null for none. */
     public BigDecimal noteThreshold(LocalDate date) {
         return on(ValidateSetting.NOTE_THRESHOLD, date);
+    }
+
+    /** The review threshold in force on a date, or null for none: a claim opened with a due above it goes to REVIEW. */
+    public BigDecimal reviewThreshold(LocalDate date) {
+        return on(ValidateSetting.REVIEW_THRESHOLD, date);
     }
 }

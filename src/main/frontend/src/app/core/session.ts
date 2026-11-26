@@ -67,11 +67,12 @@ export interface Claim {
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
+/** REVIEW: opened with a due above the review threshold, waiting for a steward's review to become OPEN. */
 /** DELETED: a deleted DRAFT; it counts nowhere and is not among the statuses the header and summary count. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** Every claim status, in the order the summary and header show them. */
-export const CLAIM_STATUSES: readonly Exclude<ClaimStatus, 'DELETED'>[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const CLAIM_STATUSES: readonly Exclude<ClaimStatus, 'DELETED'>[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** Per status, the count of the sheet's claims with it (every person's, retired included), in status order. */
 export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count: number }[] {
@@ -80,12 +81,12 @@ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count:
 }
 
 /** A change of a claim's status a person can ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
 
 /** The action as the server names it. */
 const ACTION_STATUS: Record<ClaimAction, string> = {
   open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT', resettle: 'RESETTLE',
-  delete: 'DELETE', restore: 'RESTORE',
+  delete: 'DELETE', restore: 'RESTORE', review: 'REVIEW',
 };
 
 /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
@@ -331,6 +332,9 @@ export interface Sheet {
   /** The due above which a claim cannot be opened with an empty note (in force on the claim's date), two
    *  decimals; null for none. */
   noteThreshold?: string | null;
+  /** The due above which a claim goes to REVIEW when opened (in force on the claim's date), two decimals; null for
+   *  none. Shown as in force on the sheet's today. */
+  reviewThreshold?: string | null;
   /** The roles (comma separated) set for each action of the permission matrix; an action on its standing rule is left out. */
   permissions?: Record<string, string>;
   /** The grace days (not dated); null when off. */
@@ -1430,6 +1434,21 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'note-threshold', value: v, from: f }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's review threshold (blank: none). Rejects with a message when refused. */
+  async setReviewThreshold(value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) {
+      throw new Error('A review threshold must be blank or 0.00 or more with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'review-threshold', value: v, from: f }, this.byUser()),
       'The setting could not be saved.',
     );
   }

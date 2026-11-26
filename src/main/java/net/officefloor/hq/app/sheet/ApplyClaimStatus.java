@@ -63,6 +63,9 @@ public class ApplyClaimStatus {
         if (action.kind() == ClaimAction.Kind.RESETTLE) {
             return resettle(id, cid, current, steward, by, user, audit, repository, before);
         }
+        if (action.kind() == ClaimAction.Kind.REVIEW) {
+            return review(id, cid, current, steward, by, user, audit, repository, before);
+        }
         ClaimStatus target;
         Set<ClaimStatus> from;
         String reversed = null; // the frozen figure a voided SETTLED claim takes out of the totals
@@ -73,6 +76,9 @@ public class ApplyClaimStatus {
                 if (current == ClaimStatus.DRAFT) {
                     checkNote(repository, id, cid);
                     checkPeriodCap(repository, id, cid);
+                    if (aboveReviewThreshold(repository, id, cid)) {
+                        target = ClaimStatus.REVIEW; // waits for a steward's review, unnumbered
+                    }
                 }
             }
             case SETTLE -> {
@@ -132,7 +138,7 @@ public class ApplyClaimStatus {
             }
             default -> {
                 target = ClaimStatus.VOID;
-                from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
+                from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.REVIEW);
                 if (current == ClaimStatus.SETTLED) {
                     // a steward may void a SETTLED claim within 7 days of its settlement by the sheet's today
                     if (!steward) {
@@ -176,7 +182,9 @@ public class ApplyClaimStatus {
             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
         }
         if (action.kind() == ClaimAction.Kind.OPEN) {
-            number = repository.numberClaim(id, cid);
+            if (target == ClaimStatus.OPEN) {
+                number = repository.numberClaim(id, cid);
+            }
             repository.setOpenedBy(id, cid, by);
         } // a voided claim keeps its number; the number is never given again
         if (action.kind() == ClaimAction.Kind.REJECT) {
@@ -187,7 +195,8 @@ public class ApplyClaimStatus {
         }
         repository.logClaimStatus(id, cid, by);
         String event = switch (action.kind()) {
-            case OPEN -> "CLAIM_OPENED";
+            case OPEN -> target == ClaimStatus.REVIEW ? "CLAIM_REVIEW" : "CLAIM_OPENED";
+            case REVIEW -> "CLAIM_REVIEWED";
             case SETTLE -> target == ClaimStatus.PENDING ? "CLAIM_PENDING" : "CLAIM_SETTLED";
             case APPROVE -> "CLAIM_APPROVED";
             case REJECT -> "CLAIM_REJECTED";
@@ -270,6 +279,40 @@ public class ApplyClaimStatus {
         return after;
     }
 
+    /** Reviews a REVIEW claim (a steward only): it becomes OPEN and takes its number; writes CLAIM_REVIEWED then
+     *  CLAIM_OPENED (with the number). Who opened it stays recorded as it was. */
+    private static Sheet review(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
+            SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
+        if (current != ClaimStatus.REVIEW) {
+            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
+        }
+        if (!steward) {
+            throw new InvalidClaimStatusException("Only a steward can review a claim", true);
+        }
+        checkPeriodCap(repository, id, cid);
+        if (!repository.moveClaim(id, cid, ClaimStatus.OPEN, Set.of(ClaimStatus.REVIEW))) {
+            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
+        }
+        String number = repository.numberClaim(id, cid);
+        repository.logClaimStatus(id, cid, by);
+        StoredClaim claim = repository.claim(id, cid);
+        audit.claimEvent(id, user, "CLAIM_REVIEWED", claim.person(), claim.amount(), claim.date(), null, "");
+        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), number, "");
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        return after;
+    }
+
+    /** Whether the claim's due is above the review threshold in force on its date (none: never). */
+    private static boolean aboveReviewThreshold(SheetRepository repository, String id, long cid) {
+        BigDecimal threshold = repository.settings(id).reviewThreshold(repository.claim(id, cid).date());
+        if (threshold == null) {
+            return false;
+        }
+        String due = settleDue(repository, id, cid);
+        return !SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0;
+    }
+
     /** One NOTIFY line per user watching the claim's person, in the order they started watching. */
     private static void notifyWatchers(String id, long cid, String user, String person, String number,
             SheetAudit audit, SheetRepository repository) {
@@ -334,6 +377,7 @@ public class ApplyClaimStatus {
             case RESETTLE -> "re-settled";
             case DELETE -> "deleted";
             case RESTORE -> "restored";
+            case REVIEW -> "reviewed";
         };
         return "A " + current + " claim cannot be " + verb;
     }
