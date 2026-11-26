@@ -79,7 +79,7 @@ public class ApplyClaimStatus {
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
         // A voided claim keeps its number, so every line carries the number the claim has now.
-        Long number = store.claimNumber(id, cid);
+        String number = store.claimNumber(id, cid);
         String line = AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
                 "amount=" + facts.amount(), "date=" + facts.date());
         if ("SETTLED".equals(t.to())) {

@@ -50,7 +50,7 @@ final class Claims {
      * SETTLED claim of the same person on the sheet; refused for any other amount. Null for a claim that is
      * not a correction.
      */
-    static Long corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store)
+    static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store)
             throws InvalidSheetException {
         String text = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (amount.signum() >= 0) {
@@ -62,10 +62,8 @@ final class Claims {
         if (text.isEmpty()) {
             throw new InvalidSheetException("A correction must name, by number, the settled claim it corrects.");
         }
-        long number;
-        try {
-            number = Long.parseLong(text);
-        } catch (NumberFormatException e) {
+        String number = text;
+        if (!number.matches("\\d+|.+-\\d+")) {
             throw new InvalidSheetException("The claim corrected must be given by its number.");
         }
         if (!store.isSettledClaimOf(sheetId, personId, number)) {

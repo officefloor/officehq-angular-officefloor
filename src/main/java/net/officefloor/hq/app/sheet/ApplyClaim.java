@@ -38,7 +38,7 @@ public class ApplyClaim {
         if (pid != null) {
             store.checkNotRetired(id, pid, date);
         }
-        Long corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
+        String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
         if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
             throw new InvalidSheetException("Only a draft claim can be edited.");
         }

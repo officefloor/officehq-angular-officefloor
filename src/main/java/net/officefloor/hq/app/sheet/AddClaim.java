@@ -24,7 +24,7 @@ public class AddClaim {
         LocalDate date = Claims.date(request, store.today(id));
         store.checkOpenPeriod(id, date);
         store.checkNotRetired(id, pid, date);
-        Long corrects = Claims.corrects(request, amount, id, pid, store);
+        String corrects = Claims.corrects(request, amount, id, pid, store);
         if (!store.addClaim(id, pid, amount, date, note, corrects)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }

@@ -12,6 +12,6 @@ package net.officefloor.hq.app.sheet;
  * for a correction the number of the claim it corrects (null otherwise).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
-        String status, Long number, String openedBy, boolean stated, String period,
-        String dueBy, boolean overdue, Long corrects) {
+        String status, String number, String openedBy, boolean stated, String period,
+        String dueBy, boolean overdue, String corrects) {
 }

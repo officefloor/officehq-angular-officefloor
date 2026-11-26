@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * (0.00 or more, at most two decimals) and the terms (whole days, 0 or more). Only the settings sent are
  * changed; all are checked before any is saved. A floor or late percent change
  * moves live dues, so its rollup is audited, as does a policy date change (yyyy-mm-dd, blank = the sheet's
- * today), which decides how live figures round. The late percent is 0.00 or more with at most two decimals.
+ * today), which decides how live figures round. The period numbering from-date (yyyy-mm-dd, blank = off)
+ * decides how claims opened from then on are numbered. The late percent is 0.00 or more with at most two decimals.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -26,6 +27,8 @@ public class ApplySettings {
         String termsText = request == null || request.terms() == null ? null : request.terms().trim();
         String lateText = request == null || request.latePct() == null ? null : request.latePct().trim();
         String policyText = request == null || request.policyDate() == null ? null : request.policyDate().trim();
+        String numberingText = request == null || request.periodNumberingFrom() == null ? null
+                : request.periodNumberingFrom().trim();
         BigDecimal limit = null;
         if (limitText != null && !limitText.isEmpty()) {
             if (!limitText.matches(AMOUNT)) {
@@ -67,6 +70,17 @@ public class ApplySettings {
                 throw new InvalidSheetException("The policy date must be a date (yyyy-mm-dd), or blank.");
             }
         }
+        java.time.LocalDate numbering = null;
+        if (numberingText != null && !numberingText.isEmpty()) {
+            try {
+                if (!numberingText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                    throw new java.time.format.DateTimeParseException("bad", numberingText, 0);
+                }
+                numbering = java.time.LocalDate.parse(numberingText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetException("The period numbering from-date must be a date (yyyy-mm-dd), or blank.");
+            }
+        }
         store.ensure(id);
         if (limitText != null) {
             store.setClerkLimit(id, limit);
@@ -96,6 +110,11 @@ public class ApplySettings {
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=policy-date",
                     "value=" + (policy == null ? "" : policy.toString())));
             Rollup.record(before, id, user, store, audit);
+        }
+        if (numberingText != null) {
+            store.setPeriodNumberingFrom(id, numbering);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=period-numbering-from",
+                    "value=" + (numbering == null ? "" : numbering.toString())));
         }
         sheet.set(SheetResponse.of(id, store));
     }

@@ -32,6 +32,9 @@ export interface Sheet {
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
    *  dated before it rounds half up, one on or after it half to even. */
   policyDate: string | null;
+  /** The period numbering from-date (yyyy-mm-dd); null when off. While on and the sheet's today is on or after
+   *  it, a claim opened is numbered within its period (<period>-<n>, or X-<n> in no period). */
+  periodNumberingFrom: string | null;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -120,7 +123,7 @@ export interface Claim {
   /** DRAFT, OPEN, SETTLED or VOID. Only OPEN and SETTLED count toward claimed and the totals. */
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
-  number: number | null;
+  number: string | null;
   /** Who opened the claim; null when it was never opened. */
   openedBy: string | null;
   /** Whether the person's last statement bound the claim's figure (it then shows the bound figure). */
@@ -132,7 +135,7 @@ export interface Claim {
   /** Whether the claim is OPEN and its due-by is before the sheet's today. */
   overdue: boolean;
   /** For a correction (a negative amount), the number of the settled claim it corrects; else null. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -303,10 +306,18 @@ export class Session {
     terms?: string;
     latePct?: string;
     policyDate?: string;
+    periodNumberingFrom?: string;
   }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+    const body: {
+      clerkLimit?: string;
+      floor?: string;
+      terms?: string;
+      latePct?: string;
+      policyDate?: string;
+      periodNumberingFrom?: string;
+    } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
       if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
@@ -332,12 +343,19 @@ export class Session {
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The policy date must be a date (yyyy-mm-dd), or blank.';
       body.policyDate = d;
     }
+    if (changes.periodNumberingFrom !== undefined) {
+      const d = changes.periodNumberingFrom.trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d))
+        return 'The period numbering from-date must be a date (yyyy-mm-dd), or blank.';
+      body.periodNumberingFrom = d;
+    }
     if (
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&
       body.latePct === undefined &&
-      body.policyDate === undefined
+      body.policyDate === undefined &&
+      body.periodNumberingFrom === undefined
     )
       return null;
     return this.putSheet('/settings', body, 'The settings could not be saved.');
@@ -597,7 +615,7 @@ export class Session {
     if (!CLAIM_AMOUNT_PATTERN.test(amount)) return 'The amount must be a number with at most two decimals.';
     const corrects = c.corrects.trim();
     if (amount.startsWith('-') && !corrects) return 'A correction must name, by number, the settled claim it corrects.';
-    if (corrects && !/^\d+$/.test(corrects)) return 'The claim corrected must be given by its number.';
+    if (corrects && !/^(\d+|.+-\d+)$/.test(corrects)) return 'The claim corrected must be given by its number.';
     const date = c.date.trim();
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'The date must be a date (yyyy-mm-dd).';
     try {

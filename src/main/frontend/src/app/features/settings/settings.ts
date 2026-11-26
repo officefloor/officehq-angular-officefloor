@@ -2,7 +2,7 @@ import { Component, effect, inject, input, linkedSignal, signal, untracked } fro
 import { Role, Session } from '../../core/session';
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by) and the late percent. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by) and the late percent and the period numbering from-date. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force.
 @Component({
   selector: 'app-settings',
@@ -101,6 +101,14 @@ import { Role, Session } from '../../core/session';
           (input)="policyDateText.set(value($event)); policyDateEdited.set(true); settingsError.set(null)"
           (focus)="policyDateEdited.set(true)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; blank = off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          [value]="numberingText()"
+          (input)="numberingText.set(value($event)); numberingEdited.set(true); settingsError.set(null)"
+          (focus)="numberingEdited.set(true)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -133,6 +141,13 @@ import { Role, Session } from '../../core/session';
         }
         — a claim dated before it rounds half up, one on or after it half to even.
       </p>
+      <p>
+        Period numbering from:
+        <span data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() ?? '' }}</span>
+        @if (periodNumberingFrom() === null) {
+          <span>(off: claims take sheet-wide numbers)</span>
+        }
+      </p>
     </section>
   `,
 })
@@ -145,6 +160,7 @@ export class Settings {
   readonly terms = input.required<number>();
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
+  readonly periodNumberingFrom = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -160,6 +176,8 @@ export class Settings {
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
   protected readonly policyDateEdited = signal(false);
+  protected readonly numberingText = linkedSignal(() => this.periodNumberingFrom() ?? '');
+  protected readonly numberingEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -176,6 +194,7 @@ export class Settings {
         this.termsEdited.set(false);
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
+        this.numberingEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -215,6 +234,10 @@ export class Settings {
           this.policyDateEdited() || this.policyDateText().trim() !== (this.policyDate() ?? '')
             ? this.policyDateText()
             : undefined,
+        periodNumberingFrom:
+          this.numberingEdited() || this.numberingText().trim() !== (this.periodNumberingFrom() ?? '')
+            ? this.numberingText()
+            : undefined,
       });
       this.settingsError.set(error);
       if (error === null) {
@@ -223,6 +246,7 @@ export class Settings {
         this.termsEdited.set(false);
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
+        this.numberingEdited.set(false);
       }
     } finally {
       this.savingSettings.set(false);

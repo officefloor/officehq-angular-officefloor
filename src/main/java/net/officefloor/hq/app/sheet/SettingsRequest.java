@@ -3,7 +3,8 @@ package net.officefloor.hq.app.sheet;
 /**
  * The body of saving a sheet's settings: the clerk limit (two decimals; blank = no limit) and the floor (two
  * decimals) and the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd;
- * blank = the sheet's today). A setting left out (null) is not changed.
+ * blank = the sheet's today) and the period numbering from-date (yyyy-mm-dd; blank = off). A setting left out (null) is not changed.
  */
-public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+        String periodNumberingFrom) {
 }
