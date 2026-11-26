@@ -2,13 +2,16 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 
-/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. */
+/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Figures it moves are audited. */
 public class ApplySheetToday {
-    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request, SheetStore store,
+    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         String text = request == null || request.date() == null ? "" : request.date().trim();
@@ -19,7 +22,8 @@ public class ApplySheetToday {
             throw new InvalidSheetException("Today must be a date (yyyy-mm-dd).");
         }
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         store.setToday(id, today);
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

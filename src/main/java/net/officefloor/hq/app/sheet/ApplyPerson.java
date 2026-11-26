@@ -23,10 +23,11 @@ public class ApplyPerson {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         if (!store.updatePerson(id, pid, name, grade, request.version())) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

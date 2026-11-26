@@ -15,8 +15,9 @@ public class AddPerson {
         String name = People.name(request);
         String grade = People.grade(request);
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         store.addPerson(id, name, grade);
         audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

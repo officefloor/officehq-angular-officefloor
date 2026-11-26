@@ -1,0 +1,55 @@
+package net.officefloor.hq.app.sheet;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import net.officefloor.hq.app.Audit;
+
+/**
+ * The sheet's figures at one moment: each person's claimed and due-total (in the order they were added) and
+ * the sheet's totals. Taken before and after a change, it audits what the change moved: one ROLLUP line per
+ * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed.
+ */
+final class Rollup {
+
+    private record Figures(String name, String claimed, String dueTotal) {
+    }
+
+    private final Map<Long, Figures> people = new LinkedHashMap<>();
+    private final String claimedTotal;
+    private final String dueTotal;
+
+    private Rollup(SheetResponse sheet) {
+        for (PersonResponse p : sheet.people()) {
+            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
+        }
+        this.claimedTotal = sheet.claimedTotal();
+        this.dueTotal = sheet.dueTotal();
+    }
+
+    /** The sheet's figures as the store holds them now. */
+    static Rollup of(String id, SheetStore store) {
+        return new Rollup(SheetResponse.of(id, store));
+    }
+
+    /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
+    static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
+        SheetResponse sheet = SheetResponse.of(id, store);
+        Rollup after = new Rollup(sheet);
+        after.people.forEach((pid, now) -> {
+            Figures was = before.people.get(pid);
+            if (was == null || !Objects.equals(was.claimed(), now.claimed())
+                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
+                audit.record(AuditLines.line("ROLLUP", id, user, "person=" + now.name(),
+                        "claimed=" + now.claimed(),
+                        "due-total=" + (now.dueTotal() == null ? "n/a" : now.dueTotal())));
+            }
+        });
+        if (!Objects.equals(before.claimedTotal, after.claimedTotal)
+                || !Objects.equals(before.dueTotal, after.dueTotal)) {
+            audit.record(AuditLines.line("TOTALS", id, user, "claimed-total=" + after.claimedTotal,
+                    "due-total=" + after.dueTotal));
+        }
+        return sheet;
+    }
+}

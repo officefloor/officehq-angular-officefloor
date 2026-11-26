@@ -17,12 +17,13 @@ public class TakeStatement {
         String id = SheetIds.check(sheetId);
         long pid = Claims.id(personId, "No such person on this sheet.");
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         SheetStore.Statement s = store.takeStatement(id, pid);
         if (s == null) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("STATEMENT", id, user, "name=" + s.name(),
                 "due-total=" + (s.dueTotal() == null ? "n/a" : s.dueTotal()), "claims=" + s.claims()));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

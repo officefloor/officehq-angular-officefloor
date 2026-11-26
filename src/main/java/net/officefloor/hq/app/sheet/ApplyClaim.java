@@ -20,12 +20,13 @@ public class ApplyClaim {
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
         if (!store.updateClaim(id, cid, amount, date, note)) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
                 "amount=" + amount.toPlainString(), "date=" + date));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

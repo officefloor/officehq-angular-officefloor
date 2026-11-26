@@ -36,6 +36,7 @@ public class ApplyClaimStatus {
             throw new InvalidSheetException("The action must be open, settle or void.");
         }
         store.ensure(id);
+        Rollup figures = Rollup.of(id, store);
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -64,6 +65,6 @@ public class ApplyClaimStatus {
             line += " due=" + (due == null ? "n/a" : due);
         }
         audit.record(line);
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 }

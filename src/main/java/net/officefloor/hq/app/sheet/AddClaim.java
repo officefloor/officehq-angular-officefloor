@@ -20,12 +20,13 @@ public class AddClaim {
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);
         store.ensure(id);
+        Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
         if (!store.addClaim(id, pid, amount, date, note)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
                 "amount=" + amount.toPlainString(), "date=" + date));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }
