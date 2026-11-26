@@ -65,10 +65,11 @@ export interface Claim {
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+/** DELETED: a deleted DRAFT; it counts nowhere and is not among the statuses the header and summary count. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 /** Every claim status, in the order the summary and header show them. */
-export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const CLAIM_STATUSES: readonly Exclude<ClaimStatus, 'DELETED'>[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
 /** Per status, the count of the sheet's claims with it (every person's, retired included), in status order. */
 export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count: number }[] {
@@ -77,11 +78,12 @@ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count:
 }
 
 /** A change of a claim's status a person can ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
 
 /** The action as the server names it. */
 const ACTION_STATUS: Record<ClaimAction, string> = {
   open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT', resettle: 'RESETTLE',
+  delete: 'DELETE', restore: 'RESTORE',
 };
 
 /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */

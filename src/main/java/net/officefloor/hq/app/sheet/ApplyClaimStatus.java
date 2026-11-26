@@ -90,6 +90,22 @@ public class ApplyClaimStatus {
                     checkProofs(repository, id, cid, "approved");
                 }
             }
+            case DELETE -> {
+                target = ClaimStatus.DELETED;
+                from = Set.of(ClaimStatus.DRAFT);
+            }
+            case RESTORE -> {
+                target = ClaimStatus.DRAFT;
+                from = Set.of(ClaimStatus.DELETED);
+                if (current == ClaimStatus.DELETED) {
+                    LocalDate deletedOn = repository.loggedOn(id, cid, ClaimStatus.DELETED);
+                    LocalDate today = repository.today(id);
+                    if (deletedOn == null || today == null || !deletedOn.equals(today)) {
+                        throw new InvalidClaimStatusException(
+                                "A DELETED claim can only be restored on the day it was deleted", true);
+                    }
+                }
+            }
             case REJECT -> {
                 target = ClaimStatus.OPEN;
                 from = Set.of(ClaimStatus.PENDING);
@@ -160,6 +176,8 @@ public class ApplyClaimStatus {
             case REJECT -> "CLAIM_REJECTED";
             case VOID -> "CLAIM_VOIDED";
             case RESETTLE -> "CLAIM_RESETTLED";
+            case DELETE -> "CLAIM_DELETED";
+            case RESTORE -> "CLAIM_RESTORED";
         };
         String extra = due != null ? " due=" + due
                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason()
@@ -297,6 +315,8 @@ public class ApplyClaimStatus {
             case REJECT -> "rejected";
             case VOID -> "voided";
             case RESETTLE -> "re-settled";
+            case DELETE -> "deleted";
+            case RESTORE -> "restored";
         };
         return "A " + current + " claim cannot be " + verb;
     }

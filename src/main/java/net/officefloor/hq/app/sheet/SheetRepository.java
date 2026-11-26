@@ -1619,6 +1619,15 @@ public class SheetRepository {
         return on.isEmpty() ? null : on.get(0).toLocalDate();
     }
 
+    /** The sheet's today on which a claim of the sheet last moved to a status, as its status log records it; null
+     *  when its log records no such move. */
+    public LocalDate loggedOn(String sheetId, long claimId, ClaimStatus status) {
+        List<Date> on = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
+                + " AND status = ? ORDER BY id DESC", (rs, n) -> rs.getDate("log_date"), sheetId, claimId,
+                status.name());
+        return on.isEmpty() ? null : on.get(0).toLocalDate();
+    }
+
     /** Log the status a claim of the sheet now has, by a user, on the sheet's today, with the due it shows now. */
     public void logClaimStatus(String sheetId, long claimId, String user) {
         String due = currentDue(sheetId, claimId);

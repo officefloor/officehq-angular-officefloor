@@ -207,6 +207,7 @@ public class SheetAudit {
             case SETTLED -> "CLAIM_SETTLED";
             case VOID -> "CLAIM_VOIDED";
             case PENDING -> "CLAIM_PENDING";
+            case DELETED -> "CLAIM_DELETED";
             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
         };
         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number)
