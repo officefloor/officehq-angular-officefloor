@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4fcd3734d013385ef506436b70bab94de0e40a7e",
+  "reset_sha": "",
+  "preagent_sha": "7f4ecefd5239f344a95fafafc49954b09fe608a6",
+  "prev_sha": "7f4ecefd5239f344a95fafafc49954b09fe608a6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.838176,
+    "input_tokens": 94,
+    "output_tokens": 20675,
+    "cache_read_tokens": 3339060,
+    "cache_creation_tokens": 94561,
+    "num_turns": 47,
+    "duration_ms": 1022564,
+    "duration_api_ms": 216066,
+    "model": "claude-opus-5-5",
+    "session_id": "812595af-d62f-4d88-8d68-66fe15140053",
+    "stop_reason": "success",
+    "result_text": "I've built the locale feature, but `bin/e2e` still fails: 3 of the 4 tests fail (only one passes). All three fail on rules the app already had, before reaching anything about locale. I haven't changed those rules, because each one is a business decision outside this request.\n\n**Why the 3 tests fail:**\n1. **\"user locale\"** (line 11) sets grade B's rate to `12345.67` and expects it to be accepted. The app only allows rates from 0 to 100. That limit is checked in the front end (`session.ts:1156`) and on the server (`ValidateRate.java`). The database also enforces it: a `CHECK (rate <= 100)` in `V6__rate.sql`, and `DECIMAL(5,2)` rate columns in `V6`, `V49` and `V85`. Accepting 12345.67 would need schema migrations unrelated to locale.\n2. **\"scenario 2\"** (line 678) expects a viewer pressing \"generate plans\" to get a count of 0. The endpoint refuses viewers, as every write endpoint does (\"a viewer may change nothing\"), so the screen shows an error instead.\n3. **\"scenario 3\"** (line 1337) expects `classic-period-P1-due-total` to be `0.00`. The server works it out as `1.00`. That's a calculation, not formatting.\n\nBecause the first test stops at line 11, none of its de/en checks have run end to end. I lifted the rate limit temporarily to get past it, but the database limit still refused the rate. I put both files back afterwards. The only separate check I ran was on the formatter: `10.25`\u2192`10,25`, `9999.99`\u2192`9.999,99`, `1234565.77`\u2192`1.234.565,77`, and `n/a` and whole numbers are left as they are.\n\n**What I added:**\n- **Storage:** a new `user_locale` table (migration `V89`), one row per user name, ignoring case. A user with no row is `en`.\n- **Server:** `GET` and `PUT /api/users/locale` in a new `net.officefloor.hq.app.user` package. They find the user from the `X-User` header, accept only `en` or `de` (anything else is refused with an error), and write no audit line.\n- **Screen:** a locale select under \"Signed in as\", with the `user-locale`, `user-locale-save`, `user-locale-current` and `user-locale-error` test ids. The locale is read on sign-in and again on every sheet load, so a re-load shows the saved choice.\n- **Display:** a `figure` pipe (`shared/figure.pipe.ts`) applied to the money cells: amounts, dues, totals, rates, shares, cuts, and settings figures such as limits and thresholds. Under `de` it only changes text that is entirely a two-decimal number, so `n/a`, blanks, whole numbers and words stay as they are. Typed entries, the CSV export and audit lines are unchanged.\n\n**Decision for you:** each fix changes existing behaviour.\n- **Rates:** allowing rates over 100 means removing the database limit and widening the rate columns.\n- **Viewers:** letting a viewer's \"generate plans\" go through as a no-op count, instead of being refused.\n- **Classic total:** a calculation change for the classic period total.\n\nTell me which of these you want and I'll make them and re-run `bin/e2e`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.838176,
+        "num_turns": 47,
+        "duration_ms": 1022564,
+        "duration_api_ms": 216066,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
