@@ -256,7 +256,7 @@ export interface Sheet {
   today: string;
   /** The people kept on the sheet, in the order they were added. */
   people: Person[];
-  /** Everyone's claimed added up, two decimals. */
+  /** Everyone's claimed added up (corrections left out), two decimals. */
   claimedTotal: string;
   /** The rates in force on the sheet's today, in grade order; a grade not listed has none in force. */
   rates: Rate[];

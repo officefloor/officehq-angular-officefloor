@@ -1196,7 +1196,7 @@ public class SheetRepository {
      * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade in force on
      * the sheet's today has no rate then, no counting SETTLED claim keeps a frozen figure and no counting claim has a
      * due under another grade of theirs or under a rate that has since ended (a claim dated on or before today). A claim uses the person's grade in force on its date. Claimed and due-total count
-     * only OPEN and SETTLED claims.
+     * only OPEN and SETTLED claims; claimed also leaves out claims that correct another.
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
         Grades grades = grades(sheetId);
@@ -1311,7 +1311,10 @@ public class SheetRepository {
                                     BigDecimal.ZERO.setScale(2) });
                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
                         }
-                        claimed.merge(pid, amount, BigDecimal::add);
+                        String correctsNumber = rs.getString("corrects");
+                        if (correctsNumber == null || correctsNumber.isBlank()) {
+                            claimed.merge(pid, amount, BigDecimal::add); // a correction is left out of claimed
+                        }
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
