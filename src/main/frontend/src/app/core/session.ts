@@ -19,6 +19,16 @@ export interface Sheet {
   rateList: Rate[];
   /** The sheet's periods, in date order. */
   periods: Period[];
+  /** The roles set on the sheet, by user name; a name with none is a clerk. */
+  roles: Role[];
+  /** The clerk limit, two decimals; null when there is none. */
+  clerkLimit: string | null;
+}
+
+/** A role assigned to a user name on a sheet. */
+export interface Role {
+  user: string;
+  role: string;
 }
 
 /** A period of the sheet: a unique name and a from and to date (yyyy-mm-dd, inclusive). */
@@ -200,6 +210,43 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The rate could not be set.';
+    }
+  }
+
+  /** Assign a role (clerk or steward) to a user name. Returns an error, or null once the sheet shows it. */
+  async setRole(user: string, role: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const u = user.trim();
+    if (!u) return 'A user name is required.';
+    const r = role.trim();
+    if (r !== 'clerk' && r !== 'steward') return 'The role must be clerk or steward.';
+    return this.putSheet('/roles', { user: u, role: r }, 'The role could not be set.');
+  }
+
+  /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */
+  async saveSettings(clerkLimit: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const l = clerkLimit.trim();
+    if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
+    return this.putSheet('/settings', { clerkLimit: l }, 'The settings could not be saved.');
+  }
+
+  private async putSheet(path: string, body: object, fallback: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}${path}`, body, {
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || fallback;
     }
   }
 

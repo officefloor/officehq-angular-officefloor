@@ -40,6 +40,39 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
+    /** The roles set on the sheet, by user name. A name with none is a clerk. */
+    public List<RoleResponse> roles(String id) {
+        return jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                (rs, i) -> new RoleResponse(rs.getString("user_name"), rs.getString("role")), id);
+    }
+
+    /** The role of a user name on the sheet: clerk unless another was set. */
+    public String role(String id, String user) {
+        if (user == null) {
+            return "clerk";
+        }
+        List<String> r = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
+                String.class, id, user);
+        return r.isEmpty() ? "clerk" : r.get(0);
+    }
+
+    /** Set a user name's role on the sheet, replacing any it had. */
+    public synchronized void setRole(String id, String user, String role) {
+        jdbc.update("DELETE FROM sheet_role WHERE sheet_id = ? AND user_name = ?", id, user);
+        jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role) VALUES (?, ?, ?)", id, user, role);
+    }
+
+    /** The sheet's clerk limit; null when there is none. */
+    public BigDecimal clerkLimit(String id) {
+        BigDecimal l = jdbc.queryForObject("SELECT clerk_limit FROM sheet WHERE id = ?", BigDecimal.class, id);
+        return l == null ? null : l.setScale(2);
+    }
+
+    /** Change the sheet's clerk limit (null = no limit). */
+    public synchronized void setClerkLimit(String id, BigDecimal limit) {
+        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, id);
+    }
+
     /** The sheet's rates, per grade by from-date. */
     public RateTable rates(String id) {
         RateTable rates = new RateTable();

@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
 import net.officefloor.hq.app.Audit;
@@ -11,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or OPEN to VOID).
  * A change the claim's status does not allow is refused and nothing changes. The user who opened a claim
- * may not settle it (four eyes).
+ * may not settle it (four eyes). A clerk (any user not set as a steward) may settle only a claim whose due is
+ * at or below the sheet's clerk limit, when there is one; a claim with no due is within any limit.
  */
 public class ApplyClaimStatus {
 
@@ -50,6 +52,14 @@ public class ApplyClaimStatus {
             String opener = store.claimOpenedBy(id, cid);
             if (opener != null && opener.equals(by)) {
                 throw new InvalidSheetException("The user who opened a claim cannot settle it.");
+            }
+            BigDecimal limit = store.clerkLimit(id);
+            if (limit != null && !"steward".equals(store.role(id, by))) {
+                String due = store.claimDue(id, cid, store.rates(id));
+                if (due != null && new BigDecimal(due).compareTo(limit) > 0) {
+                    throw new InvalidSheetException("A clerk can settle a claim only when its due is at or below the clerk limit ("
+                            + limit.toPlainString() + ").");
+                }
             }
         }
         if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
