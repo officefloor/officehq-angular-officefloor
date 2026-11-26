@@ -1,0 +1,11 @@
+# Preview a grade's rate: how many OPEN and PENDING claims of the grade would show a different due were the rate
+# the grade's only one, and the sum of the differences. Validate the body first so a bad grade or rate is a 400.
+# Read only: nothing is written and nothing audited.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateRate
+  next: preview
+preview:
+  class: net.officefloor.hq.app.sheet.PreviewRate
+  govern: [ readonly-transaction ]
+handle:
+  class: net.officefloor.hq.app.sheet.HandleInvalidRate

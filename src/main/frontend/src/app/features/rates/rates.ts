@@ -49,6 +49,37 @@ import { GRADES, Session } from '../../core/session';
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="preview($event)" aria-label="Preview rate">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          [value]="previewGrade()"
+          (change)="previewGrade.set($any($event.target).value); clearPreview()"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="previewPct.set($any($event.target).value); clearPreview()"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+        @if (previewError(); as err) {
+          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+        }
+        @if (previewResult(); as r) {
+          <p aria-live="polite">
+            Claims changing: <span data-testid="rate-preview-count">{{ r.count }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+          </p>
+        }
+      </form>
       <table>
         <caption>In force today</caption>
         <thead>
@@ -97,6 +128,32 @@ export class Rates {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
+  protected readonly previewGrade = signal<string>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
+  protected readonly previewError = signal<string | null>(null);
+  private previewing = false;
+
+  protected clearPreview(): void {
+    this.previewResult.set(null);
+    this.previewError.set(null);
+  }
+
+  /** Preview the candidate rate for the grade: nothing is saved. */
+  protected async preview(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.previewing) return;
+    this.previewing = true;
+    this.clearPreview();
+    try {
+      this.previewResult.set(await this.session.previewRate(this.previewGrade(), this.previewPct()));
+    } catch (e) {
+      this.previewError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.previewing = false;
+    }
+  }
+
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 

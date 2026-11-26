@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
@@ -50,6 +51,55 @@ public class SheetRepository {
             sum = sum.subtract(max).subtract(min);
         }
         return sum.setScale(2);
+    }
+
+    /**
+     * A preview of a grade's rate: how many OPEN and PENDING claims of people on the grade (the one in force on the
+     * claim's date) would show a different due were the rate the grade's only one, on every date, and the sum of
+     * those differences (new due minus current due; n/a taken as 0). A claim bound by a statement keeps its due, so
+     * it never differs. Nothing is written.
+     */
+    public RatePreview ratePreview(String id, String grade, BigDecimal rate) {
+        LocalDate today = today(id);
+        if (today == null) {
+            return new RatePreview(0, BigDecimal.ZERO.setScale(2).toPlainString());
+        }
+        Rates rates = rates(id);
+        List<StoredPeriod> stored = periods(id);
+        Grades grades = grades(id);
+        Map<Long, Claim> current = new HashMap<>();
+        for (Person p : people(id, rates, today, stored)) {
+            for (Claim c : p.claims()) {
+                current.put(c.id(), c);
+            }
+        }
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        for (Person p : people(id, rates.withOnly(grade, rate), today, stored)) {
+            for (Claim c : p.claims()) {
+                ClaimStatus status = ClaimStatus.valueOf(c.status());
+                if (status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {
+                    continue;
+                }
+                if (c.stated() && status != ClaimStatus.PENDING) {
+                    continue;
+                }
+                if (!grade.equals(grades.on(p.id(), LocalDate.parse(c.date())))) {
+                    continue;
+                }
+                Claim was = current.get(c.id());
+                if (was == null || was.due().equals(c.due())) {
+                    continue;
+                }
+                count++;
+                diff = diff.add(amountOf(c.due())).subtract(amountOf(was.due()));
+            }
+        }
+        return new RatePreview(count, diff.setScale(2).toPlainString());
+    }
+
+    private static BigDecimal amountOf(String due) {
+        return NA.equals(due) ? BigDecimal.ZERO : new BigDecimal(due);
     }
 
     /** Load the sheet as stored, or null when it does not exist. */
@@ -1207,6 +1257,12 @@ public class SheetRepository {
         return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = (" + NEXT_LISTED + ")"
                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
+    }
+
+    /** Unbind a claim of the sheet from any statement (a move to its own person). */
+    public void unbindClaim(String sheetId, long claimId) {
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?", claimId,
+                sheetId);
     }
 
     /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */

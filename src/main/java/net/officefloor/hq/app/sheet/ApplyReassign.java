@@ -27,7 +27,7 @@ public class ApplyReassign {
     /**
      * Moves one claim of the sheet to a person by the rules above, writing CLAIM_REASSIGNED and the moved figures, and
      * answers the sheet after it. With {@code sameAllowed} a move to the claim's own person goes through as a move
-     * that changes nothing stored (a bulk move of claims some of which are already that person's).
+     * that only unbinds it from any statement (a bulk move of claims some of which are already that person's).
      */
     static Sheet move(String id, long cid, long toId, boolean sameAllowed, String user, SheetAudit audit,
             SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
@@ -64,6 +64,9 @@ public class ApplyReassign {
         Sheet before = repository.find(id);
         if (!same && !repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
             throw new InvalidClaimStatusException("The claim could not be moved", true);
+        }
+        if (same) {
+            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
         }
         String fromName = repository.personName(id, fromId);
         String toName = repository.personName(id, toId);

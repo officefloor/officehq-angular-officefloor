@@ -807,6 +807,29 @@ export class Session {
   }
 
   /**
+   * Preview a candidate rate for a grade on the active sheet: how many OPEN and PENDING claims of people on that
+   * grade would show a different due were it the grade's rate on every date, and the sum of the differences.
+   * Nothing is saved. Rejects with a message when the grade or rate is invalid.
+   */
+  async previewRate(grade: string, rate: string): Promise<{ count: number; diff: string }> {
+    const sheet = this.requireSheet();
+    const pct = rate.trim();
+    if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+    if (!pct) throw new Error('Enter a rate.');
+    if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
+      throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
+    }
+    try {
+      return await firstValueFrom(
+        this.http.post<{ count: number; diff: string }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/rates/preview`, { grade, rate: pct }, this.byUser()),
+      );
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The rate could not be previewed.'));
+    }
+  }
+
+  /**
    * Add a period (name, from and to dates, inclusive; a blank from-date is the sheet's today) to the active
    * sheet. Rejects with a message and changes nothing when refused (a name in use, bad dates, or an overlap
    * with another period).

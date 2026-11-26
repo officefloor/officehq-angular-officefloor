@@ -65,4 +65,14 @@ public final class Rates {
         });
         return list;
     }
+
+    /** A copy of these rates with the grade's every rate replaced by one rate that applies on every date. */
+    public Rates withOnly(String grade, BigDecimal rate) {
+        Rates copy = new Rates();
+        byGrade.forEach((g, rates) -> copy.byGrade.put(g, new TreeMap<>(rates)));
+        NavigableMap<LocalDate, Entry> only = new TreeMap<>();
+        only.put(LocalDate.MIN, new Entry(rate, null));
+        copy.byGrade.put(grade, only);
+        return copy;
+    }
 }
