@@ -109,7 +109,7 @@ public class SheetRepository {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
-                openTotal.toPlainString());
+                openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -437,6 +437,25 @@ public class SheetRepository {
     public void addPeriod(String sheetId, String name, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
                 sheetId, name, Date.valueOf(from), Date.valueOf(to));
+    }
+
+    /** The holidays of the sheet, in date order. */
+    public List<LocalDate> holidays(String sheetId) {
+        return jdbc.query("SELECT holiday_date FROM holiday WHERE sheet_id = ? ORDER BY holiday_date",
+                (rs, n) -> rs.getDate("holiday_date").toLocalDate(), sheetId);
+    }
+
+    public void addHoliday(String sheetId, LocalDate date) {
+        jdbc.update("INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, Date.valueOf(date));
+    }
+
+    /** The date moved past the sheet's holidays: itself when not a holiday, else the next day that is not one. */
+    public LocalDate pastHolidays(String sheetId, LocalDate date) {
+        java.util.Set<LocalDate> holidays = new java.util.HashSet<>(holidays(sheetId));
+        while (holidays.contains(date)) {
+            date = date.plusDays(1);
+        }
+        return date;
     }
 
     public void setToday(String id, LocalDate today) {
@@ -1121,15 +1140,15 @@ public class SheetRepository {
     /** The due-by a claim dated {@code date} of a person of the grade with no terms of their own would be fixed
      *  with: its date plus the grade's terms in force on that date, else the sheet's. */
     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
-        return date.plusDays(settings(sheetId).termsFor(grade, date));
+        return pastHolidays(sheetId, date.plusDays(settings(sheetId).termsFor(grade, date)));
     }
 
     /** The due-by a claim of a person of the sheet dated {@code date} would be fixed with if added now: its date
      *  plus the person's own terms, else the terms of their grade in force on that date, else the sheet's. */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
         Integer own = personTerms(sheetId, personId);
-        return date.plusDays(own != null ? own
-                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
+        return pastHolidays(sheetId, date.plusDays(own != null ? own
+                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date)));
     }
 
     /**

@@ -222,6 +222,8 @@ export interface Sheet {
   settledTotal: string;
   /** Everyone's open-total added up (not trimmed), two decimals. */
   openTotal: string;
+  /** The sheet's holidays (yyyy-mm-dd), in date order: a claim's due-by fixed at its creation is moved past them. */
+  holidays: string[];
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
   latePct: string;
   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
@@ -757,6 +759,21 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, body, this.byUser()),
       'The period could not be added.',
+    );
+  }
+
+  /**
+   * Add a holiday (yyyy-mm-dd) to the active sheet's list. Rejects with a message and changes nothing when refused
+   * (a bad date, or a date already on the list).
+   */
+  async addHoliday(date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { date: date.trim() };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date)) throw new Error('Enter a date as yyyy-mm-dd.');
+    if ((sheet.holidays ?? []).includes(body.date)) throw new Error(`${body.date} is already a holiday.`);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/holidays`, body, this.byUser()),
+      'The holiday could not be added.',
     );
   }
 

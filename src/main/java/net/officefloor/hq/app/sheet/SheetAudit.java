@@ -92,6 +92,10 @@ public class SheetAudit {
         record("PERIOD_ADDED", sheetId, user, "period=" + name + " from=" + from + " to=" + to);
     }
 
+    public void holidayAdded(String sheetId, String user, LocalDate date) {
+        record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
+    }
+
     public void periodClosed(String sheetId, String user, String name, String total) {
         record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total);
     }
