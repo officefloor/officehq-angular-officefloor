@@ -40,7 +40,7 @@ public class LoadTreeSearch {
         }
         for (Person p : sheet.people()) {
             if (matches(p, key)) {
-                lines.add(sheet.id() + " " + p.name() + " " + p.dueTotal());
+                lines.add(sheet.id() + " " + p.name() + " (" + p.grade() + ") " + p.dueTotal());
             }
         }
     }

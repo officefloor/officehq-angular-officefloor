@@ -219,7 +219,7 @@ export interface Person {
   overdueCount: number;
   /** The dues of those overdue claims added up (n/a skipped), two decimals. */
   overdueTotal: string;
-  /** The people they named as patrons, each as "<name> <share>", sorted by name. */
+  /** The people they named as patrons, each as "<name> (<grade>) <share>", sorted by name. */
   patrons: string[];
   /** The other names they are found by (quick-add, paste), sorted as names are compared. */
   aliases: string[];

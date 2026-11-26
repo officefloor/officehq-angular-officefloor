@@ -1336,6 +1336,9 @@ public class SheetRepository {
                     long crewId = rs.getLong("id");
                     Long leadId = rs.getObject("lead_id") == null ? null : rs.getLong("lead_id");
                     String leadName = leadId == null ? null : rs.getString("lead_name");
+                    if (leadName != null && byId.get(leadId) != null) {
+                        leadName = leadName + " (" + byId.get(leadId).grade() + ")";
+                    }
                     List<CrewMember> list = members.getOrDefault(crewId, List.of());
                     List<Long> ids = new ArrayList<>();
                     if (leadId != null) {
@@ -1965,7 +1968,7 @@ public class SheetRepository {
             sortedPatrons.sort((a, b) -> byName.compare(a.name(), b.name()));
             List<String> names = new ArrayList<>();
             for (Person patron : sortedPatrons) {
-                names.add(patron.name() + " " + shareOf.get(patron).toPlainString());
+                names.add(patron.name() + " (" + patron.grade() + ") " + shareOf.get(patron).toPlainString());
             }
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),

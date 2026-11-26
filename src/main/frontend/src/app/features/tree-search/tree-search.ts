@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
 // The tree search: every person on this sheet and the other sheets of its tree whose name or an alias contains the
-// typed text (case ignored), one line each as "sheet name due-total". It reads; it changes nothing.
+// typed text (case ignored), one line each as "sheet name (grade) due-total". It reads; it changes nothing.
 @Component({
   selector: 'app-tree-search',
   template: `

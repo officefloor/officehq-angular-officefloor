@@ -305,7 +305,7 @@ function csvCell(v: string): string {
                     (change)="session.selectPerson(p.id, $any($event.target).checked)"
                     [attr.aria-label]="'Select ' + p.name" />
                 </td>
-                <td data-testid="person-name">{{ p.name }}</td>
+                <td data-testid="person-name">{{ p.name }} ({{ p.grade }})</td>
                 <td>
                   <span data-testid="person-grade">{{ p.grade }}</span>
                   <label [attr.for]="'person-inline-grade-' + p.id" class="visually-hidden">New grade for {{ p.name }}</label>
