@@ -1140,6 +1140,21 @@ export class Session {
 
   /** Remind an OPEN or PENDING claim on the sheet's today (once per day). Rejects with a message and changes nothing
    *  when refused. */
+  /** A claim's timeline: the audit lines about it, newest first, exactly as the audit file holds them. */
+  async claimTimeline(claimId: number): Promise<string[]> {
+    const sheet = this.requireSheet();
+    try {
+      const view = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/timeline`,
+        ),
+      );
+      return view.lines;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The claim timeline could not be read.'));
+    }
+  }
+
   async remindClaim(claimId: number): Promise<void> {
     const sheet = this.requireSheet();
     await this.putSheet(

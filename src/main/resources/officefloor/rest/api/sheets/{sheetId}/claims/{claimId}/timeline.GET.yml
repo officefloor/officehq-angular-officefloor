@@ -1,0 +1,7 @@
+# A claim's timeline: the audit lines about it, newest first, as the audit file holds them — those carrying its number,
+# or for a claim with no number those naming its person, amount and date together. Read only; a missing claim is a 404.
+load:
+  class: net.officefloor.hq.app.sheet.LoadClaimTimeline
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithAuditView

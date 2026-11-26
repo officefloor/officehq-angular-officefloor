@@ -178,6 +178,15 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
             <button type="button" data-testid="claim-remind" (click)="remind(c)"
               [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+            <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
+              [attr.aria-label]="'Show the timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
+            @if (timelines()[c.id]; as lines) {
+              <ol [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
+                @for (line of lines; track $index) {
+                  <li data-testid="claim-timeline-line">{{ line }}</li>
+                }
+              </ol>
+            }
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input type="date" [id]="'claim-defer-date-' + c.id" data-testid="claim-defer-date"
               [value]="deferDates()[c.id] ?? ''"
@@ -245,6 +254,9 @@ export class Claims implements OnInit {
   protected readonly templates = computed(() => this.session.sheet()?.templates ?? []);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** The timeline lines shown under each claim, by claim id. */
+  protected readonly timelines = signal<Record<number, readonly string[]>>({});
+  private timelineRequest = 0;
   /** The reason typed to reject each claim, by claim id. */
   protected readonly reasons = signal<Record<number, string>>({});
   /** The void reason chosen for each claim, by claim id. */
@@ -408,6 +420,20 @@ export class Claims implements OnInit {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  /** Shows the claim's timeline, read afresh on each press; only the latest press's answer is shown. */
+  protected async showTimeline(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    const mine = ++this.timelineRequest;
+    this.timelines.update((t) => ({ ...t, [c.id]: [] }));
+    try {
+      const lines = await this.session.claimTimeline(c.id);
+      if (mine === this.timelineRequest) this.timelines.update((t) => ({ ...t, [c.id]: lines }));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (mine === this.timelineRequest) this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
   }
 
