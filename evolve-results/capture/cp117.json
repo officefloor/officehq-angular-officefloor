@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "29635cd51d58e712d347b11ddd6a7bddf53bbaac",
+  "reset_sha": "",
+  "preagent_sha": "d7305a218fce0220af5bfd4440589bccf415e94e",
+  "prev_sha": "d7305a218fce0220af5bfd4440589bccf415e94e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.021023,
+    "input_tokens": 66,
+    "output_tokens": 13178,
+    "cache_read_tokens": 1480115,
+    "cache_creation_tokens": 57647,
+    "num_turns": 34,
+    "duration_ms": 594674,
+    "duration_api_ms": 142763,
+    "model": "claude-opus-5-5",
+    "session_id": "b08fa65f-0961-42f0-9cf6-5d656da5ceef",
+    "stop_reason": "success",
+    "result_text": "I've added up and down buttons to each person's row, and `bin/e2e` now passes all 4 tests in the spec.\n\n**How it works**\n- **Stored data:** a new migration `V71__person_position.sql` adds a nullable `list_position` column to the `person` table. People are listed by their position, falling back to their id when they have none. A new person has no position yet, so they go to the end without any extra step.\n- **Server:**\n  - A new route, `PUT /api/sheets/{sheetId}/people/{personId}/move` with `{direction: \"up\"|\"down\"}`, swaps the person with the one above or below.\n  - Moving the top person up or the bottom person down is refused with an error and writes nothing.\n  - A successful move writes `PERSON_MOVED sheet=\u2026 by=\u2026 name=<name> position=<new position>`.\n  - Viewers, archived sheets and screens showing an as-of date are refused, the same as every other change.\n- **List order everywhere:** the sheet's people are now read in position order. Everything else that walks the list in Java uses that same order, so the rollup lines, bulk open numbering, bulk grade and bulk reassign all follow positions without further changes.\n- **Front end:** `person-move-up` / `person-move-down` buttons on each row. A refusal shows in the row's existing `person-error` element.\n\n**One extra behaviour change.** Scenario 2 first failed because a refused move left its error showing on Ben's row. The next steps (editing Ben's claim, then a bulk grade) read that leftover error as their own refusal. The row's error is now cleared when anything in that row's claims area is clicked, and when a bulk grade is applied to the selected people. This matches the rule that an error is removed by the next action on its row.\n\n**Decision for you:** moves count positions across the whole sheet, including retired people who are hidden from the list. So when \"show retired\" is off, a move can swap someone with a hidden retired person and nothing appears to change on screen. The tests don't cover this case. If you'd rather moves only swap with people currently shown, that's a small change in `ApplyMovePerson` \u2014 say if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.021023,
+        "num_turns": 34,
+        "duration_ms": 594674,
+        "duration_api_ms": 142763,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
