@@ -143,6 +143,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
   contact: string | null;
+  /** The sheet the person was last transferred from, null when never transferred. */
+  origin?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live

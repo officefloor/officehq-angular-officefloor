@@ -1186,7 +1186,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                + " retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -1227,7 +1227,7 @@ public class SheetRepository {
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            rs.getString("contact"), List.of(), false);
+                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1300,7 +1300,7 @@ public class SheetRepository {
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
-                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of()))));
+                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin()));
         }
         return result;
     }
@@ -1435,7 +1435,8 @@ public class SheetRepository {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         }
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, statement_total = NULL,"
-                + " statement_date = NULL WHERE id = ? AND sheet_id = ?", toSheet, personId, fromSheet);
+                + " statement_date = NULL, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet, fromSheet,
+                personId, fromSheet);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
@@ -2192,6 +2193,13 @@ public class SheetRepository {
     }
 
     /** A person's contact, null when they have none. */
+    /** The sheets the people of the sheet named {@code name} (compared as names are compared) were transferred from;
+     *  empty when there is no such person or they were never transferred. */
+    public List<String> originsOf(String sheetId, String name) {
+        return jdbc.queryForList("SELECT origin_sheet FROM person WHERE sheet_id = ? AND origin_sheet IS NOT NULL"
+                + " AND LOWER(TRIM(name)) = ?", String.class, sheetId, name.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
     public String personContact(String sheetId, long personId) {
         List<String> c = jdbc.query("SELECT contact FROM person WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> rs.getString("contact"), personId, sheetId);

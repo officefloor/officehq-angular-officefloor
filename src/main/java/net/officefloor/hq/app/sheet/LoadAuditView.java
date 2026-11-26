@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * Reads the audit file for the lines of the sheet named by the path, newest first. With a name (?name=) only the lines
  * about that person are kept: those carrying {@code name=} or {@code person=} that name, compared as names are compared
- * (case and surrounding spaces ignored). It reads the file; it writes nothing.
+ * (case and surrounding spaces ignored). When that person was transferred here, the lines about them of the sheet they
+ * came from follow, newest first, as that sheet's lines are held. It reads the file; it writes nothing.
  */
 public class LoadAuditView {
 
@@ -21,12 +22,26 @@ public class LoadAuditView {
     private static final Pattern PERSON_FIELD = Pattern.compile("(?:^| )(?:name|person)=(.*?)(?= [A-Za-z][A-Za-z0-9_-]*=|$)");
 
     public void load(@PathVariable("sheetId") String sheetId, @RequestParam(value = "name", required = false) String name,
-            Audit audit, Out<AuditView> view) throws InvalidSheetIdException {
+            Audit audit, SheetRepository repository, Out<AuditView> view) throws InvalidSheetIdException {
         String id = SheetIds.valid(sheetId);
         String key = name == null ? "" : fold(name);
+        List<String> all = audit.lines();
+        List<String> lines = sheetLines(all, id, key);
+        if (!key.isEmpty()) {
+            for (String origin : repository.originsOf(id, key)) {
+                if (!origin.equals(id)) {
+                    lines.addAll(sheetLines(all, origin, key));
+                }
+            }
+        }
+        view.set(new AuditView(lines));
+    }
+
+    /** The lines of a sheet, newest first, only those about the person when a key is given. */
+    private static List<String> sheetLines(List<String> all, String id, String key) {
         String sheetField = " sheet=" + id + " by=";
         List<String> lines = new ArrayList<>();
-        for (String line : audit.lines()) {
+        for (String line : all) {
             int space = line.indexOf(' ');
             if (space < 0 || !line.startsWith(sheetField, space)) {
                 continue;
@@ -37,7 +52,7 @@ public class LoadAuditView {
             lines.add(line);
         }
         java.util.Collections.reverse(lines);
-        view.set(new AuditView(lines));
+        return lines;
     }
 
     private static boolean about(String line, String key) {
