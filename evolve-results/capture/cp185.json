@@ -1,0 +1,64 @@
+{
+  "checkpoint": 185,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp185_partial-settle",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN claim can be part-settled: an amount and a button on the claim. The amount is split off\nexactly as the split button does, and the new claim is settled at once by the signed-in user exactly\nas the settle button does (going to PENDING when the clerk limit says so); a split or a settle that\nwould be refused refuses the whole action with an error on the claim and changes nothing; the\nfour-eyes rules and the proof rule are judged on the original claim (the new claim's opener is the\nsigned-in user, as with the split button, who may still part-settle).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN claim can be part-settled: an amount and a button on the claim. The amount is split off\nexactly as the split button does, and the new claim is settled at once by the signed-in user exactly\nas the settle button does (going to PENDING when the clerk limit says so); a split or a settle that\nwould be refused refuses the whole action with an error on the claim and changes nothing; the\nfour-eyes rules and the proof rule are judged on the original claim (the new claim's opener is the\nsigned-in user, as with the split button, who may still part-settle).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9904e64b31ec9399d4cc391a917be8ba3c30076c",
+  "reset_sha": "",
+  "preagent_sha": "75adc5e434230d1ff6dd2417af7b009a244bb411",
+  "prev_sha": "75adc5e434230d1ff6dd2417af7b009a244bb411",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.688598,
+    "input_tokens": 30,
+    "output_tokens": 8915,
+    "cache_read_tokens": 598330,
+    "cache_creation_tokens": 48814,
+    "num_turns": 15,
+    "duration_ms": 332976,
+    "duration_api_ms": 81589,
+    "model": "claude-opus-5-5",
+    "session_id": "d798391a-5951-45de-90f7-a7d3e4fd44d1",
+    "stop_reason": "success",
+    "result_text": "An OPEN claim can now be part-settled from its row, and all 4 acceptance tests pass when run with `bin/e2e`.\n\n**What it does:** you type an amount on the claim and press \"Settle part\". That amount is split off into a new claim exactly as the split button does it, and the new claim is then settled straight away by you, exactly as the settle button does it. If you aren't a steward and the new claim's due is above the clerk limit, it goes to PENDING instead.\n\n**Refusals:** every settle rule is checked against the original claim before anything is written. That covers role, status, deferral, closed period, the four-eyes rules and the proof rule. The split's own rules are also checked before its first write. If either would refuse, the claim shows an error and nothing changes in the store or the audit file.\n\n**Audit order:** `CLAIM_SPLIT`, `CLAIM_OPENED`, the moved figures, then `CLAIM_SETTLED` (or `CLAIM_PENDING`). Watcher notifications are sent as for a normal settle.\n\n**What changed:**\n- **Server:** a new endpoint, `src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml`, with two new classes: `ValidateSettlePart` checks the amount and `ApplySettlePart` runs the action.\n- **Reused logic:** I moved the split logic out of `ApplySplit` into a shared `ApplySplit.split(...)` that both buttons use; the split button works the same as before. `ApplyClaimStatus.change` gained an overload that skips the four-eyes and proof checks on the new claim, because those were already checked on the original. Otherwise the new claim couldn't be settled, since you are recorded as the one who opened it.\n- **Front end:** the amount field and button (`claim-settle-part-amount`, `claim-settle-part`) in `claims.ts`, and `settlePartClaim` in `session.ts`. Errors show in the existing `claim-error` element.\n\nNo database change was needed.\n\nOne small gap: the new claim's period is checked once more just before it is settled. Because it has the same person and date as the original, it should always pass the check the original already passed. If it ever didn't, the database changes would roll back but the split's audit lines would already have been written.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.688598,
+        "num_turns": 15,
+        "duration_ms": 332976,
+        "duration_api_ms": 81589,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp185.agent.jsonl",
+  "agent_diff_file": "cp185.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
