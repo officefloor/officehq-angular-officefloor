@@ -975,6 +975,12 @@ public class SheetRepository {
                 planId, Date.valueOf(date), claimId);
     }
 
+    /** The ids of the claims a plan of the sheet made, oldest plan date first (on the plan's target sheet, if any). */
+    public List<Long> planClaimIds(String sheetId, long planId) {
+        return jdbc.queryForList("SELECT claim_id FROM plan_made WHERE sheet_id = ? AND plan_id = ?"
+                + " AND claim_id IS NOT NULL ORDER BY plan_date, id", Long.class, sheetId, planId);
+    }
+
     /** The sheet's plans as the screen shows them, in the order they were added. */
     public List<Plan> plans(String sheetId) {
         Map<Long, Integer> counts = new HashMap<>();
