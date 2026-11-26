@@ -250,8 +250,9 @@ public class SheetRepository {
 
     /**
      * The late charge on a figure due by {@code dueBy} and still unsettled on {@code today}: for each full 30 days
-     * overdue, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure,
-     * each rounded to two decimals by the claim's rounding, added up; a boundary whose percent is 0.00 adds nothing.
+     * overdue, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure plus
+     * the charges of the boundaries before it (compounding), each rounded to two decimals by the claim's rounding,
+     * added up; a boundary whose percent is 0.00 adds nothing.
      */
     static BigDecimal lateCharge(BigDecimal figure, DatedSettings settings, LocalDate dueBy, LocalDate today,
             RoundingMode mode) {
@@ -262,7 +263,7 @@ public class SheetRepository {
             if (pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode));
+            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode));
         }
         return total;
     }
