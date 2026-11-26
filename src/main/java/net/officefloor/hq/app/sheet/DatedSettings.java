@@ -79,6 +79,27 @@ public final class DatedSettings {
         return out;
     }
 
+    /** A grade's grace days in force on a date: 0 when it has none then. */
+    public int graceFor(String grade, LocalDate date) {
+        BigDecimal v = grade == null ? null : on(GradeGrace.PREFIX + grade, date);
+        return v == null ? 0 : v.intValue();
+    }
+
+    /** The grades' grace days in force on a date, by grade (a grade without one is left out). */
+    public Map<String, Integer> gradeGrace(LocalDate date) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (String key : new TreeSet<>(byKey.keySet())) {
+            String grade = GradeGrace.gradeOf(key);
+            if (grade != null) {
+                BigDecimal v = on(key, date);
+                if (v != null) {
+                    out.put(grade, v.intValue());
+                }
+            }
+        }
+        return out;
+    }
+
     public BigDecimal clerkLimit(LocalDate date) {
         return on(ValidateSetting.CLERK_LIMIT, date);
     }

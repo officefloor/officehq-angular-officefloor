@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+ * Or grace-A, grace-B or grace-C, a grade's grace days (dated; blank: none), 0 to 9999.
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -88,6 +89,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Terms must be blank or a whole number of days, 0 to 9999");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
+        if (GradeGrace.gradeOf(key) != null) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,4}")) {
+                throw new InvalidSettingException("Grace days must be blank or a whole number of days, 0 to 9999");
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }

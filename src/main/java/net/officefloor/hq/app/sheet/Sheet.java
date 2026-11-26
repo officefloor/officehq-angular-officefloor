@@ -29,7 +29,8 @@ import java.util.List;
  * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
  * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is);
  * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up (not trimmed);
- * {@code holidays} are the sheet's holidays (yyyy-MM-dd) in date order.
+ * {@code holidays} are the sheet's holidays (yyyy-MM-dd) in date order; {@code gradeGrace} are the grace days in force
+ * for grades on the sheet's today, by grade (a grade without any is left out).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -38,5 +39,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String periodNumberingFrom, String cap, String proofThreshold,
         java.util.Map<String, String> permissions, Integer graceDays,
         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
-        String noteThreshold, String entryDate, String settledTotal, String openTotal, List<String> holidays) {
+        String noteThreshold, String entryDate, String settledTotal, String openTotal, List<String> holidays,
+        java.util.Map<String, Integer> gradeGrace) {
 }

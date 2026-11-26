@@ -109,7 +109,8 @@ public class SheetRepository {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
-                openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList());
+                openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
+                settings.gradeGrace(today));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -554,8 +555,10 @@ public class SheetRepository {
                     Date storedDueBy = rs.getDate("due_by");
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
                             : date.plusDays(settings.terms(date));
-                    BigDecimal late = dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0
-                            ? lateCharge(new BigDecimal(figure), settings, dueBy, today, mode) : null;
+                    // a grade's grace in force on the claim's date pushes back when it goes overdue
+                    LocalDate lateFrom = dueBy.plusDays(settings.graceFor(grades.on(rs.getLong("person_id"), date), date));
+                    BigDecimal late = lateFrom.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0
+                            ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
                     return liveDue(figure, amount, settings.floor(date), late);
                 }, claimId, sheetId);
         return due.isEmpty() ? NA : due.get(0);
@@ -645,14 +648,16 @@ public class SheetRepository {
                     Date storedUntil = rs.getDate("deferred_until");
                     LocalDate deferredUntil = storedUntil == null ? null : storedUntil.toLocalDate();
                     boolean deferred = deferred(status, deferredUntil, today);
-                    boolean overdue = status.live() && !deferred && dueBy.isBefore(today);
+                    // a grade's grace in force on the claim's date pushes back when it goes overdue
+                    LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
+                    boolean overdue = status.live() && !deferred && lateFrom.isBefore(today);
                     String due = figure;
                     if (fixed == null) {
                         // the late charge is worked out on the figure alone (rate figure or the one a statement
                         // bound) and is never bound: it follows the sheet's today until settling freezes it in;
                         // the floor in force on the claim's date is applied last; a correction takes neither
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
-                                ? lateCharge(new BigDecimal(figure), settings, dueBy, today, mode) : null;
+                                ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
@@ -1613,11 +1618,12 @@ public class SheetRepository {
                     Date storedUntil = rs.getDate("deferred_until");
                     boolean deferred = storedUntil != null && madeBy(rs.getDate("deferred_on"), asOf)
                             && deferred(status, storedUntil.toLocalDate(), asOf);
-                    boolean overdue = status.live() && !deferred && dueBy.isBefore(asOf);
+                    LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
+                    boolean overdue = status.live() && !deferred && lateFrom.isBefore(asOf);
                     String due = figure;
                     if (fixed == null) {
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
-                                ? lateCharge(new BigDecimal(figure), settings, dueBy, asOf, mode) : null;
+                                ? lateCharge(new BigDecimal(figure), settings, lateFrom, asOf, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
                     boolean held = heldOut(holds, status, stated, date) || retiredOut(retiredFrom[0], status, stated, asOf);

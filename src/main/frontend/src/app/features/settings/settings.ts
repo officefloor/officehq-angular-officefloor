@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -77,6 +77,24 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
             placeholder="yyyy-mm-dd"
             [value]="fromInput()['terms-' + g] ?? ''"
             (input)="setFrom('terms-' + g, $any($event.target).value)"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (blank: none; a claim goes overdue only once past its due-by plus these days)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGraceInput()[g]"
+            (input)="setGradeGraceInput(g, $any($event.target).value)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace days for grade {{ g }} from (yyyy-mm-dd; blank: today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromInput()['grace-' + g] ?? ''"
+            (input)="setFrom('grace-' + g, $any($event.target).value)"
           />
         }
         <label for="setting-late-pct">Late percent (per full 30 days overdue)</label>
@@ -206,6 +224,10 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
         <p>Terms for grade {{ g }} (blank: the sheet's terms):
           <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] }}</strong></p>
       }
+      @for (g of grades; track g) {
+        <p>Grace days for grade {{ g }} in force (blank: none):
+          <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] }}</strong></p>
+      }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
       <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
@@ -325,6 +347,22 @@ export class Settings {
   /** The grades whose terms were edited since the last save. */
   private readonly gradeTermsDirty = new Set<Grade>();
 
+  protected readonly gradeGrace = computed(() => {
+    const own = this.session.sheet()?.gradeGrace ?? {};
+    const shown: Record<string, string> = {};
+    for (const g of GRADES) shown[g] = own[g]?.toString() ?? '';
+    return shown;
+  });
+  protected readonly gradeGraceInput = signal<Record<string, string>>({ A: '', B: '', C: '' });
+  /** The grades whose grace days were edited since the last save. */
+  private readonly gradeGraceDirty = new Set<Grade>();
+
+  protected setGradeGraceInput(grade: Grade, value: string): void {
+    this.gradeGraceInput.update((v) => ({ ...v, [grade]: value }));
+    this.gradeGraceDirty.add(grade);
+    this.settingsError.set(null);
+  }
+
   /** The from-date typed for each dated setting, by key; cleared once that setting is saved. */
   protected readonly fromInput = signal<Record<string, string>>({});
 
@@ -339,7 +377,12 @@ export class Settings {
       case 'cap': this.capDirty = true; break;
       case 'proof-threshold': this.proofThresholdDirty = true; break;
       case 'note-threshold': this.noteThresholdDirty = true; break;
-      default: this.gradeTermsDirty.add(key.slice('terms-'.length) as Grade);
+      default:
+        if (key.startsWith('grace-')) {
+          this.gradeGraceDirty.add(key.slice('grace-'.length) as Grade);
+          break;
+        }
+        this.gradeTermsDirty.add(key.slice('terms-'.length) as Grade);
     }
     this.settingsError.set(null);
   }
@@ -433,10 +476,11 @@ export class Settings {
       const saveProofThreshold = this.proofThresholdDirty;
       const saveNoteThreshold = this.noteThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
+      const saveGradeGrace = GRADES.filter((g) => this.gradeGraceDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
         || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
-          && saveGradeTerms.length === 0 && savePerms.length === 0);
+          && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
         this.limitDirty = false;
@@ -456,6 +500,11 @@ export class Settings {
         await this.session.setGradeTerms(g, this.gradeTermsInput()[g], this.from('terms-' + g));
         this.gradeTermsDirty.delete(g);
         this.clearFrom('terms-' + g);
+      }
+      for (const g of saveGradeGrace) {
+        await this.session.setGradeGrace(g, this.gradeGraceInput()[g], this.from('grace-' + g));
+        this.gradeGraceDirty.delete(g);
+        this.clearFrom('grace-' + g);
       }
       if (saveLatePct) {
         await this.session.setLatePct(this.latePctInput(), this.from('late-pct'));

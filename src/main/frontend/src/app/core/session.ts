@@ -214,6 +214,8 @@ export interface Sheet {
   terms: number;
   /** The terms set for grades, by grade; a grade left out uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, number>>;
+  /** The grace days in force for grades on the sheet's today, by grade; a grade left out has none. */
+  gradeGrace?: Partial<Record<Grade, number>>;
   /** Everyone's overdue count added up. */
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
@@ -956,6 +958,19 @@ export class Session {
     if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `terms-${grade}`, value: v, from: f },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set a grade's grace days on the active sheet, dated (blank: none). Rejects with a message when refused. */
+  async setGradeGrace(grade: Grade, value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Grace days must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `grace-${grade}`, value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
