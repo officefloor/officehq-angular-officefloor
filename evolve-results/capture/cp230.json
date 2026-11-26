@@ -1,0 +1,64 @@
+{
+  "checkpoint": 230,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp230_pending-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "60915a6816614756da8052a58e7220c3ea98fd9f",
+  "reset_sha": "",
+  "preagent_sha": "379b75f136b60a971c484c1aa2a187ff29aa8137",
+  "prev_sha": "379b75f136b60a971c484c1aa2a187ff29aa8137",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7435534,
+    "input_tokens": 36,
+    "output_tokens": 8445,
+    "cache_read_tokens": 789147,
+    "cache_creation_tokens": 52085,
+    "num_turns": 20,
+    "duration_ms": 411272,
+    "duration_api_ms": 76543,
+    "model": "claude-opus-5-5",
+    "session_id": "7e583603-fd19-48d5-8214-b573390fedd0",
+    "stop_reason": "success",
+    "result_text": "Pending SLA is in place, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it does**\n- A new sheet setting, `pending-sla`: a whole number of days (0\u20139999), or blank for none. It isn't dated, and saving it writes `SETTING_CHANGED key=pending-sla value=<days>` to the audit file.\n- A claim that is PENDING is **pending-late** when the date it last went to PENDING, plus the SLA, is before the sheet's today. The date is the sheet's today at that moment. \"Last\" matters: if a claim is rejected and later goes back to PENDING, its clock restarts from the new date.\n- Each claim row shows `claim-pending-late` (yes/no), and the summary shows `summary-pending-late-count`.\n\n**Changes, modelled on the existing review-SLA feature**\n- **Database:** migration `V122__pending_sla.sql` adds a `pending_sla` column to the sheet. V121 was already taken by a Java migration (`src/main/java/db/migration/V121__grade_codes.java`), so the first run failed on a duplicate version until I renumbered mine.\n- **Server:**\n  - Validation, not-dated handling and saving for the new key.\n  - `SheetRepository` reads and writes the column. Review-late and pending-late now share one helper that checks the claim's status history.\n  - `Claim` gains `pendingLate`, and `Sheet` gains `pendingSla` and `pendingLateCount`.\n- **Front end:**\n  - The settings screen has a `setting-pending-sla` input and a `setting-pending-sla-current` display.\n  - The session service has a `setPendingSla` method.\n  - The claim row and the summary show the new fields.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7435534,
+        "num_turns": 20,
+        "duration_ms": 411272,
+        "duration_api_ms": 76543,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp230.agent.jsonl",
+  "agent_diff_file": "cp230.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

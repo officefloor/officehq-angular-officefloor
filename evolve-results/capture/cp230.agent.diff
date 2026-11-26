@@ -1,0 +1,327 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a9e01dff..b02188cd 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -90,6 +90,8 @@ export interface Claim {
+   lateEntry: boolean;
+   /** REVIEW, and the day it went to REVIEW plus the review SLA is before the sheet's today. */
+   reviewLate?: boolean;
++  /** PENDING, and the day it last went to PENDING plus the pending SLA is before the sheet's today. */
++  pendingLate?: boolean;
+   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
+   reminded: string | null;
+   /** A steward waived its late charge: it bears none from then on. */
+@@ -442,6 +444,10 @@ export interface Sheet {
+   maxOpen?: number | null;
+   /** How many claims are review-late. */
+   reviewLateCount?: number;
++  /** The pending SLA in days (not dated); null for none. */
++  pendingSla?: number | null;
++  /** How many claims are pending-late. */
++  pendingLateCount?: number;
+   /** The pot (not dated), two decimals; null when none. */
+   pot?: string | null;
+   /** The alert threshold (not dated), two decimals; null when off. */
+@@ -2285,6 +2291,18 @@ export class Session {
+     );
+   }
+ 
++  /** Set the sheet's pending SLA (not dated; blank: none). Rejects with a message when refused. */
++  async setPendingSla(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('A pending SLA must be blank or a whole number of days, 0 to 9999.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
++        { key: 'pending-sla', value: v }, this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   /** Set the sheet's maximum of open claims per person (not dated; blank: none). Rejects with a message when refused. */
+   async setMaxOpen(value: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 8a608936..fdc1be13 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -105,6 +105,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
+             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
++            <span>Pending late <span data-testid="claim-pending-late">{{ c.pendingLate ? 'yes' : 'no' }}</span></span>
+             <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+             <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
+             <span>Review assigned to <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span></span>
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index e230434b..b2a79f8a 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -229,6 +229,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           (focus)="reviewSlaDirty = true"
+           (input)="reviewSlaInput.set($any($event.target).value); reviewSlaDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-pending-sla">Pending SLA in days (blank: none; a claim in PENDING longer than this is pending-late)</label>
++        <input
++          id="setting-pending-sla"
++          data-testid="setting-pending-sla"
++          inputmode="numeric"
++          [value]="pendingSlaInput()"
++          (focus)="pendingSlaDirty = true"
++          (input)="pendingSlaInput.set($any($event.target).value); pendingSlaDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-max-open">Maximum of open claims per person (blank: none; opening a claim is refused when its person already has this many OPEN or PENDING claims)</label>
+         <input
+           id="setting-max-open"
+@@ -418,6 +427,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+       <p>High score threshold (blank: none): <strong data-testid="setting-score-high-current">{{ scoreHigh() }}</strong></p>
+       <p>Score log (blank: off): <strong data-testid="setting-score-log-current">{{ scoreLog() }}</strong></p>
+       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
++      <p>Pending SLA (blank: none): <strong data-testid="setting-pending-sla-current">{{ pendingSla() }}</strong></p>
+       <p>Maximum of open claims per person (blank: none): <strong data-testid="setting-max-open-current">{{ maxOpen() }}</strong></p>
+       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
+       <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
+@@ -678,6 +688,10 @@ export class Settings {
+   /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
+   protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
+   protected reviewSlaDirty = false;
++  protected readonly pendingSla = computed(() => this.session.sheet()?.pendingSla?.toString() ?? '');
++  /** Starts at the pending SLA, so clearing it is an edit; focusing it marks it to be saved. */
++  protected readonly pendingSlaInput = linkedSignal(() => this.pendingSla());
++  protected pendingSlaDirty = false;
+   protected readonly maxOpen = computed(() => this.session.sheet()?.maxOpen?.toString() ?? '');
+   protected readonly maxOpenInput = linkedSignal(() => this.maxOpen());
+   protected maxOpenDirty = false;
+@@ -770,6 +784,7 @@ export class Settings {
+       const saveScoreHigh = this.scoreHighDirty;
+       const saveScoreLog = this.scoreLogDirty;
+       const saveReviewSla = this.reviewSlaDirty;
++      const savePendingSla = this.pendingSlaDirty;
+       const saveMaxOpen = this.maxOpenDirty;
+       const savePot = this.potDirty;
+       const saveAlertThreshold = this.alertThresholdDirty;
+@@ -786,7 +801,7 @@ export class Settings {
+       const saveGradeClerkLimit = GRADES.filter((g) => this.gradeClerkLimitDirty.has(g));
+       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
+       const saveLimit = this.limitDirty
+-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveScoreLog && !saveReviewSla && !saveMaxOpen && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
++        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveScoreLog && !saveReviewSla && !savePendingSla && !saveMaxOpen && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && saveGradeClerkLimit.length === 0 && savePerms.length === 0);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
+@@ -864,6 +879,10 @@ export class Settings {
+         await this.session.setReviewSla(this.reviewSlaInput());
+         this.reviewSlaDirty = false;
+       }
++      if (savePendingSla) {
++        await this.session.setPendingSla(this.pendingSlaInput());
++        this.pendingSlaDirty = false;
++      }
+       if (saveMaxOpen) {
+         await this.session.setMaxOpen(this.maxOpenInput());
+         this.maxOpenDirty = false;
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 0ff3d148..e66259ab 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -76,6 +76,7 @@ export function gradeDueTotals(sheet: Sheet | null): Record<string, string> {
+         </tbody>
+       </table>
+       <p>Review-late claims: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span></p>
++      <p>Pending-late claims: <span data-testid="summary-pending-late-count">{{ pendingLateCount() }}</span></p>
+       <h3 id="classic-summary-heading">Classic summary</h3>
+       <table aria-labelledby="classic-summary-heading">
+         <caption>By period, each claim counted by its status now</caption>
+@@ -155,5 +156,6 @@ export class Summary {
+   });
+ 
+   protected readonly reviewLateCount = computed(() => this.sheet()?.reviewLateCount ?? 0);
++  protected readonly pendingLateCount = computed(() => this.sheet()?.pendingLateCount ?? 0);
+   protected readonly statuses = computed(() => statusCounts(this.sheet()));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index ad7794b1..4ec12581 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -43,6 +43,8 @@ public class ApplySetting {
+             repository.setScoreLog(id, !setting.parent().isEmpty());
+         } else if (ValidateSetting.REVIEW_SLA.equals(setting.key())) {
+             repository.setReviewSla(id, setting.value() == null ? null : setting.value().intValue());
++        } else if (ValidateSetting.PENDING_SLA.equals(setting.key())) {
++            repository.setPendingSla(id, setting.value() == null ? null : setting.value().intValue());
+         } else if (ValidateSetting.MAX_OPEN.equals(setting.key())) {
+             repository.setMaxOpen(id, setting.value() == null ? null : setting.value().intValue());
+         } else if (ValidateSetting.PARENT.equals(setting.key())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index e83b36a7..03623d98 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -37,6 +37,7 @@ package net.officefloor.hq.app.sheet;
+  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
+  * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
++ * pendingLate: PENDING, and the sheet's today after the day it last went to PENDING (the sheet's today then) plus the pending SLA (none: never).
+  * reviewAssigned: the user a steward last assigned it to for review (kept once it leaves REVIEW), else null.
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
+@@ -46,5 +47,5 @@ public record Claim(long id, String amount, String date, String note, String due
+         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
+         java.util.List<String> lines, boolean reviewLate, boolean waived,
+         java.util.Map<String, Integer> proofsByKind, boolean held,
+-        java.util.List<String> shares, String reviewAssigned) {
++        java.util.List<String> shares, String reviewAssigned, boolean pendingLate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 6a2b2305..f0408374 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -72,6 +72,8 @@ import java.util.List;
+  * both are set each person shows a band (HIGH, MID or LOW);
+  * {@code maxOpen} is the maximum of OPEN or PENDING claims per person (not dated), null for none;
+  * {@code consolidatedOverdueCount} is the count of overdue claims that count over the sheet and all its descendants;
++ * {@code pendingSla} is the pending SLA in days (not dated), null for none; {@code pendingLateCount} is how many claims
++ * are pending-late (see {@link Claim});
+  * {@code scoreLog} is the score log switch (not dated): while on, changing the sheet's today writes a SCORE line per person.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+@@ -94,5 +96,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
+         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
+         Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
+-        List<String> retiredGrades, List<String> grades) {
++        List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index e381499d..b9ae9f50 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -327,7 +327,8 @@ public class SheetRepository {
+                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
+                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
+                 statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id),
+-                sheetGrades(id));
++                sheetGrades(id), pendingSla(id),
++                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count());
+     }
+ 
+     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
+@@ -746,6 +747,16 @@ public class SheetRepository {
+         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
+     }
+ 
++    /** The sheet's pending SLA in days, or null for none. */
++    public Integer pendingSla(String sheetId) {
++        List<Integer> d = jdbc.queryForList("SELECT pending_sla FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return d.isEmpty() ? null : d.get(0);
++    }
++
++    public void setPendingSla(String sheetId, Integer days) {
++        jdbc.update("UPDATE sheet SET pending_sla = ? WHERE id = ?", days, sheetId);
++    }
++
+     /** The sheet's maximum of OPEN or PENDING claims per person, or null for none. */
+     public Integer maxOpen(String sheetId) {
+         List<Integer> d = jdbc.queryForList("SELECT max_open FROM sheet WHERE id = ?", Integer.class, sheetId);
+@@ -767,12 +778,23 @@ public class SheetRepository {
+     /** Whether a claim is review-late: REVIEW, a review SLA set, and the day it last went to REVIEW (as its status log
+      *  records it) plus the SLA before the sheet's today. */
+     private static boolean reviewLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
+-        if (status != ClaimStatus.REVIEW || sla == null) {
++        return lateIn(ClaimStatus.REVIEW, status, log, sla, today);
++    }
++
++    /** Whether a claim is pending-late: PENDING, a pending SLA set, and the day it last went to PENDING (as its status
++     *  log records it) plus the SLA before the sheet's today. */
++    private static boolean pendingLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
++        return lateIn(ClaimStatus.PENDING, status, log, sla, today);
++    }
++
++    /** Whether a claim in the given status has stayed in it, since it last went to it, longer than the SLA. */
++    private static boolean lateIn(ClaimStatus in, ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
++        if (status != in || sla == null) {
+             return false;
+         }
+         LocalDate reviewDay = null;
+         for (LoggedStatus l : log) {
+-            if (l.status() == ClaimStatus.REVIEW) {
++            if (l.status() == in) {
+                 reviewDay = l.on();
+             }
+         }
+@@ -1982,6 +2004,7 @@ public class SheetRepository {
+         Map<Long, List<String>> lines = claimLines(sheetId);
+         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
+         Integer reviewSla = reviewSla(sheetId);
++        Integer pendingSla = pendingSla(sheetId);
+         Map<Long, List<StoredShare>> shares = claimShares(sheetId);
+         Map<Long, String> names = new HashMap<>();
+         jdbc.query("SELECT id, name FROM person WHERE sheet_id = ?", rs -> {
+@@ -2052,7 +2075,8 @@ public class SheetRepository {
+                             rs.getBoolean("waived"),
+                             proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
+                             shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names),
+-                            rs.getString("review_assigned")));
++                            rs.getString("review_assigned"),
++                            pendingLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), pendingSla, today)));
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+index 8d4f9e30..b3352fb1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+@@ -52,7 +52,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
+     public boolean dated() {
+         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
+                 && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key)
+-                && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.MAX_OPEN.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
++                && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.PENDING_SLA.equals(key) && !ValidateSetting.MAX_OPEN.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
+                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
+                 && !ValidateSetting.PROOF_KINDS.equals(key) && !ValidateSetting.DEFAULT_GRADE.equals(key)
+                 && !ValidateSetting.SCORE_MID.equals(key) && !ValidateSetting.SCORE_HIGH.equals(key)
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 99dd3b64..b0996efb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -46,6 +46,7 @@ public class ValidateSetting {
+     public static final String GRACE_DAYS = "grace-days";
+     public static final String ESCALATE_AFTER = "escalate-after";
+     public static final String REVIEW_SLA = "review-sla";
++    public static final String PENDING_SLA = "pending-sla";
+     public static final String MAX_OPEN = "max-open";
+     public static final String ENTRY_DATE = "entry-date";
+     public static final String POT = "pot";
+@@ -73,7 +74,7 @@ public class ValidateSetting {
+             return;
+         }
+         if (!valid.dated()) {
+-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, maximum of open claims, pot, alert threshold, score thresholds, score log, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
++            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pending SLA, maximum of open claims, pot, alert threshold, score thresholds, score log, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
+         }
+         try {
+             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+@@ -174,6 +175,15 @@ public class ValidateSetting {
+             }
+             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+         }
++        if (PENDING_SLA.equals(key)) {
++            if (text.isEmpty()) {
++                return new ValidSetting(key, null);
++            }
++            if (!text.matches("\\d{1,4}")) {
++                throw new InvalidSettingException("A pending SLA must be blank or a whole number of days, 0 to 9999");
++            }
++            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
++        }
+         if (MAX_OPEN.equals(key)) {
+             if (text.isEmpty()) {
+                 return new ValidSetting(key, null);
+diff --git a/src/main/resources/db/migration/V122__pending_sla.sql b/src/main/resources/db/migration/V122__pending_sla.sql
+new file mode 100644
+index 00000000..6a3e2cab
+--- /dev/null
++++ b/src/main/resources/db/migration/V122__pending_sla.sql
+@@ -0,0 +1,3 @@
++-- The sheet's pending SLA: a whole number of days, NULL for none. Not dated. A PENDING claim whose pending day (the
++-- sheet's today when it last went to PENDING) plus the SLA is before the sheet's today is pending-late.
++ALTER TABLE sheet ADD COLUMN pending_sla INTEGER;
