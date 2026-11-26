@@ -1179,7 +1179,7 @@ export class Session {
 
   /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
    *  changes nothing when refused. */
-  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+  async changeClaimStatus(claimId: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
     const sheet = this.requireSheet();
     if (action === 'reject' && !reason.trim()) throw new Error('Enter a reason to reject the claim.');
     if (action === 'void' && (sheet.voidReasons ?? []).length && !reason.trim()) {
@@ -1187,7 +1187,7 @@ export class Session {
     }
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
-        { status: ACTION_STATUS[action], reason: reason.trim() }, this.byUser()),
+        { status: ACTION_STATUS[action], reason: reason.trim(), on: on.trim() || null }, this.byUser()),
       'The claim\'s status could not be changed.',
     );
   }

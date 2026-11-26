@@ -15,11 +15,44 @@ public class ApplyClaimStatus {
 
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimAction action, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
-            SheetRepository repository, Out<Sheet> sheet)
+            SheetRepository repository, SheetHistory history, Out<Sheet> sheet)
             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
-            ClosedPeriodException {
+            ClosedPeriodException, java.sql.SQLException {
         String id = SheetIds.valid(sheetId);
-        sheet.set(change(id, Ids.parse(claimId), action, user, audit, repository));
+        long cid = Ids.parse(claimId);
+        if (action.kind() == ClaimAction.Kind.SETTLE && action.on() != null) {
+            action = asOf(id, cid, action, repository, history);
+        }
+        sheet.set(change(id, cid, action, user, audit, repository));
+    }
+
+    /** Works out the due a claim settled as of a date freezes at: its due as the as-of view shows it at the end of
+     *  that date. Refuses a date after the sheet's today, and a claim that did not exist then. Writes nothing. */
+    private static ClaimAction asOf(String id, long cid, ClaimAction action, SheetRepository repository,
+            SheetHistory history) throws ClaimNotFoundException, InvalidClaimStatusException, java.sql.SQLException {
+        if (cid < 0 || repository.claimStatus(id, cid) == null) {
+            throw new ClaimNotFoundException("No such claim on this sheet");
+        }
+        LocalDate today = repository.today(id);
+        if (today != null && action.on().isAfter(today)) {
+            throw new InvalidClaimStatusException("A claim cannot be settled as of a date after the sheet's today", true);
+        }
+        Sheet then = history.findAsOf(id, action.on());
+        String due = null;
+        boolean found = false;
+        for (Person p : then.people()) {
+            for (Claim c : p.claims()) {
+                if (c.id() == cid) {
+                    found = true;
+                    due = c.due();
+                }
+            }
+        }
+        if (!found) {
+            throw new InvalidClaimStatusException("The claim did not exist on " + action.on(), true);
+        }
+        return new ClaimAction(action.kind(), action.reason(), action.on(),
+                due == null || due.isBlank() ? SheetRepository.NA : due);
     }
 
     /** Refuses opening a claim when the period its due-by lies in caps its person's OPEN or PENDING claims and the
@@ -102,7 +135,7 @@ public class ApplyClaimStatus {
                     }
                     BigDecimal limit = repository.clerkLimitFor(id, cid);
                     if (limit != null && !steward) {
-                        String due = settleDue(repository, id, cid);
+                        String due = action.onDue() != null ? action.onDue() : settleDue(repository, id, cid);
                         if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(limit) > 0) {
                             target = ClaimStatus.PENDING; // above the clerk limit: waits for a steward
                         }
@@ -184,7 +217,8 @@ public class ApplyClaimStatus {
                 voidReason = action.reason();
             }
         }
-        String settling = target == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
+        String settling = target != ClaimStatus.SETTLED ? null
+                : action.onDue() != null ? action.onDue() : settleDue(repository, id, cid);
         if (!repository.moveClaim(id, cid, target, from)) {
             throw new InvalidClaimStatusException(refusal(current, action.kind()), true);
         }
@@ -224,6 +258,9 @@ public class ApplyClaimStatus {
                 : reversed != null ? " reversed=" + reversed : "";
         if (voidReason != null) {
             extra += " reason=" + voidReason;
+        }
+        if (action.on() != null && target == ClaimStatus.SETTLED) {
+            extra += " on=" + action.on();
         }
         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
         if (target == ClaimStatus.SETTLED) {

@@ -150,6 +150,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Add a comment to claim of ' + c.amount + ' on ' + c.date">Add comment</button>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
+            <input type="date" [id]="'claim-settle-date-' + c.id" data-testid="claim-settle-date"
+              [value]="settleDates()[c.id] ?? ''"
+              (input)="setSettleDate(c.id, $any($event.target).value)" />
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
               [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
             @if (sheetVoidReasons().length) {
@@ -290,6 +294,8 @@ export class Claims implements OnInit {
   protected readonly lineFields = signal<Record<number, { label: string; qty: string; unit: string }>>({});
   /** The comment typed for each claim, by claim id. */
   protected readonly commentTexts = signal<Record<number, string>>({});
+  /** The date typed to settle each claim as of, by claim id (blank: settle as it stands now). */
+  protected readonly settleDates = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim, by claim id. */
@@ -333,8 +339,10 @@ export class Claims implements OnInit {
     try {
       const reason = action === 'reject' ? (this.reasons()[c.id] ?? '')
         : action === 'void' ? (this.voidReasons()[c.id] ?? '') : '';
-      await this.session.changeClaimStatus(c.id, action, reason);
+      const on = action === 'settle' ? (this.settleDates()[c.id] ?? '') : '';
+      await this.session.changeClaimStatus(c.id, action, reason, on);
       if (action === 'reject') this.setReason(c.id, '');
+      if (action === 'settle') this.setSettleDate(c.id, '');
       if (action === 'void') this.setVoidReason(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -367,6 +375,11 @@ export class Claims implements OnInit {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
+  }
+
+  protected setSettleDate(id: number, value: string): void {
+    this.clearRowError(id);
+    this.settleDates.update((d) => ({ ...d, [id]: value }));
   }
 
   protected setDeferDate(id: number, value: string): void {
