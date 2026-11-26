@@ -108,6 +108,8 @@ export interface Claim {
   lines: string[];
   /** The other people holding a share of the claim, in the order shared: `<name> <share>`. */
   shares?: string[];
+  /** The user a steward last assigned the claim to for review (kept once it leaves REVIEW); null when never. */
+  reviewAssigned?: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -1376,6 +1378,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/hold`, null, this.byUser()),
       'The claim could not be held or released.',
+    );
+  }
+
+  /** Assign a REVIEW claim to a user (a steward only). Rejects with a message and changes nothing when refused. */
+  async assignReview(claimId: number, user: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const value = user.trim();
+    if (!value) throw new Error('Enter the user to assign the review to.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/review-assign`,
+        { user: value }, this.byUser()),
+      'The review could not be assigned.',
     );
   }
 

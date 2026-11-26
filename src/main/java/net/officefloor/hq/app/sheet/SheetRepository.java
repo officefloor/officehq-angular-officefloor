@@ -1926,7 +1926,7 @@ public class SheetRepository {
             names.put(rs.getLong("id"), rs.getString("name"));
         }, sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held FROM claim"
+                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held, review_assigned FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -1989,7 +1989,8 @@ public class SheetRepository {
                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
                             rs.getBoolean("waived"),
                             proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
-                            shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names)));
+                            shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names),
+                            rs.getString("review_assigned")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -2645,6 +2646,12 @@ public class SheetRepository {
     public boolean waiveClaim(String sheetId, long claimId) {
         return jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ?"
                 + " AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, sheetId) == 1;
+    }
+
+    /** Assign a REVIEW claim of the sheet to a user (checked in the same update); false when it is not REVIEW. */
+    public boolean setReviewAssigned(String sheetId, long claimId, String user) {
+        return jdbc.update("UPDATE claim SET review_assigned = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'",
+                user, claimId, sheetId) > 0;
     }
 
     /** Toggle the hold of an OPEN or PENDING claim of the sheet; true when it is now held. */

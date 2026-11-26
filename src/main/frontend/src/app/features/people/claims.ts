@@ -107,6 +107,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
             <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
             <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
+            <span>Review assigned to <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             <span>Shared with <span data-testid="claim-shares">{{ (c.shares ?? []).join(', ') }}</span></span>
@@ -173,6 +174,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
             <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
               [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
+            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
+            <input type="text" [id]="'claim-review-user-' + c.id" data-testid="claim-review-user"
+              [value]="reviewUsers()[c.id] ?? ''"
+              (input)="setReviewUser(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)"
+              [attr.aria-label]="'Assign the review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
             <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
               [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
             <button type="button" data-testid="claim-delete" (click)="act(c, 'delete')"
@@ -283,6 +290,8 @@ export class Claims implements OnInit {
   readonly person = input.required<Person>();
   /** The claim whose editor is open. */
   protected readonly editingId = signal<number | null>(null);
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<Record<number, string>>({});
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
@@ -551,6 +560,23 @@ export class Claims implements OnInit {
     this.clearRowError(c.id);
     try {
       await this.session.holdClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setReviewUser(id: number, value: string): void {
+    this.clearRowError(id);
+    this.reviewUsers.update((u) => ({ ...u, [id]: value }));
+  }
+
+  /** Assign the claim's review to the typed user. */
+  protected async assignReview(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.assignReview(c.id, this.reviewUsers()[c.id] ?? '');
+      this.setReviewUser(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

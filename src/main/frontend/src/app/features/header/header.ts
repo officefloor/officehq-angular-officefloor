@@ -4,7 +4,7 @@ import { Session, statusCounts } from '../../core/session';
 
 // The header's counters, shown at all times: people on the sheet (retired included), claims per status
 // (the summary's counts), the sheet's due-total and overdue-total, and the signed-in user's own figures (blank when no
-// person on the sheet has their name or alias), and their crew total — the due-totals of the crews that person leads,
+// person on the sheet has their name or alias), their crew total, and how many REVIEW claims are assigned to them — the due-totals of the crews that person leads,
 // added up (blank when they lead none). Derived from the loaded sheet only.
 @Component({
   selector: 'app-header',
@@ -21,6 +21,7 @@ import { Session, statusCounts } from '../../core/session';
         <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' | figure }}</dd></div>
         <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' | figure }}</dd></div>
         <div><dt>My crew due total</dt><dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd></div>
+        <div><dt>My reviews</dt><dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd></div>
       </dl>
     </header>
   `,
@@ -47,6 +48,13 @@ export class Header {
     return people.find((p) => foldName(p.name) === key)
       ?? people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key))
       ?? null;
+  });
+  /** How many REVIEW claims on the sheet are assigned to the signed-in user (case and surrounding spaces ignored). */
+  protected readonly myReviewsCount = computed(() => {
+    const key = foldName(this.session.user() ?? '');
+    if (!key) return 0;
+    return (this.sheet()?.people ?? []).reduce((n, p) => n + p.claims.filter(
+      (c) => c.status === 'REVIEW' && foldName(c.reviewAssigned ?? '') === key).length, 0);
   });
   /** The due-totals of the crews led by the signed-in user's person, added up; '' when they lead no crew. */
   protected readonly myCrewDueTotal = computed(() => {

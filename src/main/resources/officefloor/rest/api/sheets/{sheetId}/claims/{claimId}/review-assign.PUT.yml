@@ -1,0 +1,15 @@
+# Assign a REVIEW claim to a user (a steward only): writes REVIEW_ASSIGNED naming the claim and ending user=<user>.
+# Validate the body first so a blank user is a 400; a claim in any other status or a user who is not a steward is
+# refused, a missing claim a 404. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateReviewAssign
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyReviewAssign
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
