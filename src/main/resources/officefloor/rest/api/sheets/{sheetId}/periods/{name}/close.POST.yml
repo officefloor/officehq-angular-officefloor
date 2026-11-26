@@ -1,0 +1,7 @@
+close:
+  class: net.officefloor.hq.app.sheet.ClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

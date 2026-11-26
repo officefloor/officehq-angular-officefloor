@@ -11,7 +11,7 @@ import java.util.Map;
  * What a loaded sheet holds. Later features add their collections here. dueTotal adds up the people's
  * dueTotal, skipping those with none. rates holds each grade's rate in force on the sheet's today;
  * rateList holds every rate with its from-date. periods holds the periods in date order, each with its
- * due-total.
+ * due-total (a closed period's fixed when it was closed) and whether it is closed.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods) {
@@ -41,8 +41,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         }
         List<PeriodResponse> list = new ArrayList<>();
         for (Period p : periods) {
+            BigDecimal total = p.closed() && p.closedTotal() != null ? p.closedTotal()
+                    : sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
-                    sums.getOrDefault(p.name(), BigDecimal.ZERO.setScale(2)).setScale(2).toPlainString()));
+                    total.setScale(2).toPlainString(), p.closed()));
         }
         return list;
     }

@@ -28,6 +28,8 @@ export interface Period {
   to: string;
   /** The dues of the counted (OPEN or SETTLED) claims dated in the period, added up, two decimals. */
   dueTotal: string;
+  /** Whether the period is closed: its due-total is then fixed and its claims cannot change. */
+  closed: boolean;
 }
 
 /** The fields of the period form. */
@@ -251,6 +253,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The statement could not be taken.';
+    }
+  }
+
+  /** Close a period of the active sheet. Returns an error, or null once the sheet shows it closed. */
+  async closePeriod(name: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The period could not be closed.';
     }
   }
 

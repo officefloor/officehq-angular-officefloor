@@ -46,6 +46,8 @@ import { Period, Session } from '../../core/session';
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Due-total</th>
+            <th scope="col">Closed</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -55,9 +57,24 @@ import { Period, Session } from '../../core/session';
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="period-close"
+                  [disabled]="busy() === p.name"
+                  [attr.aria-label]="'Close period ' + p.name"
+                  (click)="close(p.name)"
+                >
+                  Close
+                </button>
+                @if (rowErrors()[p.name]; as err) {
+                  <p role="alert" data-testid="period-error">{{ err }}</p>
+                }
+              </td>
             </tr>
           } @empty {
-            <tr><td colspan="4">No periods.</td></tr>
+            <tr><td colspan="6">No periods.</td></tr>
           }
         </tbody>
       </table>
@@ -74,6 +91,8 @@ export class Periods {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  protected readonly rowErrors = signal<Record<string, string>>({});
+  protected readonly busy = signal<string | null>(null);
 
   constructor() {
     // a different sheet clears the form
@@ -84,12 +103,25 @@ export class Periods {
         this.from.set('');
         this.to.set('');
         this.error.set(null);
+        this.rowErrors.set({});
       });
     });
   }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected async close(name: string): Promise<void> {
+    if (this.busy()) return;
+    this.rowErrors.update(({ [name]: _, ...rest }) => rest);
+    this.busy.set(name);
+    try {
+      const err = await this.session.closePeriod(name);
+      if (err) this.rowErrors.update((r) => ({ ...r, [name]: err }));
+    } finally {
+      this.busy.set(null);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

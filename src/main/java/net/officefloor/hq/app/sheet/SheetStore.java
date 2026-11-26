@@ -129,10 +129,36 @@ public class SheetStore {
 
     /** The sheet's periods, in date order. */
     public List<Period> periods(String id) {
-        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+                + "ORDER BY from_date, id",
                 (rs, n) -> new Period(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
-                        rs.getDate("to_date").toLocalDate()),
+                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total")),
                 id);
+    }
+
+    /** Close a period of the sheet, keeping {@code total} as its due-total; false when it is missing or closed. */
+    public synchronized boolean closePeriod(String id, String name, BigDecimal total) {
+        return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? "
+                + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) == 1;
+    }
+
+    /** Refuse a change to a claim dated {@code date} when a closed period of the sheet contains it. */
+    public void checkOpenPeriod(String id, LocalDate date) throws InvalidSheetException {
+        if (date == null) {
+            return;
+        }
+        for (Period p : periods(id)) {
+            if (p.closed() && p.contains(date)) {
+                throw new InvalidSheetException("The claim's date is in the closed period " + p.name() + ".");
+            }
+        }
+    }
+
+    /** A claim's date on the sheet; null when the sheet has no such claim. */
+    public LocalDate claimDate(String id, long claimId) {
+        List<Date> d = jdbc.queryForList("SELECT claim_date FROM claim WHERE id = ? AND sheet_id = ?", Date.class,
+                claimId, id);
+        return d.isEmpty() ? null : d.get(0).toLocalDate();
     }
 
     /**

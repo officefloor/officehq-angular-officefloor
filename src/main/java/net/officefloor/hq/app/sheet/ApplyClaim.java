@@ -22,6 +22,8 @@ public class ApplyClaim {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
+        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriod(id, date);
         if (!store.updateClaim(id, cid, amount, date, note)) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }

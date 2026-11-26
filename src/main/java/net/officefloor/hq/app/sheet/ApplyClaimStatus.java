@@ -41,6 +41,7 @@ public class ApplyClaimStatus {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
+        store.checkOpenPeriod(id, store.claimDate(id, cid));
         if (!t.from().contains(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }

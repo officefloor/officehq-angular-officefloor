@@ -1,10 +1,14 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-/** A stored period of a sheet: its name and its from and to dates, inclusive. */
-record Period(String name, LocalDate from, LocalDate to) {
+/**
+ * A stored period of a sheet: its name, its from and to dates, inclusive, whether it is closed and, when
+ * closed, the due-total it had when it was closed.
+ */
+record Period(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal) {
 
     boolean contains(LocalDate date) {
         return !date.isBefore(from) && !date.isAfter(to);
