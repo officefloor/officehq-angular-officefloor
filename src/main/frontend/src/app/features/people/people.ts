@@ -451,6 +451,8 @@ function csvCell(v: string): string {
                   />
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
+                  <button type="button" data-testid="person-export-statement" (click)="exportStatement(p)"
+                    [attr.aria-label]="'Download last statement of ' + p.name + ' (CSV)'">Statement CSV</button>
                   <button type="button" data-testid="person-unstate" (click)="unstate(p)"
                     [attr.aria-label]="'Cancel last statement of ' + p.name">Cancel statement</button>
                   <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
@@ -877,6 +879,17 @@ export class People {
       }
     }
     this.downloadCsv('claims', lines);
+  }
+
+  /** Downloads the person's statement as a CSV file: their claims bound by their last statement, oldest first,
+   *  with the bound figure as the claim shows it. */
+  protected exportStatement(p: Person): void {
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of [...p.claims].reverse()) {
+      if (!c.stated) continue;
+      lines.push([c.number ?? '', c.date, c.amount, c.figure, c.status].map(csvCell).join(','));
+    }
+    this.downloadCsv('statement-' + p.id, lines);
   }
 
   private downloadCsv(kind: string, lines: string[]): void {
