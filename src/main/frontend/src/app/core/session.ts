@@ -27,8 +27,8 @@ export interface Claim {
   stated: boolean;
   /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
   period: string | null;
-  /** The claim's date plus the terms of its person's grade on that date (the sheet's terms when the grade has
-   *  none), fixed when the claim was created (yyyy-MM-dd). */
+  /** The terms-th business day (not a Saturday, Sunday or holiday) after the claim's date, with the terms of its
+   *  person (else their grade's on that date, else the sheet's), fixed when the claim was created (yyyy-MM-dd). */
   dueBy: string;
   /** OPEN or PENDING with its due-by before the sheet's today. */
   overdue: boolean;
@@ -222,7 +222,7 @@ export interface Sheet {
   settledTotal: string;
   /** Everyone's open-total added up (not trimmed), two decimals. */
   openTotal: string;
-  /** The sheet's holidays (yyyy-mm-dd), in date order: a claim's due-by fixed at its creation is moved past them. */
+  /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
   holidays: string[];
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
   latePct: string;

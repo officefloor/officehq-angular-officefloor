@@ -449,15 +449,6 @@ public class SheetRepository {
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, Date.valueOf(date));
     }
 
-    /** The date moved past the sheet's holidays: itself when not a holiday, else the next day that is not one. */
-    public LocalDate pastHolidays(String sheetId, LocalDate date) {
-        java.util.Set<LocalDate> holidays = new java.util.HashSet<>(holidays(sheetId));
-        while (holidays.contains(date)) {
-            date = date.plusDays(1);
-        }
-        return date;
-    }
-
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
@@ -1138,17 +1129,45 @@ public class SheetRepository {
     }
 
     /** The due-by a claim dated {@code date} of a person of the grade with no terms of their own would be fixed
-     *  with: its date plus the grade's terms in force on that date, else the sheet's. */
+     *  with: the business day that many after its date of the grade's terms in force on that date, else the sheet's. */
     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(settings(sheetId).termsFor(grade, date)));
+        return businessDaysAfter(date, settings(sheetId).termsFor(grade, date), holidaySet(sheetId));
     }
 
-    /** The due-by a claim of a person of the sheet dated {@code date} would be fixed with if added now: its date
-     *  plus the person's own terms, else the terms of their grade in force on that date, else the sheet's. */
+    /** The sheet's holidays as a set. */
+    private java.util.Set<LocalDate> holidaySet(String sheetId) {
+        return new java.util.HashSet<>(holidays(sheetId));
+    }
+
+    /**
+     * The {@code terms}-th business day after {@code date}: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday. With terms 0 the date itself.
+     */
+    public static LocalDate businessDaysAfter(LocalDate date, int terms, java.util.Set<LocalDate> holidays) {
+        LocalDate d = date;
+        int left = terms;
+        while (left > 0) {
+            d = d.plusDays(1);
+            if (isBusinessDay(d, holidays)) {
+                left--;
+            }
+        }
+        return d;
+    }
+
+    /** Whether the date is neither a Saturday, a Sunday nor one of the holidays. */
+    public static boolean isBusinessDay(LocalDate d, java.util.Set<LocalDate> holidays) {
+        java.time.DayOfWeek w = d.getDayOfWeek();
+        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
+    }
+
+    /** The due-by a claim of a person of the sheet dated {@code date} would be fixed with if added now: the business
+     *  day that many after its date of the person's own terms, else the terms of their grade in force on that date,
+     *  else the sheet's. */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
         Integer own = personTerms(sheetId, personId);
-        return pastHolidays(sheetId, date.plusDays(own != null ? own
-                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date)));
+        return businessDaysAfter(date, own != null ? own
+                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date), holidaySet(sheetId));
     }
 
     /**
