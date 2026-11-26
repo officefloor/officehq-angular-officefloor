@@ -754,8 +754,9 @@ export class Session {
   }
 
   /**
-   * Paste claims: lines of `name,amount,date,note`, a DRAFT claim per line for the named person on the sheet. One
-   * change: resolves with how many were added, or rejects with a message and adds nothing when any line is refused.
+   * Paste claims: lines of `name,amount,date,note`, each opened by the signed-in user: a line matching a DRAFT of the
+   * named person (by date and note) updates and opens it, the others add a claim and open it. One change: resolves
+   * with how many lines went through, or rejects with a message and changes nothing when any line is refused.
    */
   async pasteClaims(text: string): Promise<number> {
     const sheet = this.requireSheet();

@@ -124,9 +124,9 @@ function csvCell(v: string): string {
           [value]="pasteText()"
           (input)="pasteText.set($any($event.target).value); pasteError.set(null)"
         ></textarea>
-        <button type="submit" data-testid="paste-submit">Add pasted claims</button>
+        <button type="submit" data-testid="paste-submit">Add and open pasted claims</button>
         @if (pasteAdded() !== null) {
-          <span role="status">Added <span data-testid="paste-added">{{ pasteAdded() }}</span></span>
+          <span role="status">Lines through: <span data-testid="paste-added">{{ pasteAdded() }}</span></span>
         }
         @if (pasteError(); as err) {
           <p role="alert" data-testid="paste-error">{{ err }}</p>
@@ -711,7 +711,7 @@ export class People {
   private quickBusy = false;
 
   protected readonly pasteText = signal('');
-  /** How many claims the last paste added; cleared while the next one runs. */
+  /** How many lines the last paste put through; cleared while the next one runs. */
   protected readonly pasteAdded = signal<number | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   private pasteBusy = false;

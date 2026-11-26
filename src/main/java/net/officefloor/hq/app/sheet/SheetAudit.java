@@ -321,11 +321,39 @@ public class SheetAudit {
         return number == null ? "" : " number=" + number;
     }
 
+    /** Records held back on this thread while a change that may still be refused runs (null: write at once). */
+    private final ThreadLocal<java.util.List<String>> held = new ThreadLocal<>();
+
+    /** Holds back the records written on this thread until {@link #release()} (written) or {@link #discard()}. */
+    public void hold() {
+        held.set(new java.util.ArrayList<>());
+    }
+
+    /** Writes the records held back, in order, and stops holding. */
+    public void release() {
+        java.util.List<String> lines = held.get();
+        held.remove();
+        if (lines != null) {
+            lines.forEach(audit::record);
+        }
+    }
+
+    /** Drops the records held back (the change was refused) and stops holding. */
+    public void discard() {
+        held.remove();
+    }
+
     private void record(String event, String sheetId, String user, String fields) {
         String by = user == null ? "" : user.trim();
         // a change by a user acting as a steward through a delegation ends with the steward they act for
         String delegator = REPORTS.contains(event) ? null : repository.delegator(sheetId, by);
-        audit.record(event + " sheet=" + sheetId + " by=" + by + (fields.isEmpty() ? "" : " " + fields)
-                + (delegator == null ? "" : " for=" + delegator));
+        String line = event + " sheet=" + sheetId + " by=" + by + (fields.isEmpty() ? "" : " " + fields)
+                + (delegator == null ? "" : " for=" + delegator);
+        java.util.List<String> lines = held.get();
+        if (lines != null) {
+            lines.add(line);
+            return;
+        }
+        audit.record(line);
     }
 }

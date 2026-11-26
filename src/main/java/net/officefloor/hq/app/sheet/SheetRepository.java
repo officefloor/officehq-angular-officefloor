@@ -2491,6 +2491,21 @@ public class SheetRepository {
     }
 
     /** The id of the person of the sheet with this name, or else this alias, ignoring case; null when none has it. */
+    /** The ids and statuses of a person's claims of the sheet on a date with a note (blank and none alike), not VOID
+     *  or DELETED, newest first. */
+    public List<Map.Entry<Long, ClaimStatus>> matchingClaims(String sheetId, long personId, LocalDate date, String note) {
+        return jdbc.query("SELECT id, status FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_date = ?"
+                + " AND COALESCE(note, '') = ? AND status NOT IN ('VOID', 'DELETED') ORDER BY id DESC",
+                (rs, i) -> Map.entry(rs.getLong("id"), ClaimStatus.valueOf(rs.getString("status"))), sheetId, personId,
+                Date.valueOf(date), note == null ? "" : note);
+    }
+
+    /** Sets the amount of a DRAFT claim of the sheet; false when there is no such DRAFT. */
+    public boolean setDraftAmount(String sheetId, long claimId, BigDecimal amount) {
+        return jdbc.update("UPDATE claim SET amount = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'", amount,
+                claimId, sheetId) > 0;
+    }
+
     public Long personIdByName(String sheetId, String name) {
         List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 Long.class, sheetId, name);
