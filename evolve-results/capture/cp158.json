@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5250f446070814d907f3baabab73b625d4a3765e",
+  "reset_sha": "",
+  "preagent_sha": "d8039154c3eceaf8921d1b1a0d64acbfad3eb6d2",
+  "prev_sha": "d8039154c3eceaf8921d1b1a0d64acbfad3eb6d2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6386358,
+    "input_tokens": 34,
+    "output_tokens": 8485,
+    "cache_read_tokens": 631279,
+    "cache_creation_tokens": 42818,
+    "num_turns": 17,
+    "duration_ms": 800322,
+    "duration_api_ms": 82341,
+    "model": "claude-opus-5-5",
+    "session_id": "fc374975-004d-4518-8edb-1b4e186bc0d6",
+    "stop_reason": "success",
+    "result_text": "The column chooser is in, and `bin/e2e` passes all 4 tests. On the first run, the first test failed with \"connection refused\" because the server wasn't up yet; the other three passed. A straight re-run passed all four with no code changes.\n\n**What it does:** Above the people table there's now a \"Columns shown\" group with one checkbox per column (`column-<key>`). Unchecking one removes that value's cell from every row, along with its header. Totals, the header, the summary and the audit file are unaffected.\n\n**Where the choice is kept:** It's per user and lives only in the browser. It's held in the session, saved to that browser's local storage under the user's name, and kept when a sheet is re-loaded. Nothing goes to the server, so a user who signs in on another machine starts with every column shown. When \"uma\" hid columns, \"vic\" in another browser still saw all of them.\n\n**Things that differ from the request or might surprise you:**\n- **There's an extra `excess` checkbox.** The request lists 14 columns, but the test also switches off `excess`, so I added it as a 15th.\n- **Some columns that used to share a cell now have their own.** For example, due-total and excess shared a cell, and so did patrons and backing, and the three statement figures. I split them so each can disappear completely.\n- **Aliases, retired, on hold and patrons each had their value in the same cell as its controls.** The value now has its own cell, and the controls (add alias, add patron, the hold lines, retired-from) stay visible in a separate cell even when the value is switched off.\n\nThe changes are in `core/session.ts` (the column list and the per-user setting) and `features/people/people.ts` (the checkboxes and the table).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6386358,
+        "num_turns": 17,
+        "duration_ms": 800322,
+        "duration_api_ms": 82341,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
