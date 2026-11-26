@@ -1,0 +1,183 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+index 69781888..b9b95967 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+@@ -49,6 +49,9 @@ public class ApplyBulkOpen {
+                 }
+             }
+             refused += selected.size() - listed.size(); // not a claim of this sheet
++            if (kind == ClaimAction.Kind.SETTLE) {
++                return settleAll(id, sheet, selected, listed, user, audit, repository);
++            }
+             java.util.List<Long> changed = new java.util.ArrayList<>();
+             for (long cid : listed) {
+                 try {
+@@ -59,13 +62,52 @@ public class ApplyBulkOpen {
+                     refused++;
+                 }
+             }
+-            if (kind == ClaimAction.Kind.SETTLE && !changed.isEmpty()) {
+-                repository.recordBatch(id, changed); // a bulk settle that settles any claim is a batch
+-            }
+             sheet = repository.find(id);
+         } else {
+             refused = selected.size();
+         }
+         return new BulkOutcome(sheet, done, refused);
+     }
++
++    /** A bulk settle is all-or-nothing: when any selected claim cannot be settled by the user, none is and every one
++     *  counts as refused; otherwise each is settled in list order, the claims are marked with a new batch, and
++     *  BATCH_SETTLED is written after their own lines. */
++    private static BulkOutcome settleAll(String id, Sheet sheet, Set<Long> selected, Set<Long> listed, String user,
++            SheetAudit audit, SheetRepository repository) {
++        if (selected.isEmpty()) {
++            return new BulkOutcome(sheet, 0, 0);
++        }
++        if (listed.size() != selected.size()) {
++            return new BulkOutcome(sheet, 0, selected.size()); // a selected claim is not on this sheet
++        }
++        try {
++            for (long cid : listed) {
++                ApplyClaimStatus.checkSettle(id, cid, user, repository);
++            }
++        } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
++            return new BulkOutcome(sheet, 0, selected.size());
++        }
++        java.util.List<Long> changed = new java.util.ArrayList<>();
++        for (long cid : listed) {
++            try {
++                ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.SETTLE, null), user, audit,
++                        repository);
++                changed.add(cid);
++            } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
++                throw new IllegalStateException("A checked claim could not be settled", e); // rolls back
++            }
++        }
++        java.math.BigDecimal total = java.math.BigDecimal.ZERO.setScale(2);
++        for (long cid : changed) {
++            if (repository.claimStatus(id, cid) == ClaimStatus.SETTLED) {
++                String due = repository.currentDue(id, cid);
++                if (due != null && !SheetRepository.NA.equals(due)) {
++                    total = total.add(new java.math.BigDecimal(due));
++                }
++            }
++        }
++        int batch = repository.recordBatch(id, changed);
++        audit.batchSettled(id, user, batch, changed.size(), total.setScale(2).toPlainString());
++        return new BulkOutcome(repository.find(id), changed.size(), 0);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java
+index 6048eec5..4290458e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkSettle.java
+@@ -6,10 +6,10 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+- * Settles each selected claim of the sheet by the signed-in user, in list order (people in their order, newest claim
+- * first within a person), by exactly the rules of settling one claim; a claim that goes to PENDING counts as settled,
+- * each that cannot be settled is left as it is and counted as refused. Each settle writes the same audit records as
+- * settling the claim on its own.
++ * Settles the selected claims of the sheet by the signed-in user, all or nothing: when any of them cannot be settled
++ * (any refusal settling it on its own would give; going to PENDING is not one) none is settled and every one counts
++ * as refused. Otherwise each is settled in list order (people in their order, newest claim first within a person),
++ * writing the same audit records as settling it on its own, then one BATCH_SETTLED line.
+  */
+ public class ApplyBulkSettle {
+     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 2903a261..6e2991f3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -62,18 +62,7 @@ public class ApplyClaimStatus {
+                 target = ClaimStatus.SETTLED;
+                 from = Set.of(ClaimStatus.OPEN);
+                 if (current == ClaimStatus.OPEN) {
+-                    if (repository.isDeferred(id, cid)) {
+-                        throw new InvalidClaimStatusException("A deferred claim cannot be settled until its date", true);
+-                    }
+-                    String openedBy = repository.claim(id, cid).openedBy();
+-                    if (openedBy != null && openedBy.equals(by)) {
+-                        throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
+-                    }
+-                    String editedBy = repository.claimEditedBy(id, cid);
+-                    if (editedBy != null && editedBy.equals(by)) {
+-                        throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it", true);
+-                    }
+-                    checkProofs(repository, id, cid, "settled");
++                    checkSettleOpen(repository, id, cid, by);
+                     BigDecimal limit = repository.clerkLimit(id);
+                     if (limit != null && !steward) {
+                         String due = settleDue(repository, id, cid);
+@@ -187,6 +176,42 @@ public class ApplyClaimStatus {
+         return after;
+     }
+ 
++    /** Refuses (throws) when the user could not settle the claim of the sheet now, by exactly the rules of settling
++     *  it on its own; writes nothing. Going to PENDING is not a refusal. */
++    static void checkSettle(String id, long cid, String user, SheetRepository repository)
++            throws ClaimNotFoundException, InvalidClaimStatusException, ClosedPeriodException {
++        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
++        if (current == null) {
++            throw new ClaimNotFoundException("No such claim on this sheet");
++        }
++        repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
++        String by = user == null ? "" : user.trim();
++        if (!repository.allowed(id, "settle", by)) {
++            throw new InvalidClaimStatusException("Your role may not settle a claim", true);
++        }
++        if (current != ClaimStatus.OPEN) {
++            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.SETTLE), true);
++        }
++        checkSettleOpen(repository, id, cid, by);
++    }
++
++    /** The refusals particular to settling an OPEN claim. */
++    private static void checkSettleOpen(SheetRepository repository, String id, long cid, String by)
++            throws InvalidClaimStatusException {
++        if (repository.isDeferred(id, cid)) {
++            throw new InvalidClaimStatusException("A deferred claim cannot be settled until its date", true);
++        }
++        String openedBy = repository.claim(id, cid).openedBy();
++        if (openedBy != null && openedBy.equals(by)) {
++            throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
++        }
++        String editedBy = repository.claimEditedBy(id, cid);
++        if (editedBy != null && editedBy.equals(by)) {
++            throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it", true);
++        }
++        checkProofs(repository, id, cid, "settled");
++    }
++
+     /** Re-settles a SETTLED claim (a steward only): freezes it again at the figure it would show today as an open
+      *  claim bound by no statement, logs a SETTLED line and writes CLAIM_RESETTLED with the old and new figures. */
+     private static Sheet resettle(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 14faee89..fa458bae 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -186,6 +186,12 @@ public class SheetAudit {
+         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number) + extra);
+     }
+ 
++    /** BATCH_SETTLED: after a bulk settle's claim lines, its batch number, how many claims it holds and the frozen
++     *  figures of those SETTLED added up. */
++    public void batchSettled(String sheetId, String user, int batch, int count, String total) {
++        record("BATCH_SETTLED", sheetId, user, "batch=" + batch + " count=" + count + " total=" + total);
++    }
++
+     /** One SNAPSHOT line per person, in list order, with the due-total as it stands in {@code sheet}. */
+     public void snapshot(String sheetId, String user, Sheet sheet) {
+         if (sheet == null) {
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+index a62cbc53..f79df312 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+@@ -1,4 +1,4 @@
+-# Settle the selected claims together, in list order, by the rules of settling one; each refused is left as it is.
++# Settle the selected claims together, all or nothing, in list order, by the rules of settling one.
+ authorize:
+   class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
+   next: apply
