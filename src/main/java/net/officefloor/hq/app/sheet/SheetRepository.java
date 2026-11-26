@@ -265,7 +265,7 @@ public class SheetRepository {
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
-                lastBatch(id), templates(id), pools(id, people, pot(id), today),
+                lastBatch(id), templates(id), withPeriodCuts(id, pools(id, people, pot(id), today, false), people, stored, today),
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
@@ -969,7 +969,13 @@ public class SheetRepository {
      *  membership dates do not include the sheet's today is left out entirely (no share in the total, no cut). A pool that is a member of
      *  none has the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when
      *  the pool above is unbalanced or has no pot). */
-    private List<Pool> pools(String sheetId, List<Person> people, BigDecimal pot, LocalDate today) {
+    private List<Pool> pools(String sheetId, List<Person> people, BigDecimal pot, LocalDate today, boolean asOf) {
+        // asOf: as the pools stood at the end of the day today, leaving out what was added after it, and counting a
+        // person retired only when the retirement had been made by then
+        java.util.Set<Long> retiredThen = asOf ? retiredOn(sheetId, today) : null;
+        String addedPool = asOf ? " AND (added_on IS NULL OR added_on <= ?)" : "";
+        String addedMember = asOf ? " AND (m.added_on IS NULL OR m.added_on <= ?)" : "";
+        Object[] args = asOf ? new Object[] { sheetId, Date.valueOf(today) } : new Object[] { sheetId };
         Map<Long, Person> byId = new java.util.HashMap<>();
         java.util.Set<Long> onHold = new java.util.HashSet<>();
         for (Person p : people) {
@@ -979,14 +985,17 @@ public class SheetRepository {
             }
         }
         Map<Long, String> names = new java.util.LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
-                rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, sheetId);
+        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ?" + addedPool + " ORDER BY id",
+                rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, args);
         Map<Long, List<PoolMember>> members = new java.util.HashMap<>();
         Map<Long, Long> parentOf = new java.util.HashMap<>();
         jdbc.query("SELECT m.pool_id, m.person_id, m.member_pool_id, m.share, m.from_date, m.to_date, p.name,"
                 + " p.retired_from FROM pool_member m"
-                + " LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                + " LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ?" + addedMember + " ORDER BY m.id", rs -> {
                     long poolId = rs.getLong("pool_id");
+                    if (!names.containsKey(poolId)) {
+                        return;
+                    }
                     String share = rs.getBigDecimal("share").setScale(2).toPlainString();
                     java.sql.Date fromDate = rs.getDate("from_date");
                     java.sql.Date toDate = rs.getDate("to_date");
@@ -994,6 +1003,9 @@ public class SheetRepository {
                             && (toDate == null || !today.isAfter(toDate.toLocalDate()));
                     long inner = rs.getLong("member_pool_id");
                     if (!rs.wasNull()) {
+                        if (!names.containsKey(inner)) {
+                            return;
+                        }
                         parentOf.put(inner, poolId);
                         String innerName = names.get(inner);
                         members.computeIfAbsent(poolId, k -> new ArrayList<>())
@@ -1002,10 +1014,11 @@ public class SheetRepository {
                     }
                     long pid = rs.getLong("person_id");
                     Person person = byId.get(pid);
-                    boolean retired = person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
+                    boolean retired = retiredThen != null ? retiredThen.contains(pid)
+                            : person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(new PoolMember(pid, null,
                             rs.getString("name"), share, retired, dated));
-                }, sheetId);
+                }, args);
         Map<String, Long> idOf = new java.util.HashMap<>();
         names.forEach((poolId, name) -> idOf.put(name, poolId));
         BigDecimal hundred = new BigDecimal("100.00");
@@ -1051,20 +1064,81 @@ public class SheetRepository {
             }
             pools.add(p);
         }
-        pools.addAll(crewPools(sheetId, byId, pot, onHold));
+        pools.addAll(crewPools(sheetId, byId, pot, onHold, asOf ? today : null, retiredThen));
         return pools;
+    }
+
+    /** The ids of the sheet's people retired at the end of the day: a retirement made (retired_on) by then, either
+     *  still on the person or a past one not yet undone by then. */
+    private java.util.Set<Long> retiredOn(String sheetId, LocalDate day) {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        Date d = Date.valueOf(day);
+        ids.addAll(jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL"
+                + " AND (retired_on IS NULL OR retired_on <= ?)", Long.class, sheetId, d));
+        ids.addAll(jdbc.queryForList("SELECT person_id FROM person_retirement WHERE sheet_id = ?"
+                + " AND (retired_on IS NULL OR retired_on <= ?) AND to_date > ?", Long.class, sheetId, d, d));
+        return ids;
+    }
+
+    /** The pools with each member's cut at the end of each period whose to-date is on or before today: the pools,
+     *  their members, the pot and the holds as they stood then, with that day as the sheet's today. */
+    private List<Pool> withPeriodCuts(String sheetId, List<Pool> pools, List<Person> people,
+            List<StoredPeriod> stored, LocalDate today) {
+        Map<String, Map<String, Map<String, String>>> cuts = new HashMap<>(); // pool -> member key -> period -> cut
+        for (StoredPeriod sp : stored) {
+            LocalDate end = sp.to();
+            if (end.isAfter(today)) {
+                continue;
+            }
+            for (Pool then : pools(sheetId, people, potOn(sheetId, end), end, true)) {
+                for (PoolMember m : then.members()) {
+                    if (m.cut() != null) {
+                        cuts.computeIfAbsent(then.name(), k -> new HashMap<>())
+                                .computeIfAbsent(m.key(), k -> new LinkedHashMap<>()).put(sp.name(), m.cut());
+                    }
+                }
+            }
+        }
+        List<Pool> out = new ArrayList<>();
+        for (Pool p : pools) {
+            Map<String, Map<String, String>> byMember = cuts.getOrDefault(p.name(), Map.of());
+            List<PoolMember> members = new ArrayList<>();
+            for (PoolMember m : p.members()) {
+                Map<String, String> periodCuts = new LinkedHashMap<>();
+                Map<String, String> found = byMember.getOrDefault(m.key(), Map.of());
+                for (StoredPeriod sp : stored) {
+                    if (!sp.to().isAfter(today)) {
+                        periodCuts.put(sp.name(), found.get(sp.name()));
+                    }
+                }
+                members.add(m.withPeriodCuts(periodCuts));
+            }
+            out.add(new Pool(p.name(), members, p.totalShare(), p.balanced(), p.crew()));
+        }
+        return out;
+    }
+
+    /** The pot as it stood at the end of the day: the one set on the latest day on or before it, null when none. */
+    private BigDecimal potOn(String sheetId, LocalDate day) {
+        List<BigDecimal> p = jdbc.queryForList("SELECT pot FROM pot_history WHERE sheet_id = ? AND set_on <= ?"
+                + " ORDER BY set_on DESC LIMIT 1", BigDecimal.class, sheetId, Date.valueOf(day));
+        return p.isEmpty() || p.get(0) == null ? null : p.get(0).setScale(2);
     }
 
     /** Each crew of the sheet as a pool of the same name, after the sheet's own pools, in the order the crews were
      *  added: its lead and then its members (in the order added) at equal shares of 100.00, split as patrons' shares
      *  are (the remainder on the lead), with the sheet's pot cut as any pool's is. */
-    private List<Pool> crewPools(String sheetId, Map<Long, Person> byId, BigDecimal pot, java.util.Set<Long> onHold) {
+    private List<Pool> crewPools(String sheetId, Map<Long, Person> byId, BigDecimal pot, java.util.Set<Long> onHold,
+            LocalDate asOf, java.util.Set<Long> retiredThen) {
+        String addedCrew = asOf != null ? " AND (c.added_on IS NULL OR c.added_on <= ?)" : "";
+        String addedMember = asOf != null ? " AND (m.added_on IS NULL OR m.added_on <= ?)" : "";
+        Object[] args = asOf != null ? new Object[] { sheetId, Date.valueOf(asOf) } : new Object[] { sheetId };
         Map<Long, String> names = new java.util.LinkedHashMap<>();
         Map<Long, List<Long>> ids = new HashMap<>();
         Map<Long, String> personNames = new HashMap<>();
         java.util.Set<Long> retiredIds = new java.util.HashSet<>();
         jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name, p.retired_from FROM crew c LEFT JOIN person p"
-                + " ON p.id = c.lead_id AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                + " ON p.id = c.lead_id AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ?" + addedCrew + " ORDER BY c.id", rs -> {
                     long crewId = rs.getLong("id");
                     names.put(crewId, rs.getString("name"));
                     List<Long> list = ids.computeIfAbsent(crewId, k -> new ArrayList<>());
@@ -1075,9 +1149,9 @@ public class SheetRepository {
                             retiredIds.add(rs.getLong("lead_id"));
                         }
                     }
-                }, sheetId);
+                }, args);
         jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m JOIN person p"
-                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ?" + addedMember + " ORDER BY m.id", rs -> {
                     if (rs.getDate("retired_from") != null) {
                         retiredIds.add(rs.getLong("person_id"));
                     }
@@ -1087,7 +1161,7 @@ public class SheetRepository {
                         list.add(pid);
                         personNames.put(pid, rs.getString("name"));
                     }
-                }, sheetId);
+                }, args);
         List<Pool> out = new ArrayList<>();
         for (Map.Entry<Long, String> crew : names.entrySet()) {
             List<Long> list = ids.get(crew.getKey());
@@ -1097,7 +1171,8 @@ public class SheetRepository {
             for (int i = 0; i < list.size(); i++) {
                 long pid = list.get(i);
                 Person person = byId.get(pid);
-                boolean retired = person != null ? person.retiredFrom() != null : retiredIds.contains(pid);
+                boolean retired = retiredThen != null ? retiredThen.contains(pid)
+                        : person != null ? person.retiredFrom() != null : retiredIds.contains(pid);
                 members.add(new PoolMember(pid, null, personNames.get(pid), shares.get(i).toPlainString(), retired,
                         true));
                 total = total.add(shares.get(i));
@@ -1177,6 +1252,10 @@ public class SheetRepository {
 
     public void setPot(String sheetId, BigDecimal pot) {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
+        Date on = Date.valueOf(today(sheetId));
+        if (jdbc.update("UPDATE pot_history SET pot = ? WHERE sheet_id = ? AND set_on = ?", pot, sheetId, on) == 0) {
+            jdbc.update("INSERT INTO pot_history (sheet_id, set_on, pot) VALUES (?, ?, ?)", sheetId, on, pot);
+        }
     }
 
     /** The sheet's alert threshold, or null when off. */
@@ -1233,7 +1312,8 @@ public class SheetRepository {
     }
 
     public void addCrew(String sheetId, String name, long leadId) {
-        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", sheetId, name, leadId);
+        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id, added_on) VALUES (?, ?, ?, ?)", sheetId, name, leadId,
+                Date.valueOf(today(sheetId)));
     }
 
     /** The person id of the crew's lead, or null when it has none. */
@@ -1249,8 +1329,8 @@ public class SheetRepository {
     }
 
     public void addCrewMember(String sheetId, long crewId, long personId) {
-        jdbc.update("INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)", sheetId, crewId,
-                personId);
+        jdbc.update("INSERT INTO crew_member (sheet_id, crew_id, person_id, added_on) VALUES (?, ?, ?, ?)", sheetId,
+                crewId, personId, Date.valueOf(today(sheetId)));
     }
 
     /** The id of the sheet's pool of that name, or null when it has none. */
@@ -1261,7 +1341,8 @@ public class SheetRepository {
     }
 
     public void addPool(String sheetId, String name) {
-        jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
+        jdbc.update("INSERT INTO pool (sheet_id, name, added_on) VALUES (?, ?, ?)", sheetId, name,
+                Date.valueOf(today(sheetId)));
     }
 
     public boolean isPoolMember(long poolId, long personId) {
@@ -1289,14 +1370,16 @@ public class SheetRepository {
 
     public void addPoolPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share, LocalDate from,
             LocalDate to) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share, from_date, to_date)"
-                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, memberPoolId, share, from, to);
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share, from_date, to_date, added_on)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, poolId, memberPoolId, share, from, to,
+                Date.valueOf(today(sheetId)));
     }
 
     public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share, LocalDate from,
             LocalDate to) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share, from_date, to_date)"
-                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, personId, share, from, to);
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share, from_date, to_date, added_on)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, poolId, personId, share, from, to,
+                Date.valueOf(today(sheetId)));
     }
 
     /** The void reasons of the sheet, in the order they were added. */
@@ -3566,6 +3649,7 @@ public class SheetRepository {
                 + String.join(", ", java.util.Collections.nCopies(sheetCols.size(), "?")) + ")", sheetValues.toArray());
         Map<String, Object> none = Map.of();
         copyRows("sheet_setting", from, to, "setting_key, from_date", none);
+        copyRows("pot_history", from, to, "set_on", none);
         copyRows("setting_log", from, to, "id", none);
         copyRows("sheet_permission", from, to, "action", none);
         copyRows("sheet_role", from, to, null, none);

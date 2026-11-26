@@ -2065,6 +2065,9 @@ export interface PoolMember {
   cut?: string | null;
   /** Whether the membership's dates include the sheet's today; a member not active is left out of the pool. */
   active?: boolean;
+  /** For each period whose to-date is on or before the sheet's today, by name, their cut as it stood at the end of
+   *  that period; null when there was none. */
+  periodCuts?: Record<string, string | null> | null;
 }
 
 /** A pool of a sheet: its members, their total share (a retired member counts its share as given) and whether it is exactly 100.00. */

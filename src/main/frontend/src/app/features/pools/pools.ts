@@ -25,6 +25,9 @@ function csvCell(v: string): string {
           @if (m.retired) { (retired) }
           @if (m.active === false) { (not active today) }
           · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' | figure }}</span>
+          @for (pc of periodCuts(m); track pc.period) {
+            · {{ pc.period }}: <span [attr.data-testid]="'pool-cut-' + pc.period">{{ pc.cut ?? '' | figure }}</span>
+          }
         </li>
       }
     </ul>
@@ -76,6 +79,11 @@ export class PoolRow {
   private busy = false;
 
   /** A member's key in its row's data-testid: the person's id, or pool-<name> for a pool. */
+  /** The member's cut at the end of each ended period, in the order the server lists the periods. */
+  protected periodCuts(m: PoolMember): { period: string; cut: string | null }[] {
+    return Object.entries(m.periodCuts ?? {}).map(([period, cut]) => ({ period, cut }));
+  }
+
   protected memberKey(m: PoolMember): string {
     return m.pool ? 'pool-' + m.pool : String(m.personId);
   }
