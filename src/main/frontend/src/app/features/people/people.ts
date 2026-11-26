@@ -322,6 +322,16 @@ import { Claims } from './claims';
                   </select>
                   <button type="button" data-testid="person-merge" (click)="merge(p)"
                     [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'">Merge</button>
+                  <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+                  <input
+                    [id]="'person-transfer-to-' + p.id"
+                    type="text"
+                    data-testid="person-transfer-to"
+                    [value]="transferTos()[p.id] ?? ''"
+                    (input)="setTransferTo(p.id, $any($event.target).value)"
+                  />
+                  <button type="button" data-testid="person-transfer" (click)="transfer(p)"
+                    [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'">Transfer</button>
                   <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
                   <input
                     [id]="'person-hold-from-' + p.id"
@@ -662,6 +672,28 @@ export class People {
       await this.session.mergePerson(p.id, Number(choice));
       this.mergeChoices.update((c) => {
         const { [p.id]: _, ...rest } = c;
+        return rest;
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  /** The id of the sheet each person's row is to be transferred to, by person id. */
+  protected readonly transferTos = signal<Record<number, string>>({});
+
+  protected setTransferTo(id: number, value: string): void {
+    this.transferTos.update((t) => ({ ...t, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected async transfer(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.transferPerson(p.id, this.transferTos()[p.id] ?? '');
+      this.transferTos.update((t) => {
+        const { [p.id]: _, ...rest } = t;
         return rest;
       });
     } catch (e) {

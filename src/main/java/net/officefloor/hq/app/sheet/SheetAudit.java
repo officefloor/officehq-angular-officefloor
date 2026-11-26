@@ -70,6 +70,16 @@ public class SheetAudit {
         record("PERSON_MERGED", sheetId, user, "from=" + from + " into=" + into);
     }
 
+    /** PERSON_TRANSFERRED on the sheet a person left: {@code to=} the sheet they went to. */
+    public void personTransferredTo(String sheetId, String user, String name, String to) {
+        record("PERSON_TRANSFERRED", sheetId, user, "name=" + name + " to=" + to);
+    }
+
+    /** PERSON_TRANSFERRED on the sheet a person arrived on: {@code from=} the sheet they came from. */
+    public void personTransferredFrom(String sheetId, String user, String name, String from) {
+        record("PERSON_TRANSFERRED", sheetId, user, "name=" + name + " from=" + from);
+    }
+
     public void patronAdded(String sheetId, String user, String name, String patron) {
         record("PATRON_ADDED", sheetId, user, "name=" + name + " patron=" + patron);
     }

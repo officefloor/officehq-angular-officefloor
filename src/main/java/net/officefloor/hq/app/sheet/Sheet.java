@@ -43,7 +43,8 @@ import java.util.List;
  * sheet (not dated), null when none;
  * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
  * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
- * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children).
+ * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
+ * as-of view shows them as they stand now.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -58,4 +59,18 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
+
+    /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
+     *  now). */
+    public Sheet withConsolidated(Sheet from) {
+        if (from == null) {
+            return this;
+        }
+        return new Sheet(id, today, people, claimedTotal, rates, dueTotal, rateHistory, periods, roles, clerkLimit,
+                floor, terms, gradeTerms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, cap,
+                proofThreshold, permissions, graceDays, watchers, delegations, archived, noteThreshold, entryDate,
+                settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
+                gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
+                from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal());
+    }
 }

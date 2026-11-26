@@ -515,6 +515,18 @@ export class Session {
     );
   }
 
+  /** Transfer a person of the active sheet to another sheet (by id). Rejects with a message when refused. */
+  async transferPerson(personId: number, toSheet: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const to = toSheet.trim();
+    if (!to) throw new Error('Enter the id of the sheet to transfer to.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/transfer`, { toSheet: to },
+        this.byUser()),
+      'The person could not be transferred.',
+    );
+  }
+
   /** Add a hold to a person of the active sheet: from `from` (blank: the sheet's today) to `to` (blank: no end).
    *  Rejects with a message when refused. */
   async holdPerson(personId: number, from: string, to: string): Promise<void> {

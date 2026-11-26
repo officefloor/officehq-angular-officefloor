@@ -132,6 +132,8 @@ public class SheetHistory implements InitializingBean {
 
     /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today. */
     public Sheet findAsOf(String id, LocalDate asOf) throws SQLException {
+        // the consolidated figures are shown as they stand now
+        Sheet live = new SheetRepository(jdbc).find(id);
         Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
         jdbc.query("SELECT table_name, row_key, row_image, made_on FROM change_log WHERE sheet_id = ? ORDER BY id",
                 rs -> {
@@ -207,7 +209,8 @@ public class SheetHistory implements InitializingBean {
                 }
                 SheetRepository repository = new SheetRepository(
                         new JdbcTemplate(new SingleConnectionDataSource(c, true)), asOf);
-                return repository.find(id);
+                Sheet found = repository.find(id);
+                return found == null ? null : found.withConsolidated(live);
             } finally {
                 ChangeLogTrigger.SUPPRESS.remove();
                 c.rollback();

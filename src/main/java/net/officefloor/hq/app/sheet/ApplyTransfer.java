@@ -1,0 +1,69 @@
+package net.officefloor.hq.app.sheet;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import net.officefloor.web.HttpHeaderParameter;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Transfers a person of the sheet to another sheet by id (a steward only; not a retired person, not to this sheet, not
+ * to an archived sheet, and not when their name, an alias of theirs or their contact is already on the other sheet)
+ * and publishes this sheet. The person arrives on the other sheet with their grades, terms, contact, aliases and
+ * claims (see {@link SheetRepository#transferPerson}) and leaves this sheet entirely. Each sheet writes
+ * PERSON_TRANSFERRED followed by its rollup lines.
+ */
+public class ApplyTransfer {
+    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @Val ValidTransfer transfer, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+            SheetRepository repository, Out<Sheet> sheet)
+            throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
+        String id = SheetIds.valid(sheetId);
+        long pid = Ids.parse(personId);
+        if (repository.today(id) == null || pid < 0 || !repository.personExists(id, pid)) {
+            throw new PersonNotFoundException("No such person on this sheet");
+        }
+        String to = transfer.toSheet();
+        if (to.equals(id)) {
+            throw new InvalidPersonException("A person cannot be transferred to their own sheet");
+        }
+        repository.lockSheet(id);
+        String by = user == null ? "" : user.trim();
+        if (!"steward".equals(repository.role(id, by))) {
+            throw new InvalidPersonException("Only a steward may transfer people");
+        }
+        if (repository.retiredFrom(id, pid) != null) {
+            throw new InvalidPersonException("A retired person cannot be transferred");
+        }
+        if (repository.today(to) != null) {
+            repository.lockSheet(to);
+        }
+        if (repository.isArchived(to)) {
+            throw new InvalidPersonException("The sheet " + to + " is archived");
+        }
+        String name = repository.personName(id, pid);
+        List<String> names = new ArrayList<>();
+        names.add(name);
+        names.addAll(repository.personAliases(id, pid));
+        for (String n : names) {
+            if (repository.nameOrAliasInUse(to, n)) {
+                throw new InvalidPersonException("The name " + n + " is already on the sheet " + to);
+            }
+        }
+        String contact = repository.personContact(id, pid);
+        if (contact != null && repository.contactInUse(to, contact, null)) {
+            throw new InvalidPersonException("The contact " + contact + " is already on the sheet " + to);
+        }
+        Sheet beforeFrom = repository.find(id);
+        Sheet beforeTo = repository.today(to) == null ? null : repository.find(to);
+        repository.ensure(to);
+        repository.transferPerson(id, pid, to);
+        Sheet afterFrom = repository.find(id);
+        audit.personTransferredTo(id, user, name, to);
+        audit.rollup(id, user, beforeFrom, afterFrom);
+        audit.personTransferredFrom(to, user, name, id);
+        audit.rollup(to, user, beforeTo, repository.find(to));
+        sheet.set(afterFrom);
+    }
+}

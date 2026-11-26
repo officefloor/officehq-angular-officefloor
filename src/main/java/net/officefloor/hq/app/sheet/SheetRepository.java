@@ -1318,6 +1318,86 @@ public class SheetRepository {
         touchPerson(sheetId, intoId);
     }
 
+    /** Whether anyone on the sheet has this name or alias, ignoring case. */
+    public boolean nameOrAliasInUse(String sheetId, String name) {
+        return nameInUse(sheetId, name, null);
+    }
+
+    /** The aliases of a person of the sheet, in the order they were given. */
+    public List<String> personAliases(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                String.class, sheetId, personId);
+    }
+
+    /**
+     * Transfer a person of one sheet to another (see {@link ApplyTransfer}). The person, their grades, aliases and
+     * claims (with their logs and comments) move to the other sheet, keeping their ids; their claims lose any figure a
+     * statement bound, their references, batches and locks, and each that had a number takes the other sheet's next
+     * one, in the order they were opened (the sheet's today when opened, then the order added); they are listed on
+     * the other sheet in the order they were listed here. Their statements, holds, watches, period figures, patron
+     * links and pool memberships are dropped.
+     */
+    public void transferPerson(String fromSheet, long personId, String toSheet) {
+        List<Map<String, Object>> claims = jdbc.queryForList("SELECT id, number, corrects, split_from, tags FROM claim"
+                + " WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id), id", fromSheet, personId);
+        for (String table : List.of("patron")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet,
+                    personId, personId);
+        }
+        for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch",
+                "person_statement")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
+        }
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, statement_total = NULL,"
+                + " statement_date = NULL WHERE id = ? AND sheet_id = ?", toSheet, personId, fromSheet);
+        jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+                personId);
+        jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+                personId);
+        for (Map<String, Object> c : claims) {
+            long cid = ((Number) c.get("ID")).longValue();
+            jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, batch = NULL,"
+                    + " locked_by = NULL, listed = (" + NEXT_LISTED + ") WHERE id = ? AND sheet_id = ?", toSheet,
+                    toSheet, cid, fromSheet);
+            jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet,
+                    cid);
+            jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet,
+                    fromSheet, cid);
+            List<String> tags = storedTags((String) c.get("TAGS"));
+            for (String tag : tags) {
+                jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
+            }
+        }
+        // renumber the numbered claims on the other sheet, in the order they were opened
+        Map<Long, LocalDate> openedOn = new HashMap<>();
+        jdbc.query("SELECT l.claim_id, MIN(l.log_date) AS opened FROM claim_log l JOIN claim c ON c.id = l.claim_id"
+                + " WHERE l.sheet_id = ? AND c.person_id = ? AND l.status = 'OPEN' GROUP BY l.claim_id", rs -> {
+                    openedOn.put(rs.getLong("claim_id"), rs.getDate("opened").toLocalDate());
+                }, toSheet, personId);
+        List<Map<String, Object>> numbered = new ArrayList<>(claims.stream().filter(c -> c.get("NUMBER") != null)
+                .toList());
+        numbered.sort(java.util.Comparator
+                .comparing((Map<String, Object> c) -> openedOn.getOrDefault(((Number) c.get("ID")).longValue(),
+                        LocalDate.MAX))
+                .thenComparingLong(c -> ((Number) c.get("ID")).longValue()));
+        Map<String, String> renumbered = new HashMap<>();
+        for (Map<String, Object> c : numbered) {
+            String old = c.get("NUMBER").toString();
+            renumbered.put(old, numberClaim(toSheet, ((Number) c.get("ID")).longValue()));
+        }
+        for (Map<String, Object> c : claims) {
+            Object corrects = c.get("CORRECTS");
+            Object splitFrom = c.get("SPLIT_FROM");
+            if (corrects != null || splitFrom != null) {
+                jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ? AND sheet_id = ?",
+                        corrects == null ? null : renumbered.getOrDefault(corrects.toString(), corrects.toString()),
+                        splitFrom == null ? null : renumbered.getOrDefault(splitFrom.toString(), splitFrom.toString()),
+                        ((Number) c.get("ID")).longValue(), toSheet);
+            }
+        }
+        touchPerson(toSheet, personId);
+    }
+
     /** Whether a claim is deferred now: OPEN and deferred until a date after the sheet's today. From that date on it is
      *  an OPEN claim like any other. */
     public static boolean deferred(ClaimStatus status, LocalDate deferredUntil, LocalDate today) {

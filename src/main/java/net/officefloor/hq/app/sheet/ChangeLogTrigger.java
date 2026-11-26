@@ -51,7 +51,8 @@ public class ChangeLogTrigger implements Trigger {
         if (oldRow != null && newRow != null) {
             String oldKey = meta.key(oldRow);
             String newKey = meta.key(newRow);
-            if (!oldKey.equals(newKey)) {
+            if (!oldKey.equals(newKey)
+                    || !Objects.equals(oldRow[meta.sheetIndex], newRow[meta.sheetIndex])) {
                 record(conn, meta, oldRow, null, true);
             }
             record(conn, meta, newRow, newRow, true);
