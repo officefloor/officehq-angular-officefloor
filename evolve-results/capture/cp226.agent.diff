@@ -1,0 +1,249 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b70c9b85..fdb203fe 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Injectable, computed, inject, signal } from '@angular/core';
++import { Injectable, WritableSignal, computed, inject, signal } from '@angular/core';
+ import { Observable, firstValueFrom } from 'rxjs';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+@@ -497,7 +497,19 @@ export class Session {
+   readonly user = signal<string | null>(null);
+   /** The signed-in user's locale, saved per user: under de figures are shown as 1.234,56. */
+   readonly locale = signal<Locale>('en');
+-  readonly sheet = signal<Sheet | null>(null);
++  /** The sheet shown. Set it with what the server sent: while a preview date is set on this screen, the sheet is
++   *  re-read with that date standing in for its today and that view is shown instead (its today stays the real one). */
++  readonly sheet: WritableSignal<Sheet | null> = this.previewing(signal<Sheet | null>(null));
++  /** The preview date per user name; belongs to the signed-in user's screen. */
++  private readonly previewByUser = signal<Readonly<Record<string, string>>>({});
++  /** The signed-in user's preview date (yyyy-MM-dd), or null when none: every figure on the screen is then worked
++   *  out as if the sheet's today were that date, over its current records; every change still uses the real today. */
++  readonly preview = computed(() => {
++    const u = this.user();
++    return u ? this.previewByUser()[u] ?? null : null;
++  });
++  /** Counts the sheets set, so only the latest one's preview is shown. */
++  private previewSeq = 0;
+   /** The active sheet's today: use this, never the real clock, for dates and date defaults. */
+   readonly today = computed(() => this.sheet()?.today ?? null);
+   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
+@@ -676,6 +688,71 @@ export class Session {
+     }
+   }
+ 
++  /** Wraps the shown-sheet signal so that a sheet set while a preview date is on is swapped for its preview view. */
++  private previewing(inner: WritableSignal<Sheet | null>): WritableSignal<Sheet | null> {
++    const setRaw = inner.set.bind(inner);
++    inner.set = (value: Sheet | null) => {
++      const seq = ++this.previewSeq;
++      const date = this.preview();
++      if (value === null || date === null || this.asOf() !== null) {
++        setRaw(value);
++        return;
++      }
++      // a different sheet shows at once; the same one keeps its figures until its preview view is read
++      if (inner()?.id !== value.id) setRaw(value);
++      void this.readPreview(value, date).then(
++        (shown) => {
++          if (seq === this.previewSeq) setRaw(shown);
++        },
++        () => {
++          if (seq === this.previewSeq) setRaw(value);
++        },
++      );
++    };
++    return inner;
++  }
++
++  /** The sheet as it would show were its today the date given, over its current records; its today stays the real
++   *  one, which every change uses. */
++  private async readPreview(sheet: Sheet, date: string): Promise<Sheet> {
++    const shown = await firstValueFrom(
++      this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/preview`, { params: { date } }),
++    );
++    return { ...shown, today: sheet.today };
++  }
++
++  /** Set the signed-in user's preview date (yyyy-MM-dd) on this screen. Rejects with a message and leaves the screen
++   *  as it was when the date is not one or the sheet cannot be read. */
++  async setPreview(date: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const user = this.user();
++    if (!user) throw new Error('Sign in first.');
++    const trimmed = date.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error('Enter a preview date as yyyy-mm-dd.');
++    try {
++      await firstValueFrom(
++        this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/preview`, { params: { date: trimmed } }),
++      );
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The sheet could not be previewed at that date.'));
++    }
++    this.previewByUser.update((m) => ({ ...m, [user]: trimmed }));
++    await this.loadSheet(sheet.id);
++  }
++
++  /** Clear the signed-in user's preview date: the sheet shows as at its today again. */
++  async clearPreview(): Promise<void> {
++    const sheet = this.requireSheet();
++    const user = this.user();
++    if (!user) return;
++    this.previewByUser.update((m) => {
++      const next = { ...m };
++      delete next[user];
++      return next;
++    });
++    await this.loadSheet(sheet.id);
++  }
++
+   /** Show the active sheet as it is now again. */
+   async clearAsOf(): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index f1686719..19538b46 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -139,6 +139,22 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
+           @if (asOfError(); as err) {
+             <p role="alert" data-testid="asof-error">{{ err }}</p>
+           }
++          <form (submit)="setPreview($event)" aria-label="Preview date">
++            <label for="preview-date">Preview as if today were</label>
++            <input
++              id="preview-date"
++              type="date"
++              data-testid="preview-date"
++              [value]="previewInput()"
++              (input)="previewInput.set($any($event.target).value); previewError.set(null)"
++            />
++            <button type="submit" data-testid="preview-set">Set preview</button>
++            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
++            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
++          </form>
++          @if (previewError(); as err) {
++            <p role="alert" data-testid="preview-error">{{ err }}</p>
++          }
+           <app-settings />
+           <app-rates />
+           <app-periods />
+@@ -193,6 +209,8 @@ export class Home {
+   protected readonly cloneInput = signal('');
+   protected readonly clonedTo = signal('');
+   protected readonly asOfError = signal<string | null>(null);
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal<string | null>(null);
+   protected readonly locales = LOCALES;
+   /** The locale chosen in the select and not yet saved; null shows the saved one. */
+   protected readonly localeInput = signal<string | null>(null);
+@@ -219,6 +237,25 @@ export class Home {
+     }
+   }
+ 
++  protected async setPreview(event: Event): Promise<void> {
++    event.preventDefault();
++    this.previewError.set(null);
++    try {
++      await this.session.setPreview(this.previewInput());
++    } catch (e) {
++      this.previewError.set(e instanceof Error ? e.message : String(e));
++    }
++  }
++
++  protected async clearPreview(): Promise<void> {
++    this.previewError.set(null);
++    try {
++      await this.session.clearPreview();
++    } catch (e) {
++      this.previewError.set(e instanceof Error ? e.message : String(e));
++    }
++  }
++
+   protected async clearAsOf(): Promise<void> {
+     this.asOfError.set(null);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadSheetPreview.java b/src/main/java/net/officefloor/hq/app/sheet/LoadSheetPreview.java
+new file mode 100644
+index 00000000..f1b0b067
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadSheetPreview.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.sheet;
++
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Reads the sheet named by the path over its current records, the date given standing in for its today (the
++ *  preview). Nothing is written. */
++public class LoadSheetPreview {
++    public void load(@PathVariable("sheetId") String sheetId, @RequestParam("date") String date,
++            SheetHistory history, Out<Sheet> sheet) throws InvalidSheetIdException, InvalidTodayException, SQLException {
++        String id = SheetIds.valid(sheetId);
++        LocalDate preview;
++        try {
++            preview = LocalDate.parse(date == null ? "" : date.trim());
++        } catch (DateTimeParseException e) {
++            throw new InvalidTodayException("The preview date must be a date (yyyy-MM-dd).");
++        }
++        sheet.set(history.findPreview(id, preview));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+index 80498474..873de361 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+@@ -233,6 +233,34 @@ public class SheetHistory implements InitializingBean {
+         }
+     }
+ 
++    /** The sheet over its current records with {@code date} standing in for its today (and for each of its
++     *  descendants' today, for its consolidated figures): the preview. Worked out in a transaction that is always
++     *  rolled back, so nothing is written and nothing a change of today does happens. */
++    public Sheet findPreview(String id, LocalDate date) throws SQLException {
++        List<String> tree = new ArrayList<>();
++        tree.add(id);
++        tree.addAll(new SheetRepository(jdbc).descendants(id));
++        try (Connection c = dataSource.getConnection()) {
++            boolean auto = c.getAutoCommit();
++            c.setAutoCommit(false);
++            ChangeLogTrigger.SUPPRESS.set(Boolean.TRUE);
++            try {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                    for (String sheetId : tree) {
++                        ps.setDate(1, Date.valueOf(date));
++                        ps.setString(2, sheetId);
++                        ps.executeUpdate();
++                    }
++                }
++                return new SheetRepository(new JdbcTemplate(new SingleConnectionDataSource(c, true))).find(id);
++            } finally {
++                ChangeLogTrigger.SUPPRESS.remove();
++                c.rollback();
++                c.setAutoCommit(auto);
++            }
++        }
++    }
++
+     /** Per table, the rows of the sheet as they stood at the end of {@code asOf} (row key to image). */
+     private Map<String, LinkedHashMap<String, Object[]>> stateAsOf(String id, LocalDate asOf) {
+         Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/preview.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/preview.GET.yml
+new file mode 100644
+index 00000000..4d28cc7b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/preview.GET.yml
+@@ -0,0 +1,8 @@
++# Read the sheet over its current records with a date (?date=yyyy-MM-dd) standing in for its today: every figure is
++# worked out as if the sheet's today were that date. Read only: worked out in a rolled back transaction, so nothing a
++# change of today does (snapshots, scores, auto-closing) happens and nothing is written.
++load:
++  class: net.officefloor.hq.app.sheet.LoadSheetPreview
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
