@@ -1,0 +1,14 @@
+# Clone the sheet to another id (a steward only; the other sheet must never have been used). A refused clone is a 400
+# and writes nothing. A screen showing the sheet as of a date is refused before anything is read.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClone
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyClone
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

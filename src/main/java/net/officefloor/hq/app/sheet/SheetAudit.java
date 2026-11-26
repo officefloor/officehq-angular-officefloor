@@ -46,6 +46,16 @@ public class SheetAudit {
                 + (from != null ? " from=" + from : "") + (to != null ? " to=" + to : ""));
     }
 
+    /** SHEET_CLONE_MADE on the sheet cloned: {@code to=} the sheet the clone was made on. */
+    public void sheetCloneMade(String sheetId, String user, String to) {
+        record("SHEET_CLONE_MADE", sheetId, user, "to=" + to);
+    }
+
+    /** SHEET_CLONED on the clone: {@code from=} the sheet it was cloned from. */
+    public void sheetCloned(String sheetId, String user, String from) {
+        record("SHEET_CLONED", sheetId, user, "from=" + from);
+    }
+
     /** SHEET_ARCHIVED: a steward archived the sheet. */
     public void sheetArchived(String sheetId, String user) {
         record("SHEET_ARCHIVED", sheetId, user, "");

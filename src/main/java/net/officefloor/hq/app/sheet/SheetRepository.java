@@ -2597,4 +2597,209 @@ public class SheetRepository {
         }
         return new AsOf(dueTotal, counting);
     }
+
+    // ---- cloning a sheet ------------------------------------------------------------------------------------------
+
+    /** The stored (not generated, not identity) columns of a table, in table order. */
+    private List<String> storedColumns(String table) {
+        return jdbc.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = SCHEMA()"
+                + " AND TABLE_NAME = ? AND IS_GENERATED = 'NEVER' AND COLUMN_NAME <> 'ID' ORDER BY ORDINAL_POSITION",
+                String.class, table.toUpperCase());
+    }
+
+    /** Insert a row into a table from a row read from it, with some values replaced; the new id (null without one). */
+    private Long insertCopy(String table, Map<String, Object> row, Map<String, Object> replaced, boolean keyed) {
+        List<String> cols = storedColumns(table);
+        List<Object> values = new ArrayList<>();
+        for (String c : cols) {
+            values.add(replaced.containsKey(c) ? replaced.get(c) : row.get(c));
+        }
+        String sql = "INSERT INTO " + table + " (" + String.join(", ", cols) + ") VALUES ("
+                + String.join(", ", java.util.Collections.nCopies(cols.size(), "?")) + ")";
+        if (!keyed) {
+            jdbc.update(sql, values.toArray());
+            return null;
+        }
+        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(sql, new String[] { "ID" });
+            for (int i = 0; i < values.size(); i++) {
+                ps.setObject(i + 1, values.get(i));
+            }
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
+    private static long idOf(Map<String, Object> row, String column) {
+        return ((Number) row.get(column)).longValue();
+    }
+
+    /** Copy every row of a sheet's table to another sheet, with some values replaced (an optional ordering). */
+    private void copyRows(String table, String from, String to, String orderBy, Map<String, Object> replaced) {
+        Map<String, Object> with = new HashMap<>(replaced);
+        with.put("SHEET_ID", to);
+        for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM " + table + " WHERE sheet_id = ?"
+                + (orderBy == null ? "" : " ORDER BY " + orderBy), from)) {
+            insertCopy(table, row, with, false);
+        }
+    }
+
+    /** Copy the rows of a sheet's table referring to a person, pool or claim, with those ids mapped to the copies. */
+    private void copyMappedRows(String table, String from, String to, String orderBy, Map<String, Map<Long, Long>> maps,
+            Map<String, Object> replaced) {
+        for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM " + table + " WHERE sheet_id = ?"
+                + (orderBy == null ? "" : " ORDER BY " + orderBy), from)) {
+            Map<String, Object> with = new HashMap<>(replaced);
+            with.put("SHEET_ID", to);
+            boolean keep = true;
+            for (Map.Entry<String, Map<Long, Long>> m : maps.entrySet()) {
+                Object v = row.get(m.getKey());
+                if (v != null) {
+                    Long mapped = m.getValue().get(((Number) v).longValue());
+                    if (mapped == null) {
+                        keep = false;
+                    }
+                    with.put(m.getKey(), mapped);
+                }
+            }
+            if (keep) {
+                insertCopy(table, row, with, false);
+            }
+        }
+    }
+
+    /**
+     * Clone a sheet to another id that was never used (see {@link ApplyClone}). The clone gets the sheet's today,
+     * settings, roles, delegations, permissions, rates, holidays, void reasons, templates, tags, people (grades, terms,
+     * contacts, aliases, holds, retirements, patrons; in the sheet's list order), pools, periods (all open) and claims
+     * (status, frozen figures, dates, notes, references, tags, logs, comments). Statements are not copied: no claim
+     * of the clone is bound by one. Numbered claims are numbered afresh by the clone's own numbering, in the order
+     * they were opened (the sheet's today when opened, then the order they were added to the clone). Watches, locks,
+     * the parent sheet, period figures and the as-of history are not copied.
+     */
+    public void cloneSheet(String from, String to) {
+        Map<String, Object> sheetRow = jdbc.queryForMap("SELECT * FROM sheet WHERE id = ?", from);
+        Map<String, Object> sheetWith = new HashMap<>();
+        sheetWith.put("LAST_CLAIM_NUMBER", 0);
+        sheetWith.put("ARCHIVED", Boolean.FALSE);
+        List<String> sheetCols = storedColumns("sheet");
+        List<Object> sheetValues = new ArrayList<>();
+        sheetValues.add(to);
+        for (String c : sheetCols) {
+            sheetValues.add(sheetWith.containsKey(c) ? sheetWith.get(c) : sheetRow.get(c));
+        }
+        jdbc.update("INSERT INTO sheet (ID, " + String.join(", ", sheetCols) + ") VALUES (?, "
+                + String.join(", ", java.util.Collections.nCopies(sheetCols.size(), "?")) + ")", sheetValues.toArray());
+        Map<String, Object> none = Map.of();
+        copyRows("sheet_setting", from, to, "setting_key, from_date", none);
+        copyRows("setting_log", from, to, "id", none);
+        copyRows("sheet_permission", from, to, "action", none);
+        copyRows("sheet_role", from, to, null, none);
+        copyRows("sheet_delegation", from, to, "id", none);
+        copyRows("rate", from, to, null, none);
+        copyRows("rate_log", from, to, "id", none);
+        copyRows("holiday", from, to, "id", none);
+        copyRows("void_reason", from, to, "id", none);
+        copyRows("claim_template", from, to, "id", none);
+        copyRows("sheet_tag", from, to, null, none);
+        Map<String, Object> period = new HashMap<>();
+        period.put("CLOSED", Boolean.FALSE);
+        period.put("SOFT", Boolean.FALSE);
+        period.put("CLOSED_TOTAL", null);
+        copyRows("period", from, to, "id", period);
+
+        // people, in list order
+        Map<Long, Long> people = new LinkedHashMap<>();
+        Map<String, Object> person = new HashMap<>();
+        person.put("SHEET_ID", to);
+        person.put("LIST_POSITION", null);
+        person.put("STATEMENT_COUNT", 0);
+        person.put("STATEMENT_TOTAL", null);
+        person.put("STATEMENT_DATE", null);
+        for (long pid : personOrder(from)) {
+            Map<String, Object> row = jdbc.queryForMap("SELECT * FROM person WHERE id = ? AND sheet_id = ?", pid, from);
+            people.put(pid, insertCopy("person", row, person, true));
+        }
+        Map<String, Map<Long, Long>> byPerson = Map.of("PERSON_ID", people);
+        copyMappedRows("person_grade", from, to, "person_id, from_date", byPerson, none);
+        copyMappedRows("person_hold", from, to, "id", byPerson, none);
+        copyMappedRows("person_retirement", from, to, "id", byPerson, none);
+        copyMappedRows("person_alias", from, to, "id", byPerson, none);
+        // patrons keep the order they were named in (each takes a fresh "named" in that order)
+        for (Map<String, Object> row : jdbc.queryForList("SELECT person_id, patron_id FROM patron WHERE sheet_id = ?"
+                + " ORDER BY named", from)) {
+            Long p = people.get(idOf(row, "PERSON_ID"));
+            Long q = people.get(idOf(row, "PATRON_ID"));
+            if (p != null && q != null) {
+                addPatron(to, p, q);
+            }
+        }
+
+        // pools, then their members
+        Map<Long, Long> pools = new HashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM pool WHERE sheet_id = ? ORDER BY id", from)) {
+            pools.put(idOf(row, "ID"), insertCopy("pool", row, Map.of("SHEET_ID", to), true));
+        }
+        copyMappedRows("pool_member", from, to, "id", Map.of("POOL_ID", pools, "PERSON_ID", people, "MEMBER_POOL_ID",
+                pools), none);
+
+        // claims, person by person in list order, each person's in the order added
+        Map<Long, Long> claims = new LinkedHashMap<>();
+        Map<String, Object> claim = new HashMap<>();
+        claim.put("SHEET_ID", to);
+        claim.put("NUMBER", null);
+        claim.put("STATED", Boolean.FALSE);
+        claim.put("STATED_DUE", null);
+        claim.put("LOCKED_BY", null);
+        List<Map<String, Object>> originals = new ArrayList<>();
+        for (Map.Entry<Long, Long> p : people.entrySet()) {
+            for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM claim WHERE sheet_id = ? AND person_id = ?"
+                    + " ORDER BY id", from, p.getKey())) {
+                Map<String, Object> with = new HashMap<>(claim);
+                with.put("PERSON_ID", p.getValue());
+                claims.put(idOf(row, "ID"), insertCopy("claim", row, with, true));
+                originals.add(row);
+            }
+        }
+        // listed in the same order as on the sheet
+        List<Map<String, Object>> listing = new ArrayList<>(originals);
+        listing.sort(java.util.Comparator
+                .comparingLong((Map<String, Object> r) -> r.get("LISTED") == null ? idOf(r, "ID") : idOf(r, "LISTED"))
+                .thenComparingLong(r -> idOf(r, "ID")));
+        long place = 0;
+        for (Map<String, Object> r : listing) {
+            jdbc.update("UPDATE claim SET listed = ? WHERE id = ? AND sheet_id = ?", ++place, claims.get(idOf(r, "ID")),
+                    to);
+        }
+        Map<String, Map<Long, Long>> byClaim = Map.of("CLAIM_ID", claims);
+        copyMappedRows("claim_log", from, to, "id", byClaim, none);
+        copyMappedRows("claim_comment", from, to, "id", byClaim, none);
+
+        // number afresh, in the order opened
+        Map<Long, LocalDate> openedOn = new HashMap<>();
+        jdbc.query("SELECT claim_id, MIN(log_date) AS opened FROM claim_log WHERE sheet_id = ? AND status = 'OPEN'"
+                + " GROUP BY claim_id", rs -> {
+                    openedOn.put(rs.getLong("claim_id"), rs.getDate("opened").toLocalDate());
+                }, to);
+        List<Map<String, Object>> numbered = new ArrayList<>(originals.stream().filter(r -> r.get("NUMBER") != null)
+                .toList());
+        numbered.sort(java.util.Comparator
+                .comparing((Map<String, Object> r) -> openedOn.getOrDefault(claims.get(idOf(r, "ID")), LocalDate.MAX))
+                .thenComparingLong(r -> claims.get(idOf(r, "ID"))));
+        Map<String, String> renumbered = new HashMap<>();
+        for (Map<String, Object> r : numbered) {
+            renumbered.put(r.get("NUMBER").toString(), numberClaim(to, claims.get(idOf(r, "ID"))));
+        }
+        for (Map<String, Object> r : originals) {
+            Object corrects = r.get("CORRECTS");
+            Object splitFrom = r.get("SPLIT_FROM");
+            if (corrects != null || splitFrom != null) {
+                jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ? AND sheet_id = ?",
+                        corrects == null ? null : renumbered.getOrDefault(corrects.toString(), corrects.toString()),
+                        splitFrom == null ? null : renumbered.getOrDefault(splitFrom.toString(), splitFrom.toString()),
+                        claims.get(idOf(r, "ID")), to);
+            }
+        }
+    }
 }

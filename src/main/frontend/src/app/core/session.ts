@@ -437,6 +437,22 @@ export class Session {
     }
   }
 
+  /** Clone the active sheet to another, never used, id (a steward only). Rejects with a message and changes nothing
+   *  when refused. */
+  async cloneSheet(toSheet: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const to = toSheet.trim();
+    if (!to) throw new Error('Enter the id of the sheet to clone to.');
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/clone`, { toSheet: to }, this.byUser()),
+      );
+      if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The sheet could not be cloned.'));
+    }
+  }
+
   /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
   async addPerson(name: string, grade: string, terms = '', contact = ''): Promise<void> {
     const sheet = this.requireSheet();

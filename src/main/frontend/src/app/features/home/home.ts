@@ -46,6 +46,17 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
           </section>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+          <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneInput()"
+              (input)="cloneInput.set($any($event.target).value); sheetActionError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+            <p>Last clone made: <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong></p>
+          </form>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -116,6 +127,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly sheetActionError = signal<string | null>(null);
   protected readonly asOfInput = signal('');
+  protected readonly cloneInput = signal('');
+  protected readonly clonedTo = signal('');
   protected readonly asOfError = signal<string | null>(null);
 
   protected async setAsOf(event: Event): Promise<void> {
@@ -167,6 +180,26 @@ export class Home {
       this.sheetActionError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.archiving = false;
+    }
+  }
+
+  /** A clone is waiting for its answer; a second press meanwhile is ignored. */
+  private cloning = false;
+
+  protected async cloneSheet(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.cloning) return;
+    this.cloning = true;
+    this.sheetActionError.set(null);
+    this.clonedTo.set('');
+    const to = this.cloneInput().trim();
+    try {
+      await this.session.cloneSheet(to);
+      this.clonedTo.set(to);
+    } catch (e) {
+      this.sheetActionError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.cloning = false;
     }
   }
 
