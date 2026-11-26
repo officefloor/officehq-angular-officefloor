@@ -1918,6 +1918,36 @@ public class SheetRepository {
                 sheetId, grade, rate, fromDate, toDate, sheetId, fromDate, sheetId);
     }
 
+    /** Withdraw the newest version of the grade's rate from the date (null: from the beginning): the version before
+     *  it, when there is one, becomes the newest again; with none the rate is removed. The newest log entry of that
+     *  rate goes too, so replaying the log gives the same rates. False (nothing changed) when there is no such rate. */
+    public boolean withdrawRate(String sheetId, String grade, LocalDate from) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        List<Integer> current = jdbc.queryForList("SELECT version FROM rate WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", Integer.class, sheetId, grade, fromDate);
+        if (current.isEmpty()) {
+            return false;
+        }
+        List<Long> older = jdbc.queryForList("SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ? ORDER BY version DESC, id DESC LIMIT 1", Long.class,
+                sheetId, grade, fromDate);
+        if (older.isEmpty()) {
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                    sheetId, grade, fromDate);
+        } else {
+            long vid = older.get(0);
+            Map<String, Object> was = jdbc.queryForMap("SELECT rate, to_date, version FROM rate_version WHERE id = ?",
+                    vid);
+            jdbc.update("UPDATE rate SET rate = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ?"
+                    + " AND from_date IS NOT DISTINCT FROM ?", was.get("rate"), was.get("to_date"), was.get("version"),
+                    sheetId, grade, fromDate);
+            jdbc.update("DELETE FROM rate_version WHERE id = ?", vid);
+        }
+        jdbc.update("DELETE FROM rate_log WHERE id = (SELECT MAX(id) FROM rate_log WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?)", sheetId, grade, fromDate);
+        return true;
+    }
+
     /** An amount times a percent rate divided by 100, rounded to two decimals by the claim's rounding, raised to the
      *  floor when below it (a correction, a negative amount, has no floor); n/a without a rate. */
     static String due(BigDecimal amount, BigDecimal rate, BigDecimal floor, RoundingMode mode) {

@@ -1667,6 +1667,20 @@ export class Session {
   }
 
   /**
+   * Withdraw the newest version of a grade's rate from a from-date (null: the rate with no from-date) on the active
+   * sheet: the version before it applies again, or with none the rate is gone. A steward only; rejects with a message
+   * and changes nothing when refused.
+   */
+  async withdrawRate(grade: string, from: string | null): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates/withdraw`, { grade, from: from ?? '' },
+        this.byUser()),
+      'The rate could not be withdrawn.',
+    );
+  }
+
+  /**
    * Import rates: lines of `grade,rate,from,to` (from and to may be blank or absent), each checked by the rate form's
    * rules before any is set; then each is set in order as the form would. Resolves with how many were set, or rejects
    * with a message and changes nothing when any line is refused.

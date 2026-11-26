@@ -1,0 +1,11 @@
+# Withdraw the newest version of a grade's rate from a from-date (a steward only): the version before it applies
+# again, or with none the rate is gone. A viewer, an as-of screen or an archived sheet is refused first.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyRateWithdraw
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

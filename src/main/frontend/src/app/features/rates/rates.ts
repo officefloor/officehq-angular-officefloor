@@ -137,7 +137,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (r of history(); track r.grade + '-' + (r.from ?? 'start')) {
@@ -147,6 +147,16 @@ import { Session } from '../../core/session';
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate | figure }}</td>
               <td data-testid="rate-version">{{ r.version }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [attr.aria-label]="'Withdraw newest version of grade ' + r.grade + ' rate from ' + (r.from ?? 'always')"
+                  (click)="withdraw(r.grade, r.from ?? null)"
+                >
+                  Withdraw
+                </button>
+              </td>
             </tr>
           }
         </tbody>
@@ -224,6 +234,20 @@ export class Rates {
       this.importError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.importBusy = false;
+    }
+  }
+
+  /** Withdraw the newest version of a rate; a refusal shows on the rate form's error. */
+  protected async withdraw(grade: string, from: string | null): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    try {
+      await this.session.withdrawRate(grade, from);
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
     }
   }
 

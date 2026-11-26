@@ -191,6 +191,11 @@ public class SheetAudit {
                 + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
     }
 
+    /** A rate's newest version withdrawn; {@code from} left off the record when the rate has no from-date. */
+    public void rateWithdrawn(String sheetId, String user, String grade, LocalDate from) {
+        record("RATE_WITHDRAWN", sheetId, user, "grade=" + grade + (from == null ? "" : " from=" + from));
+    }
+
     public void openingSet(String sheetId, String user, String name, String period, BigDecimal amount) {
         record("OPENING_SET", sheetId, user, "name=" + name + " period=" + period + " amount="
                 + amount.setScale(2).toPlainString());
