@@ -4,11 +4,12 @@ import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { Summary } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates, Settings],
+  imports: [People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Signed in">
@@ -57,6 +58,8 @@ import { Settings } from '../settings/settings';
         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [latePct]="sheet.latePct" />
 
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
+
+        <app-summary [people]="sheet.people" [periods]="sheet.periods" />
 
         <app-people
           [sheetId]="sheet.id"
