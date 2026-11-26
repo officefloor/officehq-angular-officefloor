@@ -1,0 +1,64 @@
+{
+  "checkpoint": 18,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp18_close-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "501078ad80067688f3a0ab2d283c7d341411d813",
+  "reset_sha": "",
+  "preagent_sha": "797ee24983127dd95d5bc9123791d6c5591aa327",
+  "prev_sha": "797ee24983127dd95d5bc9123791d6c5591aa327",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8081089999999999,
+    "input_tokens": 40,
+    "output_tokens": 9537,
+    "cache_read_tokens": 842085,
+    "cache_creation_tokens": 56099,
+    "num_turns": 21,
+    "duration_ms": 814468,
+    "duration_api_ms": 90005,
+    "model": "claude-opus-5-5",
+    "session_id": "b3e15560-2e0e-448d-b6a7-c0f171c2fee2",
+    "stop_reason": "success",
+    "result_text": "Periods can now be closed, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each period row has a **Close** button and a closed yes/no column.\n- Closing stores the period's due-total at that moment. After that the period shows the stored figure, so later rate changes don't alter it. The claims themselves still show their current dues, and the overall totals still change with rates, which is what the test expects.\n- Closing writes `PERIOD_CLOSED sheet=\u2026 by=\u2026 period=<name> total=<due-total>` to the audit file.\n- A claim dated inside a closed period can't be added, edited, opened, settled or voided. Each attempt shows the usual error and writes nothing.\n- An edit is also refused if it would move a claim's date into a closed period.\n- Closing a period that is already closed, or one that doesn't exist, is refused with an error on that period's row.\n\n**Where the changes are**\n- **Database:** a new migration, `V15__period_closed.sql`, adds `closed` and `closed_total` to the period table.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/periods/{name}/close`, handled by `ClosePeriod`. A shared check in `SheetStore` blocks claims in closed periods, and `AddClaim`, `ApplyClaim` and `ApplyClaimStatus` call it.\n- **Front end:** `closePeriod` in `session.ts`, plus the new column, button and per-row error in `periods.ts`.\n\nThere's no way to reopen a closed period, since the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8081089999999999,
+        "num_turns": 21,
+        "duration_ms": 814468,
+        "duration_api_ms": 90005,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp18.agent.jsonl",
+  "agent_diff_file": "cp18.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
