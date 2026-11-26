@@ -7,7 +7,8 @@ import java.time.format.ResolverStyle;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a period: a name of at most 200 characters, and real from and to dates yyyy-MM-dd, from not after to. */
+/** Validates a period: a name of at most 200 characters, and real from and to dates yyyy-MM-dd, from not after to; a
+ *  cap blank (none) or a whole number of at least 1. */
 public class ValidatePeriod {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
@@ -25,7 +26,15 @@ public class ValidatePeriod {
         if (from.isAfter(to)) {
             throw new InvalidPeriodException("The from-date must not be after the to-date");
         }
-        period.set(new ValidPeriod(name, from, to));
+        Integer cap = null;
+        String capText = request.cap() == null ? "" : request.cap().trim();
+        if (!capText.isEmpty()) {
+            if (!capText.matches("\\d{1,9}") || Integer.parseInt(capText) < 1) {
+                throw new InvalidPeriodException("A cap must be a whole number of at least 1, or blank for none");
+            }
+            cap = Integer.parseInt(capText);
+        }
+        period.set(new ValidPeriod(name, from, to, cap));
     }
 
     private static LocalDate date(String text, String message) throws InvalidPeriodException {

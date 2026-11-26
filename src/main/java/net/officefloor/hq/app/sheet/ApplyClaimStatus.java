@@ -22,6 +22,22 @@ public class ApplyClaimStatus {
         sheet.set(change(id, Ids.parse(claimId), action, user, audit, repository));
     }
 
+    /** Refuses opening a claim when the period its due-by lies in caps its person's OPEN or PENDING claims and the
+     *  person already has that many in it. */
+    static void checkPeriodCap(SheetRepository repository, String id, long cid) throws InvalidClaimStatusException {
+        java.time.LocalDate dueBy = repository.claim(id, cid).dueBy();
+        if (dueBy == null) {
+            return;
+        }
+        for (SheetRepository.StoredPeriod p : repository.periods(id)) {
+            if (p.cap() != null && p.contains(dueBy)
+                    && repository.liveClaimsInRange(id, cid, p.from(), p.to()) >= p.cap()) {
+                throw new InvalidClaimStatusException("This person already has " + p.cap()
+                        + " open or pending claims in period " + p.name(), true);
+            }
+        }
+    }
+
     /** Applies one action to a claim of the sheet, writing its audit records; returns the sheet after the change.
      *  A refused change throws and writes nothing. */
     static Sheet change(String id, long cid, ClaimAction action, String user, SheetAudit audit,
@@ -56,6 +72,7 @@ public class ApplyClaimStatus {
                 from = Set.of(ClaimStatus.DRAFT);
                 if (current == ClaimStatus.DRAFT) {
                     checkNote(repository, id, cid);
+                    checkPeriodCap(repository, id, cid);
                 }
             }
             case SETTLE -> {

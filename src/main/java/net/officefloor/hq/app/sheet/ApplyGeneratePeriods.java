@@ -40,8 +40,8 @@ public class ApplyGeneratePeriods {
             if (repository.periodNameInUse(id, name) || repository.overlappingPeriod(id, from, to) != null) {
                 continue;
             }
-            repository.addPeriod(id, name, from, to);
-            audit.periodAdded(id, user, name, from, to);
+            repository.addPeriod(id, name, from, to, null);
+            audit.periodAdded(id, user, name, from, to, null);
             made++;
         }
         return made;

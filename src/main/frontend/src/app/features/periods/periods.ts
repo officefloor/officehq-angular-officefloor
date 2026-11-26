@@ -31,6 +31,14 @@ import { Session } from '../../core/session';
           [value]="to()"
           (input)="to.set($any($event.target).value); error.set(null)"
         />
+        <label for="period-form-cap">Open claims cap per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          inputmode="numeric"
+          data-testid="period-form-cap"
+          [value]="cap()"
+          (input)="cap.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="period-form-submit">Add period</button>
         @if (error(); as err) {
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
@@ -75,7 +83,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>All periods</caption>
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Actions</th></tr>
+          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
@@ -86,6 +94,7 @@ import { Session } from '../../core/session';
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.soft ? 'soft' : p.closed ? 'yes' : 'no' }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
+              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td>
                 @if (!p.closed || p.soft) {
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
@@ -112,6 +121,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
@@ -184,10 +194,11 @@ export class Periods {
     this.busy = true;
     this.error.set(null);
     try {
-      await this.session.addPeriod(this.name(), this.from(), this.to());
+      await this.session.addPeriod(this.name(), this.from(), this.to(), this.cap());
       this.name.set('');
       this.from.set('');
       this.to.set('');
+      this.cap.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {

@@ -113,6 +113,8 @@ export interface Period {
   soft: boolean;
   /** The fiscal year (FY<yyyy>) its from-date falls in. */
   fy?: string;
+  /** The most OPEN or PENDING claims a person may have in it; null for none. */
+  cap?: string | null;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
@@ -1141,15 +1143,18 @@ export class Session {
   /**
    * Add a period (name, from and to dates, inclusive; a blank from-date is the sheet's today) to the active
    * sheet. Rejects with a message and changes nothing when refused (a name in use, bad dates, or an overlap
-   * with another period).
+   * with another period). The cap (blank for none) is the most OPEN or PENDING claims a person may have in it.
    */
-  async addPeriod(name: string, from: string, to: string): Promise<void> {
+  async addPeriod(name: string, from: string, to: string, cap = ''): Promise<void> {
     const sheet = this.requireSheet();
-    const body = { name: name.trim(), from: from.trim() || sheet.today, to: to.trim() };
+    const body = { name: name.trim(), from: from.trim() || sheet.today, to: to.trim(), cap: cap.trim() };
     if (!body.name) throw new Error('Enter a name.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.from)) throw new Error('Enter a from-date as yyyy-mm-dd.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.to)) throw new Error('Enter a to-date as yyyy-mm-dd.');
     if (body.from > body.to) throw new Error('The from-date must not be after the to-date.');
+    if (body.cap && !/^[1-9]\d{0,8}$/.test(body.cap)) {
+      throw new Error('A cap must be a whole number of at least 1, or blank for none.');
+    }
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, body, this.byUser()),
       'The period could not be added.',

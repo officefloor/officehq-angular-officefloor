@@ -151,8 +151,9 @@ public class SheetAudit {
         record("SETTING_CHANGED", sheetId, user, "key=" + key + " value=" + value + (from == null ? "" : " from=" + from));
     }
 
-    public void periodAdded(String sheetId, String user, String name, LocalDate from, LocalDate to) {
-        record("PERIOD_ADDED", sheetId, user, "period=" + name + " from=" + from + " to=" + to);
+    public void periodAdded(String sheetId, String user, String name, LocalDate from, LocalDate to, Integer cap) {
+        record("PERIOD_ADDED", sheetId, user, "period=" + name + " from=" + from + " to=" + to
+                + (cap == null ? "" : " cap=" + cap));
     }
 
     public void holidayAdded(String sheetId, String user, LocalDate date) {

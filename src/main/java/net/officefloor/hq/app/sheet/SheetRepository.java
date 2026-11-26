@@ -222,7 +222,8 @@ public class SheetRepository {
                 }
             }
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
-                    sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth)));
+                    sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
+                    sp.cap() == null ? null : String.valueOf(sp.cap())));
         }
         int consolidatedPeople = people.size();
         BigDecimal consolidatedDue = dueTotal;
@@ -683,7 +684,7 @@ public class SheetRepository {
 
     /** A period as stored. */
     public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
-            boolean soft) {
+            boolean soft, Integer cap) {
         boolean contains(LocalDate date) {
             return !date.isBefore(from) && !date.isAfter(to);
         }
@@ -691,11 +692,12 @@ public class SheetRepository {
 
     /** The periods of the sheet, in from-date order. */
     public List<StoredPeriod> periods(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft FROM period WHERE sheet_id = ?"
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft, cap FROM period"
+                + " WHERE sheet_id = ?"
                 + " ORDER BY from_date",
                 (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
                         rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
-                        rs.getBoolean("soft")),
+                        rs.getBoolean("soft"), rs.getObject("cap", Integer.class)),
                 sheetId);
     }
 
@@ -776,9 +778,18 @@ public class SheetRepository {
         return names.isEmpty() ? null : names.get(0);
     }
 
-    public void addPeriod(String sheetId, String name, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
-                sheetId, name, Date.valueOf(from), Date.valueOf(to));
+    public void addPeriod(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)",
+                sheetId, name, Date.valueOf(from), Date.valueOf(to), cap);
+    }
+
+    /** How many OPEN or PENDING claims the claim's person has whose due-by lies from..to (inclusive). */
+    public int liveClaimsInRange(String sheetId, long claimId, LocalDate from, LocalDate to) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim c WHERE c.sheet_id = ? AND c.person_id ="
+                + " (SELECT o.person_id FROM claim o WHERE o.id = ? AND o.sheet_id = ?)"
+                + " AND c.status IN ('OPEN', 'PENDING') AND c.due_by >= ? AND c.due_by <= ?",
+                Integer.class, sheetId, claimId, sheetId, Date.valueOf(from), Date.valueOf(to));
+        return n == null ? 0 : n;
     }
 
     /** The holidays of the sheet, in date order. */

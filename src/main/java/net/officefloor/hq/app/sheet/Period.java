@@ -5,6 +5,8 @@ package net.officefloor.hq.app.sheet;
  * sum of the people's figures for it, each claim counted by its status at the end of the period's last day, n/a skipped, two decimals; once closed, the figure fixed when it was
  * closed) and whether it is closed; fy: the fiscal year (FY<yyyy>) its from-date falls in; soft: soft-closed (closed is true, its figures are fixed, but its claims can still
  * be added and changed).
+ * cap: the most OPEN or PENDING claims a person may have in it, null for none.
  */
-public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy) {
+public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy,
+        String cap) {
 }

@@ -24,8 +24,8 @@ public class ApplyPeriod {
         if (overlap != null) {
             throw new InvalidPeriodException("The dates overlap period " + overlap);
         }
-        repository.addPeriod(id, period.name(), period.from(), period.to());
-        audit.periodAdded(id, user, period.name(), period.from(), period.to());
+        repository.addPeriod(id, period.name(), period.from(), period.to(), period.cap());
+        audit.periodAdded(id, user, period.name(), period.from(), period.to(), period.cap());
         sheet.set(repository.find(id));
     }
 }
