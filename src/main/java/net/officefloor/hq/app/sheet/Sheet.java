@@ -41,9 +41,10 @@ import java.util.List;
  * {@code templates} are the sheet's claim templates, by name; {@code pools} are the sheet's pools in the order they
  * were added; {@code pot} is the sheet's pot (not dated), two decimals, null for none; {@code parent} is the id of the parent
  * sheet (not dated), null when none;
- * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
- * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
- * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
+ * {@code consolidatedPeopleCount} is the count of people over the sheet and all its descendants (the sheets naming it
+ * as parent, and theirs, and so on), people whose names or aliases match (as names are compared) counted once;
+ * {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the due-totals (n/a skipped) and overdue-totals
+ * of all the people of that tree added up, the single highest and single lowest left out when three or more; the
  * as-of view shows every sheet of the tree as it stood at the end of the as-of date, that date as its today; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
  * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;

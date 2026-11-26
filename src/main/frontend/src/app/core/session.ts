@@ -439,11 +439,11 @@ export interface Sheet {
   parent?: string | null;
   /** The default grade (not dated) a quick-added person, or an import line with a blank grade, gets; null when unset (A). */
   defaultGrade?: string | null;
-  /** People count of the sheet and all its descendants (each sheet as it shows itself). */
+  /** People count over the sheet and all its descendants, people whose names or aliases match counted once. */
   consolidatedPeopleCount?: number;
-  /** Due-total of the sheet and all its descendants added up, two decimals. */
+  /** Due-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
   consolidatedDueTotal?: string;
-  /** Overdue-total of the sheet and all its descendants added up, two decimals. */
+  /** Overdue-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
   consolidatedOverdueTotal?: string;
   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
   consolidatedGradeDueTotals?: Record<string, string>;

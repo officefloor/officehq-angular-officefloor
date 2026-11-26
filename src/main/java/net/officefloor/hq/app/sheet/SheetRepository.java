@@ -259,9 +259,8 @@ public class SheetRepository {
                     sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
                     sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString(), sp.locked()));
         }
-        int consolidatedPeople = people.size();
-        BigDecimal consolidatedDue = dueTotal;
-        BigDecimal consolidatedOverdue = overdueTotal;
+        // the tree's people: the trim applies once over all of them; matching names or aliases are one person
+        List<Person> treePeople = new ArrayList<>(people);
         java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
         for (String g : List.of("A", "B", "C")) {
             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
@@ -278,12 +277,21 @@ public class SheetRepository {
                 Sheet child = find(d, false);
                 if (child != null) {
                     addTreeFigures(child.people(), gradeDue, statusCounts);
-                    consolidatedPeople += child.people().size();
-                    consolidatedDue = consolidatedDue.add(new BigDecimal(child.dueTotal()));
-                    consolidatedOverdue = consolidatedOverdue.add(new BigDecimal(child.overdueTotal()));
+                    treePeople.addAll(child.people());
                 }
             }
         }
+        List<BigDecimal> treeDueFigures = new ArrayList<>();
+        List<BigDecimal> treeOverdueFigures = new ArrayList<>();
+        for (Person p : treePeople) {
+            treeOverdueFigures.add(new BigDecimal(p.overdueTotal()));
+            if (!NA.equals(p.dueTotal())) {
+                treeDueFigures.add(new BigDecimal(p.dueTotal()));
+            }
+        }
+        int consolidatedPeople = distinctPeople(treePeople);
+        BigDecimal consolidatedDue = trimmedSum(treeDueFigures);
+        BigDecimal consolidatedOverdue = trimmedSum(treeOverdueFigures);
         DatedSettings settings = settings(id);
         BigDecimal clerkLimit = settings.clerkLimit(today);
         BigDecimal cap = settings.cap(today);
@@ -317,6 +325,49 @@ public class SheetRepository {
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
                 statusCounts);
+    }
+
+    /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
+     *  trimmed, ignoring case), also through a chain of matches. */
+    static int distinctPeople(List<Person> people) {
+        int[] parent = new int[people.size()];
+        for (int i = 0; i < parent.length; i++) {
+            parent[i] = i;
+        }
+        java.util.Map<String, Integer> byKey = new java.util.HashMap<>();
+        int groups = people.size();
+        for (int i = 0; i < people.size(); i++) {
+            Person p = people.get(i);
+            List<String> names = new ArrayList<>();
+            names.add(p.name());
+            if (p.aliases() != null) {
+                names.addAll(p.aliases());
+            }
+            for (String n : names) {
+                if (n == null || n.isBlank()) {
+                    continue;
+                }
+                String key = n.trim().toLowerCase(java.util.Locale.ROOT);
+                Integer other = byKey.putIfAbsent(key, i);
+                if (other != null) {
+                    int a = root(parent, i);
+                    int b = root(parent, other);
+                    if (a != b) {
+                        parent[a] = b;
+                        groups--;
+                    }
+                }
+            }
+        }
+        return groups;
+    }
+
+    private static int root(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
     }
 
     /** Adds a sheet's people into the consolidated per-grade due-totals (retired people left out, n/a as nothing) and
