@@ -62,6 +62,7 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Due total</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
+            <th scope="col">On hold</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -87,6 +88,7 @@ import { QuickAdd } from './quick-add';
                 from
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
               </td>
+              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button
@@ -123,6 +125,15 @@ import { QuickAdd } from './quick-add';
                 >
                   Retire
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-hold-toggle"
+                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [disabled]="holdingId() === p.id"
+                  (click)="toggleHold(p)"
+                >
+                  {{ p.held ? 'Release' : 'Hold' }}
+                </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
                     <p role="alert" data-testid="person-error">{{ pe.message }}</p>
@@ -137,7 +148,7 @@ import { QuickAdd } from './quick-add';
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
-            <td colspan="4"></td>
+            <td colspan="5"></td>
           </tr>
         </tfoot>
       </table>
@@ -163,6 +174,7 @@ export class People {
   protected readonly personError = signal<{ id: number; message: string } | null>(null);
   protected readonly statingId = signal<number | null>(null);
   protected readonly retiringId = signal<number | null>(null);
+  protected readonly holdingId = signal<number | null>(null);
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
@@ -189,6 +201,18 @@ export class People {
       else this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
     } finally {
       this.retiringId.set(null);
+    }
+  }
+
+  protected async toggleHold(p: Person): Promise<void> {
+    if (this.holdingId() !== null) return;
+    this.personError.set(null);
+    this.holdingId.set(p.id);
+    try {
+      const err = await this.session.toggleHold(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
+    } finally {
+      this.holdingId.set(null);
     }
   }
 

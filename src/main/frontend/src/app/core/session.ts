@@ -73,6 +73,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
+  held: boolean;
 }
 
 export interface Claim {
@@ -284,6 +286,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be retired.';
+    }
+  }
+
+  /** Put a person on hold, or take them off it. Returns an error, or null once the sheet shows it. */
+  async toggleHold(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The hold could not be changed.';
     }
   }
 

@@ -70,9 +70,13 @@ public class SheetStore {
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         List<Period> periods = periods(id);
         Map<Long, String> grades = new LinkedHashMap<>();
-        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+        Set<Long> held = new java.util.HashSet<>();
+        jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.put(rs.getLong("id"), rs.getString("grade"));
+                    if (rs.getBoolean("held")) {
+                        held.add(rs.getLong("id"));
+                    }
                 }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
@@ -94,7 +98,7 @@ public class SheetStore {
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
                             rs.getString("opened_by"), stated, Period.of(periods, date)));
-                    if (COUNTED.contains(status)) {
+                    if (counts(status, held.contains(pid))) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -104,8 +108,8 @@ public class SheetStore {
                         }
                     }
                 }, id);
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from "
-                + "FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
+                + "held FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -120,13 +124,23 @@ public class SheetStore {
                     dueTotal, claims.getOrDefault(pid, List.of()), rs.getLong("version"),
                     rs.getInt("statement_count"), statedTotal == null ? null : statedTotal.setScale(2).toPlainString(),
                     statementDate == null ? null : statementDate.toLocalDate().toString(),
-                    retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString());
+                    retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
+                    rs.getBoolean("held"));
         }, id);
     }
 
-    /** Whether a claim of this status counts toward claimed and the totals. */
-    static boolean counts(String status) {
-        return COUNTED.contains(status);
+    /** Whether a claim of this status counts toward the live totals, given whether its person is held. */
+    static boolean counts(String status, boolean held) {
+        return COUNTED.contains(status) && !(held && "OPEN".equals(status));
+    }
+
+    /** Put a person on hold or take them off it; their hold now, or null when the sheet has no such person. */
+    public synchronized Boolean toggleHold(String id, long personId) {
+        if (jdbc.update("UPDATE person SET held = NOT held WHERE id = ? AND sheet_id = ?", personId, id) != 1) {
+            return null;
+        }
+        return jdbc.queryForObject("SELECT held FROM person WHERE id = ? AND sheet_id = ?", Boolean.class,
+                personId, id);
     }
 
     /** The sheet's periods, in date order. */
