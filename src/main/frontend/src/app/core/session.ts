@@ -43,6 +43,12 @@ export interface Person {
   claims: Claim[];
   /** Raised by every edit; an editor saves only the version it loaded. */
   version: number;
+  /** How many statements of the person were taken. */
+  statementCount: number;
+  /** The last statement's due-total; null when none was taken or it was n/a. */
+  statedTotal: string | null;
+  /** The sheet's today when the last statement was taken (yyyy-mm-dd); null when none was taken. */
+  statementDate: string | null;
 }
 
 export interface Claim {
@@ -60,6 +66,8 @@ export interface Claim {
   number: number | null;
   /** Who opened the claim; null when it was never opened. */
   openedBy: string | null;
+  /** Whether the person's last statement bound the claim's figure (it then shows the bound figure). */
+  stated: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -177,6 +185,26 @@ export class Session {
    */
   async updatePerson(id: number, p: PersonInput, version: number): Promise<string | null> {
     return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.', version);
+  }
+
+  /** Take a person's statement on the active sheet. Returns an error, or null once the sheet shows it. */
+  async takeStatement(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The statement could not be taken.';
+    }
   }
 
   /** Add a claim to a person on the active sheet. Returns an error, or null once the sheet shows it. */

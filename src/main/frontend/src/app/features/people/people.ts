@@ -47,6 +47,7 @@ import { Claims } from './claims';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
+            <th scope="col">Statements</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -58,16 +59,39 @@ import { Claims } from './claims';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
+              <td>
+                <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+                — last
+                <span data-testid="person-stated-total">{{
+                  p.statementCount > 0 ? (p.statedTotal ?? 'n/a') : ''
+                }}</span>
+                on
+                <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+              </td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="edit(p)"
+                  (click)="personError.set(null); edit(p)"
                 >
                   Edit
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-statement"
+                  [attr.aria-label]="'Take statement of ' + p.name"
+                  [disabled]="statingId() === p.id"
+                  (click)="takeStatement(p)"
+                >
+                  Statement
+                </button>
+                @if (personError(); as pe) {
+                  @if (pe.id === p.id) {
+                    <p role="alert" data-testid="person-error">{{ pe.message }}</p>
+                  }
+                }
               </td>
             </tr>
           }
@@ -77,7 +101,7 @@ import { Claims } from './claims';
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
-            <td colspan="2"></td>
+            <td colspan="3"></td>
           </tr>
         </tfoot>
       </table>
@@ -99,6 +123,21 @@ export class People {
   private readonly editingVersion = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  /** The refusal of the last action taken on a person's row; cleared by the next action on a row. */
+  protected readonly personError = signal<{ id: number; message: string } | null>(null);
+  protected readonly statingId = signal<number | null>(null);
+
+  protected async takeStatement(p: Person): Promise<void> {
+    if (this.statingId() !== null) return;
+    this.personError.set(null);
+    this.statingId.set(p.id);
+    try {
+      const err = await this.session.takeStatement(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
+    } finally {
+      this.statingId.set(null);
+    }
+  }
 
   constructor() {
     // a different sheet closes any open editor and clears the form

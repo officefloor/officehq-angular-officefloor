@@ -59,6 +59,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-status">{{ c.status }}</span>
             — opened by
             <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+            — stated
+            <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
             @for (a of actions; track a.action) {
               <button
                 type="button"

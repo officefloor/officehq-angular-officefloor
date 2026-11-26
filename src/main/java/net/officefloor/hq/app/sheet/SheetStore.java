@@ -77,31 +77,34 @@ public class SheetStore {
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
         Map<Long, Boolean> keepsFigure = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
+                + "stated, stated_due FROM claim "
                 + "WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     String status = rs.getString("status");
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
+                    boolean stated = rs.getBoolean("stated");
+                    BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    String due = frozen != null ? frozen.setScale(2).toPlainString()
-                            : Rates.due(amount, grades.get(pid), date, rates);
+                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
-                            rs.getString("opened_by")));
+                            rs.getString("opened_by"), stated));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
-                        if (frozen != null) {
+                        if (frozen != null || (stated && bound != null)) {
                             keepsFigure.put(pid, true);
                         }
                     }
                 }, id);
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date "
+                + "FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -109,8 +112,12 @@ public class SheetStore {
             // unless a settled claim keeps a figure.
             String dueTotal = rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
                     : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
+            BigDecimal statedTotal = rs.getBigDecimal("stated_total");
+            Date statementDate = rs.getDate("statement_date");
             return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
-                    dueTotal, claims.getOrDefault(pid, List.of()), rs.getLong("version"));
+                    dueTotal, claims.getOrDefault(pid, List.of()), rs.getLong("version"),
+                    rs.getInt("statement_count"), statedTotal == null ? null : statedTotal.setScale(2).toPlainString(),
+                    statementDate == null ? null : statementDate.toLocalDate().toString());
         }, id);
     }
 
@@ -166,14 +173,61 @@ public class SheetStore {
      * is none.
      */
     public String claimDue(String id, long claimId, RateTable rates) {
-        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, p.grade, c.claim_date FROM claim c "
-                + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?", (rs, n) -> {
-                    BigDecimal frozen = rs.getBigDecimal("settled_due");
-                    return frozen != null ? frozen.setScale(2).toPlainString()
-                            : Rates.due(rs.getBigDecimal("amount").setScale(2), rs.getString("grade"),
-                                    rs.getDate("claim_date").toLocalDate(), rates);
-                }, claimId, id);
+        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, p.grade, "
+                + "c.claim_date FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, n) -> figure(rs.getBigDecimal("settled_due"), rs.getBoolean("stated"),
+                        rs.getBigDecimal("stated_due"), rs.getBigDecimal("amount").setScale(2),
+                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates),
+                claimId, id);
         return due.isEmpty() ? null : due.get(0);
+    }
+
+    /**
+     * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
+     * bound it to, else its live due at the rate in force on its date; null when there is none.
+     */
+    private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
+            String grade, LocalDate date, RateTable rates) {
+        if (frozen != null) {
+            return frozen.setScale(2).toPlainString();
+        }
+        if (stated) {
+            return bound == null ? null : bound.setScale(2).toPlainString();
+        }
+        return Rates.due(amount, grade, date, rates);
+    }
+
+    /** What a statement recorded: the person's name, their due-total (null = n/a) and the claims it bound. */
+    public record Statement(String name, String dueTotal, int claims) {
+    }
+
+    /**
+     * Take a person's statement: record their due-total now and the sheet's today, bind each of their claims
+     * that counts to the figure it has now and release the others; null when the sheet has no such person.
+     */
+    public synchronized Statement takeStatement(String id, long personId) {
+        LocalDate today = today(id);
+        PersonResponse person = people(id, rates(id), today).stream().filter(p -> p.id() == personId)
+                .findFirst().orElse(null);
+        if (person == null) {
+            return null;
+        }
+        int count = 0;
+        for (ClaimResponse c : person.claims()) {
+            if (COUNTED.contains(c.status())) {
+                count++;
+                jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
+                        c.due() == null ? null : new BigDecimal(c.due()), c.id(), id);
+            } else {
+                jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?",
+                        c.id(), id);
+            }
+        }
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, "
+                + "statement_date = ? WHERE id = ? AND sheet_id = ?",
+                person.dueTotal() == null ? null : new BigDecimal(person.dueTotal()), Date.valueOf(today),
+                personId, id);
+        return new Statement(person.name(), person.dueTotal(), count);
     }
 
     /** Who opened a claim on the sheet; null when it was never opened (or there is no such claim). */
