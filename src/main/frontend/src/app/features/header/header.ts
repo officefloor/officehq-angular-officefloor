@@ -5,7 +5,8 @@ import { Session, statusCounts } from '../../core/session';
 // The header's counters, shown at all times: people on the sheet (retired included), claims per status
 // (the summary's counts), the sheet's due-total and overdue-total, and the signed-in user's own figures (blank when no
 // person on the sheet has their name or alias), their crew total, and how many REVIEW claims are assigned to them — the due-totals of the crews that person leads,
-// added up (blank when they lead none). Derived from the loaded sheet only.
+// added up (blank when they lead none) — and the due-totals of the people the signed-in user watches, added up (0.00 when
+// watching no one). Derived from the loaded sheet only.
 @Component({
   selector: 'app-header',
   imports: [FigurePipe],
@@ -22,6 +23,7 @@ import { Session, statusCounts } from '../../core/session';
         <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' | figure }}</dd></div>
         <div><dt>My crew due total</dt><dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd></div>
         <div><dt>My reviews</dt><dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd></div>
+        <div><dt>Watched due total</dt><dd data-testid="watched-due-total">{{ watchedDueTotal() | figure }}</dd></div>
       </dl>
     </header>
   `,
@@ -63,6 +65,13 @@ export class Header {
     const led = (this.sheet()?.crews ?? []).filter((c) => c.leadId === me.id);
     if (led.length === 0) return '';
     const cents = led.reduce((sum, c) => sum + toCents(c.dueTotal), 0);
+    return (cents / 100).toFixed(2);
+  });
+  /** The due-totals of the people the signed-in user watches, added up; '0.00' when watching no one. */
+  protected readonly watchedDueTotal = computed(() => {
+    const cents = (this.sheet()?.people ?? [])
+      .filter((p) => this.session.isWatching(p.id))
+      .reduce((sum, p) => sum + toCents(p.dueTotal), 0);
     return (cents / 100).toFixed(2);
   });
 }
