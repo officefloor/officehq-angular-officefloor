@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "566b8cb589dffd2e4588f4cedc7538bfdf73b9d3",
+  "reset_sha": "",
+  "preagent_sha": "54ded176f560eb2c3646514cd16094151fc7da50",
+  "prev_sha": "54ded176f560eb2c3646514cd16094151fc7da50",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7256353999999999,
+    "input_tokens": 32,
+    "output_tokens": 7836,
+    "cache_read_tokens": 660977,
+    "cache_creation_tokens": 54574,
+    "num_turns": 16,
+    "duration_ms": 316509,
+    "duration_api_ms": 71872,
+    "model": "claude-opus-5-5",
+    "session_id": "c08792a1-79c6-4f45-8be3-dba8e8a7dc54",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, and that user can approve or reject the person's PENDING claims just as a steward can. All 4 tests in the spec pass under `bin/e2e`.\n\n**What changed**\n- **Stored data:** a new migration `V107__person_approver.sql` adds an `approver` column to `person`.\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/people/{personId}/approver` (the `ApplyApprover` step, with an `ApproverRequest` body). It sets the approver and writes `APPROVER_SET name=<name> user=<user>` to the audit file. The person record sent to the screen now includes `approver`.\n- **Approve/reject rule:** in `ApplyClaimStatus`, approve and reject are now allowed for a steward *or* the person's approver. The existing checks still apply after that: the user who opened the claim and the user who last edited it still can't approve it, and the proof check still runs.\n- **Front end:** each person row has a new \"Approver\" column with the current approver (`person-approver`), an entry box (`person-approver-input`) and a \"Set approver\" button (`person-approver-save`). A refusal shows in the row's existing `person-error`.\n\n**Choices the request didn't settle**\n- **Who can set an approver:** any user except a viewer, like most other edits. It is not limited to stewards. That means a clerk could name themselves approver and then approve claims they didn't open or last edit. If only stewards should set approvers, it's a one-line check like the one the person flag uses.\n- **Clearing:** saving a blank name removes the approver; the audit line then ends `user=` with nothing after it.\n- **Name matching:** the approver's name is matched ignoring upper/lower case, the same way roles are. A name containing spaces is refused.\n- **Copying:** the approver is not carried over when a sheet is cloned, or a person is transferred or merged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7256353999999999,
+        "num_turns": 16,
+        "duration_ms": 316509,
+        "duration_api_ms": 71872,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
