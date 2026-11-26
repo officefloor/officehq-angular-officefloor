@@ -376,6 +376,8 @@ export interface Sheet {
   permissions?: Record<string, string>;
   /** The grace days (not dated); null when off. */
   graceDays?: number | null;
+  /** The escalation gap in days (not dated); null when off. */
+  escalateAfter?: number | null;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
   /** The alert threshold (not dated), two decimals; null when off. */
@@ -1695,6 +1697,18 @@ export class Session {
   }
 
   /** Set the date period numbering starts from (blank: off). Rejects with a message when refused. */
+  /** Set the sheet's escalation gap (not dated; blank: off). Rejects with a message when refused. */
+  async setEscalateAfter(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('An escalation gap must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'escalate-after', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
   async setGraceDays(value: string): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();

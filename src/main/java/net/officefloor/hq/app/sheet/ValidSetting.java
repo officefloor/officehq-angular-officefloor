@@ -36,7 +36,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
     /** Whether the setting is recorded by from-date (all but the policy date, entry date, period numbering from, grace days and permissions). */
     public boolean dated() {
         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
-                && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
+                && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
                 && Permissions.actionOf(key) == null;
     }

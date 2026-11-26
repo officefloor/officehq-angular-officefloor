@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+ * Or escalate-after, the escalation gap: blank (off) or a whole number of days (0 to 9999), not dated.
  * Or grace-A, grace-B or grace-C, a grade's grace days (dated; blank: none), 0 to 9999.
  * Or proof-threshold-A, proof-threshold-B or proof-threshold-C, a grade's proof threshold (dated; blank: none, the sheet's applies).
  * Or parent, blank (none) or the id of the parent sheet (not dated; checked against the store when applied).
@@ -36,6 +37,7 @@ public class ValidateSetting {
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String GRACE_DAYS = "grace-days";
+    public static final String ESCALATE_AFTER = "escalate-after";
     public static final String ENTRY_DATE = "entry-date";
     public static final String POT = "pot";
     public static final String ALERT_THRESHOLD = "alert-threshold";
@@ -53,7 +55,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, pot, alert threshold, parent, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, pot, alert threshold, parent, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -98,6 +100,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Grace days must be blank or a whole number of days, 0 to 9999");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
+        if (ESCALATE_AFTER.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,4}")) {
+                throw new InvalidSettingException("An escalation gap must be blank or a whole number of days, 0 to 9999");
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }

@@ -270,7 +270,7 @@ public class SheetRepository {
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
                 settings.roundingText(today), classicDueTotal.toPlainString(),
-                reviewThreshold == null ? null : reviewThreshold.toPlainString());
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -548,6 +548,28 @@ public class SheetRepository {
 
     public void setFiscalStartMonth(String sheetId, int month) {
         jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
+    }
+
+    /** The sheet's escalation gap in days, or null when off. */
+    public Integer escalateAfter(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT escalate_after FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setEscalateAfter(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The claim's last reminded date, or null when never reminded. */
+    public LocalDate claimReminded(String sheetId, long claimId) {
+        List<Date> d = jdbc.queryForList("SELECT reminded FROM claim WHERE id = ? AND sheet_id = ?", Date.class, claimId, sheetId);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** Mark the claim escalated; false when it already was (a claim is escalated at most once). */
+    public boolean escalateClaim(String sheetId, long claimId) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE",
+                claimId, sheetId) == 1;
     }
 
     /** The sheet's grace days, or null when off. */

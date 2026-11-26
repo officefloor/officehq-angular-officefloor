@@ -167,6 +167,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="graceDaysDirty = true"
           (input)="graceDaysInput.set($any($event.target).value); graceDaysDirty = true; settingsError.set(null)"
         />
+        <label for="setting-escalate-after">Escalation gap in days (blank: off; reminding a claim whose previous reminder was at least this many days ago escalates it, once)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateAfterInput()"
+          (focus)="escalateAfterDirty = true"
+          (input)="escalateAfterInput.set($any($event.target).value); escalateAfterDirty = true; settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
         <input
           id="setting-parent"
@@ -322,6 +331,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
+      <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
       <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
@@ -541,6 +551,10 @@ export class Settings {
   /** Starts at the grace days in force, so clearing them is an edit; focusing it marks it to be saved. */
   protected readonly graceDaysInput = linkedSignal(() => this.graceDays());
   protected graceDaysDirty = false;
+  protected readonly escalateAfter = computed(() => this.session.sheet()?.escalateAfter?.toString() ?? '');
+  /** Starts at the escalation gap, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly escalateAfterInput = linkedSignal(() => this.escalateAfter());
+  protected escalateAfterDirty = false;
   protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
   /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly parentInput = linkedSignal(() => this.parent());
@@ -617,6 +631,7 @@ export class Settings {
       const saveEntryDate = this.entryDateDirty;
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
+      const saveEscalateAfter = this.escalateAfterDirty;
       const savePot = this.potDirty;
       const saveAlertThreshold = this.alertThresholdDirty;
       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
@@ -629,7 +644,7 @@ export class Settings {
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -681,6 +696,10 @@ export class Settings {
       if (saveGraceDays) {
         await this.session.setGraceDays(this.graceDaysInput());
         this.graceDaysDirty = false;
+      }
+      if (saveEscalateAfter) {
+        await this.session.setEscalateAfter(this.escalateAfterInput());
+        this.escalateAfterDirty = false;
       }
       if (savePot) {
         await this.session.setPot(this.potInput());

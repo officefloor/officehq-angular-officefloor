@@ -49,7 +49,8 @@ import java.util.List;
  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;
  * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals;
  * {@code reviewThreshold} is the review threshold in force on the sheet's today (a claim opened with a due above the
- * one in force on its date goes to REVIEW), two decimals, null for none.
+ * one in force on its date goes to REVIEW), two decimals, null for none; {@code escalateAfter} is the escalation gap
+ * in days (not dated), null when off.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -64,5 +65,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
-        int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold) {
+        int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
+        Integer escalateAfter) {
 }
