@@ -1,0 +1,263 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b1f11221..34fa4410 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -172,6 +172,42 @@ export class Session {
+   readonly sheet = signal<Sheet | null>(null);
+   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+   readonly showRetired = signal(false);
++  /** The ids of the claims selected for a bulk action; belongs to the screen. */
++  readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
++
++  /** Select or unselect a claim for a bulk action. */
++  selectClaim(claimId: number, on: boolean): void {
++    const next = new Set(this.selectedClaims());
++    if (on) next.add(claimId);
++    else next.delete(claimId);
++    this.selectedClaims.set(next);
++  }
++
++  /**
++   * Open the selected claims together, numbered in list order; those that cannot be opened are left as they
++   * are. Returns how many were opened and refused, or an error. The selection is cleared once done.
++   */
++  async bulkOpen(): Promise<{ opened: number; refused: number } | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    const claimIds = [...this.selectedClaims()];
++    if (claimIds.length === 0) return 'Select the claims to open.';
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet; opened: number; refused: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-open`,
++          { claimIds },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(result.sheet);
++      this.selectedClaims.set(new Set());
++      return { opened: result.opened, refused: result.refused };
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The claims could not be opened.';
++    }
++  }
+ 
+   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
+   signIn(name: string): string | null {
+@@ -191,6 +227,7 @@ export class Session {
+           headers: { 'X-User': this.user() ?? '' },
+         }),
+       );
++      if (this.sheet()?.id !== sheet.id) this.selectedClaims.set(new Set());
+       this.sheet.set(sheet);
+       return null;
+     } catch (e) {
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index c73b8272..34cefd61 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -53,6 +53,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+       <ul [attr.aria-label]="'Claims of ' + person().name">
+         @for (c of person().claims; track c.id) {
+           <li [attr.data-testid]="'claim-row-' + c.id">
++            <input
++              type="checkbox"
++              data-testid="claim-select"
++              [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date"
++              [checked]="session.selectedClaims().has(c.id)"
++              (change)="session.selectClaim(c.id, checked($event))"
++            />
+             No.
+             <span data-testid="claim-number">{{ c.number ?? '' }}</span>
+             —
+@@ -112,7 +119,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+   `,
+ })
+ export class Claims {
+-  private readonly session = inject(Session);
++  protected readonly session = inject(Session);
+   readonly person = input.required<Person>();
+ 
+   protected readonly amount = signal('');
+@@ -147,6 +154,10 @@ export class Claims {
+     return `claim-form-${field}-${this.person().id}`;
+   }
+ 
++  protected checked(e: Event): boolean {
++    return (e.target as HTMLInputElement).checked;
++  }
++
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f00ef794..95fcf833 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -62,6 +62,21 @@ import { QuickAdd } from './quick-add';
+ 
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
+ 
++      <div role="group" aria-label="Selected claims">
++        <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
++          Open selected claims
++        </button>
++        @if (bulkResult(); as r) {
++          <span aria-live="polite">
++            Opened <span data-testid="bulk-opened">{{ r.opened }}</span>, refused
++            <span data-testid="bulk-refused">{{ r.refused }}</span>
++          </span>
++        }
++        @if (bulkError(); as be) {
++          <p role="alert" data-testid="bulk-open-error">{{ be }}</p>
++        }
++      </div>
++
+       <table>
+         <thead>
+           <tr>
+@@ -261,6 +276,25 @@ export class People {
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
+ 
++  /** How many the last bulk open opened and refused; cleared while the next one runs. */
++  protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
++  protected readonly bulkError = signal<string | null>(null);
++  protected readonly bulkOpening = signal(false);
++
++  protected async bulkOpen(): Promise<void> {
++    if (this.bulkOpening()) return;
++    this.bulkResult.set(null);
++    this.bulkError.set(null);
++    this.bulkOpening.set(true);
++    try {
++      const result = await this.session.bulkOpen();
++      if (typeof result === 'string') this.bulkError.set(result);
++      else this.bulkResult.set(result);
++    } finally {
++      this.bulkOpening.set(false);
++    }
++  }
++
+   protected checked(e: Event): boolean {
+     return (e.target as HTMLInputElement).checked;
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index b7d40497..e9910634 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -39,6 +39,18 @@ public class ApplyClaimStatus {
+         }
+         store.ensure(id);
+         Rollup figures = Rollup.of(id, store);
++        change(id, cid, t, user, store, audit);
++        sheet.set(Rollup.record(figures, id, user, store, audit));
++    }
++
++    /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
++    static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
++        change(id, cid, ACTIONS.get("open"), user, store, audit);
++    }
++
++    /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
++    private static void change(String id, long cid, Transition t, String user, SheetStore store, Audit audit)
++            throws InvalidSheetException {
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -75,6 +87,5 @@ public class ApplyClaimStatus {
+             line += " due=" + (due == null ? "n/a" : due);
+         }
+         audit.record(line);
+-        sheet.set(Rollup.record(figures, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+new file mode 100644
+index 00000000..f40f26b4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.HashSet;
++import java.util.Set;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Open the selected claims together. They are taken in list order (people in the order they were added, each
++ * person's claims newest first), so they are numbered in that order. Each one is opened as a single open would
++ * be, with its own audit lines; one that cannot be opened (or is not on the sheet) is refused and left as it
++ * is. Responds with the sheet and how many were opened and refused.
++ */
++public class BulkOpenClaims {
++    public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            ObjectResponse<BulkOpenResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        Set<Long> selected = new HashSet<>();
++        if (request != null && request.claimIds() != null) {
++            for (Long cid : request.claimIds()) {
++                if (cid != null) {
++                    selected.add(cid);
++                }
++            }
++        }
++        store.ensure(id);
++        int opened = 0;
++        for (PersonResponse p : SheetResponse.of(id, store).people()) {
++            for (ClaimResponse c : p.claims()) {
++                if (!selected.contains(c.id())) {
++                    continue;
++                }
++                Rollup before = Rollup.of(id, store);
++                try {
++                    ApplyClaimStatus.open(id, c.id(), user, store, audit);
++                } catch (InvalidSheetException refused) {
++                    continue;
++                }
++                opened++;
++                Rollup.record(before, id, user, store, audit);
++            }
++        }
++        response.send(new BulkOpenResponse(SheetResponse.of(id, store), opened, selected.size() - opened));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenRequest.java b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenRequest.java
+new file mode 100644
+index 00000000..11345410
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The body of a bulk open: the ids of the selected claims. */
++public record BulkOpenRequest(List<Long> claimIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenResponse.java b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenResponse.java
+new file mode 100644
+index 00000000..9f63ba97
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The sheet after a bulk open, with how many of the selected claims were opened and how many refused. */
++public record BulkOpenResponse(SheetResponse sheet, int opened, int refused) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-open.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-open.POST.yml
+new file mode 100644
+index 00000000..ce8ca210
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-open.POST.yml
+@@ -0,0 +1,3 @@
++open:
++  class: net.officefloor.hq.app.sheet.BulkOpenClaims
++  govern: [ transaction ]
