@@ -1613,6 +1613,27 @@ export class Session {
     }
   }
 
+  /**
+   * Generate the four calendar quarters of the year (yyyy) as periods named yyyy-Q1 to yyyy-Q4, each as the period
+   * form would add it (one already named or overlapping is left out). Resolves with how many were made; rejects with
+   * a message and changes nothing when refused.
+   */
+  async generateQuarters(year: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const y = year.trim();
+    if (!/^[1-9]\d{3}$/.test(y)) throw new Error('Enter a year as yyyy.');
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-quarters`, { year: y }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The quarters could not be generated.'));
+    }
+  }
+
   /** Close a period of the active sheet, fixing its due-total. Rejects with a message and changes nothing when refused. */
   async closePeriod(name: string): Promise<void> {
     const sheet = this.requireSheet();

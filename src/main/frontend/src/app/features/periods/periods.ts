@@ -82,6 +82,17 @@ import { Session } from '../../core/session';
         />
         <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
       </form>
+      <form (submit)="generateQuarters($event)" aria-label="Generate a year's quarters">
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          inputmode="numeric"
+          data-testid="period-generate-quarters-year"
+          [value]="quartersYear()"
+          (input)="quartersYear.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
+      </form>
       <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
         <label for="opening-import">Opening balances (one per line: name,period,amount)</label>
         <textarea
@@ -236,6 +247,13 @@ export class Periods {
   protected async generateFy(event: Event): Promise<void> {
     event.preventDefault();
     await this.runGenerate(() => this.session.generateFiscalYear(this.fyYear()));
+  }
+
+  protected readonly quartersYear = signal('');
+
+  protected async generateQuarters(event: Event): Promise<void> {
+    event.preventDefault();
+    await this.runGenerate(() => this.session.generateQuarters(this.quartersYear()));
   }
 
   protected async save(event: Event): Promise<void> {
