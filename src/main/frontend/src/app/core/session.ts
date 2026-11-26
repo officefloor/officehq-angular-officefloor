@@ -233,6 +233,8 @@ export interface Sheet {
   gradeProofThreshold?: Partial<Record<Grade, string>>;
   /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
   tagTotals?: Record<string, string>;
+  /** For every month (yyyy-mm) any claim is dated in, the due of the counting claims dated in it (two decimals). */
+  monthTotals?: Record<string, string>;
   /** Everyone's overdue count added up. */
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */

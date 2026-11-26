@@ -331,6 +331,14 @@ import { Claims } from './claims';
           }
         </ul>
       }
+      @if (monthTotals().length) {
+        <h3>Due by month</h3>
+        <ul aria-label="Due total by month">
+          @for (m of monthTotals(); track m.month) {
+            <li>{{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.total }}</strong></li>
+          }
+        </ul>
+      }
     </section>
   `,
 })
@@ -430,6 +438,10 @@ export class People {
     Object.entries(this.session.sheet()?.tagTotals ?? {})
       .map(([tag, total]) => ({ tag, total }))
       .sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)));
+  protected readonly monthTotals = computed(() =>
+    Object.entries(this.session.sheet()?.monthTotals ?? {})
+      .map(([month, total]) => ({ month, total }))
+      .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0)));
   protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */

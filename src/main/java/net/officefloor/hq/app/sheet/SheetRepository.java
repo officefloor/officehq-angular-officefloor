@@ -161,7 +161,22 @@ public class SheetRepository {
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
-                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today));
+                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people));
+    }
+
+    /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
+    private static Map<String, String> monthTotals(List<Person> people) {
+        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
+        for (Person p : people) {
+            for (Claim c : p.claims()) {
+                String month = c.date().substring(0, 7);
+                BigDecimal due = !c.counting() || NA.equals(c.due()) ? BigDecimal.ZERO : new BigDecimal(c.due());
+                sums.merge(month, due, BigDecimal::add);
+            }
+        }
+        Map<String, String> totals = new java.util.TreeMap<>();
+        sums.forEach((month, sum) -> totals.put(month, sum.setScale(2).toPlainString()));
+        return totals;
     }
 
     /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
