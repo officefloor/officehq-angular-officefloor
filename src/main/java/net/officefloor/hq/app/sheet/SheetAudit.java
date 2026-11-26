@@ -119,7 +119,12 @@ public class SheetAudit {
     }
 
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
-        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
+        claimAdded(sheetId, user, person, amount, date, null);
+    }
+
+    /** CLAIM_ADDED, ending with ref=&lt;reference&gt; when the claim was given one. */
+    public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date, String ref) {
+        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date) + (ref == null ? "" : " ref=" + ref));
     }
 
     public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,

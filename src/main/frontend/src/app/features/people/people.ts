@@ -77,7 +77,7 @@ import { Claims } from './claims';
         }
       </form>
       <form (submit)="pasteClaims($event)" aria-label="Paste claims">
-        <label for="paste-claims">Paste claims (one per line: name,amount,date,note)</label>
+        <label for="paste-claims">Paste claims (one per line: name,amount,date,note — end the note with " #reference" to give one)</label>
         <textarea
           id="paste-claims"
           data-testid="paste-claims"

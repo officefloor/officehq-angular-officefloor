@@ -621,7 +621,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -669,7 +669,8 @@ public class SheetRepository {
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
                             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
-                            rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString()));
+                            rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
+                            rs.getString("ref")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -1038,8 +1039,33 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
-        return addClaim(sheetId, personId, amount, date, note, corrects,
+        return addClaim(sheetId, personId, amount, date, note, corrects, (String) null);
+    }
+
+    /** Add a claim with an external reference (null for none). */
+    public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
+            String ref) {
+        long cid = addClaim(sheetId, personId, amount, date, note, corrects,
                 inSoftClosedPeriod(sheetId, dueByFor(sheetId, personId, date)));
+        if (ref != null) {
+            jdbc.update("UPDATE claim SET ref = ? WHERE id = ? AND sheet_id = ?", ref, cid, sheetId);
+        }
+        return cid;
+    }
+
+    /** Whether a claim of the sheet (not {@code exceptId}) already has this external reference, ignoring case. */
+    public boolean refInUse(String sheetId, String ref, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?) AND (? IS NULL OR id <> ?)",
+                Integer.class, sheetId, ref, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
+    /** Refuse an external reference (null: none) another claim of the sheet (not {@code exceptId}) already has. */
+    public void checkRef(String sheetId, String ref, Long exceptId) throws InvalidClaimException {
+        if (ref != null && refInUse(sheetId, ref, exceptId)) {
+            throw new InvalidClaimException("The reference " + ref + " is already used on this sheet");
+        }
     }
 
     /** Add a claim, marked a late entry (added while its period is soft-closed) or not. */
@@ -1307,10 +1333,10 @@ public class SheetRepository {
 
     /** Change a DRAFT claim of the sheet; false when the sheet has no such DRAFT claim. */
     public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note,
-            String corrects) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ?"
-                + " AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, corrects, claimId, sheetId) == 1;
+            String corrects, String ref) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ? WHERE id = ?"
+                + " AND sheet_id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, ref, claimId, sheetId) == 1;
     }
 
     /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */

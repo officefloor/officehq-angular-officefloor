@@ -22,9 +22,10 @@ public class BuildClaim {
         repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
         repository.checkNotRetired(id, pid, date);
         repository.checkCorrects(id, pid, claim.corrects());
-        long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());
+        repository.checkRef(id, claim.ref(), null);
+        long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects(), claim.ref());
         repository.logClaimStatus(id, cid, user);
-        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
+        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date, claim.ref());
         if (repository.lateEntry(id, cid)) {
             audit.lateEntry(id, user, repository.personName(id, pid), claim.amount(), date);
         }

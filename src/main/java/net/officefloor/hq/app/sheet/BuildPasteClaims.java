@@ -39,6 +39,10 @@ public class BuildPasteClaims {
             } catch (ClosedPeriodException e) {
                 throw new InvalidClaimException(where + e.getMessage());
             }
+            if (line.claim().ref() != null && repository.refInUse(id, line.claim().ref(), null)) {
+                throw new InvalidClaimException(where + "The reference " + line.claim().ref()
+                        + " is already used on this sheet");
+            }
             try {
                 repository.checkNotRetired(id, pid, date);
             } catch (InvalidClaimException e) {
@@ -49,14 +53,16 @@ public class BuildPasteClaims {
         List<String> names = new ArrayList<>();
         List<Boolean> late = new ArrayList<>();
         for (Planned p : planned) {
-            long cid = repository.addClaim(id, p.personId(), p.claim().amount(), p.date(), p.claim().note());
+            long cid = repository.addClaim(id, p.personId(), p.claim().amount(), p.date(), p.claim().note(), null,
+                    p.claim().ref());
             repository.logClaimStatus(id, cid, user);
             names.add(repository.personName(id, p.personId()));
             late.add(repository.lateEntry(id, cid));
         }
         Sheet after = repository.find(id);
         for (int i = 0; i < planned.size(); i++) {
-            audit.claimAdded(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date());
+            audit.claimAdded(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date(),
+                    planned.get(i).claim().ref());
             if (late.get(i)) {
                 audit.lateEntry(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date());
             }

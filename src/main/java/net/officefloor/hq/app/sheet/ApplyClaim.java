@@ -31,7 +31,11 @@ public class ApplyClaim {
             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
             repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
         }
-        if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note(), claim.corrects())) {
+        if (current != null) {
+            repository.checkRef(id, claim.ref(), cid);
+        }
+        if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note(), claim.corrects(),
+                claim.ref())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
         repository.unlockClaim(id, cid, user == null ? "" : user.trim());

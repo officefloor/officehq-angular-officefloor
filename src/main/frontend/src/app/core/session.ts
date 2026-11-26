@@ -52,6 +52,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
+  /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
+  ref: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -184,6 +186,8 @@ export interface ClaimInput {
   note: string;
   /** The number of the SETTLED claim a negative amount corrects; blank for an ordinary claim. */
   corrects: string;
+  /** The external reference; blank (or absent) for none. */
+  ref?: string;
 }
 
 export interface Sheet {
@@ -1092,7 +1096,7 @@ function checkClaim(claim: ClaimInput): ClaimInput {
   if (amount.startsWith('-') && Number(amount) < 0 && !corrects) {
     throw new Error('A negative amount is a correction: name the number of the SETTLED claim it corrects.');
   }
-  return { amount, date, note: claim.note.trim(), corrects };
+  return { amount, date, note: claim.note.trim(), corrects, ref: (claim.ref ?? '').trim() };
 }
 
 function errorMessage(e: unknown, fallback: string): string {

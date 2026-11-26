@@ -38,6 +38,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         [value]="corrects()"
         (input)="corrects.set($any($event.target).value); error.set(null)"
       />
+      <label [for]="'claim-ref-' + person().id">Reference</label>
+      <input
+        [id]="'claim-ref-' + person().id"
+        data-testid="claim-form-ref"
+        [value]="ref()"
+        (input)="ref.set($any($event.target).value); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -57,6 +64,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-amount">{{ c.amount }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            <span>Ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
             <span>Corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
             <span>Due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
@@ -155,6 +163,7 @@ export class Claims implements OnInit {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
@@ -295,6 +304,7 @@ export class Claims implements OnInit {
         date: c.date,
         note: c.note,
         corrects: c.corrects === null ? '' : String(c.corrects),
+        ref: c.ref ?? '',
       });
       this.setInlineAmount(c.id, '');
     } catch (e) {
@@ -378,6 +388,7 @@ export class Claims implements OnInit {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects === null ? '' : String(c.corrects));
+    this.ref.set(c.ref ?? '');
     this.error.set(null);
   }
 
@@ -399,6 +410,7 @@ export class Claims implements OnInit {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set(null);
   }
 
@@ -408,7 +420,7 @@ export class Claims implements OnInit {
     this.busy = true;
     this.error.set(null);
     const id = this.editingId();
-    const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
+    const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref() };
     try {
       if (id === null) await this.session.addClaim(this.person().id, claim);
       else await this.session.updateClaim(id, claim);

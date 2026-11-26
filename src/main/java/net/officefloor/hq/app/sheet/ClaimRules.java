@@ -17,9 +17,29 @@ public final class ClaimRules {
     private ClaimRules() {
     }
 
+    /** A pasted note and the reference it ends with as {@code " #<reference>"}: [note, reference or null]. */
+    public static String[] splitRef(String rawNote) {
+        String note = rawNote == null ? "" : rawNote.trim();
+        int at = note.lastIndexOf(" #");
+        if (at < 0 || note.substring(at + 2).isBlank()) {
+            return new String[] { note, null };
+        }
+        return new String[] { note.substring(0, at).trim(), note.substring(at + 2).trim() };
+    }
+
     /** The claim form's rules on its raw fields (null is blank): the validated claim, or refused. */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects)
             throws InvalidClaimException {
+        return check(rawAmount, rawDate, rawNote, rawCorrects, null);
+    }
+
+    /** As {@link #check(String, String, String, String)}, with an external reference (trimmed; blank is none). */
+    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef)
+            throws InvalidClaimException {
+        String ref = rawRef == null ? "" : rawRef.trim();
+        if (ref.length() > 200) {
+            throw new InvalidClaimException("A reference must be at most 200 characters");
+        }
         String amount = rawAmount == null ? "" : rawAmount.trim();
         String date = rawDate == null ? "" : rawDate.trim();
         String note = rawNote == null ? "" : rawNote.trim();
@@ -55,6 +75,6 @@ public final class ClaimRules {
         if (value.signum() >= 0 && number != null) {
             throw new InvalidClaimException("Only a negative amount (a correction) can name a claim it corrects");
         }
-        return new ValidClaim(value, day, note, number);
+        return new ValidClaim(value, day, note, number, ref.isEmpty() ? null : ref);
     }
 }
