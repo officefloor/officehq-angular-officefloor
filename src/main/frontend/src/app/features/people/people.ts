@@ -60,6 +60,8 @@ import { QuickAdd } from './quick-add';
         Show retired
       </label>
 
+      <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
+
       <table>
         <thead>
           <tr>
@@ -240,6 +242,24 @@ export class People {
   protected readonly listed = computed(() =>
     this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
   );
+
+  /** Download every person (retired included, list order) as CSV. */
+  protected exportCsv(): void {
+    const field = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of this.people()) {
+      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal ?? 'n/a'].map(field).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${this.sheetId()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   protected checked(e: Event): boolean {
     return (e.target as HTMLInputElement).checked;
