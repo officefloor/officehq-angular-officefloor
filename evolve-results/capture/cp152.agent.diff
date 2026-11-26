@@ -1,0 +1,338 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 177b7cbd..58757f79 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -754,8 +754,9 @@ export class Session {
+   }
+ 
+   /**
+-   * Paste claims: lines of `name,amount,date,note`, a DRAFT claim per line for the named person on the sheet. One
+-   * change: resolves with how many were added, or rejects with a message and adds nothing when any line is refused.
++   * Paste claims: lines of `name,amount,date,note`, each opened by the signed-in user: a line matching a DRAFT of the
++   * named person (by date and note) updates and opens it, the others add a claim and open it. One change: resolves
++   * with how many lines went through, or rejects with a message and changes nothing when any line is refused.
+    */
+   async pasteClaims(text: string): Promise<number> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3569eedd..5a0ec23f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -124,9 +124,9 @@ function csvCell(v: string): string {
+           [value]="pasteText()"
+           (input)="pasteText.set($any($event.target).value); pasteError.set(null)"
+         ></textarea>
+-        <button type="submit" data-testid="paste-submit">Add pasted claims</button>
++        <button type="submit" data-testid="paste-submit">Add and open pasted claims</button>
+         @if (pasteAdded() !== null) {
+-          <span role="status">Added <span data-testid="paste-added">{{ pasteAdded() }}</span></span>
++          <span role="status">Lines through: <span data-testid="paste-added">{{ pasteAdded() }}</span></span>
+         }
+         @if (pasteError(); as err) {
+           <p role="alert" data-testid="paste-error">{{ err }}</p>
+@@ -711,7 +711,7 @@ export class People {
+   private quickBusy = false;
+ 
+   protected readonly pasteText = signal('');
+-  /** How many claims the last paste added; cleared while the next one runs. */
++  /** How many lines the last paste put through; cleared while the next one runs. */
+   protected readonly pasteAdded = signal<number | null>(null);
+   protected readonly pasteError = signal<string | null>(null);
+   private pasteBusy = false;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
+index 70aab5be..4e476411 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
+@@ -1,30 +1,44 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Map;
++import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.transaction.PlatformTransactionManager;
++import org.springframework.transaction.TransactionDefinition;
++import org.springframework.transaction.support.TransactionTemplate;
+ 
+ /**
+- * Adds a DRAFT claim per pasted line, in order, to the person of the sheet with that name (as names are compared).
+- * One change: every line is checked (person on the sheet, open period, not retired) before anything is stored, and
+- * the audit is written only once all of it is stored.
++ * Pastes claims, each arriving OPEN, in line order, to the person of the sheet with that name (as names are compared).
++ * A line whose person, date and note match one of that person's claims as they stood before the paste (not VOID or
++ * DELETED) updates the newest matching DRAFT to the line's amount (CLAIM_EDITED when it changes) instead of adding a
++ * claim; a line whose matches include no DRAFT is refused. Every other line adds a DRAFT (CLAIM_ADDED). Each claim is
++ * then opened by the signed-in user exactly as the open button would (numbered in paste order, CLAIM_OPENED and the
++ * rollup lines). One change: any refusal refuses the whole paste — nothing is stored and no audit record written.
+  */
+ public class BuildPasteClaims {
++    /** A checked line: its person, claim and date, and the DRAFT it updates (null: it adds a claim). */
++    private record Planned(long personId, ValidClaim claim, LocalDate date, Long draftId) {
++    }
++
+     public void build(@PathVariable("sheetId") String sheetId, @Val ValidPaste paste,
+             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+-            Out<Sheet> sheet) throws InvalidSheetIdException, ClosedPeriodException, InvalidClaimException {
++            PlatformTransactionManager transactions, Out<Sheet> sheet) throws InvalidSheetIdException, ClosedPeriodException, InvalidClaimException {
+         String id = SheetIds.valid(sheetId);
+         repository.ensure(id);
+         repository.lockSheet(id);
+-        Sheet before = repository.find(id);
+         LocalDate today = repository.claimDefaultDate(id); // a blank date takes the entry date while set
+-        record Planned(long personId, ValidClaim claim, LocalDate date) {
+-        }
++        String by = user == null ? "" : user.trim();
++        // check every line, and find the DRAFT each updates, against the claims as they stood before the paste
+         List<Planned> planned = new ArrayList<>();
++        Set<Long> taken = new HashSet<>();
+         int n = 0;
+         for (PastedClaim line : paste.lines()) {
+             n++;
+@@ -34,40 +48,130 @@ public class BuildPasteClaims {
+                 throw new InvalidClaimException(where + "No person named " + line.name() + " on this sheet");
+             }
+             LocalDate date = line.claim().date() == null ? today : line.claim().date();
+-            try {
+-                repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
+-            } catch (ClosedPeriodException e) {
+-                throw new InvalidClaimException(where + e.getMessage());
+-            }
+-            if (line.claim().ref() != null && repository.refInUse(id, line.claim().ref(), null)) {
+-                throw new InvalidClaimException(where + "The reference " + line.claim().ref()
+-                        + " is already used on this sheet");
++            List<Map.Entry<Long, ClaimStatus>> matches = repository.matchingClaims(id, pid, date, line.claim().note());
++            Long draftId = null;
++            if (!matches.isEmpty()) {
++                boolean anyDraft = false;
++                for (Map.Entry<Long, ClaimStatus> m : matches) {
++                    if (m.getValue() == ClaimStatus.DRAFT) {
++                        anyDraft = true;
++                        if (!taken.contains(m.getKey())) {
++                            draftId = m.getKey();
++                            break;
++                        }
++                    }
++                }
++                if (draftId == null) {
++                    throw new InvalidClaimException(where + (anyDraft
++                            ? "The DRAFT claim this line matches is already updated by an earlier line"
++                            : "This line matches a claim of " + line.name() + " that is not a DRAFT"));
++                }
++                taken.add(draftId);
++                String lockedBy = repository.claimLockedBy(id, draftId);
++                if (lockedBy != null && !lockedBy.equalsIgnoreCase(by)) {
++                    throw new InvalidClaimException(where + "This claim is being edited by " + lockedBy);
++                }
++                BigDecimal lineTotal = repository.claimLineTotal(id, draftId);
++                if (lineTotal != null && lineTotal.compareTo(line.claim().amount()) != 0) {
++                    throw new InvalidClaimException(where + "This claim's amount is the total of its lines ("
++                            + lineTotal + "); it cannot be typed");
++                }
++            } else {
++                try {
++                    repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
++                } catch (ClosedPeriodException e) {
++                    throw new InvalidClaimException(where + e.getMessage());
++                }
++                if (line.claim().ref() != null && repository.refInUse(id, line.claim().ref(), null)) {
++                    throw new InvalidClaimException(where + "The reference " + line.claim().ref()
++                            + " is already used on this sheet");
++                }
+             }
+             try {
+                 repository.checkNotRetired(id, pid, date);
+             } catch (InvalidClaimException e) {
+                 throw new InvalidClaimException(where + e.getMessage());
+             }
+-            planned.add(new Planned(pid, line.claim(), date));
++            planned.add(new Planned(pid, line.claim(), date, draftId));
+         }
+-        List<String> names = new ArrayList<>();
+-        List<Boolean> late = new ArrayList<>();
+-        for (Planned p : planned) {
+-            long cid = repository.addClaim(id, p.personId(), p.claim().amount(), p.date(), p.claim().note(), null,
+-                    p.claim().ref());
+-            repository.logClaimStatus(id, cid, user);
+-            names.add(repository.personName(id, p.personId()));
+-            late.add(repository.lateEntry(id, cid));
++        // then add or update and open each in turn, within a savepoint rolled back when any of it is refused; the
++        // records are held back until all of it went through
++        TransactionTemplate savepoint = new TransactionTemplate(transactions);
++        savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
++        audit.hold();
++        boolean done = false;
++        try {
++            savepoint.executeWithoutResult(status -> {
++                try {
++                    store(id, user, by, planned, audit, repository);
++                } catch (InvalidClaimException e) {
++                    throw new Refused(e); // rolls the savepoint back
++                }
++            });
++            done = true;
++        } catch (Refused r) {
++            throw r.refusal;
++        } finally {
++            if (done) {
++                audit.release();
++            } else {
++                audit.discard();
++            }
+         }
+-        Sheet after = repository.find(id);
+-        for (int i = 0; i < planned.size(); i++) {
+-            audit.claimAdded(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date(),
+-                    planned.get(i).claim().ref());
+-            if (late.get(i)) {
+-                audit.lateEntry(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date());
++        sheet.set(repository.find(id));
++    }
++
++    /** Adds (or updates the matched DRAFT of) each checked line and opens it as the open button would, in order. */
++    private static void store(String id, String user, String by, List<Planned> planned, SheetAudit audit,
++            SheetRepository repository) throws InvalidClaimException {
++        int n = 0;
++        for (Planned p : planned) {
++            n++;
++            String where = "Line " + n + ": ";
++            long cid;
++            if (p.draftId() == null) {
++                cid = repository.addClaim(id, p.personId(), p.claim().amount(), p.date(), p.claim().note(), null,
++                        p.claim().ref());
++                repository.logClaimStatus(id, cid, user);
++                String name = repository.personName(id, p.personId());
++                audit.claimAdded(id, user, name, p.claim().amount(), p.date(), p.claim().ref());
++                if (repository.lateEntry(id, cid)) {
++                    audit.lateEntry(id, user, name, p.claim().amount(), p.date());
++                }
++            } else {
++                cid = p.draftId();
++                StoredClaim was = repository.claim(id, cid);
++                if (was.amount().compareTo(p.claim().amount()) != 0) {
++                    Sheet before = repository.find(id);
++                    try {
++                        repository.checkOpenPeriod(id, was.dueBy());
++                    } catch (ClosedPeriodException e) {
++                        throw new InvalidClaimException(where + e.getMessage());
++                    }
++                    if (!repository.setDraftAmount(id, cid, p.claim().amount())) {
++                        throw new InvalidClaimException(where + "Only a DRAFT claim can be edited");
++                    }
++                    repository.setEditedBy(id, cid, by);
++                    audit.claimEdited(id, user, was.person(), p.claim().amount(), p.date(), was.number());
++                    audit.rollup(id, user, before, repository.find(id));
++                }
++            }
++            try {
++                ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.OPEN, null), user, audit,
++                        repository);
++            } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
++                throw new InvalidClaimException(where + e.getMessage());
+             }
+         }
+-        audit.rollup(id, user, before, after);
+-        sheet.set(after);
++    }
++
++    /** Carries a refusal out of the savepoint, rolling it back. */
++    private static final class Refused extends RuntimeException {
++        final transient InvalidClaimException refusal;
++
++        Refused(InvalidClaimException refusal) {
++            super(refusal.getMessage(), refusal);
++            this.refusal = refusal;
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 96f34837..a60dea4e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -321,11 +321,39 @@ public class SheetAudit {
+         return number == null ? "" : " number=" + number;
+     }
+ 
++    /** Records held back on this thread while a change that may still be refused runs (null: write at once). */
++    private final ThreadLocal<java.util.List<String>> held = new ThreadLocal<>();
++
++    /** Holds back the records written on this thread until {@link #release()} (written) or {@link #discard()}. */
++    public void hold() {
++        held.set(new java.util.ArrayList<>());
++    }
++
++    /** Writes the records held back, in order, and stops holding. */
++    public void release() {
++        java.util.List<String> lines = held.get();
++        held.remove();
++        if (lines != null) {
++            lines.forEach(audit::record);
++        }
++    }
++
++    /** Drops the records held back (the change was refused) and stops holding. */
++    public void discard() {
++        held.remove();
++    }
++
+     private void record(String event, String sheetId, String user, String fields) {
+         String by = user == null ? "" : user.trim();
+         // a change by a user acting as a steward through a delegation ends with the steward they act for
+         String delegator = REPORTS.contains(event) ? null : repository.delegator(sheetId, by);
+-        audit.record(event + " sheet=" + sheetId + " by=" + by + (fields.isEmpty() ? "" : " " + fields)
+-                + (delegator == null ? "" : " for=" + delegator));
++        String line = event + " sheet=" + sheetId + " by=" + by + (fields.isEmpty() ? "" : " " + fields)
++                + (delegator == null ? "" : " for=" + delegator);
++        java.util.List<String> lines = held.get();
++        if (lines != null) {
++            lines.add(line);
++            return;
++        }
++        audit.record(line);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index fa59dc35..9238f2dc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2491,6 +2491,21 @@ public class SheetRepository {
+     }
+ 
+     /** The id of the person of the sheet with this name, or else this alias, ignoring case; null when none has it. */
++    /** The ids and statuses of a person's claims of the sheet on a date with a note (blank and none alike), not VOID
++     *  or DELETED, newest first. */
++    public List<Map.Entry<Long, ClaimStatus>> matchingClaims(String sheetId, long personId, LocalDate date, String note) {
++        return jdbc.query("SELECT id, status FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_date = ?"
++                + " AND COALESCE(note, '') = ? AND status NOT IN ('VOID', 'DELETED') ORDER BY id DESC",
++                (rs, i) -> Map.entry(rs.getLong("id"), ClaimStatus.valueOf(rs.getString("status"))), sheetId, personId,
++                Date.valueOf(date), note == null ? "" : note);
++    }
++
++    /** Sets the amount of a DRAFT claim of the sheet; false when there is no such DRAFT. */
++    public boolean setDraftAmount(String sheetId, long claimId, BigDecimal amount) {
++        return jdbc.update("UPDATE claim SET amount = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'", amount,
++                claimId, sheetId) > 0;
++    }
++
+     public Long personIdByName(String sheetId, String name) {
+         List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                 Long.class, sheetId, name);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml
+index 60f24f2c..8c83ce5e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml
+@@ -1,5 +1,6 @@
+-# Paste claims: a DRAFT claim per line for a named person on the sheet. Validate every line by the claim form's rules
+-# first; the build checks every line before storing any, in one transaction, so a refused paste adds nothing.
++# Paste claims: each line adds a claim for a named person on the sheet (or updates the DRAFT it matches) and opens it.
++# Validate every line by the claim form's rules first; the build checks every line before storing any and opens each
++# as the open button would, in one transaction, so a refused paste (any line, any open) changes nothing.
+ # A viewer may change nothing: refuse before anything is read or written.
+ authorize:
+   class: net.officefloor.hq.app.sheet.AuthorizeChange
