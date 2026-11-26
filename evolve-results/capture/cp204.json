@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "03e028ca173bbb920c805c43400a9c4e7e032c64",
+  "reset_sha": "",
+  "preagent_sha": "fdb74d2263fba84e14c191e5b64a1556e033377e",
+  "prev_sha": "fdb74d2263fba84e14c191e5b64a1556e033377e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5760392,
+    "input_tokens": 36,
+    "output_tokens": 5599,
+    "cache_read_tokens": 673976,
+    "cache_creation_tokens": 41140,
+    "num_turns": 18,
+    "duration_ms": 253581,
+    "duration_api_ms": 58948,
+    "model": "claude-opus-5-5",
+    "session_id": "9f5a600b-5384-4340-84ae-ac2d5b1b7ea9",
+    "stop_reason": "success",
+    "result_text": "I made the change and all 4 Playwright tests pass with `bin/e2e`.\n\nThe work is in `SheetRepository.find`:\n\n- **Due-total and overdue-total:** these now gather every person's figure from the sheet and all its descendants. The trim then runs once over that whole list: with three or more figures, the single highest and single lowest are left out. People whose due-total is n/a are skipped for the due-total, as before. Before this change, each sheet's own trimmed total was added up.\n- **People count:** people count once across the tree when their name or any alias matches another's. Names are compared trimmed and ignoring case, the same way the app already compares them. A chain of matches also counts as one person: if A matches B through an alias and B matches C, all three are one.\n- **Matching only affects the count.** Matched people still contribute separate figures to the trim. The first test needs this: its consolidated due-total of 9.00 only comes out if the two \"Ada\" entries stay separate figures. Adding them together first would give 7.00.\n\nThe as-of view goes through the same code, so it picks this up too. I also updated the field descriptions in `Sheet.java` and the front end's `session.ts` to match. Nothing changed in the stored data, the screen, the `data-testid` anchors or the audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5760392,
+        "num_turns": 18,
+        "duration_ms": 253581,
+        "duration_api_ms": 58948,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

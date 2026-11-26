@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b0b065fb..a069196e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -439,11 +439,11 @@ export interface Sheet {
+   parent?: string | null;
+   /** The default grade (not dated) a quick-added person, or an import line with a blank grade, gets; null when unset (A). */
+   defaultGrade?: string | null;
+-  /** People count of the sheet and all its descendants (each sheet as it shows itself). */
++  /** People count over the sheet and all its descendants, people whose names or aliases match counted once. */
+   consolidatedPeopleCount?: number;
+-  /** Due-total of the sheet and all its descendants added up, two decimals. */
++  /** Due-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+   consolidatedDueTotal?: string;
+-  /** Overdue-total of the sheet and all its descendants added up, two decimals. */
++  /** Overdue-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+   consolidatedOverdueTotal?: string;
+   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
+   consolidatedGradeDueTotals?: Record<string, string>;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index d382c8c5..111d5ac9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -41,9 +41,10 @@ import java.util.List;
+  * {@code templates} are the sheet's claim templates, by name; {@code pools} are the sheet's pools in the order they
+  * were added; {@code pot} is the sheet's pot (not dated), two decimals, null for none; {@code parent} is the id of the parent
+  * sheet (not dated), null when none;
+- * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
+- * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
+- * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
++ * {@code consolidatedPeopleCount} is the count of people over the sheet and all its descendants (the sheets naming it
++ * as parent, and theirs, and so on), people whose names or aliases match (as names are compared) counted once;
++ * {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the due-totals (n/a skipped) and overdue-totals
++ * of all the people of that tree added up, the single highest and single lowest left out when three or more; the
+  * as-of view shows every sheet of the tree as it stood at the end of the as-of date, that date as its today; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
+  * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
+  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index adc8c0ee..d3ba3f1c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -259,9 +259,8 @@ public class SheetRepository {
+                     sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
+                     sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString(), sp.locked()));
+         }
+-        int consolidatedPeople = people.size();
+-        BigDecimal consolidatedDue = dueTotal;
+-        BigDecimal consolidatedOverdue = overdueTotal;
++        // the tree's people: the trim applies once over all of them; matching names or aliases are one person
++        List<Person> treePeople = new ArrayList<>(people);
+         java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
+         for (String g : List.of("A", "B", "C")) {
+             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+@@ -278,12 +277,21 @@ public class SheetRepository {
+                 Sheet child = find(d, false);
+                 if (child != null) {
+                     addTreeFigures(child.people(), gradeDue, statusCounts);
+-                    consolidatedPeople += child.people().size();
+-                    consolidatedDue = consolidatedDue.add(new BigDecimal(child.dueTotal()));
+-                    consolidatedOverdue = consolidatedOverdue.add(new BigDecimal(child.overdueTotal()));
++                    treePeople.addAll(child.people());
+                 }
+             }
+         }
++        List<BigDecimal> treeDueFigures = new ArrayList<>();
++        List<BigDecimal> treeOverdueFigures = new ArrayList<>();
++        for (Person p : treePeople) {
++            treeOverdueFigures.add(new BigDecimal(p.overdueTotal()));
++            if (!NA.equals(p.dueTotal())) {
++                treeDueFigures.add(new BigDecimal(p.dueTotal()));
++            }
++        }
++        int consolidatedPeople = distinctPeople(treePeople);
++        BigDecimal consolidatedDue = trimmedSum(treeDueFigures);
++        BigDecimal consolidatedOverdue = trimmedSum(treeOverdueFigures);
+         DatedSettings settings = settings(id);
+         BigDecimal clerkLimit = settings.clerkLimit(today);
+         BigDecimal cap = settings.cap(today);
+@@ -319,6 +327,49 @@ public class SheetRepository {
+                 statusCounts);
+     }
+ 
++    /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
++     *  trimmed, ignoring case), also through a chain of matches. */
++    static int distinctPeople(List<Person> people) {
++        int[] parent = new int[people.size()];
++        for (int i = 0; i < parent.length; i++) {
++            parent[i] = i;
++        }
++        java.util.Map<String, Integer> byKey = new java.util.HashMap<>();
++        int groups = people.size();
++        for (int i = 0; i < people.size(); i++) {
++            Person p = people.get(i);
++            List<String> names = new ArrayList<>();
++            names.add(p.name());
++            if (p.aliases() != null) {
++                names.addAll(p.aliases());
++            }
++            for (String n : names) {
++                if (n == null || n.isBlank()) {
++                    continue;
++                }
++                String key = n.trim().toLowerCase(java.util.Locale.ROOT);
++                Integer other = byKey.putIfAbsent(key, i);
++                if (other != null) {
++                    int a = root(parent, i);
++                    int b = root(parent, other);
++                    if (a != b) {
++                        parent[a] = b;
++                        groups--;
++                    }
++                }
++            }
++        }
++        return groups;
++    }
++
++    private static int root(int[] parent, int i) {
++        while (parent[i] != i) {
++            parent[i] = parent[parent[i]];
++            i = parent[i];
++        }
++        return i;
++    }
++
+     /** Adds a sheet's people into the consolidated per-grade due-totals (retired people left out, n/a as nothing) and
+      *  its claims into the per-status counts. */
+     private static void addTreeFigures(List<Person> people, java.util.Map<String, BigDecimal> gradeDue,
