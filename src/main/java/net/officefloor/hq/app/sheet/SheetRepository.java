@@ -1282,6 +1282,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
         Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
+        Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
@@ -1367,6 +1368,20 @@ public class SheetRepository {
                                         .merge(p.name(), new BigDecimal(shown), BigDecimal::add);
                             }
                         });
+                        // carried: into each period starting after the claim's period ended, while the claim was
+                        // still OPEN or PENDING (by its log) at the end of that period
+                        periods.stream().filter(p -> p.contains(dueBy)).findFirst().ifPresent(own -> {
+                            for (StoredPeriod later : periods) {
+                                if (own.to().isBefore(later.from())) {
+                                    ClaimStatus atEnd = statusOn(statusLogs.getOrDefault(claimId, List.of()),
+                                            later.to());
+                                    if (atEnd != null && atEnd.live()) {
+                                        carriedSums.computeIfAbsent(pid, k -> new LinkedHashMap<>())
+                                                .merge(later.name(), new BigDecimal(shown), BigDecimal::add);
+                                    }
+                                }
+                            }
+                        });
                     }
                     if (!deferred && counts(status, liveHeld)) {
                         if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
@@ -1435,7 +1450,9 @@ public class SheetRepository {
                                         BigDecimal.ZERO.setScale(2))
                                 : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
                                         BigDecimal.ZERO.setScale(2));
-                        periodDues.add(new PeriodDue(sp.name(), figure.toPlainString()));
+                        BigDecimal carried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                                BigDecimal.ZERO.setScale(2));
+                        periodDues.add(new PeriodDue(sp.name(), figure.toPlainString(), carried.toPlainString()));
                     }
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),

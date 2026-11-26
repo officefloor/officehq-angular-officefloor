@@ -328,7 +328,8 @@ function csvCell(v: string): string {
                 </td>
                 <td>
                   @for (pd of p.periodDues; track pd.period) {
-                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal | figure }}</span></span>
+                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal | figure }}</span>
+                      (carried <span [attr.data-testid]="'person-period-' + pd.period + '-carried'">{{ pd.carried | figure }}</span>)</span>
                     @if (!$last) { <span>, </span> }
                   }
                 </td>

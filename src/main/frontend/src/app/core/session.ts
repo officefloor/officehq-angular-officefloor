@@ -237,6 +237,8 @@ export interface Person {
 export interface PeriodDue {
   period: string;
   dueTotal: string;
+  /** Due of their counting claims of earlier periods still OPEN or PENDING at this period's end, two decimals. */
+  carried: string;
 }
 
 /** A hold of a person: from a date to an optional one (both inclusive, yyyy-MM-dd; `to` null: no end). */
