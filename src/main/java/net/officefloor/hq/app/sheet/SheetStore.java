@@ -59,7 +59,7 @@ public class SheetStore {
 
     /**
      * The sheet's people, in the order they were added, each with their claims (newest first), and each
-     * claim's due and person's dueTotal at the given rates.
+     * claim's due (its settled due when fixed at settling) and person's dueTotal at the given rates.
      */
     public List<PersonResponse> people(String id, Map<String, BigDecimal> rates) {
         Map<Long, String> grades = new LinkedHashMap<>();
@@ -69,15 +69,18 @@ public class SheetStore {
                 }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
+                + "WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     String status = rs.getString("status");
+                    BigDecimal frozen = rs.getBigDecimal("settled_due");
+                    String due = frozen != null ? frozen.setScale(2).toPlainString()
+                            : Rates.due(amount, grades.get(pid), rates);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates), status,
-                            rs.getObject("number", Long.class)));
+                            rs.getString("note"), due, status, rs.getObject("number", Long.class)));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
                     }
@@ -125,10 +128,29 @@ public class SheetStore {
             jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
             Long number = jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?", Long.class, id);
             jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
+        } else if ("SETTLED".equals(to)) {
+            // Fix the due it has now (at its person's grade's rate); with no rate it stays live.
+            String due = claimDue(id, claimId, rates(id));
+            jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
+                    due == null ? null : new BigDecimal(due), claimId, id);
         } else if ("VOID".equals(to)) {
             jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, id);
         }
         return true;
+    }
+
+    /**
+     * The due of a claim on the sheet at the given rates (its settled due when it has one); null when there
+     * is none.
+     */
+    public String claimDue(String id, long claimId, Map<String, BigDecimal> rates) {
+        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, p.grade FROM claim c "
+                + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?", (rs, n) -> {
+                    BigDecimal frozen = rs.getBigDecimal("settled_due");
+                    return frozen != null ? frozen.setScale(2).toPlainString()
+                            : Rates.due(rs.getBigDecimal("amount").setScale(2), rs.getString("grade"), rates);
+                }, claimId, id);
+        return due.isEmpty() ? null : due.get(0);
     }
 
     /** A claim's number on the sheet; null when it has none (or there is no such claim). */

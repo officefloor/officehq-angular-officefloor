@@ -46,8 +46,13 @@ public class ApplyClaimStatus {
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
         // A voided claim's line carries the number it had; otherwise the number it has now.
         Long number = "VOID".equals(t.to()) ? before : store.claimNumber(id, cid);
-        audit.record(AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
-                "amount=" + facts.amount(), "date=" + facts.date()));
+        String line = AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
+                "amount=" + facts.amount(), "date=" + facts.date());
+        if ("SETTLED".equals(t.to())) {
+            String due = store.claimDue(id, cid, store.rates(id));
+            line += " due=" + (due == null ? "n/a" : due);
+        }
+        audit.record(line);
         sheet.set(SheetResponse.of(id, store));
     }
 }
