@@ -1,0 +1,8 @@
+# Search the sheet and every other sheet of its tree for people whose name or an alias contains ?text= (case
+# ignored): one line each as "sheet name due-total", this sheet's first in list order, then the others' by sheet id.
+# Read only.
+load:
+  class: net.officefloor.hq.app.sheet.LoadTreeSearch
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithTreeSearch

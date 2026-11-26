@@ -447,6 +447,22 @@ export class Session {
     }
   }
 
+  /** Search the active sheet and every other sheet of its tree for people whose name or an alias contains the text
+   *  (case ignored): one line each as "sheet name due-total", this sheet's first. Rejects with a message. */
+  async searchTree(text: string): Promise<string[]> {
+    const sheet = this.requireSheet();
+    try {
+      const found = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/search`, {
+          params: { text },
+        }),
+      );
+      return found.lines;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The search could not be run.'));
+    }
+  }
+
   /** Show the active sheet as it is now again. */
   async clearAsOf(): Promise<void> {
     const sheet = this.requireSheet();

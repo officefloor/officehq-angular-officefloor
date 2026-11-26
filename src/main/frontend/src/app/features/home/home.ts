@@ -11,11 +11,12 @@ import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
 import { AuditViewer } from '../audit-viewer/audit-viewer';
+import { TreeSearch } from '../tree-search/tree-search';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
+  imports: [AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -96,6 +97,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
           <app-people />
           <app-pools />
           <app-summary />
+          <app-tree-search />
           <app-audit-viewer />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
