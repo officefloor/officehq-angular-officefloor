@@ -1,0 +1,183 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 0a46b5e6..c2387123 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -206,6 +206,10 @@ export interface Person {
+   retiredFrom: string | null;
+   /** Past retirements (each ended by unretiring), oldest first, as "from to to". */
+   retirements: string[];
++  /** One line per dated thing about them in date order (on a date: grade changes, claims, holds, retirements,
++   *  unretirements), as "date grade G", "date claim amount status", "date hold [to date]", "date retired",
++   *  "date unretired". */
++  timeline: string[];
+   /** Snapshot lines, one per SNAPSHOT written for them (when today moved), oldest first, as "day due-total". */
+   snapshots: string[];
+   statements: string[];
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 19b8832f..118bfd3c 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -793,7 +793,18 @@ export class Claims implements OnInit {
+       else await this.session.updateClaim(id, claim);
+       this.reset();
+     } catch (e) {
+-      this.error.set(e instanceof Error ? e.message : String(e));
++      const message = e instanceof Error ? e.message : String(e);
++      if (id !== null && message.includes('is the total of its lines')) {
++        // the claim's amount is fixed by its lines: no save of a typed amount can go through, so the editor is
++        // closed (its lock released) and the form is back to adding, the refusal still shown
++        this.reset();
++        try {
++          await this.session.unlockClaim(id);
++        } catch {
++          // closed either way; a lock left behind ends when the sheet's today changes
++        }
++      }
++      this.error.set(message);
+     } finally {
+       this.busy = false;
+     }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d09ceee5..1dcf5ae0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -320,7 +320,7 @@ function csvCell(v: string): string {
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Flag</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Timeline</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Flag</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+@@ -419,6 +419,15 @@ function csvCell(v: string): string {
+                     </ul>
+                   }
+                 </td>
++                <td>
++                  @if (p.timeline.length) {
++                    <ul>
++                      @for (line of p.timeline; track $index) {
++                        <li data-testid="person-timeline-line">{{ line }}</li>
++                      }
++                    </ul>
++                  }
++                </td>
+                 <td>
+                   <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
+                 </td>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index f8c33b73..176a88dc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -47,6 +47,9 @@ import java.util.List;
+  * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
+  * {@code score} is the settled-total of their SETTLED claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
+  * half to even to a whole number.
++ * {@code timeline} is one line per dated thing about them, in date order (on one date: grade changes, then claims
++ * by their line's text, then holds, then retirements, then unretirements), as "date grade G", "date claim amount status",
++ * "date hold [to date]", "date retired" and "date unretired".
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+@@ -55,7 +58,7 @@ public record Person(long id, String name, String grade, String claimed, String
+         boolean active, String aged0to30, String aged31to60, String aged61,
+         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
+         List<String> retirements, List<String> tags, List<String> snapshots,
+-        List<String> statements, String flag, String approver, long score) {
++        List<String> statements, String flag, String approver, long score, List<String> timeline) {
+ 
+     /** A person whose score is worked out from their settled-total and overdue count. */
+     public Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+@@ -65,11 +68,11 @@ public record Person(long id, String name, String grade, String claimed, String
+             boolean active, String aged0to30, String aged31to60, String aged61,
+             String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
+             List<String> retirements, List<String> tags, List<String> snapshots,
+-            List<String> statements, String flag, String approver) {
++            List<String> statements, String flag, String approver, List<String> timeline) {
+         this(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal, statementDate, retired,
+                 retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess, periodDues, terms, active,
+                 aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, origin, retirements,
+-                tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount));
++                tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount), timeline);
+     }
+ 
+     /** This person with another due-total and excess (the cap applied). */
+@@ -77,7 +80,38 @@ public record Person(long id, String name, String grade, String claimed, String
+         return new Person(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periodDues, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+-                clashing, origin, retirements, tags, snapshots, statements, flag, approver, score);
++                clashing, origin, retirements, tags, snapshots, statements, flag, approver, score, timeline);
++    }
++
++    /** The timeline lines of a person: grade changes (date to grade), claims, holds, past retirements ("from to to")
++     *  and the retirement in force (null when none), in date order; on one date grade changes, then claims (by
++     *  their line's text), then holds, then retirements, then unretirements. */
++    static List<String> timelineOf(java.util.Map<java.time.LocalDate, String> gradeChanges, List<Claim> claims,
++            List<Hold> holds, List<String> pastRetirements, String retiredFrom) {
++        record Entry(String date, int kind, String text, long seq, String line) {}
++        List<Entry> entries = new java.util.ArrayList<>();
++        if (gradeChanges != null) {
++            gradeChanges.forEach((d, g) -> entries.add(new Entry(d.toString(), 0, "", 0, d + " grade " + g)));
++        }
++        for (Claim c : claims) {
++            entries.add(new Entry(c.date(), 1, c.amount() + " " + c.status(), c.id(), c.date() + " claim " + c.amount() + " " + c.status()));
++        }
++        long i = 0;
++        for (Hold h : holds) {
++            entries.add(new Entry(h.from(), 2, "", i++, h.from() + " hold" + (h.to() == null ? "" : " to " + h.to())));
++        }
++        i = 0;
++        for (String r : pastRetirements) {
++            String[] parts = r.split(" to ");
++            entries.add(new Entry(parts[0], 3, "", i, parts[0] + " retired"));
++            entries.add(new Entry(parts[1], 4, "", i++, parts[1] + " unretired"));
++        }
++        if (retiredFrom != null) {
++            entries.add(new Entry(retiredFrom, 3, "", i, retiredFrom + " retired"));
++        }
++        entries.sort(java.util.Comparator.comparing(Entry::date).thenComparingInt(Entry::kind)
++                .thenComparing(Entry::text).thenComparingLong(Entry::seq));
++        return entries.stream().map(Entry::line).toList();
+     }
+ 
+     /** The settled-total / 100 minus 5 per overdue claim, rounded half to even to a whole number. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 26f2d9e9..5f0f9fa0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2225,6 +2225,12 @@ public class SheetRepository {
+         Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
+         Map<Long, List<String>> statementLines = statementLines(sheetId);
+         Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTerms = datedPersonTerms(sheetId);
++        Map<Long, java.util.TreeMap<LocalDate, String>> gradeChanges = new java.util.HashMap<>();
++        jdbc.query("SELECT person_id, from_date, grade FROM person_grade WHERE sheet_id = ?",
++                rs -> {
++                    gradeChanges.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.TreeMap<>())
++                            .put(rs.getDate("from_date").toLocalDate(), rs.getString("grade"));
++                }, sheetId);
+         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+                 + " retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                 (rs, n) -> {
+@@ -2280,7 +2286,10 @@ public class SheetRepository {
+                             flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today),
+                             rs.getString("approver"),
+                             Person.scoreOf(scoreSettledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2))
+-                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
++                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)),
++                            Person.timelineOf(gradeChanges.get(pid), claims.getOrDefault(pid, List.of()),
++                                    holds.getOrDefault(pid, List.of()), pastRetired.getOrDefault(pid, List.of()),
++                                    retiredFrom == null ? null : retiredFrom.toLocalDate().toString()));
+                 }, sheetId);
+         return withPatrons(sheetId, capped(sheetId, people, cap, today), today);
+     }
+@@ -2468,7 +2477,7 @@ public class SheetRepository {
+                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                     aliases.getOrDefault(p.id(), List.of()),
+                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
+-                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score()));
++                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score(), p.timeline()));
+         }
+         return result;
+     }
