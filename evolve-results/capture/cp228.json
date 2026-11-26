@@ -1,0 +1,73 @@
+{
+  "checkpoint": 228,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp228_rollover-soft-closes",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    207,
+    215,
+    219
+  ],
+  "replaced_tests": [
+    "cp207_year-end-rollover.spec.ts::year end rollover",
+    "cp215_sheet-comparison.spec.ts::sheet comparison scenario 2",
+    "cp219_rollover-undo.spec.ts::rollover undo",
+    "cp219_rollover-undo.spec.ts::rollover undo scenario 1"
+  ],
+  "request": {
+    "spec": "The rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e9125c64c406e96bd66fac6711b9759c76e02e9",
+  "reset_sha": "",
+  "preagent_sha": "d6e8c6dbbb010cb6edd1c0fe75b5e9d17d0db375",
+  "prev_sha": "d6e8c6dbbb010cb6edd1c0fe75b5e9d17d0db375",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3222264,
+    "input_tokens": 24,
+    "output_tokens": 3516,
+    "cache_read_tokens": 315812,
+    "cache_creation_tokens": 23581,
+    "num_turns": 13,
+    "duration_ms": 300639,
+    "duration_api_ms": 37996,
+    "model": "claude-opus-5-5",
+    "session_id": "34a36007-6baf-4e84-817a-46497a681095",
+    "stop_reason": "success",
+    "result_text": "A rollover now soft-closes every period of the old fiscal year that is still open, and all 4 tests in `bin/e2e` pass.\n\nThe change is in one file, `src/main/java/net/officefloor/hq/app/sheet/ApplyRollover.java`. After writing the `ROLLOVER` line, it goes through the old year's periods that aren't closed or soft-closed, oldest first. Each one is soft-closed the same way the normal soft close does it: its current totals are fixed and a `PERIOD_SOFT_CLOSED \u2026 period=<name> total=<dueTotal>` line is written to the audit file. Periods that were already closed are skipped. The screen updates with no front-end changes, because the rollover's reply is built after the soft closes.\n\nDecision for you: undoing a rollover still removes the new periods and takes back the openings, but it does **not** reopen the periods the rollover soft-closed. The request didn't mention undo and no test covers it. Making undo reopen them would mean saving which periods the rollover closed alongside the rest of the rollover record (a schema change), so I left it out. Say if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3222264,
+        "num_turns": 13,
+        "duration_ms": 300639,
+        "duration_api_ms": 37996,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp228.agent.jsonl",
+  "agent_diff_file": "cp228.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
