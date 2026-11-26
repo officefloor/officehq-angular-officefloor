@@ -52,6 +52,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
+  /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
+  batch?: string | null;
   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
   ref: string | null;
   /** The claim's tags, sorted (empty for none). */
@@ -235,6 +237,8 @@ export interface Sheet {
   tagTotals?: Record<string, string>;
   /** For every month (yyyy-mm) any claim is dated in, the due of the counting claims dated in it (two decimals). */
   monthTotals?: Record<string, string>;
+  /** The number of the sheet's last bulk settle batch; null when there has been none. */
+  lastBatch?: string | null;
   /** Everyone's overdue count added up. */
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */

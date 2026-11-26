@@ -49,13 +49,18 @@ public class ApplyBulkOpen {
                 }
             }
             refused += selected.size() - listed.size(); // not a claim of this sheet
+            java.util.List<Long> changed = new java.util.ArrayList<>();
             for (long cid : listed) {
                 try {
                     ApplyClaimStatus.change(id, cid, new ClaimAction(kind, null), user, audit, repository);
+                    changed.add(cid);
                     done++;
                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
                     refused++;
                 }
+            }
+            if (kind == ClaimAction.Kind.SETTLE && !changed.isEmpty()) {
+                repository.recordBatch(id, changed); // a bulk settle that settles any claim is a batch
             }
             sheet = repository.find(id);
         } else {

@@ -27,11 +27,12 @@ package net.officefloor.hq.app.sheet;
  * ref: its external reference (unique on the sheet, ignoring case), else null.
  * tags: its tags, sorted (empty for none).
  * comments: its comments, oldest first: {@code <user> on <date>: <text>}, the date the sheet's today when written.
+ * batch: the number of the bulk settle batch that settled it, else null (settled one at a time or never).
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
-        java.util.List<String> tags, boolean counting, java.util.List<String> comments) {
+        java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch) {
 }

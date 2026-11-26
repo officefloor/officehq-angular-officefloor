@@ -87,6 +87,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
+            <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -427,14 +428,35 @@ export class Claims implements OnInit {
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: known }));
       return;
     }
+    // the form takes the claim's values at once, so what is typed while the lock is asked for is kept;
+    // the editor opens on it once the lock is held (a save meanwhile waits for the lock)
+    this.fillFields(c);
+    const lock = this.session.lockClaim(c.id);
+    this.pendingLock = lock.then(() => true, () => false);
     try {
-      await this.session.lockClaim(c.id);
+      await lock;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+      this.reset();
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
       return;
+    } finally {
+      this.pendingLock = null;
     }
-    this.fill(this.person().claims.find((x) => x.id === c.id) ?? c);
+    this.editingId.set(c.id);
+    this.error.set(null);
+  }
+
+  /** The claim editor's lock being asked for (true once held, false when refused), null when none is. */
+  private pendingLock: Promise<boolean> | null = null;
+
+  private fillFields(c: Claim): void {
+    this.amount.set(c.amount);
+    this.date.set(c.date);
+    this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
+    this.ref.set(c.ref ?? '');
+    this.tags.set(c.tags.join(', '));
   }
 
   /** Why the loaded sheet already shows a DRAFT claim cannot be edited (locked by another user, or in a closed
@@ -450,12 +472,7 @@ export class Claims implements OnInit {
 
   private fill(c: Claim): void {
     this.editingId.set(c.id);
-    this.amount.set(c.amount);
-    this.date.set(c.date);
-    this.note.set(c.note);
-    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
-    this.ref.set(c.ref ?? '');
-    this.tags.set(c.tags.join(', '));
+    this.fillFields(c);
     this.error.set(null);
   }
 
@@ -487,6 +504,10 @@ export class Claims implements OnInit {
     if (this.busy) return;
     this.busy = true;
     this.error.set(null);
+    if (this.pendingLock && !(await this.pendingLock)) {
+      this.busy = false; // the editor was refused: nothing to save
+      return;
+    }
     const id = this.editingId();
     const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref(),
       tags: this.tags() };

@@ -161,7 +161,8 @@ public class SheetRepository {
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
-                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people));
+                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
+                lastBatch(id));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -276,6 +277,22 @@ public class SheetRepository {
                 (rs, n) -> new Delegation(rs.getString("user_name"), rs.getString("delegator"),
                         rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString()),
                 sheetId);
+    }
+
+    /** The number of the sheet's last settle batch as text, null when there has been none. */
+    public String lastBatch(String sheetId) {
+        List<Integer> b = jdbc.queryForList("SELECT last_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return b.isEmpty() || b.get(0) == null ? null : String.valueOf(b.get(0));
+    }
+
+    /** Start the sheet's next settle batch and mark the claims settled by it with its number; returns the number. */
+    public int recordBatch(String sheetId, java.util.Collection<Long> claimIds) {
+        jdbc.update("UPDATE sheet SET last_batch = COALESCE(last_batch, 0) + 1 WHERE id = ?", sheetId);
+        int batch = jdbc.queryForObject("SELECT last_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+        for (long claimId : claimIds) {
+            jdbc.update("UPDATE claim SET batch = ? WHERE id = ? AND sheet_id = ?", batch, claimId, sheetId);
+        }
+        return batch;
     }
 
     /** Whether the sheet has been archived (false when it does not exist). */
@@ -761,7 +778,7 @@ public class SheetRepository {
         Map<Long, List<String>> comments = claimComments(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -813,7 +830,8 @@ public class SheetRepository {
                             rs.getString("ref"), storedTags(rs.getString("tags")),
                             !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
                                     || retiredOut(retirements.get(pid), status, stated, today)),
-                            List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of()))));
+                            List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
+                            rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch"))));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");

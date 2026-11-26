@@ -118,6 +118,7 @@ import { Claims } from './claims';
       </p>
       <p>
         <button type="button" data-testid="bulk-settle" (click)="bulkSettle()">Settle selected claims</button>
+        <span>Last batch <span data-testid="bulk-settle-batch">{{ session.sheet()?.lastBatch ?? '' }}</span></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">Settled <span data-testid="bulk-settled">{{ r.settled }}</span>,
             refused <span data-testid="bulk-settle-refused">{{ r.refused }}</span></span>
