@@ -146,8 +146,8 @@ public class ApplyClaimStatus {
                 target = ClaimStatus.SETTLED;
                 from = Set.of(ClaimStatus.PENDING);
                 if (current == ClaimStatus.PENDING) {
-                    if (!steward) {
-                        throw new InvalidClaimStatusException("Only a steward can approve a claim", true);
+                    if (!steward && !repository.claimApprover(id, cid, by)) {
+                        throw new InvalidClaimStatusException("Only a steward or the person's approver can approve a claim", true);
                     }
                     String openedBy = repository.claim(id, cid).openedBy();
                     if (openedBy != null && openedBy.equals(by)) {
@@ -179,8 +179,8 @@ public class ApplyClaimStatus {
             case REJECT -> {
                 target = ClaimStatus.OPEN;
                 from = Set.of(ClaimStatus.PENDING);
-                if (current == ClaimStatus.PENDING && !steward) {
-                    throw new InvalidClaimStatusException("Only a steward can reject a claim", true);
+                if (current == ClaimStatus.PENDING && !steward && !repository.claimApprover(id, cid, by)) {
+                    throw new InvalidClaimStatusException("Only a steward or the person's approver can reject a claim", true);
                 }
             }
             default -> {

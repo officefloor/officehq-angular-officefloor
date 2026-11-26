@@ -202,6 +202,8 @@ export interface Person {
   /** The reason the person is flagged for while the sheet's today is on or before the flag's until-date (then only a
    *  steward may open their claims); null otherwise. */
   flag?: string | null;
+  /** The user name who may approve or reject their PENDING claims as a steward may; null when none. */
+  approver?: string | null;
   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
@@ -838,6 +840,17 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/flag`, { reason, until },
         this.byUser()),
       'The person could not be flagged.',
+    );
+  }
+
+  /** Set the approver of a person of the active sheet (blank clears it). Rejects with a message when refused. */
+  async setApprover(personId: number, user: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (/\s/.test(user.trim())) throw new Error('Enter an approver as a single user name.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/approver`, { user },
+        this.byUser()),
+      'The approver could not be set.',
     );
   }
 

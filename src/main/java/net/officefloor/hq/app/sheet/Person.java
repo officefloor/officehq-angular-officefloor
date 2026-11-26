@@ -44,6 +44,7 @@ import java.util.List;
  * "statement-date due-total".
  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
  * null otherwise (then the flag has no effect).
+ * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
@@ -52,7 +53,7 @@ public record Person(long id, String name, String grade, String claimed, String 
         boolean active, String aged0to30, String aged31to60, String aged61,
         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
         List<String> retirements, List<String> tags, List<String> snapshots,
-        List<String> statements, String flag) {
+        List<String> statements, String flag, String approver) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

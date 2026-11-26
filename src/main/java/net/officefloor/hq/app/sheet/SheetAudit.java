@@ -133,6 +133,11 @@ public class SheetAudit {
         record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    /** APPROVER_SET: a person's approver was set to a user name (blank: cleared). */
+    public void approverSet(String sheetId, String user, String name, String approver) {
+        record("APPROVER_SET", sheetId, user, "name=" + name + " user=" + approver);
+    }
+
     /** PERSON_FLAGGED: a steward flagged a person with a reason until a date. */
     public void personFlagged(String sheetId, String user, String name, String reason, LocalDate until) {
         record("PERSON_FLAGGED", sheetId, user, "name=" + name + " reason=" + reason + " until=" + until);

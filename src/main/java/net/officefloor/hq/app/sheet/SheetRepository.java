@@ -1847,7 +1847,7 @@ public class SheetRepository {
         Map<Long, List<String>> statementLines = statementLines(sheetId);
         Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTerms = datedPersonTerms(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                + " retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -1901,7 +1901,8 @@ public class SheetRepository {
                             List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")),
                             List.copyOf(snapshotLines.getOrDefault(pid, List.of())),
                             List.copyOf(statementLines.getOrDefault(pid, List.of())),
-                            flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today));
+                            flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today),
+                            rs.getString("approver"));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1918,6 +1919,22 @@ public class SheetRepository {
     public void setFlag(String sheetId, long personId, String reason, LocalDate until) {
         jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?", reason,
                 Date.valueOf(until), personId, sheetId);
+    }
+
+    /** Set (or with null clear) the approver of a person of the sheet. */
+    public void setApprover(String sheetId, long personId, String approver) {
+        jdbc.update("UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?", approver, personId, sheetId);
+    }
+
+    /** Whether a user (case ignored) is the approver of the person of a claim of the sheet. */
+    public boolean claimApprover(String sheetId, long claimId, String user) {
+        if (user == null || user.isBlank()) {
+            return false;
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim c JOIN person p ON p.id = c.person_id"
+                + " WHERE c.id = ? AND c.sheet_id = ? AND LOWER(p.approver) = LOWER(?)", Integer.class, claimId,
+                sheetId, user.trim());
+        return n != null && n > 0;
     }
 
     /** Whether the person of a claim of the sheet has a flag in force on the sheet's today. */
@@ -1997,7 +2014,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag()));
+                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver()));
         }
         return result;
     }
