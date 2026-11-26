@@ -324,7 +324,7 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id));
+                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id));
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -736,6 +736,24 @@ public class SheetRepository {
 
     public void setReviewSla(String sheetId, Integer days) {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The sheet's maximum of OPEN or PENDING claims per person, or null for none. */
+    public Integer maxOpen(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT max_open FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setMaxOpen(String sheetId, Integer max) {
+        jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, sheetId);
+    }
+
+    /** How many OPEN or PENDING claims the person of the claim has on the sheet. */
+    public int liveClaimsOfPerson(String sheetId, long claimId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim c WHERE c.sheet_id = ? AND c.person_id ="
+                + " (SELECT o.person_id FROM claim o WHERE o.id = ? AND o.sheet_id = ?)"
+                + " AND c.status IN ('OPEN', 'PENDING')", Integer.class, sheetId, claimId, sheetId);
+        return n == null ? 0 : n;
     }
 
     /** Whether a claim is review-late: REVIEW, a review SLA set, and the day it last went to REVIEW (as its status log

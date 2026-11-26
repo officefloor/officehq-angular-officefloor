@@ -433,6 +433,7 @@ export interface Sheet {
   scoreLog?: boolean;
   /** The review SLA in days (not dated); null for none. */
   reviewSla?: number | null;
+  maxOpen?: number | null;
   /** How many claims are review-late. */
   reviewLateCount?: number;
   /** The pot (not dated), two decimals; null when none. */
@@ -2071,6 +2072,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'review-sla', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's maximum of open claims per person (not dated; blank: none). Rejects with a message when refused. */
+  async setMaxOpen(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('A maximum of open claims must be blank or a whole number, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'max-open', value: v }, this.byUser()),
       'The setting could not be saved.',
     );
   }

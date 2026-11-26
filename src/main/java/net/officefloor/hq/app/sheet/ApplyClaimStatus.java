@@ -71,6 +71,15 @@ public class ApplyClaimStatus {
         }
     }
 
+    /** Refuses opening a claim when the sheet's maximum of open claims is set and the claim's person already has
+     *  that many OPEN or PENDING claims. */
+    static void checkMaxOpen(SheetRepository repository, String id, long cid) throws InvalidClaimStatusException {
+        Integer max = repository.maxOpen(id);
+        if (max != null && repository.liveClaimsOfPerson(id, cid) >= max) {
+            throw new InvalidClaimStatusException("This person already has " + max + " open or pending claims", true);
+        }
+    }
+
     /** Applies one action to a claim of the sheet, writing its audit records; returns the sheet after the change.
      *  A refused change throws and writes nothing. */
     static Sheet change(String id, long cid, ClaimAction action, String user, SheetAudit audit,
@@ -121,6 +130,7 @@ public class ApplyClaimStatus {
                     }
                     checkNote(repository, id, cid);
                     checkPeriodCap(repository, id, cid);
+                    checkMaxOpen(repository, id, cid);
                     if (aboveReviewThreshold(repository, id, cid)) {
                         target = ClaimStatus.REVIEW; // waits for a steward's review, unnumbered
                     }
@@ -341,6 +351,7 @@ public class ApplyClaimStatus {
             throw new InvalidClaimStatusException("Only a steward can review a claim", true);
         }
         checkPeriodCap(repository, id, cid);
+        checkMaxOpen(repository, id, cid);
         if (!repository.moveClaim(id, cid, ClaimStatus.OPEN, Set.of(ClaimStatus.REVIEW))) {
             throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
         }

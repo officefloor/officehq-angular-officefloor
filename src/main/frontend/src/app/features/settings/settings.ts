@@ -229,6 +229,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="reviewSlaDirty = true"
           (input)="reviewSlaInput.set($any($event.target).value); reviewSlaDirty = true; settingsError.set(null)"
         />
+        <label for="setting-max-open">Maximum of open claims per person (blank: none; opening a claim is refused when its person already has this many OPEN or PENDING claims)</label>
+        <input
+          id="setting-max-open"
+          data-testid="setting-max-open"
+          inputmode="numeric"
+          [value]="maxOpenInput()"
+          (focus)="maxOpenDirty = true"
+          (input)="maxOpenInput.set($any($event.target).value); maxOpenDirty = true; settingsError.set(null)"
+        />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs one of each; blank: none)</label>
         <input
           id="setting-proof-kinds"
@@ -409,6 +418,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>High score threshold (blank: none): <strong data-testid="setting-score-high-current">{{ scoreHigh() }}</strong></p>
       <p>Score log (blank: off): <strong data-testid="setting-score-log-current">{{ scoreLog() }}</strong></p>
       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
+      <p>Maximum of open claims per person (blank: none): <strong data-testid="setting-max-open-current">{{ maxOpen() }}</strong></p>
       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
       <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
@@ -668,6 +678,9 @@ export class Settings {
   /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
   protected reviewSlaDirty = false;
+  protected readonly maxOpen = computed(() => this.session.sheet()?.maxOpen?.toString() ?? '');
+  protected readonly maxOpenInput = linkedSignal(() => this.maxOpen());
+  protected maxOpenDirty = false;
   protected readonly proofKinds = computed(() => this.session.sheet()?.proofKinds ?? '');
   /** Starts at the proof kinds, so clearing them is an edit; focusing it marks it to be saved. */
   protected readonly proofKindsInput = linkedSignal(() => this.proofKinds());
@@ -757,6 +770,7 @@ export class Settings {
       const saveScoreHigh = this.scoreHighDirty;
       const saveScoreLog = this.scoreLogDirty;
       const saveReviewSla = this.reviewSlaDirty;
+      const saveMaxOpen = this.maxOpenDirty;
       const savePot = this.potDirty;
       const saveAlertThreshold = this.alertThresholdDirty;
       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
@@ -772,7 +786,7 @@ export class Settings {
       const saveGradeClerkLimit = GRADES.filter((g) => this.gradeClerkLimitDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveScoreLog && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveScoreLog && !saveReviewSla && !saveMaxOpen && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && saveGradeClerkLimit.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -849,6 +863,10 @@ export class Settings {
       if (saveReviewSla) {
         await this.session.setReviewSla(this.reviewSlaInput());
         this.reviewSlaDirty = false;
+      }
+      if (saveMaxOpen) {
+        await this.session.setMaxOpen(this.maxOpenInput());
+        this.maxOpenDirty = false;
       }
       if (savePot) {
         await this.session.setPot(this.potInput());
