@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 6a18b3a5..d6402ec7 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -233,6 +233,8 @@ export interface Sheet {
+   gradeProofThreshold?: Partial<Record<Grade, string>>;
+   /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
+   tagTotals?: Record<string, string>;
++  /** For every month (yyyy-mm) any claim is dated in, the due of the counting claims dated in it (two decimals). */
++  monthTotals?: Record<string, string>;
+   /** Everyone's overdue count added up. */
+   overdueCount: number;
+   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 55a27bb3..40023d43 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -331,6 +331,14 @@ import { Claims } from './claims';
+           }
+         </ul>
+       }
++      @if (monthTotals().length) {
++        <h3>Due by month</h3>
++        <ul aria-label="Due total by month">
++          @for (m of monthTotals(); track m.month) {
++            <li>{{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.total }}</strong></li>
++          }
++        </ul>
++      }
+     </section>
+   `,
+ })
+@@ -430,6 +438,10 @@ export class People {
+     Object.entries(this.session.sheet()?.tagTotals ?? {})
+       .map(([tag, total]) => ({ tag, total }))
+       .sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)));
++  protected readonly monthTotals = computed(() =>
++    Object.entries(this.session.sheet()?.monthTotals ?? {})
++      .map(([month, total]) => ({ month, total }))
++      .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0)));
+   protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
+   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
+   /** The person whose editor is open; closed whenever another sheet is loaded. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 32bda492..4c6e3ef9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -35,7 +35,8 @@ import java.util.List;
+  * {@code voidReasons} are the sheet's void reasons in the order they were added (while any, a void needs one of them);
+  * {@code voidReasonCounts} is, per void reason on the list, the count of VOID claims voided with it;
+  * {@code gradeProofThreshold} are the grades' own proof thresholds in force on the sheet's today, by grade (two
+- * decimals; a grade without one is left out).
++ * decimals; a grade without one is left out); {@code monthTotals} is, for every calendar month (yyyy-MM) any claim on
++ * the sheet is dated in (sorted), the due of the counting claims dated in it added up (n/a skipped), two decimals.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -47,5 +48,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         String noteThreshold, String entryDate, String settledTotal, String openTotal, List<String> holidays,
+         java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals,
+         List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
+-        java.util.Map<String, String> gradeProofThreshold) {
++        java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 326a723b..9ad80df2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -161,7 +161,22 @@ public class SheetRepository {
+                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
+                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
+                 settings.gradeGrace(today), tagTotals(id, people),
+-                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today));
++                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people));
++    }
++
++    /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
++    private static Map<String, String> monthTotals(List<Person> people) {
++        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
++        for (Person p : people) {
++            for (Claim c : p.claims()) {
++                String month = c.date().substring(0, 7);
++                BigDecimal due = !c.counting() || NA.equals(c.due()) ? BigDecimal.ZERO : new BigDecimal(c.due());
++                sums.merge(month, due, BigDecimal::add);
++            }
++        }
++        Map<String, String> totals = new java.util.TreeMap<>();
++        sums.forEach((month, sum) -> totals.put(month, sum.setScale(2).toPlainString()));
++        return totals;
+     }
+ 
+     /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
