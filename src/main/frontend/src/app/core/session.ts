@@ -58,6 +58,8 @@ export interface Claim {
   tags: string[];
   /** Whether its due counts in the live totals. */
   counting: boolean;
+  /** The claim's comments, oldest first: `<user> on <date>: <text>`. */
+  comments: string[];
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -716,6 +718,19 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/remind`, null, this.byUser()),
       'The claim could not be reminded.',
+    );
+  }
+
+  /** Add a comment to a claim, kept with the user and the sheet's today. Rejects with a message and changes nothing
+   *  when refused (a blank comment). */
+  async addComment(claimId: number, text: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const value = text.trim();
+    if (!value) throw new Error('Enter a comment.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/comments`,
+        { text: value }, this.byUser()),
+      'The comment could not be added.',
     );
   }
 

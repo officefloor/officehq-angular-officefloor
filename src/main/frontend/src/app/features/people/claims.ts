@@ -94,6 +94,19 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 }
               </ol>
             }
+            @if (c.comments.length) {
+              <ol data-testid="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.comments; track $index) {
+                  <li data-testid="claim-comments-line">{{ line }}</li>
+                }
+              </ol>
+            }
+            <label [for]="'claim-comment-text-' + c.id">Comment</label>
+            <input type="text" [id]="'claim-comment-text-' + c.id" data-testid="claim-comment-text"
+              [value]="commentTexts()[c.id] ?? ''"
+              (input)="setCommentText(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-comment-add" (click)="addComment(c)"
+              [attr.aria-label]="'Add a comment to claim of ' + c.amount + ' on ' + c.date">Add comment</button>
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
@@ -192,6 +205,8 @@ export class Claims implements OnInit {
   protected readonly voidReasons = signal<Record<number, string>>({});
   /** The sheet's void reasons, in the order they were added. */
   protected readonly sheetVoidReasons = computed(() => this.session.sheet()?.voidReasons ?? []);
+  /** The comment typed for each claim, by claim id. */
+  protected readonly commentTexts = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim, by claim id. */
@@ -352,6 +367,22 @@ export class Claims implements OnInit {
     this.clearRowError(c.id);
     try {
       await this.session.remindClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setCommentText(id: number, text: string): void {
+    this.clearRowError(id);
+    this.commentTexts.update((t) => ({ ...t, [id]: text }));
+  }
+
+  protected async addComment(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.addComment(c.id, this.commentTexts()[c.id] ?? '');
+      this.setCommentText(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

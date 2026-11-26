@@ -1,0 +1,15 @@
+# Add a comment to a claim, kept with the user and the sheet's today: writes COMMENT_ADDED (a claim line ending
+# text=<text>). A blank comment is a 400; a missing claim is a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateComment
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyComment
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

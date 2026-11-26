@@ -693,6 +693,7 @@ public class SheetRepository {
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
+        Map<Long, List<String>> comments = claimComments(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags FROM claim"
@@ -746,7 +747,8 @@ public class SheetRepository {
                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
                             rs.getString("ref"), storedTags(rs.getString("tags")),
                             !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
-                                    || retiredOut(retirements.get(pid), status, stated, today))));
+                                    || retiredOut(retirements.get(pid), status, stated, today)),
+                            List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of()))));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -1068,6 +1070,25 @@ public class SheetRepository {
                             + " due=" + rs.getString("due"));
                 }, sheetId);
         return logs;
+    }
+
+    /** The comments of the claims of the sheet, by claim id: each line {@code <user> on <date>: <text>}, oldest
+     *  first. */
+    private Map<Long, List<String>> claimComments(String sheetId) {
+        Map<Long, List<String>> comments = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    comments.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(
+                            rs.getString("by_user") + " on " + rs.getDate("comment_date").toLocalDate() + ": "
+                                    + rs.getString("text"));
+                }, sheetId);
+        return comments;
+    }
+
+    /** Add a comment to a claim of the sheet, by a user, on the sheet's today. */
+    public void addComment(String sheetId, long claimId, String user, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)",
+                sheetId, claimId, user == null ? "" : user.trim(), Date.valueOf(today(sheetId)), text);
     }
 
     /** A status a claim's log records, with the sheet's today when it was taken. */
