@@ -1,0 +1,74 @@
+{
+  "checkpoint": 236,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp236_deferred-bound-counts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    52,
+    54,
+    89,
+    160
+  ],
+  "replaced_tests": [
+    "cp160_frozen-carried-and-as-of-tree.spec.ts::frozen carried and as of tree scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 2",
+    "cp89_claim-tags.spec.ts::claim tags scenario 3"
+  ],
+  "request": {
+    "spec": "A claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "023f46928acf2e3aeab55e83bc194f2aec626943",
+  "reset_sha": "",
+  "preagent_sha": "992d0d16e0b059ae22e19974b960e1d55e615025",
+  "prev_sha": "992d0d16e0b059ae22e19974b960e1d55e615025",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.49071479999999995,
+    "input_tokens": 26,
+    "output_tokens": 3820,
+    "cache_read_tokens": 453814,
+    "cache_creation_tokens": 40431,
+    "num_turns": 13,
+    "duration_ms": 267154,
+    "duration_api_ms": 42363,
+    "model": "claude-opus-5-5",
+    "session_id": "6aca1001-0253-4f1f-a7f9-36dfd09f9dbe",
+    "stop_reason": "success",
+    "result_text": "The change is in and `bin/e2e` passes all 4 tests in the spec.\n\n**What changed:** a claim that a statement has bound now ignores its deferral for as long as the binding lasts. While bound it stays in the totals and counts, can still go overdue, can be settled, and shows `claim-deferred` = \"no\". The deferral starts to apply once the binding ends, either because the statement is cancelled or because the next statement leaves the claim unbound. If the deferral date hasn't passed by then, the claim drops out of the totals as before.\n\nAll of this is in `SheetRepository.java`; nothing needed changing in the database schema or the screens:\n- **Live sheet figures:** a claim now counts as deferred only if it isn't bound (`!stated && deferred(...)`).\n- **\"As of a date\" figures** (statements taken for a past date): same rule.\n- **`isDeferred`:** returns false for a bound claim, so settling it is no longer refused. This also means a bound, deferred claim can now be split, since splitting uses the same check.\n\nA second statement now binds these claims again, because they no longer look deferred to it. The test expects this (`claims=2` on the second statement).\n\nI also updated the comments describing `deferred` in `Claim.java` and the front end's `session.ts` to say it doesn't apply while a statement binds the claim.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.49071479999999995,
+        "num_turns": 13,
+        "duration_ms": 267154,
+        "duration_api_ms": 42363,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp236.agent.jsonl",
+  "agent_diff_file": "cp236.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
