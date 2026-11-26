@@ -2212,6 +2212,28 @@ public class SheetRepository {
         }
     }
 
+    /** Refuses a correction larger than what remains of the claim it corrects: the target's amount less the
+     *  amounts of the corrections already made against it (VOID or DELETED ones, and the claim being edited, left out). */
+    public void checkCorrectionLimit(String sheetId, long personId, String corrects, BigDecimal amount, Long excludeClaimId)
+            throws InvalidClaimException {
+        if (corrects == null || amount == null) {
+            return;
+        }
+        List<BigDecimal> target = jdbc.queryForList("SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND number = ? AND status = 'SETTLED'", BigDecimal.class, sheetId, personId, corrects);
+        if (target.isEmpty()) {
+            return;
+        }
+        BigDecimal made = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ?"
+                + " AND corrects = ? AND status NOT IN ('VOID', 'DELETED') AND id <> ?", BigDecimal.class,
+                sheetId, corrects, excludeClaimId == null ? -1L : excludeClaimId);
+        BigDecimal remaining = target.get(0).add(made == null ? BigDecimal.ZERO : made).setScale(2, RoundingMode.HALF_UP);
+        if (amount.negate().compareTo(remaining) > 0) {
+            throw new InvalidClaimException("A correction may not exceed what remains of claim " + corrects + " ("
+                    + remaining.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP) + ")");
+        }
+    }
+
     /** The status of a claim of the sheet, or null when the sheet has no such claim. */
     public ClaimStatus claimStatus(String sheetId, long claimId) {
         List<String> s = jdbc.queryForList("SELECT status FROM claim WHERE id = ? AND sheet_id = ?", String.class,

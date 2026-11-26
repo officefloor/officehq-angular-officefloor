@@ -31,6 +31,7 @@ public class ApplyClaim {
             repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
             repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
+            repository.checkCorrectionLimit(id, repository.claimPersonId(id, cid), claim.corrects(), claim.amount(), cid);
         }
         BigDecimal lineTotal = current == null ? null : repository.claimLineTotal(id, cid);
         if (lineTotal != null && lineTotal.compareTo(claim.amount()) != 0) {

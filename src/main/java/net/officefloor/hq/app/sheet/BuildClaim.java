@@ -22,6 +22,7 @@ public class BuildClaim {
         repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
         repository.checkNotRetired(id, pid, date);
         repository.checkCorrects(id, pid, claim.corrects());
+        repository.checkCorrectionLimit(id, pid, claim.corrects(), claim.amount(), null);
         repository.checkRef(id, claim.ref(), null);
         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects(), claim.ref());
         repository.setClaimTags(id, cid, claim.tags());
