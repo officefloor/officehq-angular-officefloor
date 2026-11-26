@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e34af3d6..fbc61baf 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -145,6 +145,8 @@ export interface Person {
+   retiredFrom: string | null;
+   /** Past retirements (each ended by unretiring), oldest first, as "from to to". */
+   retirements: string[];
++  /** Snapshot lines, one per SNAPSHOT written for them (when today moved), oldest first, as "day due-total". */
++  snapshots: string[];
+   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
+   terms: number | null;
+   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c496f946..3569eedd 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -308,6 +308,13 @@ function csvCell(v: string): string {
+                   <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
+                   <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
+                   <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) }}</span></span>
++                  @if (p.snapshots.length) {
++                    <ul aria-label="Snapshots">
++                      @for (line of p.snapshots; track $index) {
++                        <li data-testid="person-snapshot-line">{{ line }}</li>
++                      }
++                    </ul>
++                  }
+                 </td>
+                 <td>
+                   @for (pd of p.periodDues; track pd.period) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 4b9220b3..888981e6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -22,9 +22,13 @@ public class ApplyToday {
+         Sheet before = repository.find(id);
+         repository.ensure(id);
+         repository.lockSheet(id);
+-        if (!today.equals(repository.today(id))) {
++        LocalDate leaving = repository.today(id);
++        if (!today.equals(leaving)) {
+             // each person's due-total as it stood on the day being left, before the change takes effect
+             audit.snapshot(id, user, before);
++            if (before != null) {
++                repository.addSnapshots(id, leaving, before);
++            }
+             // a change of today ends every open editor's lock on the sheet's claims
+             repository.unlockClaims(id);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 690835f2..6b81ca0f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -37,6 +37,8 @@ import java.util.List;
+  * {@code retirements} are their past retirements (each ended by unretiring them), oldest first, as "from to to".
+  * {@code tags} are their tags, sorted (empty for none); a claim counts for a tag in the tag totals when it or its
+  * person carries the tag (once).
++ * {@code snapshots} are their snapshot lines, one per SNAPSHOT written for them, oldest first, as "day due-total"
++ * (the day being left and their due-total on it).
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+@@ -44,7 +46,7 @@ public record Person(long id, String name, String grade, String claimed, String
+         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+         boolean active, String aged0to30, String aged31to60, String aged61,
+         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
+-        List<String> retirements, List<String> tags) {
++        List<String> retirements, List<String> tags, List<String> snapshots) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
+      *  dated within one of their holds or their retirement date reached on the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 4add6dee..bce6536d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1335,6 +1335,7 @@ public class SheetRepository {
+                     }
+                 }, sheetId);
+         Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
++        Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
+         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+                 + " retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                 (rs, n) -> {
+@@ -1378,7 +1379,8 @@ public class SheetRepository {
+                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
+-                            List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")));
++                            List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")),
++                            List.copyOf(snapshotLines.getOrDefault(pid, List.of())));
+                 }, sheetId);
+         return withPatrons(sheetId, people, today);
+     }
+@@ -1452,7 +1454,7 @@ public class SheetRepository {
+                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                     aliases.getOrDefault(p.id(), List.of()),
+                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
+-                    p.retirements(), p.tags()));
++                    p.retirements(), p.tags(), p.snapshots()));
+         }
+         return result;
+     }
+@@ -1557,7 +1559,7 @@ public class SheetRepository {
+         }
+         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+         for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
+-                "person_watch", "person_statement", "person_retirement")) {
++                "person_watch", "person_statement", "person_retirement", "person_snapshot")) {
+             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         }
+         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
+@@ -1674,6 +1676,8 @@ public class SheetRepository {
+                 personId);
+         jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
+                 fromSheet, personId);
++        jdbc.update("UPDATE person_snapshot SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
++                fromSheet, personId);
+         for (Map<String, Object> c : claims) {
+             long cid = ((Number) c.get("ID")).longValue();
+             jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, batch = NULL,"
+@@ -2569,6 +2573,25 @@ public class SheetRepository {
+                 personId, sheetId);
+     }
+ 
++    /** The snapshot lines of each person of the sheet, as "day due-total" lines, oldest first. */
++    private Map<Long, List<String>> snapshotLines(String sheetId) {
++        Map<Long, List<String>> lines = new LinkedHashMap<>();
++        jdbc.query("SELECT person_id, snapshot_day, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
++                rs -> {
++                    lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
++                }, sheetId);
++        return lines;
++    }
++
++    /** Keep one snapshot line per person of {@code sheet}: the day being left and their due-total on it. */
++    public void addSnapshots(String sheetId, LocalDate day, Sheet sheet) {
++        for (Person p : sheet.people()) {
++            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_day, due_total) VALUES (?, ?, ?, ?)",
++                    sheetId, p.id(), Date.valueOf(day), p.dueTotal());
++        }
++    }
++
+     /** The past retirements of each person of the sheet, as "from to to" lines, oldest first. */
+     private Map<Long, List<String>> pastRetirements(String sheetId) {
+         Map<Long, List<String>> lines = new LinkedHashMap<>();
+diff --git a/src/main/resources/db/migration/V83__person_snapshot.sql b/src/main/resources/db/migration/V83__person_snapshot.sql
+new file mode 100644
+index 00000000..ac44204f
+--- /dev/null
++++ b/src/main/resources/db/migration/V83__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's snapshot lines: one per SNAPSHOT written for them when the sheet's today moves, holding the day being
++-- left and their due-total as it stood on it ("n/a" kept as written). Listed oldest first (by id).
++CREATE TABLE person_snapshot (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    snapshot_day DATE NOT NULL,
++    due_total VARCHAR(40) NOT NULL
++);
++CREATE INDEX person_snapshot_sheet ON person_snapshot (sheet_id, person_id, id);
