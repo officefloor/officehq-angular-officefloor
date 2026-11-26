@@ -1,0 +1,51 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 0eccd14d..ae847a1d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -230,7 +230,7 @@ export interface Sheet {
+   openTotal: string;
+   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
+   holidays: string[];
+-  /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
++  /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure plus the charges before every full 30 days (compounding). */
+   latePct: string;
+   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
+    *  one dated on or after it half to even. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 7c3c2fdf..9a81a034 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -12,7 +12,7 @@ package net.officefloor.hq.app.sheet;
+  * plus the terms of its person's grade in force on its date (the sheet's terms when the grade has none), fixed when
+  * the claim was created (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. figure: the rate figure
+  * (amount times rate, no floor), or the one a statement bound. A live claim's due is the greater of the floor in force
+- * on its date and its figure plus its late charge (overdue only, worked out on the figure alone) — the figure is what
++ * on its date and its figure plus its late charge (overdue only, worked out on the figure alone, compounding each 30 days) — the figure is what
+  * a statement binds; the charge is never bound; a settled claim keeps its frozen due. corrects: for a correction (a negative amount), the
+  * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
+  * log: its status log, oldest first, one line per status it has had: {@code <STATUS> by <user> on <date> due=<due>},
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 2acad3fa..36050beb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -250,8 +250,9 @@ public class SheetRepository {
+ 
+     /**
+      * The late charge on a figure due by {@code dueBy} and still unsettled on {@code today}: for each full 30 days
+-     * overdue, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure,
+-     * each rounded to two decimals by the claim's rounding, added up; a boundary whose percent is 0.00 adds nothing.
++     * overdue, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure plus
++     * the charges of the boundaries before it (compounding), each rounded to two decimals by the claim's rounding,
++     * added up; a boundary whose percent is 0.00 adds nothing.
+      */
+     static BigDecimal lateCharge(BigDecimal figure, DatedSettings settings, LocalDate dueBy, LocalDate today,
+             RoundingMode mode) {
+@@ -262,7 +263,7 @@ public class SheetRepository {
+             if (pct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode));
++            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode));
+         }
+         return total;
+     }
