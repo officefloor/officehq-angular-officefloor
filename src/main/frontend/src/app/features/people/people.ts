@@ -62,6 +62,21 @@ import { QuickAdd } from './quick-add';
 
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
 
+      <div role="group" aria-label="Selected claims">
+        <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+          Open selected claims
+        </button>
+        @if (bulkResult(); as r) {
+          <span aria-live="polite">
+            Opened <span data-testid="bulk-opened">{{ r.opened }}</span>, refused
+            <span data-testid="bulk-refused">{{ r.refused }}</span>
+          </span>
+        }
+        @if (bulkError(); as be) {
+          <p role="alert" data-testid="bulk-open-error">{{ be }}</p>
+        }
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -259,6 +274,25 @@ export class People {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** How many the last bulk open opened and refused; cleared while the next one runs. */
+  protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkError = signal<string | null>(null);
+  protected readonly bulkOpening = signal(false);
+
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpening()) return;
+    this.bulkResult.set(null);
+    this.bulkError.set(null);
+    this.bulkOpening.set(true);
+    try {
+      const result = await this.session.bulkOpen();
+      if (typeof result === 'string') this.bulkError.set(result);
+      else this.bulkResult.set(result);
+    } finally {
+      this.bulkOpening.set(false);
+    }
   }
 
   protected checked(e: Event): boolean {

@@ -172,6 +172,42 @@ export class Session {
   readonly sheet = signal<Sheet | null>(null);
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** The ids of the claims selected for a bulk action; belongs to the screen. */
+  readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+
+  /** Select or unselect a claim for a bulk action. */
+  selectClaim(claimId: number, on: boolean): void {
+    const next = new Set(this.selectedClaims());
+    if (on) next.add(claimId);
+    else next.delete(claimId);
+    this.selectedClaims.set(next);
+  }
+
+  /**
+   * Open the selected claims together, numbered in list order; those that cannot be opened are left as they
+   * are. Returns how many were opened and refused, or an error. The selection is cleared once done.
+   */
+  async bulkOpen(): Promise<{ opened: number; refused: number } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const claimIds = [...this.selectedClaims()];
+    if (claimIds.length === 0) return 'Select the claims to open.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; opened: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-open`,
+          { claimIds },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { opened: result.opened, refused: result.refused };
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be opened.';
+    }
+  }
 
   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
   signIn(name: string): string | null {
@@ -191,6 +227,7 @@ export class Session {
           headers: { 'X-User': this.user() ?? '' },
         }),
       );
+      if (this.sheet()?.id !== sheet.id) this.selectedClaims.set(new Set());
       this.sheet.set(sheet);
       return null;
     } catch (e) {

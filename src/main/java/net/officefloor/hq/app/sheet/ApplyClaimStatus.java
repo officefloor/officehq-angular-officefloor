@@ -39,6 +39,18 @@ public class ApplyClaimStatus {
         }
         store.ensure(id);
         Rollup figures = Rollup.of(id, store);
+        change(id, cid, t, user, store, audit);
+        sheet.set(Rollup.record(figures, id, user, store, audit));
+    }
+
+    /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
+    static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+        change(id, cid, ACTIONS.get("open"), user, store, audit);
+    }
+
+    /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
+    private static void change(String id, long cid, Transition t, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -75,6 +87,5 @@ public class ApplyClaimStatus {
             line += " due=" + (due == null ? "n/a" : due);
         }
         audit.record(line);
-        sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 }
