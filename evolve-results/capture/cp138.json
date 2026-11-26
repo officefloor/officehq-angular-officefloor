@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a7b454c85b501b9358ef2cd9e570ca46823ead28",
+  "reset_sha": "",
+  "preagent_sha": "d97678c091cea304c64a98fac212da9a03ce3e38",
+  "prev_sha": "d97678c091cea304c64a98fac212da9a03ce3e38",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0378012,
+    "input_tokens": 110,
+    "output_tokens": 26879,
+    "cache_read_tokens": 3507506,
+    "cache_creation_tokens": 99785,
+    "num_turns": 54,
+    "duration_ms": 2248326,
+    "duration_api_ms": 270474,
+    "model": "claude-opus-5-5",
+    "session_id": "f9f11721-6348-44e4-9b52-6b14a558a7f0",
+    "stop_reason": "success",
+    "result_text": "The per-row grade select and save button are in, and `bin/e2e` now passes all 4 tests. To get there I also had to fix an existing bug in the \"as of a date\" view, which scenario 1 tripped over.\n\n**Inline grade** (`src/main/frontend/src/app/features/people/people.ts`)\n- Each person's row now has a grade select (`person-inline-grade`) and a \"Save grade\" button (`person-inline-grade-save`). `person-grade` is still there, now a `<span>` inside the same cell.\n- Saving sends the same request the person form does when you edit and save: the person's current name, terms, contact, tags and version, the chosen grade, and a blank from-date, which means the sheet's today. So the server writes `PERSON_EDITED` and the rollup lines exactly as a form save would.\n- Because it saves the person's version, it uses the same edit check as the form. In the test, vic's inline save makes uma's already-open editor save get refused, as the spec expects.\n- A refused save (for example by a viewer) shows the row's `person-error`. The error clears when the select changes or the next action on that row is taken.\n\n**The as-of bug** (`src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java`)\nScenario 1 failed whenever the test re-loaded the sheet while an as-of date was set, and it failed every time, not now and then. The cause:\n- A transfer moves a person (and their claims) to another sheet but keeps their ids.\n- To show the sheet as of an earlier date, the server rebuilds it, temporarily and without saving anything. That rebuild tried to put the transferred person back under the same id, which another sheet now holds, so the database refused it.\n- The endpoint then returned an empty response with status 200, and the screen dropped the sheet without showing any error.\n\nThe fix: during that temporary rebuild, any row whose id another sheet now holds is given a free id, and the rows pointing to it are updated to match. Nothing is written, and the test only checks counts and totals in this view, not ids. I removed all the temporary debug logging and the debug spec I used to find this.\n\n**Still open:** a server error on that endpoint still comes back as an empty 200 rather than an error status. I didn't change that because it's outside this request, but it's why the bug was so hard to see.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0378012,
+        "num_turns": 54,
+        "duration_ms": 2248326,
+        "duration_api_ms": 270474,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

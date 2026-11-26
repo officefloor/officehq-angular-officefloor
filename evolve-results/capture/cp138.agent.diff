@@ -1,0 +1,199 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index da1440d3..1c55478b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -255,7 +255,22 @@ function csvCell(v: string): string {
+                     [attr.aria-label]="'Select ' + p.name" />
+                 </td>
+                 <td data-testid="person-name">{{ p.name }}</td>
+-                <td data-testid="person-grade">{{ p.grade }}</td>
++                <td>
++                  <span data-testid="person-grade">{{ p.grade }}</span>
++                  <label [attr.for]="'person-inline-grade-' + p.id" class="visually-hidden">New grade for {{ p.name }}</label>
++                  <select
++                    [id]="'person-inline-grade-' + p.id"
++                    data-testid="person-inline-grade"
++                    [value]="inlineGrades()[p.id] ?? p.grade"
++                    (change)="setInlineGrade(p.id, $any($event.target).value)"
++                  >
++                    @for (g of grades; track g) {
++                      <option [value]="g" [selected]="g === (inlineGrades()[p.id] ?? p.grade)">{{ g }}</option>
++                    }
++                  </select>
++                  <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)"
++                    [attr.aria-label]="'Save grade of ' + p.name">Save grade</button>
++                </td>
+                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                 <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
+@@ -910,6 +925,31 @@ export class People {
+     }
+   }
+ 
++  /** The grade chosen in each person's row select, by person id (absent: the person's grade). */
++  protected readonly inlineGrades = signal<Record<number, string>>({});
++
++  protected setInlineGrade(id: number, value: string): void {
++    this.inlineGrades.update((g) => ({ ...g, [id]: value }));
++    this.clearRowError(id);
++  }
++
++  /** Records the grade chosen on the row from the sheet's today, exactly as the person form would. */
++  protected async saveInlineGrade(p: Person): Promise<void> {
++    this.clearRowError(p.id);
++    const grade = this.inlineGrades()[p.id] ?? p.grade;
++    const terms = p.terms === null || p.terms === undefined ? '' : String(p.terms);
++    try {
++      await this.session.updatePerson(p.id, p.name, grade, '', p.version, terms, p.contact ?? '', (p.tags ?? []).join(', '));
++      this.inlineGrades.update((g) => {
++        const { [p.id]: _, ...rest } = g;
++        return rest;
++      });
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
++    }
++  }
++
+   protected async hold(p: Person): Promise<void> {
+     this.clearRowError(p.id);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+index 7c6adab0..d5186c81 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+@@ -41,6 +41,8 @@ public class SheetHistory implements InitializingBean {
+     /** The tracked tables, parents before the tables referring to them. */
+     private volatile List<String> tables = List.of();
+     private final Map<String, ChangeLogTrigger.TableMeta> metas = new HashMap<>();
++    /** Per tracked table, its foreign key columns (by column index) and the tracked table each refers to. */
++    private final Map<String, Map<Integer, String>> references = new HashMap<>();
+ 
+     public SheetHistory(DataSource dataSource, JdbcTemplate jdbc) {
+         this.dataSource = dataSource;
+@@ -103,14 +105,22 @@ public class SheetHistory implements InitializingBean {
+             Map<String, Set<String>> parents = new HashMap<>();
+             for (String table : found) {
+                 Set<String> p = new HashSet<>();
++                Map<Integer, String> refs = new HashMap<>();
+                 try (ResultSet rs = c.getMetaData().getImportedKeys(null, SCHEMA, table)) {
+                     while (rs.next()) {
+                         String parent = rs.getString("PKTABLE_NAME");
+-                        if (!parent.equals(table) && found.contains(parent)) {
+-                            p.add(parent);
++                        if (found.contains(parent)) {
++                            int column = metas.get(table).columns.indexOf(rs.getString("FKCOLUMN_NAME"));
++                            if (column >= 0) {
++                                refs.put(column, parent);
++                            }
++                            if (!parent.equals(table)) {
++                                p.add(parent);
++                            }
+                         }
+                     }
+                 }
++                references.put(table, refs);
+                 parents.put(table, p);
+             }
+             LinkedHashSet<String> ordered = new LinkedHashSet<>();
+@@ -130,6 +140,56 @@ public class SheetHistory implements InitializingBean {
+         }
+     }
+ 
++    /** A numeric id as a map key, whatever number type it was read as. */
++    private static Object key(Object value) {
++        return value instanceof Number n ? (Object) n.longValue() : value;
++    }
++
++    /**
++     * Gives each row of a table keyed by a single numeric id that another sheet's row now holds a free id (in the
++     * images given), answering the ids changed, old to new. Only ever used inside the rolled back rebuild.
++     */
++    private static Map<Object, Long> renumberMoved(Connection c, ChangeLogTrigger.TableMeta meta, List<Object[]> images)
++            throws SQLException {
++        Map<Object, Long> renumbered = new HashMap<>();
++        if (meta.keyIndexes.length != 1 || meta.isSheet()) {
++            return renumbered;
++        }
++        int keyIndex = meta.keyIndexes[0];
++        if (images.stream().anyMatch(row -> !(row[keyIndex] instanceof Number))) {
++            return renumbered;
++        }
++        String column = meta.columns.get(keyIndex);
++        long next = Long.MIN_VALUE;
++        try (PreparedStatement exists = c.prepareStatement(
++                "SELECT 1 FROM \"" + meta.table + "\" WHERE \"" + column + "\" = ?")) {
++            for (Object[] row : images) {
++                exists.setObject(1, row[keyIndex]);
++                try (ResultSet rs = exists.executeQuery()) {
++                    if (!rs.next()) {
++                        continue;
++                    }
++                }
++                if (next == Long.MIN_VALUE) {
++                    long max = 0;
++                    try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
++                            "SELECT MAX(\"" + column + "\") FROM \"" + meta.table + "\"")) {
++                        if (rs.next()) {
++                            max = rs.getLong(1);
++                        }
++                    }
++                    for (Object[] other : images) {
++                        max = Math.max(max, ((Number) other[keyIndex]).longValue());
++                    }
++                    next = max + 1;
++                }
++                renumbered.put(key(row[keyIndex]), next);
++                row[keyIndex] = next++;
++            }
++        }
++        return renumbered;
++    }
++
+     /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today. */
+     public Sheet findAsOf(String id, LocalDate asOf) throws SQLException {
+         // the consolidated figures are shown as they stand now
+@@ -166,6 +226,9 @@ public class SheetHistory implements InitializingBean {
+                     }
+                 }
+                 boolean sheetRow = false;
++                // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
++                // free id, and the rows referring to it follow
++                Map<String, Map<Object, Long>> moved = new HashMap<>();
+                 for (String table : order) {
+                     Map<String, Object[]> rows = state.get(table);
+                     if (rows == null || rows.isEmpty()) {
+@@ -173,6 +236,24 @@ public class SheetHistory implements InitializingBean {
+                     }
+                     ChangeLogTrigger.TableMeta meta = metas.get(table);
+                     sheetRow |= meta.isSheet();
++                    List<Object[]> images = new ArrayList<>();
++                    for (Object[] row : rows.values()) {
++                        images.add(row.clone());
++                    }
++                    Map<Object, Long> renumbered = renumberMoved(c, meta, images);
++                    if (!renumbered.isEmpty()) {
++                        moved.put(table, renumbered);
++                    }
++                    Map<Integer, String> refs = references.getOrDefault(table, Map.of());
++                    for (Object[] row : images) {
++                        for (Map.Entry<Integer, String> ref : refs.entrySet()) {
++                            Map<Object, Long> ids = moved.get(ref.getValue());
++                            Object value = row[ref.getKey()];
++                            if (ids != null && value != null && ids.containsKey(key(value))) {
++                                row[ref.getKey()] = ids.get(key(value));
++                            }
++                        }
++                    }
+                     List<Integer> stored = new ArrayList<>();
+                     for (int i = 0; i < meta.columns.size(); i++) {
+                         if (!meta.generated[i]) {
+@@ -187,7 +268,7 @@ public class SheetHistory implements InitializingBean {
+                     }
+                     sql.append(") VALUES (").append(values).append(')');
+                     try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+-                        for (Object[] row : rows.values()) {
++                        for (Object[] row : images) {
+                             for (int k = 0; k < stored.size(); k++) {
+                                 ps.setObject(k + 1, row[stored.get(k)]);
+                             }
