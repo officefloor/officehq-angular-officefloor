@@ -1,0 +1,294 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b998b8e6..a07525c1 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -139,6 +139,8 @@ export interface Person {
+   retired: boolean;
+   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
+   retiredFrom: string | null;
++  /** Past retirements (each ended by unretiring), oldest first, as "from to to". */
++  retirements: string[];
+   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
+   terms: number | null;
+   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
+@@ -511,6 +513,16 @@ export class Session {
+     );
+   }
+ 
++  /** Unretire a retired person of the active sheet on the sheet's today. Rejects with a message when refused. */
++  async unretirePerson(personId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/unretire`, {},
++        this.byUser()),
++      'The person could not be unretired.',
++    );
++  }
++
+   /** Move a person of the active sheet up or down the list, swapping them with their neighbour. Rejects with a
+    *  message when refused (the top person moving up, the bottom one down). */
+   async movePerson(personId: number, direction: 'up' | 'down'): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ec8b437c..69968cbf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -278,6 +278,13 @@ import { Claims } from './claims';
+                 <td>
+                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
++                  @if (p.retirements.length) {
++                    <ul>
++                      @for (r of p.retirements; track $index) {
++                        <li data-testid="person-retirement-line">{{ r }}</li>
++                      }
++                    </ul>
++                  }
+                 </td>
+                 <td>
+                   <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
+@@ -350,6 +357,8 @@ import { Claims } from './claims';
+                   />
+                   <button type="button" data-testid="person-retire" (click)="retire(p)"
+                     [attr.aria-label]="'Retire ' + p.name">Retire</button>
++                  <button type="button" data-testid="person-unretire" (click)="unretire(p)"
++                    [attr.aria-label]="'Unretire ' + p.name">Unretire</button>
+                   <label [attr.for]="'person-merge-into-' + p.id">Merge into</label>
+                   <select
+                     [id]="'person-merge-into-' + p.id"
+@@ -831,6 +840,16 @@ export class People {
+     }
+   }
+ 
++  protected async unretire(p: Person): Promise<void> {
++    this.clearRowError(p.id);
++    try {
++      await this.session.unretirePerson(p.id);
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
++    }
++  }
++
+   protected async hold(p: Person): Promise<void> {
+     this.clearRowError(p.id);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyUnretire.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyUnretire.java
+new file mode 100644
+index 00000000..e3459fe2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyUnretire.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Unretires a retired person of the sheet on the sheet's today and publishes the sheet: they are no longer retired,
++ * and the retirement is kept as a past one from its date to today. Refused for a person not retired.
++ */
++public class ApplyUnretire {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
++        String id = SheetIds.valid(sheetId);
++        long pid = Ids.parse(personId);
++        LocalDate today = repository.today(id);
++        if (today == null || pid < 0 || !repository.personExists(id, pid)) {
++            throw new PersonNotFoundException("No such person on this sheet");
++        }
++        repository.lockPerson(id, pid);
++        if (repository.retiredFrom(id, pid) == null) {
++            throw new InvalidPersonException("This person is not retired");
++        }
++        Sheet before = repository.find(id);
++        repository.unretirePerson(id, pid, today);
++        audit.personUnretired(id, user, repository.personName(id, pid), today);
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index a94ffa8e..8dfd531c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -34,13 +34,15 @@ import java.util.List;
+  * {@code clashing} is whether their name or an alias of theirs is already used as a name or alias on another sheet of
+  * the sheet's tree (its ancestors and descendants that exist); a clashing person's edits are refused until renamed clear.
+  * {@code origin} is the sheet they were last transferred from, null when never transferred.
++ * {@code retirements} are their past retirements (each ended by unretiring them), oldest first, as "from to to".
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+         boolean active, String aged0to30, String aged31to60, String aged61,
+-        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin) {
++        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
++        List<String> retirements) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
+      *  dated within one of their holds or their retirement date reached on the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 9d60072b..8b92f289 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -68,6 +68,11 @@ public class SheetAudit {
+         record("PERSON_RETIRED", sheetId, user, "name=" + name + " from=" + from);
+     }
+ 
++    /** PERSON_UNRETIRED: a retired person was unretired on the sheet's today. */
++    public void personUnretired(String sheetId, String user, String name, LocalDate on) {
++        record("PERSON_UNRETIRED", sheetId, user, "name=" + name + " on=" + on);
++    }
++
+     /** PERSON_MERGED: a person was merged into another and left the sheet. */
+     public void personMerged(String sheetId, String user, String from, String into) {
+         record("PERSON_MERGED", sheetId, user, "from=" + from + " into=" + into);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 05c1cda0..f06a8660 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1199,6 +1199,7 @@ public class SheetRepository {
+                         }
+                     }
+                 }, sheetId);
++        Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
+         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+                 + " retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                 (rs, n) -> {
+@@ -1241,7 +1242,8 @@ public class SheetRepository {
+                             agedFigure(aged, pid, 2),
+                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+-                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"));
++                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
++                            List.copyOf(pastRetired.getOrDefault(pid, List.of())));
+                 }, sheetId);
+         return withPatrons(sheetId, people, today);
+     }
+@@ -1314,7 +1316,8 @@ public class SheetRepository {
+                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
+                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                     aliases.getOrDefault(p.id(), List.of()),
+-                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin()));
++                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
++                    p.retirements()));
+         }
+         return result;
+     }
+@@ -1411,7 +1414,7 @@ public class SheetRepository {
+             }
+         }
+         for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
+-                "person_watch", "person_statement")) {
++                "person_watch", "person_statement", "person_retirement")) {
+             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         }
+         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
+@@ -1455,6 +1458,8 @@ public class SheetRepository {
+                 personId);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+                 personId);
++        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
++                fromSheet, personId);
+         for (Map<String, Object> c : claims) {
+             long cid = ((Number) c.get("ID")).longValue();
+             jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, batch = NULL,"
+@@ -2275,6 +2280,26 @@ public class SheetRepository {
+                 + " WHERE id = ? AND sheet_id = ?", Date.valueOf(from), sheetId, personId, sheetId);
+     }
+ 
++    /** Unretire a person of the sheet on a date: their retirement is kept as a past one, from its date to that day. */
++    public void unretirePerson(String sheetId, long personId, LocalDate on) {
++        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date, retired_on)"
++                + " SELECT sheet_id, id, retired_from, ?, retired_on FROM person WHERE id = ? AND sheet_id = ?"
++                + " AND retired_from IS NOT NULL", Date.valueOf(on), personId, sheetId);
++        jdbc.update("UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?",
++                personId, sheetId);
++    }
++
++    /** The past retirements of each person of the sheet, as "from to to" lines, oldest first. */
++    private Map<Long, List<String>> pastRetirements(String sheetId) {
++        Map<Long, List<String>> lines = new LinkedHashMap<>();
++        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
++                rs -> {
++                    lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
++                }, sheetId);
++        return lines;
++    }
++
+     /** The date a person of the sheet is retired from, or null when they are not retired. */
+     public LocalDate retiredFrom(String sheetId, long personId) {
+         List<Date> d = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?", Date.class,
+@@ -2289,6 +2314,14 @@ public class SheetRepository {
+             throw new InvalidClaimException("This person is retired from " + from
+                     + "; a claim cannot be dated after that");
+         }
++        List<Map<String, Object>> past = jdbc.queryForList("SELECT from_date, to_date FROM person_retirement"
++                + " WHERE sheet_id = ? AND person_id = ? AND from_date < ? AND to_date > ? ORDER BY id", sheetId,
++                personId, Date.valueOf(date), Date.valueOf(date));
++        if (!past.isEmpty()) {
++            Map<String, Object> r = past.get(0);
++            throw new InvalidClaimException("This person was retired from " + r.get("FROM_DATE") + " to "
++                    + r.get("TO_DATE") + "; a claim cannot be dated between");
++        }
+     }
+ 
+     /** The id of the person a claim of the sheet belongs to, or null when the sheet has no such claim. */
+@@ -2491,6 +2524,14 @@ public class SheetRepository {
+                         retiredFrom[0] = from.toLocalDate();
+                     }
+                 }, pid, sheetId);
++        if (retiredFrom[0] == null) {
++            jdbc.query("SELECT from_date, to_date, retired_on FROM person_retirement WHERE sheet_id = ? AND person_id = ?"
++                    + " ORDER BY id", rs -> {
++                        if (madeBy(rs.getDate("retired_on"), asOf) && rs.getDate("to_date").toLocalDate().isAfter(asOf)) {
++                            retiredFrom[0] = rs.getDate("from_date").toLocalDate();
++                        }
++                    }, sheetId, pid);
++        }
+         // the claims' bindings are those of the last statement, when it was taken by the end of the date
+         List<Date> lastTaken = jdbc.query("SELECT s.taken_on FROM person_statement s JOIN person p ON p.id = s.person_id"
+                 + " WHERE s.person_id = ? AND s.sheet_id = ? AND s.seq = p.statement_count",
+diff --git a/src/main/resources/db/migration/V74__person_retirement.sql b/src/main/resources/db/migration/V74__person_retirement.sql
+new file mode 100644
+index 00000000..efb3bc1a
+--- /dev/null
++++ b/src/main/resources/db/migration/V74__person_retirement.sql
+@@ -0,0 +1,13 @@
++-- A retired person may be unretired on the sheet's today: their retirement is cleared from the person and kept here
++-- as a past retirement, from its from-date to the day they were unretired. A claim dated after the from-date and
++-- before the to-date of a past retirement is refused, as one after a retirement is. retired_on is the sheet's today
++-- the retirement was made (as on the person), so a statement as of a date in between still sees it.
++CREATE TABLE person_retirement (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    from_date DATE NOT NULL,
++    to_date DATE NOT NULL,
++    retired_on DATE
++);
++CREATE INDEX person_retirement_sheet ON person_retirement (sheet_id, person_id, id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unretire.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unretire.PUT.yml
+new file mode 100644
+index 00000000..ef227f64
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unretire.PUT.yml
+@@ -0,0 +1,12 @@
++# Unretire a retired person of a sheet on the sheet's today: their retirement is kept as a past one, from its date to
++# today. Refused for a person not retired.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyUnretire
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
