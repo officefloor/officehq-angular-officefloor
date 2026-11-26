@@ -1,0 +1,337 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 53a8a71e..79795889 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -423,6 +423,8 @@ export interface Sheet {
+   proofKinds?: string | null;
+   /** The id of the parent sheet (not dated); null when none. */
+   parent?: string | null;
++  /** The default grade (not dated) a quick-added person, or an import line with a blank grade, gets; null when unset (A). */
++  defaultGrade?: string | null;
+   /** People count of the sheet and all its descendants (each sheet as it shows itself). */
+   consolidatedPeopleCount?: number;
+   /** Due-total of the sheet and all its descendants added up, two decimals. */
+@@ -1945,6 +1947,19 @@ export class Session {
+     );
+   }
+ 
++  /** Set the sheet's default grade (blank: A; not dated). Rejects with a message when refused. */
++  async setDefaultGrade(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (v !== '' && !(GRADES as readonly string[]).includes(v)) {
++      throw new Error('A default grade must be blank (A) or a grade of A, B or C.');
++    }
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'default-grade', value: v }, this.byUser()),
++      'The default grade could not be set.',
++    );
++  }
++
+   /** Set the sheet's fiscal year start month (1 to 12, not dated). Rejects with a message when refused. */
+   async setFiscalStartMonth(value: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 179eb09b..646044ce 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,7 +2,7 @@ import { FigurePipe } from '../../shared/figure.pipe';
+ import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+ import { GRADES, Grade, Session } from '../../core/session';
+ 
+-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
++// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+ // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
+ // today), and the value shown in force is the one in force on the sheet's today.
+ /** The actions of the permission matrix. */
+@@ -193,6 +193,14 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           (focus)="proofKindsDirty = true"
+           (input)="proofKindsInput.set($any($event.target).value); proofKindsDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-default-grade">Default grade (a quick-added person, or an import line with a blank grade, gets it; blank: A)</label>
++        <input
++          id="setting-default-grade"
++          data-testid="setting-default-grade"
++          [value]="defaultGradeInput()"
++          (focus)="defaultGradeDirty = true"
++          (input)="defaultGradeInput.set($any($event.target).value); defaultGradeDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
+         <input
+           id="setting-parent"
+@@ -351,6 +359,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
+       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
+       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
++      <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
+       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
+       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
+       <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
+@@ -582,6 +591,10 @@ export class Settings {
+   /** Starts at the proof kinds, so clearing them is an edit; focusing it marks it to be saved. */
+   protected readonly proofKindsInput = linkedSignal(() => this.proofKinds());
+   protected proofKindsDirty = false;
++  protected readonly defaultGrade = computed(() => this.session.sheet()?.defaultGrade ?? '');
++  /** Starts at the default grade, so clearing it is an edit; focusing it marks it to be saved. */
++  protected readonly defaultGradeInput = linkedSignal(() => this.defaultGrade());
++  protected defaultGradeDirty = false;
+   protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
+   /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
+   protected readonly parentInput = linkedSignal(() => this.parent());
+@@ -664,6 +677,7 @@ export class Settings {
+       const saveAlertThreshold = this.alertThresholdDirty;
+       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
+       const saveParent = this.parentDirty;
++      const saveDefaultGrade = this.defaultGradeDirty;
+       const saveProofKinds = this.proofKindsDirty;
+       const saveProofThreshold = this.proofThresholdDirty;
+       const saveNoteThreshold = this.noteThresholdDirty;
+@@ -673,7 +687,7 @@ export class Settings {
+       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
+       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
+       const saveLimit = this.limitDirty
+-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
++        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
+@@ -750,6 +764,10 @@ export class Settings {
+         await this.session.setProofKinds(this.proofKindsInput());
+         this.proofKindsDirty = false;
+       }
++      if (saveDefaultGrade) {
++        await this.session.setDefaultGrade(this.defaultGradeInput());
++        this.defaultGradeDirty = false;
++      }
+       if (saveParent) {
+         await this.session.setParent(this.parentInput());
+         this.parentDirty = false;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index 1cbcb730..8e77e27c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -39,6 +39,8 @@ public class ApplySetting {
+             repository.setReviewSla(id, setting.value() == null ? null : setting.value().intValue());
+         } else if (ValidateSetting.PARENT.equals(setting.key())) {
+             repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
++        } else if (ValidateSetting.DEFAULT_GRADE.equals(setting.key())) {
++            repository.setDefaultGrade(id, setting.parent().isEmpty() ? null : setting.parent());
+         } else if (ValidateSetting.PROOF_KINDS.equals(setting.key())) {
+             repository.setProofKinds(id, setting.parent().isEmpty() ? null : setting.parent());
+         } else if (ValidateSetting.FISCAL_START_MONTH.equals(setting.key())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+index f0e69fec..0f200ad0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+@@ -9,12 +9,10 @@ import net.officefloor.web.HttpHeaderParameter;
+ 
+ /**
+  * Adds a DRAFT claim of the validated amount, dated the entry date while set (else the sheet's today) with an empty note, to the person of the sheet
+- * with the given name (ignoring case), first adding that person with grade A when the sheet has none. One change:
++ * with the given name (ignoring case), first adding that person with the sheet's default grade (A unless set) when the sheet has none. One change:
+  * every check is made before anything is stored, and the audit is written only once all of it is stored.
+  */
+ public class BuildQuickAdd {
+-    private static final String GRADE = "A";
+-
+     public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd quickAdd,
+             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+             Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException, ClosedPeriodException, InvalidClaimException {
+@@ -23,18 +21,19 @@ public class BuildQuickAdd {
+         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
+         Sheet before = repository.find(id);
+         LocalDate today = repository.claimDefaultDate(id); // the entry date while set
++        String grade = repository.defaultGrade(id); // a new person gets the sheet's default grade
+         Long pid = repository.personIdByName(id, quickAdd.name());
+         if (pid == null && repository.nameInTree(id, quickAdd.name(), null)) {
+             throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");
+         }
+         // the claim's period is the one containing the due-by it would be fixed with (a new person: of the grade given)
+         repository.checkOpenPeriod(id, pid != null ? repository.dueByFor(id, pid, today)
+-                : repository.dueByForGrade(id, GRADE, today));
++                : repository.dueByForGrade(id, grade, today));
+         Sheet mid = before;
+         boolean added = pid == null;
+         if (added) {
+             try {
+-                repository.addPerson(id, quickAdd.name(), GRADE, null);
++                repository.addPerson(id, quickAdd.name(), grade, null);
+             } catch (DuplicateKeyException e) {
+                 throw new InvalidPersonException("That name is already in use on this sheet");
+             }
+@@ -47,7 +46,7 @@ public class BuildQuickAdd {
+         String name = repository.personName(id, pid);
+         Sheet after = repository.find(id);
+         if (added) {
+-            audit.personAdded(id, user, name, GRADE, null, null);
++            audit.personAdded(id, user, name, grade, null, null);
+             audit.rollup(id, user, before, mid);
+         }
+         audit.claimAdded(id, user, name, quickAdd.amount(), today);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index aae771bb..07f917de 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -55,6 +55,7 @@ import java.util.List;
+  * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
+  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
+  * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
++ * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
+  * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+@@ -73,5 +74,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
+         Integer escalateAfter, List<Crew> crews,
+         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
+-        String proofKinds, List<SheetNote> notes) {
++        String proofKinds, List<SheetNote> notes, String defaultGrade) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 3bb60909..f23dd994 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -293,7 +293,7 @@ public class SheetRepository {
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
+                 rateCalendar(rates, today), reviewSla(id),
+                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
+-                proofKinds(id), notes(id));
++                proofKinds(id), notes(id), defaultGradeSetting(id));
+     }
+ 
+     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
+@@ -1260,6 +1260,23 @@ public class SheetRepository {
+         return p.isEmpty() || p.get(0) == null ? null : p.get(0).setScale(2);
+     }
+ 
++    /** The sheet's default grade (not dated): the grade a quick-added person, or an import line with a blank grade,
++     *  gets; null when unset (A applies). */
++    public String defaultGradeSetting(String sheetId) {
++        List<String> g = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, sheetId);
++        return g.isEmpty() || g.get(0) == null || g.get(0).isEmpty() ? null : g.get(0);
++    }
++
++    /** The grade a new person gets when none is given: the default grade, else A. */
++    public String defaultGrade(String sheetId) {
++        String g = defaultGradeSetting(sheetId);
++        return g == null ? "A" : g;
++    }
++
++    public void setDefaultGrade(String sheetId, String grade) {
++        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade, sheetId);
++    }
++
+     /** The sheet's proof kinds (not dated): comma separated, null when none. */
+     public String proofKinds(String sheetId) {
+         List<String> k = jdbc.queryForList("SELECT proof_kinds FROM sheet WHERE id = ?", String.class, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+index fc009fa3..b7790e16 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+@@ -16,6 +16,11 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
+         return new ValidSetting(ValidateSetting.PARENT, null, null, null, null, parent);
+     }
+ 
++    /** The default grade setting: the grade (blank: none, A applies), carried like the parent's text. */
++    public static ValidSetting defaultGrade(String grade) {
++        return new ValidSetting(ValidateSetting.DEFAULT_GRADE, null, null, null, null, grade);
++    }
++
+     /** The proof kinds setting: the kinds (comma separated; blank: none), carried like the parent's text. */
+     public static ValidSetting proofKinds(String kinds) {
+         return new ValidSetting(ValidateSetting.PROOF_KINDS, null, null, null, null, kinds);
+@@ -44,7 +49,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
+                 && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key)
+                 && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
+                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
+-                && !ValidateSetting.PROOF_KINDS.equals(key)
++                && !ValidateSetting.PROOF_KINDS.equals(key) && !ValidateSetting.DEFAULT_GRADE.equals(key)
+                 && Permissions.actionOf(key) == null;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateImportPeople.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateImportPeople.java
+index 70c2e469..dc26fdc3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateImportPeople.java
+@@ -6,16 +6,18 @@ import java.util.List;
+ import java.util.Locale;
+ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Validates an import of people: each non-blank line is {@code name,grade,terms,contact} (terms and contact may be
+- * blank or absent), passing exactly the person form's rules; a name (ignoring case) or a contact used twice in the
++ * blank or absent; a blank or absent grade takes the sheet's default grade, A unless set), passing exactly the person form's rules; a name (ignoring case) or a contact used twice in the
+  * import is refused. At least one line is required.
+  */
+ public class ValidateImportPeople {
+-    public void validate(@RequestBody ImportPeopleRequest request, Out<ValidImport> people)
+-            throws InvalidPersonException {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request,
++            SheetRepository repository, Out<ValidImport> people) throws InvalidPersonException {
++        String defaultGrade = repository.defaultGrade(sheetId); // a blank grade takes the sheet's default grade
+         String text = request == null || request.text() == null ? "" : request.text();
+         List<PersonRequest> lines = new ArrayList<>();
+         Set<String> names = new HashSet<>();
+@@ -30,7 +32,7 @@ public class ValidateImportPeople {
+             String where = "Line " + (i + 1) + ": ";
+             PersonRequest person;
+             try {
+-                person = PersonRules.check(new PersonRequest(f[0], f.length > 1 ? f[1] : null, null, null,
++                person = PersonRules.check(new PersonRequest(f[0], f.length > 1 && !f[1].isBlank() ? f[1] : defaultGrade, null, null,
+                         f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null, null));
+             } catch (InvalidPersonException e) {
+                 throw new InvalidPersonException(where + e.getMessage());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index b6076b03..5d0610c6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * Or proof-kinds, blank (none) or a comma separated list of proof kinds (receipt, photo) (not dated).
+  * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
+  * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
++ * Or default-grade, blank (A) or one of the grades A, B or C (not dated).
+  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
+  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
+  */
+@@ -47,6 +48,7 @@ public class ValidateSetting {
+     public static final String PARENT = "parent";
+     public static final String FISCAL_START_MONTH = "fiscal-start-month";
+     public static final String PROOF_KINDS = "proof-kinds";
++    public static final String DEFAULT_GRADE = "default-grade";
+ 
+     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
+             throws InvalidSettingException {
+@@ -59,7 +61,7 @@ public class ValidateSetting {
+             return;
+         }
+         if (!valid.dated()) {
+-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, fiscal year start month and permissions are not dated");
++            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
+         }
+         try {
+             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+@@ -91,6 +93,12 @@ public class ValidateSetting {
+             }
+             return ValidSetting.proofKinds(String.join(",", kinds));
+         }
++        if (DEFAULT_GRADE.equals(key)) {
++            if (!text.isEmpty() && !java.util.Set.of("A", "B", "C").contains(text)) {
++                throw new InvalidSettingException("A default grade must be blank (A) or a grade of A, B or C");
++            }
++            return ValidSetting.defaultGrade(text);
++        }
+         if (PARENT.equals(key)) {
+             if (text.length() > 200) {
+                 throw new InvalidSettingException("A parent sheet id must be at most 200 characters");
+diff --git a/src/main/resources/db/migration/V106__default_grade.sql b/src/main/resources/db/migration/V106__default_grade.sql
+new file mode 100644
+index 00000000..9bfb7716
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__default_grade.sql
+@@ -0,0 +1,3 @@
++-- The sheet's default grade (not dated; NULL: A): the grade the quick-add bar gives a new person and an import line
++-- with a blank grade uses. Changing it changes no one.
++ALTER TABLE sheet ADD COLUMN default_grade VARCHAR(1);
