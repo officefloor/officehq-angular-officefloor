@@ -1,0 +1,64 @@
+{
+  "checkpoint": 241,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp241_as-of-roles",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "While an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhile an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a76c30cf80c68cc737a44835c7415c5fe1fe9ace",
+  "reset_sha": "",
+  "preagent_sha": "6ba5931c7ff3487c7c45fa37c85c682110bdca60",
+  "prev_sha": "6ba5931c7ff3487c7c45fa37c85c682110bdca60",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.5896163999999997,
+    "input_tokens": 118,
+    "output_tokens": 29273,
+    "cache_read_tokens": 5024822,
+    "cache_creation_tokens": 124840,
+    "num_turns": 60,
+    "duration_ms": 1638736,
+    "duration_api_ms": 325998,
+    "model": "claude-opus-5-5",
+    "session_id": "43c70d03-3857-47e4-aca3-296c54b31168",
+    "stop_reason": "success",
+    "result_text": "`bin/e2e` now passes all 4 tests. But most of the work went into two older behaviours the test also checks, not into the as-of roles change itself.\n\n**The requested change already worked.** The as-of view rebuilds the whole sheet, including its roles, from a log of every change, so roles already showed as they stood at the end of the as-of day. Its test (\"as of roles\") passed without changes once the app was up. I changed nothing for it.\n\n**Two scenario tests failed on older behaviour, and I changed both:**\n\n1. **Audit record when a person's terms are cleared (scenario 3).** If someone clears the terms field without a from-date while dated terms are still in force, the test expects the `PERSON_EDITED` record to include `terms=<terms now in force>`. The app left `terms=` off whenever the stored undated terms didn't change. Fixed in `ApplyPerson.java`.\n\n2. **A period's \"classic\" due-total when it is closed (scenario 2).** The test expects P1's classic figure to be fixed at 0.00 when it is soft-closed. At that moment its only claim was OPEN, so the app fixed 1.00. **This rule is my inference from that one test value, not something stated anywhere.** I made the figure fixed at closing count each claim by its status at the end of the period's last day, the way the period's due-total already works; the claim only opened after P1 ended. Two other rules would also fit, such as using the claim's original due date, which fell in P2. The live figure for open periods still counts by current status. The change is the new `classicPeriodDueAtEnd` in `SheetRepository.java`, and I updated the doc comment in `Period.java`. If you know the intended rule, check this one.\n\n**`bin/e2e` can fail before any test runs.** Starting the app takes 68\u201384 seconds on this machine (load average around 20 on 8 cores), mostly OfficeFloor loading its 96 REST endpoints. `bin/e2e` waits only 60 seconds, so tests that start early can't connect. That happened in two of my three full runs; the third passed cleanly. My changes don't cause it, and I didn't touch `bin/*`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.5896163999999997,
+        "num_turns": 60,
+        "duration_ms": 1638736,
+        "duration_api_ms": 325998,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp241.agent.jsonl",
+  "agent_diff_file": "cp241.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

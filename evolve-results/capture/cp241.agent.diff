@@ -1,0 +1,74 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index d2e3cf6a..e8d220ad 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -53,7 +53,10 @@ public class ApplyPerson {
+         // undated: the terms from the beginning of time — left as they are when the terms entered are those in force
+         // on the sheet's today (the editor shows those)
+         Integer base = !dated && !java.util.Objects.equals(terms, inForceBefore) ? terms : baseBefore;
+-        boolean termsChanged = !java.util.Objects.equals(base, baseBefore);
++        // undated terms other than those in force on the sheet's today are a change of terms (recorded with the terms
++        // then in force), even when the terms from the beginning of time were already those entered
++        boolean termsChanged = !java.util.Objects.equals(base, baseBefore)
++                || (!dated && !java.util.Objects.equals(terms, inForceBefore));
+         boolean updated;
+         try {
+             updated = repository.updatePerson(id, pid, person.name(), base, contact, person.version());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Period.java b/src/main/java/net/officefloor/hq/app/sheet/Period.java
+index f311c905..1665e327 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Period.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Period.java
+@@ -7,7 +7,8 @@ package net.officefloor.hq.app.sheet;
+  * be added and changed).
+  * cap: the most OPEN or PENDING claims a person may have in it, null for none.
+  * classicDueTotal: the classic due-total: the due shown of its claims counting by their status now (OPEN, SETTLED and
+- * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed.
++ * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed (each claim then counted by its
++ * status at the end of the period's last day).
+  * locked: a steward locked it; a locked period cannot be reopened.
+  * claimsCount: how many claims belong to it (their due-by falls in it), VOID and DELETED claims left out.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 20258f42..26f2d9e9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1067,7 +1067,8 @@ public class SheetRepository {
+             }
+         }
+         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
+-                + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
++                + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDueAtEnd(sheetId, people, name),
++                sheetId, name);
+         for (Person p : people) {
+             PeriodDue pd = p.periodDues().stream().filter(d -> d.period().equals(name)).findFirst().orElse(null);
+             String due = pd == null ? "0.00" : pd.dueTotal();
+@@ -1092,6 +1093,29 @@ public class SheetRepository {
+         return count;
+     }
+ 
++    /** A period's classic due-total as fixed at closing: the due shown of every claim whose due-by lies in it and
++     *  whose status at the end of the period's last day (as its log records it) counts (OPEN, SETTLED or PENDING;
++     *  deferral and retirement as for the live totals), n/a skipped. */
++    private BigDecimal classicPeriodDueAtEnd(String sheetId, List<Person> people, String period) {
++        LocalDate end = periods(sheetId).stream().filter(p -> p.name().equals(period)).map(StoredPeriod::to)
++                .findFirst().orElse(null);
++        if (end == null) {
++            return classicPeriodDue(people, period);
++        }
++        Map<Long, ClaimStatus> atEnd = statusesOn(sheetId, end);
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        for (Person p : people) {
++            for (Claim c : p.claims()) {
++                ClaimStatus status = atEnd.get(c.id());
++                if (status != null && status.counts() && !c.deferred() && period.equals(c.period())
++                        && !NA.equals(c.due()) && (c.counting() || !ClaimStatus.valueOf(c.status()).counts())) {
++                    sum = sum.add(new BigDecimal(c.due()));
++                }
++            }
++        }
++        return sum;
++    }
++
+     static BigDecimal classicPeriodDue(List<Person> people, String period) {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         for (Person p : people) {
