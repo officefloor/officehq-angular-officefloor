@@ -40,6 +40,7 @@ public class ApplyClaim {
         }
         repository.setClaimTags(id, cid, claim.tags());
         repository.unlockClaim(id, cid, user == null ? "" : user.trim());
+        repository.setEditedBy(id, cid, user == null ? "" : user.trim());
         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
                 repository.claim(id, cid).number());
         Sheet after = repository.find(id);

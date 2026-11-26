@@ -68,6 +68,10 @@ public class ApplyClaimStatus {
                     if (openedBy != null && openedBy.equals(by)) {
                         throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
                     }
+                    String editedBy = repository.claimEditedBy(id, cid);
+                    if (editedBy != null && editedBy.equals(by)) {
+                        throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it", true);
+                    }
                     checkProofs(repository, id, cid, "settled");
                     BigDecimal limit = repository.clerkLimit(id);
                     if (limit != null && !steward) {
@@ -88,6 +92,10 @@ public class ApplyClaimStatus {
                     String openedBy = repository.claim(id, cid).openedBy();
                     if (openedBy != null && openedBy.equals(by)) {
                         throw new InvalidClaimStatusException("The user who opened a claim cannot approve it", true);
+                    }
+                    String editedBy = repository.claimEditedBy(id, cid);
+                    if (editedBy != null && editedBy.equals(by)) {
+                        throw new InvalidClaimStatusException("The user who last edited a claim cannot approve it", true);
                     }
                     checkProofs(repository, id, cid, "approved");
                 }

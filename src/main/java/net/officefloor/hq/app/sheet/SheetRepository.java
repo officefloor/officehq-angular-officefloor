@@ -1428,6 +1428,18 @@ public class SheetRepository {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
     }
 
+    /** Record the user who last edited a claim of the sheet. */
+    public void setEditedBy(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
+    }
+
+    /** The user who last edited a claim of the sheet, null when it was never edited. */
+    public String claimEditedBy(String sheetId, long claimId) {
+        List<String> s = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                claimId, sheetId);
+        return s.isEmpty() ? null : s.get(0);
+    }
+
     /** Change a DRAFT claim of the sheet; false when the sheet has no such DRAFT claim. */
     public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note,
             String corrects, String ref) {
