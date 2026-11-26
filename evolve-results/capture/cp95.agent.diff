@@ -1,0 +1,284 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d93e69ba..6a18b3a5 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -806,6 +806,29 @@ export class Session {
+     );
+   }
+ 
++  /**
++   * Preview a candidate rate for a grade on the active sheet: how many OPEN and PENDING claims of people on that
++   * grade would show a different due were it the grade's rate on every date, and the sum of the differences.
++   * Nothing is saved. Rejects with a message when the grade or rate is invalid.
++   */
++  async previewRate(grade: string, rate: string): Promise<{ count: number; diff: string }> {
++    const sheet = this.requireSheet();
++    const pct = rate.trim();
++    if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
++    if (!pct) throw new Error('Enter a rate.');
++    if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
++      throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
++    }
++    try {
++      return await firstValueFrom(
++        this.http.post<{ count: number; diff: string }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/rates/preview`, { grade, rate: pct }, this.byUser()),
++      );
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The rate could not be previewed.'));
++    }
++  }
++
+   /**
+    * Add a period (name, from and to dates, inclusive; a blank from-date is the sheet's today) to the active
+    * sheet. Rejects with a message and changes nothing when refused (a name in use, bad dates, or an overlap
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 26cb69a4..07cfa9e2 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -49,6 +49,37 @@ import { GRADES, Session } from '../../core/session';
+           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
+         }
+       </form>
++      <form (submit)="preview($event)" aria-label="Preview rate">
++        <label for="rate-preview-grade">Preview grade</label>
++        <select
++          id="rate-preview-grade"
++          data-testid="rate-preview-grade"
++          [value]="previewGrade()"
++          (change)="previewGrade.set($any($event.target).value); clearPreview()"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-preview-pct">Candidate rate (%)</label>
++        <input
++          id="rate-preview-pct"
++          data-testid="rate-preview-pct"
++          inputmode="decimal"
++          [value]="previewPct()"
++          (input)="previewPct.set($any($event.target).value); clearPreview()"
++        />
++        <button type="submit" data-testid="rate-preview">Preview</button>
++        @if (previewError(); as err) {
++          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
++        }
++        @if (previewResult(); as r) {
++          <p aria-live="polite">
++            Claims changing: <span data-testid="rate-preview-count">{{ r.count }}</span>;
++            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
++          </p>
++        }
++      </form>
+       <table>
+         <caption>In force today</caption>
+         <thead>
+@@ -97,6 +128,32 @@ export class Rates {
+   protected readonly from = signal('');
+   protected readonly to = signal('');
+   protected readonly error = signal<string | null>(null);
++  protected readonly previewGrade = signal<string>('A');
++  protected readonly previewPct = signal('');
++  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
++  protected readonly previewError = signal<string | null>(null);
++  private previewing = false;
++
++  protected clearPreview(): void {
++    this.previewResult.set(null);
++    this.previewError.set(null);
++  }
++
++  /** Preview the candidate rate for the grade: nothing is saved. */
++  protected async preview(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.previewing) return;
++    this.previewing = true;
++    this.clearPreview();
++    try {
++      this.previewResult.set(await this.session.previewRate(this.previewGrade(), this.previewPct()));
++    } catch (e) {
++      this.previewError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.previewing = false;
++    }
++  }
++
+   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+   private busy = false;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+index a108f38b..acf9a432 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+@@ -27,7 +27,7 @@ public class ApplyReassign {
+     /**
+      * Moves one claim of the sheet to a person by the rules above, writing CLAIM_REASSIGNED and the moved figures, and
+      * answers the sheet after it. With {@code sameAllowed} a move to the claim's own person goes through as a move
+-     * that changes nothing stored (a bulk move of claims some of which are already that person's).
++     * that only unbinds it from any statement (a bulk move of claims some of which are already that person's).
+      */
+     static Sheet move(String id, long cid, long toId, boolean sameAllowed, String user, SheetAudit audit,
+             SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
+@@ -65,6 +65,9 @@ public class ApplyReassign {
+         if (!same && !repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
+             throw new InvalidClaimStatusException("The claim could not be moved", true);
+         }
++        if (same) {
++            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
++        }
+         String fromName = repository.personName(id, fromId);
+         String toName = repository.personName(id, toId);
+         audit.claimEvent(id, user, "CLAIM_REASSIGNED", toName, claim.amount(), claim.date(), claim.number(),
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PreviewRate.java b/src/main/java/net/officefloor/hq/app/sheet/PreviewRate.java
+new file mode 100644
+index 00000000..5c27df84
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PreviewRate.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Works out and responds with the preview of the validated rate applied to its grade on every date. Nothing is
++ *  written, nor audited. */
++public class PreviewRate {
++    public void preview(@PathVariable("sheetId") String sheetId, @Val ValidRate rate, SheetRepository repository,
++            ObjectResponse<RatePreview> response) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        response.send(repository.ratePreview(id, rate.grade(), rate.rate()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RatePreview.java b/src/main/java/net/officefloor/hq/app/sheet/RatePreview.java
+new file mode 100644
+index 00000000..1cb8ed85
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RatePreview.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++/**
++ * A rate preview, as sent to the screen: how many OPEN and PENDING claims would show a different due, and the sum
++ * of the differences (new due minus current due), two decimals, negative when lower.
++ */
++public record RatePreview(int count, String diff) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Rates.java b/src/main/java/net/officefloor/hq/app/sheet/Rates.java
+index 8cee30e9..526c1a37 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Rates.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Rates.java
+@@ -65,4 +65,14 @@ public final class Rates {
+         });
+         return list;
+     }
++
++    /** A copy of these rates with the grade's every rate replaced by one rate that applies on every date. */
++    public Rates withOnly(String grade, BigDecimal rate) {
++        Rates copy = new Rates();
++        byGrade.forEach((g, rates) -> copy.byGrade.put(g, new TreeMap<>(rates)));
++        NavigableMap<LocalDate, Entry> only = new TreeMap<>();
++        only.put(LocalDate.MIN, new Entry(rate, null));
++        copy.byGrade.put(grade, only);
++        return copy;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index c8a4ca1a..bec09db3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -5,6 +5,7 @@ import java.math.RoundingMode;
+ import java.sql.Date;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.Set;
+ import java.util.LinkedHashMap;
+@@ -52,6 +53,55 @@ public class SheetRepository {
+         return sum.setScale(2);
+     }
+ 
++    /**
++     * A preview of a grade's rate: how many OPEN and PENDING claims of people on the grade (the one in force on the
++     * claim's date) would show a different due were the rate the grade's only one, on every date, and the sum of
++     * those differences (new due minus current due; n/a taken as 0). A claim bound by a statement keeps its due, so
++     * it never differs. Nothing is written.
++     */
++    public RatePreview ratePreview(String id, String grade, BigDecimal rate) {
++        LocalDate today = today(id);
++        if (today == null) {
++            return new RatePreview(0, BigDecimal.ZERO.setScale(2).toPlainString());
++        }
++        Rates rates = rates(id);
++        List<StoredPeriod> stored = periods(id);
++        Grades grades = grades(id);
++        Map<Long, Claim> current = new HashMap<>();
++        for (Person p : people(id, rates, today, stored)) {
++            for (Claim c : p.claims()) {
++                current.put(c.id(), c);
++            }
++        }
++        int count = 0;
++        BigDecimal diff = BigDecimal.ZERO.setScale(2);
++        for (Person p : people(id, rates.withOnly(grade, rate), today, stored)) {
++            for (Claim c : p.claims()) {
++                ClaimStatus status = ClaimStatus.valueOf(c.status());
++                if (status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {
++                    continue;
++                }
++                if (c.stated() && status != ClaimStatus.PENDING) {
++                    continue;
++                }
++                if (!grade.equals(grades.on(p.id(), LocalDate.parse(c.date())))) {
++                    continue;
++                }
++                Claim was = current.get(c.id());
++                if (was == null || was.due().equals(c.due())) {
++                    continue;
++                }
++                count++;
++                diff = diff.add(amountOf(c.due())).subtract(amountOf(was.due()));
++            }
++        }
++        return new RatePreview(count, diff.setScale(2).toPlainString());
++    }
++
++    private static BigDecimal amountOf(String due) {
++        return NA.equals(due) ? BigDecimal.ZERO : new BigDecimal(due);
++    }
++
+     /** Load the sheet as stored, or null when it does not exist. */
+     public Sheet find(String id) {
+         LocalDate today = today(id);
+@@ -1209,6 +1259,12 @@ public class SheetRepository {
+                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
+     }
+ 
++    /** Unbind a claim of the sheet from any statement (a move to its own person). */
++    public void unbindClaim(String sheetId, long claimId) {
++        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?", claimId,
++                sheetId);
++    }
++
+     /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */
+     public String claimCorrects(String sheetId, long claimId) {
+         List<String> c = jdbc.queryForList("SELECT corrects FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml
+new file mode 100644
+index 00000000..d85fc42a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/preview.POST.yml
+@@ -0,0 +1,11 @@
++# Preview a grade's rate: how many OPEN and PENDING claims of the grade would show a different due were the rate
++# the grade's only one, and the sum of the differences. Validate the body first so a bad grade or rate is a 400.
++# Read only: nothing is written and nothing audited.
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateRate
++  next: preview
++preview:
++  class: net.officefloor.hq.app.sheet.PreviewRate
++  govern: [ readonly-transaction ]
++handle:
++  class: net.officefloor.hq.app.sheet.HandleInvalidRate
