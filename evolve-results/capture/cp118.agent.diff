@@ -1,0 +1,265 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1b54107d..c38c69de 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -920,6 +920,28 @@ export class Session {
+     );
+   }
+ 
++  /**
++   * Import rates: lines of `grade,rate,from,to` (from and to may be blank or absent), each checked by the rate form's
++   * rules before any is set; then each is set in order as the form would. Resolves with how many were set, or rejects
++   * with a message and changes nothing when any line is refused.
++   */
++  async importRates(text: string): Promise<number> {
++    const sheet = this.requireSheet();
++    if (text.split(/\r?\n|\r/).every((l) => l.trim() === '')) {
++      throw new Error('Paste at least one line of grade,rate,from,to.');
++    }
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet; set: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/import-rates`, { text }, this.byUser()),
++      );
++      if (this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      return result.set;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The rates could not be imported.'));
++    }
++  }
++
+   /**
+    * Preview a candidate rate for a grade on the active sheet: how many OPEN and PENDING claims of people on that
+    * grade would show a different due were it the grade's rate on every date, and the sum of the differences.
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 07cfa9e2..651f2e5b 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -80,6 +80,23 @@ import { GRADES, Session } from '../../core/session';
+           </p>
+         }
+       </form>
++      <form (submit)="importRates($event)" aria-label="Import rates">
++        <label for="import-rates">Import rates (one per line: grade,rate,from,to — from and to optional)</label>
++        <textarea
++          id="import-rates"
++          data-testid="import-rates"
++          rows="4"
++          [value]="importText()"
++          (input)="importText.set($any($event.target).value); importError.set(null)"
++        ></textarea>
++        <button type="submit" data-testid="import-rates-submit">Import rates</button>
++        @if (importSet() !== null) {
++          <span role="status">Set <span data-testid="import-rates-set">{{ importSet() }}</span></span>
++        }
++        @if (importError(); as err) {
++          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
++        }
++      </form>
+       <table>
+         <caption>In force today</caption>
+         <thead>
+@@ -154,6 +171,28 @@ export class Rates {
+     }
+   }
+ 
++  protected readonly importText = signal('');
++  /** How many rates the last import set; cleared while the next one runs. */
++  protected readonly importSet = signal<number | null>(null);
++  protected readonly importError = signal<string | null>(null);
++  private importBusy = false;
++
++  protected async importRates(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.importBusy) return;
++    this.importBusy = true;
++    this.importSet.set(null);
++    this.importError.set(null);
++    try {
++      this.importSet.set(await this.session.importRates(this.importText()));
++      this.importText.set('');
++    } catch (e) {
++      this.importError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.importBusy = false;
++    }
++  }
++
+   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+   private busy = false;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyImportRates.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyImportRates.java
+new file mode 100644
+index 00000000..9b490485
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyImportRates.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Sets every validated rate in order, each exactly as the rate form would (replacing a rate for the same grade and
++ *  from-date), in one transaction, and publishes the sheet and how many were set. */
++public class ApplyImportRates {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidRates rates,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<ImportRatesResult> result) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id);
++        Sheet before = repository.find(id);
++        for (ValidRate rate : rates.rates()) {
++            repository.setRate(id, rate.grade(), rate.rate(), rate.from(), rate.to());
++            audit.rateSet(id, user, rate.grade(), rate.rate(), rate.from(), rate.to());
++            Sheet after = repository.find(id);
++            audit.rollup(id, user, before, after);
++            before = after;
++        }
++        result.set(new ImportRatesResult(before, rates.rates().size()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportRatesRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ImportRatesRequest.java
+new file mode 100644
+index 00000000..3d55c67b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportRatesRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of an import of rates: lines of {@code grade,rate,from,to} (from and to may be blank or absent). */
++public record ImportRatesRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportRatesResult.java b/src/main/java/net/officefloor/hq/app/sheet/ImportRatesResult.java
+new file mode 100644
+index 00000000..d646389f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportRatesResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The answer to an import of rates: the sheet after it and how many rates were set. */
++public record ImportRatesResult(Sheet sheet, int set) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithImportRates.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithImportRates.java
+new file mode 100644
+index 00000000..fb2a8e63
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithImportRates.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the result of an import of rates. */
++public class RespondWithImportRates {
++    public void respond(@Val ImportRatesResult result, ObjectResponse<ImportRatesResult> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidRates.java b/src/main/java/net/officefloor/hq/app/sheet/ValidRates.java
+new file mode 100644
+index 00000000..fe075bfc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidRates.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** A validated import of rates, in the order of its lines, each as the rate form would have it. */
++public record ValidRates(List<ValidRate> rates) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateImportRates.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateImportRates.java
+new file mode 100644
+index 00000000..a62e71e7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateImportRates.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Validates an import of rates: each non-blank line is {@code grade,rate,from,to} (from and to may be blank or
++ * absent), passing exactly the rate form's rules. At least one line is required.
++ */
++public class ValidateImportRates {
++    public void validate(@RequestBody ImportRatesRequest request, Out<ValidRates> rates) throws InvalidRateException {
++        String text = request == null || request.text() == null ? "" : request.text();
++        List<ValidRate> lines = new ArrayList<>();
++        String[] raw = text.split("\\r?\\n|\\r", -1);
++        for (int i = 0; i < raw.length; i++) {
++            String line = raw[i];
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] f = line.split(",", -1);
++            String where = "Line " + (i + 1) + ": ";
++            if (f.length > 4) {
++                throw new InvalidRateException(where + "A line is grade,rate,from,to");
++            }
++            try {
++                lines.add(ValidateRate.check(new RateRequest(f[0], f.length > 1 ? f[1] : null,
++                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null)));
++            } catch (InvalidRateException e) {
++                throw new InvalidRateException(where + e.getMessage());
++            }
++        }
++        if (lines.isEmpty()) {
++            throw new InvalidRateException("Paste at least one line of grade,rate,from,to");
++        }
++        rates.set(new ValidRates(lines));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateRate.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateRate.java
+index b323329e..ba42edc2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateRate.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateRate.java
+@@ -20,6 +20,11 @@ public class ValidateRate {
+             .withResolverStyle(ResolverStyle.STRICT);
+ 
+     public void validate(@RequestBody RateRequest request, Out<ValidRate> rate) throws InvalidRateException {
++        rate.set(check(request));
++    }
++
++    /** The rate form's rules: the validated rate, or refused. */
++    static ValidRate check(RateRequest request) throws InvalidRateException {
+         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+         String text = request == null || request.rate() == null ? "" : request.rate().trim();
+         if (!GRADES.contains(grade)) {
+@@ -56,6 +61,6 @@ public class ValidateRate {
+                 throw new InvalidRateException("A to-date cannot be before the from-date");
+             }
+         }
+-        rate.set(new ValidRate(grade, value, from, to));
++        return new ValidRate(grade, value, from, to);
+     }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-rates.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-rates.POST.yml
+new file mode 100644
+index 00000000..f75917ff
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-rates.POST.yml
+@@ -0,0 +1,15 @@
++# Import rates: lines of grade,rate,from,to, each checked by exactly the rate form's rules before any is set; then, in
++# order and in one transaction, each is set as the form would (writing RATE_SET), so a refused import changes nothing.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateImportRates
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyImportRates
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithImportRates
