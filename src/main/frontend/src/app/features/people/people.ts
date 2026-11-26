@@ -175,6 +175,8 @@ import { Claims } from './claims';
                 <td>
                   <span data-testid="person-due-total">{{ p.dueTotal }}</span>
                   <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
+                  <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
+                  <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
                 </td>
                 <td>
                   @for (pd of p.periodDues; track pd.period) {
@@ -299,6 +301,8 @@ import { Claims } from './claims';
       }
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>,
+        open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
     </section>
@@ -374,6 +378,8 @@ export class People {
   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
+  protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
+  protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */
   protected readonly editingId = linkedSignal<string | null, number | null>({

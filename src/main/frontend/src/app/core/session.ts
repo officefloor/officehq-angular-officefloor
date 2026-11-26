@@ -156,6 +156,10 @@ export interface Person {
   aged31to60: string;
   /** As aged0to30, for claims aged 61 days or more. */
   aged61: string;
+  /** The dues of their counting SETTLED claims (frozen figures, corrections included), n/a skipped, two decimals. */
+  settledTotal: string;
+  /** The dues of their counting OPEN and PENDING claims (not deferred, not held out), n/a skipped, two decimals. */
+  openTotal: string;
 }
 
 /** A person's due-total for one period, two decimals. */
@@ -214,6 +218,10 @@ export interface Sheet {
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
   overdueTotal: string;
+  /** Everyone's settled-total added up (not trimmed), two decimals. */
+  settledTotal: string;
+  /** Everyone's open-total added up (not trimmed), two decimals. */
+  openTotal: string;
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
   latePct: string;
   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,

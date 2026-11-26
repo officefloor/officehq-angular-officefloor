@@ -24,13 +24,16 @@ import java.util.List;
  * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
  * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the dues (n/a skipped) of their OPEN and PENDING claims
  * that count, split by the days from the claim's date to the sheet's today (a claim dated after today is 0 to 30),
- * two decimals, 0.00 with none.
+ * two decimals, 0.00 with none. {@code settledTotal} is the dues of their SETTLED claims that count (frozen figures,
+ * corrections included) and {@code openTotal} those of their OPEN and PENDING claims that count (not deferred, not
+ * held out), n/a skipped, two decimals, 0.00 with none: together their due-total before the cap.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
-        boolean active, String aged0to30, String aged31to60, String aged61) {
+        boolean active, String aged0to30, String aged31to60, String aged61,
+        String settledTotal, String openTotal) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

@@ -65,7 +65,11 @@ public class SheetRepository {
         int overdueCount = 0;
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
+        BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
+            settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
+            openTotal = openTotal.add(new BigDecimal(p.openTotal()));
             overdueCount += p.overdueCount();
             overdueFigures.add(new BigDecimal(p.overdueTotal()));
             total = total.add(new BigDecimal(p.claimed()));
@@ -104,7 +108,8 @@ public class SheetRepository {
                 cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
-                entryDate(id) == null ? null : entryDate(id).toString());
+                entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
+                openTotal.toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -586,6 +591,8 @@ public class SheetRepository {
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+        Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
+        Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
         Set<Long> frozen = new HashSet<>();
@@ -679,6 +686,8 @@ public class SheetRepository {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            (status == ClaimStatus.SETTLED ? settledSums : openSums)
+                                    .merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
                         if (bound != null) {
                             frozen.add(pid);
@@ -736,7 +745,9 @@ public class SheetRepository {
                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
                             List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
                             active.contains(pid), agedFigure(aged, pid, 0), agedFigure(aged, pid, 1),
-                            agedFigure(aged, pid, 2));
+                            agedFigure(aged, pid, 2),
+                            settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                            openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -783,7 +794,7 @@ public class SheetRepository {
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
-                    p.aged61()));
+                    p.aged61(), p.settledTotal(), p.openTotal()));
         }
         return result;
     }
