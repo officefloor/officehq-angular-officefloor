@@ -1,0 +1,32 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+index acf9a432..f0aa035b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+@@ -8,8 +8,10 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Moves a DRAFT, OPEN or PENDING claim of the sheet to another person of the sheet (a steward only) and publishes the
+- * sheet. The claim keeps its number and date, loses any figure a statement bound it to (live again until its new
+- * person's next statement) and is listed as its new person's newest claim. A SETTLED or VOID claim cannot move.
++ * sheet. The claim keeps its date and, unless a draft (which has none), takes the next number in the sequence it is
++ * numbered in (the sheet's, or its period's when per-period numbering is on), its old number never used again. It
++ * loses any figure a statement bound it to (live again until its new person's next statement) and is listed as its
++ * new person's newest claim. A SETTLED or VOID claim cannot move.
+  */
+ public class ApplyReassign {
+ 
+@@ -68,9 +70,13 @@ public class ApplyReassign {
+         if (same) {
+             repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
+         }
++        String number = claim.number();
++        if (!same && number != null) {
++            number = repository.numberClaim(id, cid); // the next number in its sequence; the old one is never reused
++        }
+         String fromName = repository.personName(id, fromId);
+         String toName = repository.personName(id, toId);
+-        audit.claimEvent(id, user, "CLAIM_REASSIGNED", toName, claim.amount(), claim.date(), claim.number(),
++        audit.claimEvent(id, user, "CLAIM_REASSIGNED", toName, claim.amount(), claim.date(), number,
+                 " from=" + fromName + " to=" + toName);
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
