@@ -1,6 +1,7 @@
 # Import people: lines of name,grade,terms,contact, each checked by exactly the person form's rules (and no name or
-# contact twice in the import) before any is stored; then every person is added in order, as the form would, in one
-# transaction, so a refused import adds nothing. A viewer may change nothing: refuse before anything is read or written.
+# contact twice in the import) before any is stored; then, in order and in one transaction, a line naming a person of
+# the sheet (by name or alias) updates them as the form would and every other line adds a person, so a refused import
+# changes nothing. A viewer may change nothing: refuse before anything is read or written.
 authorize:
   class: net.officefloor.hq.app.sheet.AuthorizeChange
   next: validate

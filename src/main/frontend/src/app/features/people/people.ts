@@ -94,7 +94,8 @@ import { Claims } from './claims';
         ></textarea>
         <button type="submit" data-testid="import-submit">Import people</button>
         @if (importAdded() !== null) {
-          <span role="status">Added <span data-testid="import-added">{{ importAdded() }}</span></span>
+          <span role="status">Added <span data-testid="import-added">{{ importAdded() }}</span>,
+            updated <span data-testid="import-updated">{{ importUpdated() }}</span></span>
         }
         @if (importError(); as err) {
           <p role="alert" data-testid="import-error">{{ err }}</p>
@@ -555,8 +556,9 @@ export class People {
   }
 
   protected readonly importText = signal('');
-  /** How many people the last import added; cleared while the next one runs. */
+  /** How many people the last import added and updated; cleared while the next one runs. */
   protected readonly importAdded = signal<number | null>(null);
+  protected readonly importUpdated = signal<number | null>(null);
   protected readonly importError = signal<string | null>(null);
   private importBusy = false;
 
@@ -565,9 +567,12 @@ export class People {
     if (this.importBusy) return;
     this.importBusy = true;
     this.importAdded.set(null);
+    this.importUpdated.set(null);
     this.importError.set(null);
     try {
-      this.importAdded.set(await this.session.importPeople(this.importText()));
+      const result = await this.session.importPeople(this.importText());
+      this.importUpdated.set(result.updated);
+      this.importAdded.set(result.added);
       this.importText.set('');
     } catch (e) {
       this.importError.set(e instanceof Error ? e.message : String(e));
