@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
  * Or default-grade, blank (A) or one of the grades A, B or C (not dated).
  * Or score-mid or score-high, a score threshold: blank (none) or a whole number, -99999 to 99999 (not dated).
+ * Or score-log, the score log switch: blank (off) or on (not dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -53,6 +54,7 @@ public class ValidateSetting {
     public static final String DEFAULT_GRADE = "default-grade";
     public static final String SCORE_MID = "score-mid";
     public static final String SCORE_HIGH = "score-high";
+    public static final String SCORE_LOG = "score-log";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -65,7 +67,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, score thresholds, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, score thresholds, score log, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -96,6 +98,13 @@ public class ValidateSetting {
                 }
             }
             return ValidSetting.proofKinds(String.join(",", kinds));
+        }
+        if (SCORE_LOG.equals(key)) {
+            String v = text.toLowerCase(java.util.Locale.ROOT);
+            if (!v.isEmpty() && !"on".equals(v)) {
+                throw new InvalidSettingException("The score log must be blank (off) or on");
+            }
+            return ValidSetting.scoreLog(v);
         }
         if (DEFAULT_GRADE.equals(key)) {
             if (!text.isEmpty() && !java.util.Set.of("A", "B", "C").contains(text)) {

@@ -26,6 +26,11 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
         return new ValidSetting(ValidateSetting.PROOF_KINDS, null, null, null, null, kinds);
     }
 
+    /** The score log switch: on, or blank (off), carried like the parent's text. */
+    public static ValidSetting scoreLog(String value) {
+        return new ValidSetting(ValidateSetting.SCORE_LOG, null, null, null, null, value);
+    }
+
     public ValidSetting(String key, BigDecimal value, LocalDate date, LocalDate from) {
         this(key, value, date, from, null);
     }
@@ -51,6 +56,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
                 && !ValidateSetting.PROOF_KINDS.equals(key) && !ValidateSetting.DEFAULT_GRADE.equals(key)
                 && !ValidateSetting.SCORE_MID.equals(key) && !ValidateSetting.SCORE_HIGH.equals(key)
+                && !ValidateSetting.SCORE_LOG.equals(key)
                 && Permissions.actionOf(key) == null;
     }
 

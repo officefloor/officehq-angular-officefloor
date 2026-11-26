@@ -25,6 +25,10 @@ public class ApplyToday {
         LocalDate leaving = repository.today(id);
         if (!today.equals(leaving)) {
             // each person's due-total as it stood on the day being left, before the change takes effect
+            // while the score log is on, each person's score as it stood on the day being left, before the snapshots
+            if (before != null && before.scoreLog()) {
+                audit.score(id, user, before);
+            }
             audit.snapshot(id, user, before);
             // a change of today ends every open editor's lock on the sheet's claims
             repository.unlockClaims(id);

@@ -427,6 +427,8 @@ export interface Sheet {
   scoreMid?: number | null;
   /** The high score threshold (not dated, whole number); null when blank. */
   scoreHigh?: number | null;
+  /** The score log switch (not dated): true while on. */
+  scoreLog?: boolean;
   /** The review SLA in days (not dated); null for none. */
   reviewSla?: number | null;
   /** How many claims are review-late. */
@@ -2031,6 +2033,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key, value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's score log switch (not dated; on, or blank: off). Rejects with a message when refused. */
+  async setScoreLog(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim().toLowerCase();
+    if (v !== '' && v !== 'on') throw new Error('The score log must be blank (off) or on.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'score-log', value: v }, this.byUser()),
       'The setting could not be saved.',
     );
   }

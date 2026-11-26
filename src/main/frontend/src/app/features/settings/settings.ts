@@ -212,6 +212,14 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="scoreHighDirty = true"
           (input)="scoreHighInput.set($any($event.target).value); scoreHighDirty = true; settingsError.set(null)"
         />
+        <label for="setting-score-log">Score log (on, or blank: off; while on, changing today logs each person's score)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLogInput()"
+          (focus)="scoreLogDirty = true"
+          (input)="scoreLogInput.set($any($event.target).value); scoreLogDirty = true; settingsError.set(null)"
+        />
         <label for="setting-review-sla">Review SLA in days (blank: none; a claim in REVIEW longer than this is review-late)</label>
         <input
           id="setting-review-sla"
@@ -399,6 +407,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
       <p>Mid score threshold (blank: none): <strong data-testid="setting-score-mid-current">{{ scoreMid() }}</strong></p>
       <p>High score threshold (blank: none): <strong data-testid="setting-score-high-current">{{ scoreHigh() }}</strong></p>
+      <p>Score log (blank: off): <strong data-testid="setting-score-log-current">{{ scoreLog() }}</strong></p>
       <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
       <p>Proof kinds (blank: none): <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong></p>
       <p>Default grade (blank: A): <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong></p>
@@ -652,6 +661,9 @@ export class Settings {
   protected readonly scoreHigh = computed(() => this.session.sheet()?.scoreHigh?.toString() ?? '');
   protected readonly scoreHighInput = linkedSignal(() => this.scoreHigh());
   protected scoreHighDirty = false;
+  protected readonly scoreLog = computed(() => (this.session.sheet()?.scoreLog ? 'on' : ''));
+  protected readonly scoreLogInput = linkedSignal(() => this.scoreLog());
+  protected scoreLogDirty = false;
   protected readonly reviewSla = computed(() => this.session.sheet()?.reviewSla?.toString() ?? '');
   /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
@@ -743,6 +755,7 @@ export class Settings {
       const saveEscalateAfter = this.escalateAfterDirty;
       const saveScoreMid = this.scoreMidDirty;
       const saveScoreHigh = this.scoreHighDirty;
+      const saveScoreLog = this.scoreLogDirty;
       const saveReviewSla = this.reviewSlaDirty;
       const savePot = this.potDirty;
       const saveAlertThreshold = this.alertThresholdDirty;
@@ -759,7 +772,7 @@ export class Settings {
       const saveGradeClerkLimit = GRADES.filter((g) => this.gradeClerkLimitDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveScoreMid && !saveScoreHigh && !saveScoreLog && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && saveGradeClerkLimit.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -828,6 +841,10 @@ export class Settings {
       if (saveScoreHigh) {
         await this.session.setScoreThreshold('score-high', this.scoreHighInput());
         this.scoreHighDirty = false;
+      }
+      if (saveScoreLog) {
+        await this.session.setScoreLog(this.scoreLogInput());
+        this.scoreLogDirty = false;
       }
       if (saveReviewSla) {
         await this.session.setReviewSla(this.reviewSlaInput());

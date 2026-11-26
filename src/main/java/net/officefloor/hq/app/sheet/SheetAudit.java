@@ -319,6 +319,16 @@ public class SheetAudit {
         record("BATCH_SETTLED", sheetId, user, "batch=" + batch + " count=" + count + " total=" + total);
     }
 
+    /** One SCORE line per person, in list order, with the score as it stands in {@code sheet}. */
+    public void score(String sheetId, String user, Sheet sheet) {
+        if (sheet == null) {
+            return;
+        }
+        for (Person p : sheet.people()) {
+            record("SCORE", sheetId, user, "name=" + p.name() + " score=" + p.score());
+        }
+    }
+
     /** One SNAPSHOT line per person, in list order, with the due-total as it stands in {@code sheet}. */
     public void snapshot(String sheetId, String user, Sheet sheet) {
         if (sheet == null) {

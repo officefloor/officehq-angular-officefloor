@@ -324,7 +324,7 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts, scoreMid(id), scoreHigh(id));
+                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id));
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -706,6 +706,16 @@ public class SheetRepository {
 
     public void setScoreHigh(String sheetId, Integer value) {
         jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, sheetId);
+    }
+
+    /** Whether the sheet's score log switch is on. */
+    public boolean scoreLog(String sheetId) {
+        List<Boolean> d = jdbc.queryForList("SELECT score_log FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        return !d.isEmpty() && Boolean.TRUE.equals(d.get(0));
+    }
+
+    public void setScoreLog(String sheetId, boolean on) {
+        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, sheetId);
     }
 
     /** The sheet's escalation gap in days, or null when off. */
