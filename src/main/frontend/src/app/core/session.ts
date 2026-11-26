@@ -331,6 +331,9 @@ export interface Sheet {
   tagTotals?: Record<string, string>;
   /** For every month (yyyy-mm) any claim is dated in, the due of the counting claims dated in it (two decimals). */
   monthTotals?: Record<string, string>;
+  /** For each month (yyyy-mm) of the sheet's today's calendar year, each grade's rate in force on its first day (two
+   *  decimals), by grade; a grade left out has none in force that day. */
+  rateCalendar?: Record<string, Partial<Record<Grade, string>>>;
   /** The number of the sheet's last bulk settle batch; null when there has been none. */
   lastBatch?: string | null;
   /** Everyone's overdue count added up. */

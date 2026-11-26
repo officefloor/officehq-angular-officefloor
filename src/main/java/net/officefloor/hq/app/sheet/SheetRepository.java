@@ -270,7 +270,23 @@ public class SheetRepository {
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
                 settings.roundingText(today), classicDueTotal.toPlainString(),
-                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people));
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
+                rateCalendar(rates, today));
+    }
+
+    /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
+     *  grade with none in force that day is left out of that month. */
+    private static java.util.Map<String, java.util.Map<String, String>> rateCalendar(Rates rates, LocalDate today) {
+        java.util.Map<String, java.util.Map<String, String>> calendar = new java.util.TreeMap<>();
+        for (int m = 1; m <= 12; m++) {
+            LocalDate first = LocalDate.of(today.getYear(), m, 1);
+            java.util.Map<String, String> byGrade = new java.util.TreeMap<>();
+            for (Rate r : rates.current(first)) {
+                byGrade.put(r.grade(), r.rate());
+            }
+            calendar.put(first.toString().substring(0, 7), byGrade);
+        }
+        return calendar;
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */

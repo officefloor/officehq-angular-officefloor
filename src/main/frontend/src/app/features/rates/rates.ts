@@ -114,6 +114,27 @@ import { GRADES, Session } from '../../core/session';
         </tbody>
       </table>
       <table>
+        <caption>Rate calendar (rate in force on the first of each month)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of calendarMonths(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of calendar(); track row.grade) {
+            <tr>
+              <th scope="row">{{ row.grade }}</th>
+              @for (c of row.months; track c.month) {
+                <td [attr.data-testid]="'rate-month-' + row.grade + '-' + c.month">{{ c.rate ?? 'n/a' | figure }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
         <caption>All rates</caption>
         <thead>
           <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
@@ -140,6 +161,16 @@ export class Rates {
   protected readonly current = computed(() => {
     const rates = this.session.sheet()?.rates ?? [];
     return GRADES.map((grade) => ({ grade, rate: rates.find((r) => r.grade === grade)?.rate ?? null }));
+  });
+  /** The months (yyyy-mm) of the sheet's today's calendar year, in order. */
+  protected readonly calendarMonths = computed(() => Object.keys(this.session.sheet()?.rateCalendar ?? {}).sort());
+  /** Each grade with, for every month of the calendar, its rate in force on that month's first day (null: none). */
+  protected readonly calendar = computed(() => {
+    const cal = this.session.sheet()?.rateCalendar ?? {};
+    return GRADES.map((grade) => ({
+      grade,
+      months: this.calendarMonths().map((month) => ({ month, rate: cal[month]?.[grade] ?? null })),
+    }));
   });
   /** Every rate set on the sheet, by grade then from-date. */
   protected readonly history = computed(() => this.session.sheet()?.rateHistory ?? []);
