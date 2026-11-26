@@ -53,6 +53,14 @@ function csvCell(v: string): string {
           [value]="terms()"
           (input)="terms.set($any($event.target).value); error.set(null)"
         />
+        <label for="person-form-terms-from">Terms from (blank: from the beginning)</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set($any($event.target).value); error.set(null)"
+        />
         <label for="person-form-contact">Contact (blank: none)</label>
         <input
           id="person-form-contact"
@@ -715,6 +723,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days; blank: none. */
   protected readonly terms = signal('');
+  /** The date the person's terms apply from; blank: from the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The person's contact; blank: none. */
   protected readonly contact = signal('');
   /** The person's tags, comma separated; blank: none. */
@@ -1086,6 +1096,7 @@ export class People {
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.gradeFrom.set('');
+    this.termsFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
     this.tags.set((p.tags ?? []).join(', '));
@@ -1097,6 +1108,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.termsFrom.set('');
     this.terms.set('');
     this.contact.set('');
     this.tags.set('');
@@ -1111,7 +1123,7 @@ export class People {
     const id = this.editingId();
     try {
       if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms(), this.contact(), this.tags());
-      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms(), this.contact(), this.tags());
+      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms(), this.contact(), this.tags(), this.termsFrom());
       this.reset();
     } catch (e) {
       if (e instanceof ConflictError && id !== null) {

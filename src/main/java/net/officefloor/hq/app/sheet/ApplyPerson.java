@@ -9,7 +9,9 @@ import net.officefloor.web.HttpHeaderParameter;
 
 /**
  * Stores the validated name on an existing person of the sheet and records the grade from its from-date (blank: the
- * sheet's today) — nothing when the grade is the one in force on the sheet's today and the from-date is blank — and publishes the sheet; refused when
+ * sheet's today) — nothing when the grade is the one in force on the sheet's today and the from-date is blank — and
+ * records the terms from their from-date (replacing those recorded from that date), or with a blank from-date as the
+ * terms from the beginning of time (nothing when they are those in force on the sheet's today) — and publishes the sheet; refused when
  * someone else saved the person after the editor loaded it (its version has moved on).
  */
 public class ApplyPerson {
@@ -39,11 +41,18 @@ public class ApplyPerson {
             throw new InvalidPersonException("That contact is already in use on this sheet");
         }
         String contactBefore = repository.personContact(id, pid);
-        Integer termsBefore = repository.personTerms(id, pid);
+        LocalDate today = repository.today(id);
+        Integer baseBefore = repository.personTerms(id, pid);
+        Integer inForceBefore = repository.personTermsOn(id, pid, today);
         Integer terms = PersonTerms.of(person.terms());
+        boolean dated = !person.termsFrom().isEmpty();
+        // undated: the terms from the beginning of time — left as they are when the terms entered are those in force
+        // on the sheet's today (the editor shows those)
+        Integer base = !dated && !java.util.Objects.equals(terms, inForceBefore) ? terms : baseBefore;
+        boolean termsChanged = !java.util.Objects.equals(base, baseBefore);
         boolean updated;
         try {
-            updated = repository.updatePerson(id, pid, person.name(), terms, contact, person.version());
+            updated = repository.updatePerson(id, pid, person.name(), base, contact, person.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(contact != null && repository.contactInUse(id, contact, pid)
                     ? "That contact is already in use on this sheet" : "That name is already in use on this sheet");
@@ -52,7 +61,14 @@ public class ApplyPerson {
             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
         }
         repository.setPersonTags(id, pid, BuildPerson.tagList(person.tags()));
-        LocalDate today = repository.today(id);
+        if (dated) {
+            LocalDate from = LocalDate.parse(person.termsFrom());
+            Integer[] was = repository.personTermsFrom(id, pid, from);
+            if (was == null || !java.util.Objects.equals(was[0], terms)) {
+                repository.setPersonTerms(id, pid, terms, from);
+                termsChanged = true;
+            }
+        }
         String shown = repository.grades(id).on(pid, today);
         boolean blank = person.gradeFrom().isEmpty();
         if (!(blank && person.grade().equals(shown))) {
@@ -60,9 +76,13 @@ public class ApplyPerson {
         }
         Sheet after = repository.find(id);
         audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today),
-                java.util.Objects.equals(termsBefore, terms) ? null : terms == null ? "" : terms.toString(),
+                termsChanged ? termsText(repository.personTermsOn(id, pid, today)) : null,
                 java.util.Objects.equals(contactBefore, contact) ? null : contact == null ? "" : contact);
         audit.rollup(id, user, before, after);
         sheet.set(after);
+    }
+
+    private static String termsText(Integer terms) {
+        return terms == null ? "" : terms.toString();
     }
 }

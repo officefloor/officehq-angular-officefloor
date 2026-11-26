@@ -641,18 +641,21 @@ export class Session {
 
   /**
    * Change a person of the active sheet, as loaded at `version`, recording the grade from `gradeFrom` (blank: the
-   * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
+   * sheet's today; nothing is recorded when the grade is unchanged and the date blank), and the terms from `termsFrom`
+   * (blank: from the beginning of time). Rejects with a message and changes nothing when
    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
    */
-  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = '', contact = '', tags = ''): Promise<void> {
+  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = '', contact = '', tags = '', termsFrom = ''): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
     terms = checkTerms(terms);
     const from = gradeFrom.trim();
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
+    termsFrom = termsFrom.trim();
+    if (termsFrom && !/^\d{4}-\d{2}-\d{2}$/.test(termsFrom)) throw new Error('Enter a terms from-date as yyyy-mm-dd.');
     try {
       const updated = await firstValueFrom(
-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms, contact, tags },
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms, contact, tags, termsFrom },
           this.byUser()),
       );
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);

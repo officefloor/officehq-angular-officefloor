@@ -21,7 +21,7 @@ import java.util.List;
  * sheet's today (n/a skipped) times their share / 100, rounded half to even; 0.00 with none. With a cap on the sheet the
  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
- * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
+ * period order (see {@link PeriodDue}). {@code terms} are their own terms in days in force on the sheet's today, null when none (a claim of theirs is
  * then due by their grade's terms, else the sheet's). {@code active} is whether they have an OPEN or PENDING claim that
  * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
  * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the dues (n/a skipped) of their OPEN and PENDING claims

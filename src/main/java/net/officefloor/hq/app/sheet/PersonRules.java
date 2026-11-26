@@ -36,6 +36,14 @@ public final class PersonRules {
                 throw new InvalidPersonException("Enter a grade from-date as yyyy-mm-dd");
             }
         }
+        String termsFrom = request.termsFrom() == null ? "" : request.termsFrom().trim();
+        if (!termsFrom.isEmpty()) {
+            try {
+                termsFrom = LocalDate.parse(termsFrom, ISO).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("Enter a terms from-date as yyyy-mm-dd");
+            }
+        }
         String terms = request.terms() == null ? "" : request.terms().trim();
         if (!terms.isEmpty()) {
             if (!terms.matches("\\d{1,4}")) {
@@ -53,6 +61,6 @@ public final class PersonRules {
         } catch (InvalidClaimException e) {
             throw new InvalidPersonException(e.getMessage());
         }
-        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags);
+        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags, termsFrom);
     }
 }

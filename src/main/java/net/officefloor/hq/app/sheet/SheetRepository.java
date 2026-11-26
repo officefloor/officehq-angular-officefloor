@@ -1581,6 +1581,7 @@ public class SheetRepository {
         Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
         Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
         Map<Long, List<String>> statementLines = statementLines(sheetId);
+        Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTerms = datedPersonTerms(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
@@ -1626,7 +1627,7 @@ public class SheetRepository {
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
-                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
+                            List.copyOf(periodDues), termsOn(datedTerms.get(pid), (Integer) rs.getObject("terms", Integer.class), today),
                             active.contains(pid), agedFigure(aged, pid, 0), agedFigure(aged, pid, 1),
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
@@ -1823,7 +1824,7 @@ public class SheetRepository {
                 + " AND NOT EXISTS (SELECT 1 FROM crew c WHERE c.id = m.crew_id AND c.lead_id = ?)",
                 intoId, sheetId, fromId, intoId, intoId);
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
-        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
+        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_alias", "person_grade", "person_terms", "person_hold",
                 "person_watch", "person_statement", "person_retirement", "person_snapshot")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         }
@@ -1937,6 +1938,8 @@ public class SheetRepository {
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
                 fromSheet, personId);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+                personId);
+        jdbc.update("UPDATE person_terms SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
@@ -2455,7 +2458,7 @@ public class SheetRepository {
     /** The terms a claim of a person of the sheet dated {@code date} would be fixed with if added now: the person's
      *  own terms, else the terms of their grade in force on that date, else the sheet's. */
     private int termsFor(String sheetId, long personId, LocalDate date) {
-        Integer own = personTerms(sheetId, personId);
+        Integer own = personTermsOn(sheetId, personId, date);
         return own != null ? own : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date);
     }
 
@@ -2812,7 +2815,48 @@ public class SheetRepository {
         return c.isEmpty() ? null : c.get(0);
     }
 
-    /** A person's own terms, null when they have none. */
+    /**
+     * A person's own terms in force on a date: those of their latest dated terms on or before it, else those recorded
+     * from the beginning of time; null when they have none then.
+     */
+    public Integer personTermsOn(String sheetId, long personId, LocalDate date) {
+        List<Integer[]> dated = jdbc.query("SELECT terms FROM person_terms WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date <= ? ORDER BY from_date DESC LIMIT 1",
+                (rs, n) -> new Integer[] { (Integer) rs.getObject("terms", Integer.class) }, sheetId, personId,
+                Date.valueOf(date));
+        return dated.isEmpty() ? personTerms(sheetId, personId) : dated.get(0)[0];
+    }
+
+    /** The dated terms of the people of the sheet: by person, by from-date, the terms (null: none). */
+    public Map<Long, java.util.TreeMap<LocalDate, Integer>> datedPersonTerms(String sheetId) {
+        Map<Long, java.util.TreeMap<LocalDate, Integer>> all = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, terms FROM person_terms WHERE sheet_id = ?", rs -> {
+            all.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.TreeMap<>())
+                    .put(rs.getDate("from_date").toLocalDate(), (Integer) rs.getObject("terms", Integer.class));
+        }, sheetId);
+        return all;
+    }
+
+    /** Record a person's own terms (null: none) from a date, replacing those already recorded from that date. */
+    public void setPersonTerms(String sheetId, long personId, Integer terms, LocalDate from) {
+        Date fromDate = Date.valueOf(from);
+        int updated = jdbc.update("UPDATE person_terms SET terms = ? WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date = ?", terms, sheetId, personId, fromDate);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)",
+                    sheetId, personId, fromDate, terms);
+        }
+    }
+
+    /** Whether a person has terms recorded from a date, and if so (as a one-element array) what they are. */
+    public Integer[] personTermsFrom(String sheetId, long personId, LocalDate from) {
+        List<Integer[]> t = jdbc.query("SELECT terms FROM person_terms WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date = ?", (rs, n) -> new Integer[] { (Integer) rs.getObject("terms", Integer.class) },
+                sheetId, personId, Date.valueOf(from));
+        return t.isEmpty() ? null : t.get(0);
+    }
+
+    /** A person's own terms recorded from the beginning of time, null when they have none. */
     public Integer personTerms(String sheetId, long personId) {
         List<Integer> t = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> (Integer) rs.getObject("terms", Integer.class), personId, sheetId);
@@ -3089,6 +3133,12 @@ public class SheetRepository {
         return settings;
     }
 
+    /** The terms in force on a date of the dated terms (null: none dated) over those from the beginning of time. */
+    private static Integer termsOn(java.util.TreeMap<LocalDate, Integer> dated, Integer base, LocalDate date) {
+        Map.Entry<LocalDate, Integer> e = dated == null || date == null ? null : dated.floorEntry(date);
+        return e == null ? base : e.getValue();
+    }
+
     /** The grades of the people as they stood at the end of a date. */
     public Grades gradesAsOf(String sheetId, LocalDate asOf) {
         Grades grades = new Grades();
@@ -3346,6 +3396,7 @@ public class SheetRepository {
         }
         Map<String, Map<Long, Long>> byPerson = Map.of("PERSON_ID", people);
         copyMappedRows("person_grade", from, to, "person_id, from_date", byPerson, none);
+        copyMappedRows("person_terms", from, to, "person_id, from_date", byPerson, none);
         copyMappedRows("person_hold", from, to, "id", byPerson, none);
         copyMappedRows("person_retirement", from, to, "id", byPerson, none);
         copyMappedRows("person_alias", from, to, "id", byPerson, none);
