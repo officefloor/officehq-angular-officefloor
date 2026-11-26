@@ -1,0 +1,211 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a23c752d..bfea6092 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1179,7 +1179,7 @@ export class Session {
+ 
+   /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
+    *  changes nothing when refused. */
+-  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
++  async changeClaimStatus(claimId: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     if (action === 'reject' && !reason.trim()) throw new Error('Enter a reason to reject the claim.');
+     if (action === 'void' && (sheet.voidReasons ?? []).length && !reason.trim()) {
+@@ -1187,7 +1187,7 @@ export class Session {
+     }
+     await this.putSheet(
+       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
+-        { status: ACTION_STATUS[action], reason: reason.trim() }, this.byUser()),
++        { status: ACTION_STATUS[action], reason: reason.trim(), on: on.trim() || null }, this.byUser()),
+       'The claim\'s status could not be changed.',
+     );
+   }
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 16eccedf..b23a2ef3 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -150,6 +150,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Add a comment to claim of ' + c.amount + ' on ' + c.date">Add comment</button>
+             <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
++            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
++            <input type="date" [id]="'claim-settle-date-' + c.id" data-testid="claim-settle-date"
++              [value]="settleDates()[c.id] ?? ''"
++              (input)="setSettleDate(c.id, $any($event.target).value)" />
+             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
+               [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+             @if (sheetVoidReasons().length) {
+@@ -290,6 +294,8 @@ export class Claims implements OnInit {
+   protected readonly lineFields = signal<Record<number, { label: string; qty: string; unit: string }>>({});
+   /** The comment typed for each claim, by claim id. */
+   protected readonly commentTexts = signal<Record<number, string>>({});
++  /** The date typed to settle each claim as of, by claim id (blank: settle as it stands now). */
++  protected readonly settleDates = signal<Record<number, string>>({});
+   /** The date typed to defer each claim until, by claim id. */
+   protected readonly deferDates = signal<Record<number, string>>({});
+   /** The new date typed to re-date each claim, by claim id. */
+@@ -333,8 +339,10 @@ export class Claims implements OnInit {
+     try {
+       const reason = action === 'reject' ? (this.reasons()[c.id] ?? '')
+         : action === 'void' ? (this.voidReasons()[c.id] ?? '') : '';
+-      await this.session.changeClaimStatus(c.id, action, reason);
++      const on = action === 'settle' ? (this.settleDates()[c.id] ?? '') : '';
++      await this.session.changeClaimStatus(c.id, action, reason, on);
+       if (action === 'reject') this.setReason(c.id, '');
++      if (action === 'settle') this.setSettleDate(c.id, '');
+       if (action === 'void') this.setVoidReason(c.id, '');
+     } catch (e) {
+       const message = e instanceof Error ? e.message : String(e);
+@@ -369,6 +377,11 @@ export class Claims implements OnInit {
+     }
+   }
+ 
++  protected setSettleDate(id: number, value: string): void {
++    this.clearRowError(id);
++    this.settleDates.update((d) => ({ ...d, [id]: value }));
++  }
++
+   protected setDeferDate(id: number, value: string): void {
+     this.clearRowError(id);
+     this.deferDates.update((d) => ({ ...d, [id]: value }));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 8619cd6b..1b34f396 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -15,11 +15,44 @@ public class ApplyClaimStatus {
+ 
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @Val ClaimAction action, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+-            SheetRepository repository, Out<Sheet> sheet)
++            SheetRepository repository, SheetHistory history, Out<Sheet> sheet)
+             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
+-            ClosedPeriodException {
++            ClosedPeriodException, java.sql.SQLException {
+         String id = SheetIds.valid(sheetId);
+-        sheet.set(change(id, Ids.parse(claimId), action, user, audit, repository));
++        long cid = Ids.parse(claimId);
++        if (action.kind() == ClaimAction.Kind.SETTLE && action.on() != null) {
++            action = asOf(id, cid, action, repository, history);
++        }
++        sheet.set(change(id, cid, action, user, audit, repository));
++    }
++
++    /** Works out the due a claim settled as of a date freezes at: its due as the as-of view shows it at the end of
++     *  that date. Refuses a date after the sheet's today, and a claim that did not exist then. Writes nothing. */
++    private static ClaimAction asOf(String id, long cid, ClaimAction action, SheetRepository repository,
++            SheetHistory history) throws ClaimNotFoundException, InvalidClaimStatusException, java.sql.SQLException {
++        if (cid < 0 || repository.claimStatus(id, cid) == null) {
++            throw new ClaimNotFoundException("No such claim on this sheet");
++        }
++        LocalDate today = repository.today(id);
++        if (today != null && action.on().isAfter(today)) {
++            throw new InvalidClaimStatusException("A claim cannot be settled as of a date after the sheet's today", true);
++        }
++        Sheet then = history.findAsOf(id, action.on());
++        String due = null;
++        boolean found = false;
++        for (Person p : then.people()) {
++            for (Claim c : p.claims()) {
++                if (c.id() == cid) {
++                    found = true;
++                    due = c.due();
++                }
++            }
++        }
++        if (!found) {
++            throw new InvalidClaimStatusException("The claim did not exist on " + action.on(), true);
++        }
++        return new ClaimAction(action.kind(), action.reason(), action.on(),
++                due == null || due.isBlank() ? SheetRepository.NA : due);
+     }
+ 
+     /** Refuses opening a claim when the period its due-by lies in caps its person's OPEN or PENDING claims and the
+@@ -102,7 +135,7 @@ public class ApplyClaimStatus {
+                     }
+                     BigDecimal limit = repository.clerkLimitFor(id, cid);
+                     if (limit != null && !steward) {
+-                        String due = settleDue(repository, id, cid);
++                        String due = action.onDue() != null ? action.onDue() : settleDue(repository, id, cid);
+                         if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(limit) > 0) {
+                             target = ClaimStatus.PENDING; // above the clerk limit: waits for a steward
+                         }
+@@ -184,7 +217,8 @@ public class ApplyClaimStatus {
+                 voidReason = action.reason();
+             }
+         }
+-        String settling = target == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
++        String settling = target != ClaimStatus.SETTLED ? null
++                : action.onDue() != null ? action.onDue() : settleDue(repository, id, cid);
+         if (!repository.moveClaim(id, cid, target, from)) {
+             throw new InvalidClaimStatusException(refusal(current, action.kind()), true);
+         }
+@@ -225,6 +259,9 @@ public class ApplyClaimStatus {
+         if (voidReason != null) {
+             extra += " reason=" + voidReason;
+         }
++        if (action.on() != null && target == ClaimStatus.SETTLED) {
++            extra += " on=" + action.on();
++        }
+         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
+         if (target == ClaimStatus.SETTLED) {
+             notifyWatchers(id, cid, user, claim.person(), number, audit, repository);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+index 21587a4d..22b8d8bb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+@@ -1,9 +1,17 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
++
+ /** A validated change asked of a claim's status: the action and, for a reject, its (trimmed, non-blank) reason;
+- *  for a void, the void reason chosen (trimmed), null when none was. */
+-public record ClaimAction(Kind kind, String reason) {
++ *  for a void, the void reason chosen (trimmed), null when none was; for a settle, the date it is settled as of
++ *  ({@code on}, null: as it stands now) and the claim's due as it stood at the end of that day ({@code onDue},
++ *  filled in once worked out). */
++public record ClaimAction(Kind kind, String reason, LocalDate on, String onDue) {
+     public enum Kind {
+         OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE, DELETE, RESTORE, REVIEW
+     }
++
++    public ClaimAction(Kind kind, String reason) {
++        this(kind, reason, null, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+index ecc0e0f6..882b7c1f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /** Body of a change of a claim's status: the action (OPEN, SETTLED, VOID, APPROVE or REJECT) and, for a
+- *  reject, its reason, for a void, its void reason. */
+-public record ClaimStatusRequest(String status, String reason) {
++ *  reject, its reason, for a void, its void reason; for a settle, the date (yyyy-MM-dd) to settle it as of, blank or null for none. */
++public record ClaimStatusRequest(String status, String reason, String on) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+index 89049a2d..e03367e2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+@@ -31,7 +31,17 @@ public class ValidateClaimStatus {
+         if (reason.length() > 200) {
+             throw new InvalidClaimStatusException("A reason is at most 200 characters", false);
+         }
++        String onText = request.on() == null ? "" : request.on().trim();
++        java.time.LocalDate on = null;
++        if (kind == ClaimAction.Kind.SETTLE && !onText.isEmpty()) {
++            try {
++                on = java.time.LocalDate.parse(onText);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidClaimStatusException("The settle date must be a date (yyyy-MM-dd)", false);
++            }
++        }
+         action.set(new ClaimAction(kind,
+-                (kind == ClaimAction.Kind.REJECT || kind == ClaimAction.Kind.VOID) && !reason.isEmpty() ? reason : null));
++                (kind == ClaimAction.Kind.REJECT || kind == ClaimAction.Kind.VOID) && !reason.isEmpty() ? reason : null,
++                on, null));
+     }
+ }
