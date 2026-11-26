@@ -466,6 +466,8 @@ export interface Sheet {
   consolidatedGradeDueTotals?: Record<string, string>;
   /** Per claim status, the count of claims in it over the sheet and its descendants. */
   consolidatedStatusCounts?: Record<string, number>;
+  /** The count of overdue claims that count over the sheet and its descendants. */
+  consolidatedOverdueCount?: number;
   /** The sheet's plans, in the order they were added. */
   plans?: Plan[];
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is

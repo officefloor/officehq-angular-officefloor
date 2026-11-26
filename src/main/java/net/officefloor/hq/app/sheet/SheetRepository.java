@@ -272,11 +272,13 @@ public class SheetRepository {
             }
         }
         addTreeFigures(people, gradeDue, statusCounts);
+        int treeOverdueCount = overdueCountingClaims(people);
         if (consolidate) {
             for (String d : descendants(id)) {
                 Sheet child = find(d, false);
                 if (child != null) {
                     addTreeFigures(child.people(), gradeDue, statusCounts);
+                    treeOverdueCount += overdueCountingClaims(child.people());
                     treePeople.addAll(child.people());
                 }
             }
@@ -324,7 +326,7 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id));
+                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount);
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -372,6 +374,11 @@ public class SheetRepository {
 
     /** Adds a sheet's people into the consolidated per-grade due-totals (retired people left out, n/a as nothing) and
      *  its claims into the per-status counts. */
+    /** How many of the people's claims are overdue and count. */
+    private static int overdueCountingClaims(List<Person> people) {
+        return (int) people.stream().flatMap(p -> p.claims().stream()).filter(c -> c.overdue() && c.counting()).count();
+    }
+
     private static void addTreeFigures(List<Person> people, java.util.Map<String, BigDecimal> gradeDue,
             java.util.Map<String, Integer> statusCounts) {
         for (Person p : people) {

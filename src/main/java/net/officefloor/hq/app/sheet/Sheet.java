@@ -69,6 +69,7 @@ import java.util.List;
  * {@code scoreMid} and {@code scoreHigh} are the score thresholds (not dated, whole numbers), null when blank; while
  * both are set each person shows a band (HIGH, MID or LOW);
  * {@code maxOpen} is the maximum of OPEN or PENDING claims per person (not dated), null for none;
+ * {@code consolidatedOverdueCount} is the count of overdue claims that count over the sheet and all its descendants;
  * {@code scoreLog} is the score log switch (not dated): while on, changing the sheet's today writes a SCORE line per person.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
@@ -90,5 +91,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String proofKinds, List<SheetNote> notes, String defaultGrade,
         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
-        Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen) {
+        Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount) {
 }
