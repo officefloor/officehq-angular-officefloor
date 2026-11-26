@@ -1,0 +1,197 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c2387123..db64b5db 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -476,6 +476,14 @@ export interface Sheet {
+   consolidatedDueTotal?: string;
+   /** Overdue-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+   consolidatedOverdueTotal?: string;
++  /** Settled-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
++  consolidatedSettledTotal?: string;
++  /** Open-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
++  consolidatedOpenTotal?: string;
++  /** Cut totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
++  consolidatedCutTotal?: string;
++  /** Everyone's cut total added up, the single highest and lowest left out when three or more, two decimals. */
++  cutTotal?: string;
+   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
+   consolidatedGradeDueTotals?: Record<string, string>;
+   /** Per claim status, the count of claims in it over the sheet and its descendants. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6545a4f0..ee537acd 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -95,6 +95,9 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
+                 }
+               </tbody>
+             </table>
++            <p>Settled total: <strong data-testid="consolidated-settled-total">{{ sheet.consolidatedSettledTotal ?? sheet.settledTotal | figure }}</strong></p>
++            <p>Open total: <strong data-testid="consolidated-open-total">{{ sheet.consolidatedOpenTotal ?? sheet.openTotal | figure }}</strong></p>
++            <p>Cut total: <strong data-testid="consolidated-cut-total">{{ sheet.consolidatedCutTotal ?? sheet.cutTotal ?? '0.00' | figure }}</strong></p>
+           </section>
+           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 80107c4a..9b62f895 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -883,7 +883,6 @@ export class People {
+   protected cutTotal(personId: number): string {
+     return fromCents(this.cutCents().get(personId) ?? 0);
+   }
+-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
+   /** The person's score band: HIGH at or above the high threshold, MID at or above the mid one, else LOW;
+    *  blank while either threshold is blank. */
+   protected band(score: number): string {
+@@ -894,12 +893,9 @@ export class People {
+     return score >= high ? 'HIGH' : score >= mid ? 'MID' : 'LOW';
+   }
+ 
+-  protected readonly sheetCutTotal = computed(() => {
+-    const cents = this.cutCents();
+-    let sum = 0;
+-    for (const p of this.allPeople()) sum += cents.get(p.id) ?? 0;
+-    return fromCents(sum);
+-  });
++  /** The sheet's cut total: everyone's cut totals added up, the single highest and lowest left out when three or
++   *  more people have one (as the store computes it), two decimals. */
++  protected readonly sheetCutTotal = computed(() => this.session.sheet()?.cutTotal ?? '0.00');
+   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
+   /** The person whose editor is open; closed whenever another sheet is loaded. */
+   protected readonly editingId = linkedSignal<string | null, number | null>({
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index f0408374..03d6e5d9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -28,7 +28,8 @@ import java.util.List;
+  * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
+  * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
+  * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is);
+- * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up (not trimmed);
++ * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up, the single highest
++ * and single lowest figure left out when three or more people have one;
+  * {@code holidays} are the sheet's holidays (yyyy-MM-dd) in date order; {@code gradeGrace} are the grace days in force
+  * for grades on the sheet's today, by grade (a grade without any is left out); {@code tagTotals} is, for every tag ever
+  * used on the sheet (sorted), the due of the counting claims that carry it added up (n/a skipped), two decimals;
+@@ -74,6 +75,10 @@ import java.util.List;
+  * {@code consolidatedOverdueCount} is the count of overdue claims that count over the sheet and all its descendants;
+  * {@code pendingSla} is the pending SLA in days (not dated), null for none; {@code pendingLateCount} is how many claims
+  * are pending-late (see {@link Claim});
++ * {@code cutTotal} is everyone's cut total (see {@link PoolMember}) added up, the single highest and single lowest
++ * left out when three or more people have one;
++ * {@code consolidatedSettledTotal}, {@code consolidatedOpenTotal} and {@code consolidatedCutTotal} are the settled-totals,
++ * open-totals and cut totals of all the people of the sheet's tree added up, trimmed once over the tree;
+  * {@code scoreLog} is the score log switch (not dated): while on, changing the sheet's today writes a SCORE line per person.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+@@ -96,5 +101,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
+         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
+         Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
+-        List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount) {
++        List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount,
++        String cutTotal, String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 5f0f9fa0..8ded5086 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -216,8 +216,8 @@ public class SheetRepository {
+         int overdueCount = 0;
+         List<BigDecimal> dueFigures = new ArrayList<>();
+         List<BigDecimal> overdueFigures = new ArrayList<>();
+-        BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> settledFigures = new ArrayList<>();
++        List<BigDecimal> openFigures = new ArrayList<>();
+         BigDecimal aged0to30 = BigDecimal.ZERO.setScale(2);
+         BigDecimal aged31to60 = BigDecimal.ZERO.setScale(2);
+         BigDecimal aged61 = BigDecimal.ZERO.setScale(2);
+@@ -226,8 +226,8 @@ public class SheetRepository {
+             aged0to30 = aged0to30.add(new BigDecimal(p.aged0to30()));
+             aged31to60 = aged31to60.add(new BigDecimal(p.aged31to60()));
+             aged61 = aged61.add(new BigDecimal(p.aged61()));
+-            settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
+-            openTotal = openTotal.add(new BigDecimal(p.openTotal()));
++            settledFigures.add(new BigDecimal(p.settledTotal()));
++            openFigures.add(new BigDecimal(p.openTotal()));
+             overdueCount += p.overdueCount();
+             overdueFigures.add(new BigDecimal(p.overdueTotal()));
+             total = total.add(new BigDecimal(p.claimed()));
+@@ -241,6 +241,10 @@ public class SheetRepository {
+             classicDueTotal = classicDueTotal.add(f); // the classic due-total: everyone's, not trimmed
+         }
+         BigDecimal overdueTotal = trimmedSum(overdueFigures);
++        BigDecimal settledTotal = trimmedSum(settledFigures);
++        BigDecimal openTotal = trimmedSum(openFigures);
++        List<Pool> sheetPools = withPeriodCuts(id, pools(id, people, pot(id), today, false), people, stored, today);
++        BigDecimal cutTotal = trimmedSum(cutFigures(people, sheetPools));
+         int fiscalStartMonth = fiscalStartMonth(id);
+         List<Period> periods = new ArrayList<>();
+         for (StoredPeriod sp : stored) {
+@@ -262,6 +266,7 @@ public class SheetRepository {
+         }
+         // the tree's people: the trim applies once over all of them; matching names or aliases are one person
+         List<Person> treePeople = new ArrayList<>(people);
++        List<BigDecimal> treeCutFigures = new ArrayList<>(cutFigures(people, sheetPools));
+         java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
+         for (String g : sheetGrades(id)) {
+             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+@@ -281,13 +286,18 @@ public class SheetRepository {
+                     addTreeFigures(child.people(), gradeDue, statusCounts);
+                     treeOverdueCount += overdueCountingClaims(child.people());
+                     treePeople.addAll(child.people());
++                    treeCutFigures.addAll(cutFigures(child.people(), child.pools()));
+                 }
+             }
+         }
+         List<BigDecimal> treeDueFigures = new ArrayList<>();
+         List<BigDecimal> treeOverdueFigures = new ArrayList<>();
++        List<BigDecimal> treeSettledFigures = new ArrayList<>();
++        List<BigDecimal> treeOpenFigures = new ArrayList<>();
+         for (Person p : treePeople) {
+             treeOverdueFigures.add(new BigDecimal(p.overdueTotal()));
++            treeSettledFigures.add(new BigDecimal(p.settledTotal()));
++            treeOpenFigures.add(new BigDecimal(p.openTotal()));
+             if (!NA.equals(p.dueTotal())) {
+                 treeDueFigures.add(new BigDecimal(p.dueTotal()));
+             }
+@@ -315,7 +325,7 @@ public class SheetRepository {
+                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
+                 settings.gradeGrace(today), tagTotals(id, people),
+                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
+-                lastBatch(id), templates(id), withPeriodCuts(id, pools(id, people, pot(id), today, false), people, stored, today),
++                lastBatch(id), templates(id), sheetPools,
+                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
+                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
+                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
+@@ -329,7 +339,28 @@ public class SheetRepository {
+                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
+                 statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id),
+                 sheetGrades(id), pendingSla(id),
+-                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count());
++                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count(),
++                cutTotal.toPlainString(), trimmedSum(treeSettledFigures).toPlainString(),
++                trimmedSum(treeOpenFigures).toPlainString(), trimmedSum(treeCutFigures).toPlainString());
++    }
++
++    /** Each person's cut total (two decimals, 0.00 with none): their cuts across every pool they are a direct member of,
++     *  a pool showing no cuts adding nothing; one figure per person, in the people's order. */
++    private static List<BigDecimal> cutFigures(List<Person> people, List<Pool> pools) {
++        java.util.Map<Long, BigDecimal> cuts = new java.util.HashMap<>();
++        for (Pool pool : pools == null ? List.<Pool>of() : pools) {
++            for (PoolMember m : pool.members()) {
++                if (m.personId() == null || m.pool() != null || m.cut() == null || m.cut().isEmpty()) {
++                    continue;
++                }
++                cuts.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
++            }
++        }
++        List<BigDecimal> figures = new ArrayList<>();
++        for (Person p : people) {
++            figures.add(cuts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2));
++        }
++        return figures;
+     }
+ 
+     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
