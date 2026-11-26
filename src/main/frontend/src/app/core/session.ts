@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, WritableSignal, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -497,7 +497,19 @@ export class Session {
   readonly user = signal<string | null>(null);
   /** The signed-in user's locale, saved per user: under de figures are shown as 1.234,56. */
   readonly locale = signal<Locale>('en');
-  readonly sheet = signal<Sheet | null>(null);
+  /** The sheet shown. Set it with what the server sent: while a preview date is set on this screen, the sheet is
+   *  re-read with that date standing in for its today and that view is shown instead (its today stays the real one). */
+  readonly sheet: WritableSignal<Sheet | null> = this.previewing(signal<Sheet | null>(null));
+  /** The preview date per user name; belongs to the signed-in user's screen. */
+  private readonly previewByUser = signal<Readonly<Record<string, string>>>({});
+  /** The signed-in user's preview date (yyyy-MM-dd), or null when none: every figure on the screen is then worked
+   *  out as if the sheet's today were that date, over its current records; every change still uses the real today. */
+  readonly preview = computed(() => {
+    const u = this.user();
+    return u ? this.previewByUser()[u] ?? null : null;
+  });
+  /** Counts the sheets set, so only the latest one's preview is shown. */
+  private previewSeq = 0;
   /** The active sheet's today: use this, never the real clock, for dates and date defaults. */
   readonly today = computed(() => this.sheet()?.today ?? null);
   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
@@ -674,6 +686,71 @@ export class Session {
     } catch (e) {
       throw new Error(errorMessage(e, 'The search could not be run.'));
     }
+  }
+
+  /** Wraps the shown-sheet signal so that a sheet set while a preview date is on is swapped for its preview view. */
+  private previewing(inner: WritableSignal<Sheet | null>): WritableSignal<Sheet | null> {
+    const setRaw = inner.set.bind(inner);
+    inner.set = (value: Sheet | null) => {
+      const seq = ++this.previewSeq;
+      const date = this.preview();
+      if (value === null || date === null || this.asOf() !== null) {
+        setRaw(value);
+        return;
+      }
+      // a different sheet shows at once; the same one keeps its figures until its preview view is read
+      if (inner()?.id !== value.id) setRaw(value);
+      void this.readPreview(value, date).then(
+        (shown) => {
+          if (seq === this.previewSeq) setRaw(shown);
+        },
+        () => {
+          if (seq === this.previewSeq) setRaw(value);
+        },
+      );
+    };
+    return inner;
+  }
+
+  /** The sheet as it would show were its today the date given, over its current records; its today stays the real
+   *  one, which every change uses. */
+  private async readPreview(sheet: Sheet, date: string): Promise<Sheet> {
+    const shown = await firstValueFrom(
+      this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/preview`, { params: { date } }),
+    );
+    return { ...shown, today: sheet.today };
+  }
+
+  /** Set the signed-in user's preview date (yyyy-MM-dd) on this screen. Rejects with a message and leaves the screen
+   *  as it was when the date is not one or the sheet cannot be read. */
+  async setPreview(date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const user = this.user();
+    if (!user) throw new Error('Sign in first.');
+    const trimmed = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error('Enter a preview date as yyyy-mm-dd.');
+    try {
+      await firstValueFrom(
+        this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/preview`, { params: { date: trimmed } }),
+      );
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The sheet could not be previewed at that date.'));
+    }
+    this.previewByUser.update((m) => ({ ...m, [user]: trimmed }));
+    await this.loadSheet(sheet.id);
+  }
+
+  /** Clear the signed-in user's preview date: the sheet shows as at its today again. */
+  async clearPreview(): Promise<void> {
+    const sheet = this.requireSheet();
+    const user = this.user();
+    if (!user) return;
+    this.previewByUser.update((m) => {
+      const next = { ...m };
+      delete next[user];
+      return next;
+    });
+    await this.loadSheet(sheet.id);
   }
 
   /** Show the active sheet as it is now again. */

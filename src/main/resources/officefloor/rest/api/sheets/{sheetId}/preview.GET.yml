@@ -1,0 +1,8 @@
+# Read the sheet over its current records with a date (?date=yyyy-MM-dd) standing in for its today: every figure is
+# worked out as if the sheet's today were that date. Read only: worked out in a rolled back transaction, so nothing a
+# change of today does (snapshots, scores, auto-closing) happens and nothing is written.
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheetPreview
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

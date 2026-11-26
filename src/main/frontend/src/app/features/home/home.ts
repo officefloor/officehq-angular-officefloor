@@ -139,6 +139,22 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
           @if (asOfError(); as err) {
             <p role="alert" data-testid="asof-error">{{ err }}</p>
           }
+          <form (submit)="setPreview($event)" aria-label="Preview date">
+            <label for="preview-date">Preview as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="previewInput.set($any($event.target).value); previewError.set(null)"
+            />
+            <button type="submit" data-testid="preview-set">Set preview</button>
+            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
+            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
+          </form>
+          @if (previewError(); as err) {
+            <p role="alert" data-testid="preview-error">{{ err }}</p>
+          }
           <app-settings />
           <app-rates />
           <app-periods />
@@ -193,6 +209,8 @@ export class Home {
   protected readonly cloneInput = signal('');
   protected readonly clonedTo = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
   protected readonly locales = LOCALES;
   /** The locale chosen in the select and not yet saved; null shows the saved one. */
   protected readonly localeInput = signal<string | null>(null);
@@ -216,6 +234,25 @@ export class Home {
       await this.session.setAsOf(this.asOfInput());
     } catch (e) {
       this.asOfError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  protected async setPreview(event: Event): Promise<void> {
+    event.preventDefault();
+    this.previewError.set(null);
+    try {
+      await this.session.setPreview(this.previewInput());
+    } catch (e) {
+      this.previewError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  protected async clearPreview(): Promise<void> {
+    this.previewError.set(null);
+    try {
+      await this.session.clearPreview();
+    } catch (e) {
+      this.previewError.set(e instanceof Error ? e.message : String(e));
     }
   }
 

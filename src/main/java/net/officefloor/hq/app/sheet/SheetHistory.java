@@ -233,6 +233,34 @@ public class SheetHistory implements InitializingBean {
         }
     }
 
+    /** The sheet over its current records with {@code date} standing in for its today (and for each of its
+     *  descendants' today, for its consolidated figures): the preview. Worked out in a transaction that is always
+     *  rolled back, so nothing is written and nothing a change of today does happens. */
+    public Sheet findPreview(String id, LocalDate date) throws SQLException {
+        List<String> tree = new ArrayList<>();
+        tree.add(id);
+        tree.addAll(new SheetRepository(jdbc).descendants(id));
+        try (Connection c = dataSource.getConnection()) {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            ChangeLogTrigger.SUPPRESS.set(Boolean.TRUE);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                    for (String sheetId : tree) {
+                        ps.setDate(1, Date.valueOf(date));
+                        ps.setString(2, sheetId);
+                        ps.executeUpdate();
+                    }
+                }
+                return new SheetRepository(new JdbcTemplate(new SingleConnectionDataSource(c, true))).find(id);
+            } finally {
+                ChangeLogTrigger.SUPPRESS.remove();
+                c.rollback();
+                c.setAutoCommit(auto);
+            }
+        }
+    }
+
     /** Per table, the rows of the sheet as they stood at the end of {@code asOf} (row key to image). */
     private Map<String, LinkedHashMap<String, Object[]>> stateAsOf(String id, LocalDate asOf) {
         Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
