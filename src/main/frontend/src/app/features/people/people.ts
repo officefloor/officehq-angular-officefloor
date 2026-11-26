@@ -320,7 +320,7 @@ function csvCell(v: string): string {
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Flag</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Score</th><th scope="col">Band</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}<th scope="col">Statement history</th>@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Timeline</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Flag</th><th scope="col">Approver</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -415,6 +415,15 @@ function csvCell(v: string): string {
                     <ul>
                       @for (r of p.retirements; track $index) {
                         <li data-testid="person-retirement-line">{{ r }}</li>
+                      }
+                    </ul>
+                  }
+                </td>
+                <td>
+                  @if (p.timeline.length) {
+                    <ul>
+                      @for (line of p.timeline; track $index) {
+                        <li data-testid="person-timeline-line">{{ line }}</li>
                       }
                     </ul>
                   }

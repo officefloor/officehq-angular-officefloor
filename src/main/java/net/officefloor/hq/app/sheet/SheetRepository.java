@@ -2225,6 +2225,12 @@ public class SheetRepository {
         Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
         Map<Long, List<String>> statementLines = statementLines(sheetId);
         Map<Long, java.util.TreeMap<LocalDate, Integer>> datedTerms = datedPersonTerms(sheetId);
+        Map<Long, java.util.TreeMap<LocalDate, String>> gradeChanges = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, from_date, grade FROM person_grade WHERE sheet_id = ?",
+                rs -> {
+                    gradeChanges.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.TreeMap<>())
+                            .put(rs.getDate("from_date").toLocalDate(), rs.getString("grade"));
+                }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
@@ -2280,7 +2286,10 @@ public class SheetRepository {
                             flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today),
                             rs.getString("approver"),
                             Person.scoreOf(scoreSettledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2))
-                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
+                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)),
+                            Person.timelineOf(gradeChanges.get(pid), claims.getOrDefault(pid, List.of()),
+                                    holds.getOrDefault(pid, List.of()), pastRetired.getOrDefault(pid, List.of()),
+                                    retiredFrom == null ? null : retiredFrom.toLocalDate().toString()));
                 }, sheetId);
         return withPatrons(sheetId, capped(sheetId, people, cap, today), today);
     }
@@ -2468,7 +2477,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score()));
+                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score(), p.timeline()));
         }
         return result;
     }

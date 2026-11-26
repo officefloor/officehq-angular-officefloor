@@ -206,6 +206,10 @@ export interface Person {
   retiredFrom: string | null;
   /** Past retirements (each ended by unretiring), oldest first, as "from to to". */
   retirements: string[];
+  /** One line per dated thing about them in date order (on a date: grade changes, claims, holds, retirements,
+   *  unretirements), as "date grade G", "date claim amount status", "date hold [to date]", "date retired",
+   *  "date unretired". */
+  timeline: string[];
   /** Snapshot lines, one per SNAPSHOT written for them (when today moved), oldest first, as "day due-total". */
   snapshots: string[];
   statements: string[];

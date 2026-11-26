@@ -47,6 +47,9 @@ import java.util.List;
  * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
  * {@code score} is the settled-total of their SETTLED claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
  * half to even to a whole number.
+ * {@code timeline} is one line per dated thing about them, in date order (on one date: grade changes, then claims
+ * by their line's text, then holds, then retirements, then unretirements), as "date grade G", "date claim amount status",
+ * "date hold [to date]", "date retired" and "date unretired".
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
@@ -55,7 +58,7 @@ public record Person(long id, String name, String grade, String claimed, String 
         boolean active, String aged0to30, String aged31to60, String aged61,
         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
         List<String> retirements, List<String> tags, List<String> snapshots,
-        List<String> statements, String flag, String approver, long score) {
+        List<String> statements, String flag, String approver, long score, List<String> timeline) {
 
     /** A person whose score is worked out from their settled-total and overdue count. */
     public Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
@@ -65,11 +68,11 @@ public record Person(long id, String name, String grade, String claimed, String 
             boolean active, String aged0to30, String aged31to60, String aged61,
             String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
             List<String> retirements, List<String> tags, List<String> snapshots,
-            List<String> statements, String flag, String approver) {
+            List<String> statements, String flag, String approver, List<String> timeline) {
         this(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal, statementDate, retired,
                 retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess, periodDues, terms, active,
                 aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, origin, retirements,
-                tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount));
+                tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount), timeline);
     }
 
     /** This person with another due-total and excess (the cap applied). */
@@ -77,7 +80,38 @@ public record Person(long id, String name, String grade, String claimed, String 
         return new Person(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
                 periodDues, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
-                clashing, origin, retirements, tags, snapshots, statements, flag, approver, score);
+                clashing, origin, retirements, tags, snapshots, statements, flag, approver, score, timeline);
+    }
+
+    /** The timeline lines of a person: grade changes (date to grade), claims, holds, past retirements ("from to to")
+     *  and the retirement in force (null when none), in date order; on one date grade changes, then claims (by
+     *  their line's text), then holds, then retirements, then unretirements. */
+    static List<String> timelineOf(java.util.Map<java.time.LocalDate, String> gradeChanges, List<Claim> claims,
+            List<Hold> holds, List<String> pastRetirements, String retiredFrom) {
+        record Entry(String date, int kind, String text, long seq, String line) {}
+        List<Entry> entries = new java.util.ArrayList<>();
+        if (gradeChanges != null) {
+            gradeChanges.forEach((d, g) -> entries.add(new Entry(d.toString(), 0, "", 0, d + " grade " + g)));
+        }
+        for (Claim c : claims) {
+            entries.add(new Entry(c.date(), 1, c.amount() + " " + c.status(), c.id(), c.date() + " claim " + c.amount() + " " + c.status()));
+        }
+        long i = 0;
+        for (Hold h : holds) {
+            entries.add(new Entry(h.from(), 2, "", i++, h.from() + " hold" + (h.to() == null ? "" : " to " + h.to())));
+        }
+        i = 0;
+        for (String r : pastRetirements) {
+            String[] parts = r.split(" to ");
+            entries.add(new Entry(parts[0], 3, "", i, parts[0] + " retired"));
+            entries.add(new Entry(parts[1], 4, "", i++, parts[1] + " unretired"));
+        }
+        if (retiredFrom != null) {
+            entries.add(new Entry(retiredFrom, 3, "", i, retiredFrom + " retired"));
+        }
+        entries.sort(java.util.Comparator.comparing(Entry::date).thenComparingInt(Entry::kind)
+                .thenComparing(Entry::text).thenComparingLong(Entry::seq));
+        return entries.stream().map(Entry::line).toList();
     }
 
     /** The settled-total / 100 minus 5 per overdue claim, rounded half to even to a whole number. */

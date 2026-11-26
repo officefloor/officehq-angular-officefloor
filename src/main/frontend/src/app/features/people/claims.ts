@@ -793,7 +793,18 @@ export class Claims implements OnInit {
       else await this.session.updateClaim(id, claim);
       this.reset();
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      if (id !== null && message.includes('is the total of its lines')) {
+        // the claim's amount is fixed by its lines: no save of a typed amount can go through, so the editor is
+        // closed (its lock released) and the form is back to adding, the refusal still shown
+        this.reset();
+        try {
+          await this.session.unlockClaim(id);
+        } catch {
+          // closed either way; a lock left behind ends when the sheet's today changes
+        }
+      }
+      this.error.set(message);
     } finally {
       this.busy = false;
     }
