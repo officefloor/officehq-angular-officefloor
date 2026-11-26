@@ -17,11 +17,12 @@ import { Dashboard } from '../dashboard/dashboard';
 import { AuditViewer } from '../audit-viewer/audit-viewer';
 import { Activity } from '../activity/activity';
 import { TreeSearch } from '../tree-search/tree-search';
+import { Duplicates } from '../duplicates/duplicates';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -122,6 +123,7 @@ import { TreeSearch } from '../tree-search/tree-search';
           <app-crews />
           <app-dashboard />
           <app-summary />
+          <app-duplicates />
           <app-tree-search />
           <app-audit-viewer />
           <app-activity />
