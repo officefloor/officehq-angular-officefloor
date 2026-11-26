@@ -235,6 +235,7 @@ import { Claims } from './claims';
                   <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
                   <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
                   <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
+                  <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) }}</span></span>
                 </td>
                 <td>
                   @for (pd of p.periodDues; track pd.period) {
@@ -391,6 +392,7 @@ import { Claims } from './claims';
         open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+      <p>Cut total: <strong data-testid="rollup-cut-total">{{ sheetCutTotal() }}</strong></p>
       @if (tagTotals().length) {
         <h3>Due by tag</h3>
         <ul aria-label="Due total by tag">
@@ -512,6 +514,28 @@ export class People {
       .map(([month, total]) => ({ month, total }))
       .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0)));
   protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
+  /** Each person's cuts (in cents) across every pool they are a member of; a pool showing no cuts adds nothing. */
+  private readonly cutCents = computed(() => {
+    const cents = new Map<number, number>();
+    for (const pool of this.session.sheet()?.pools ?? []) {
+      for (const m of pool.members) {
+        if (m.personId == null || m.pool || m.cut == null || m.cut === '') continue;
+        cents.set(m.personId, (cents.get(m.personId) ?? 0) + toCents(m.cut));
+      }
+    }
+    return cents;
+  });
+  /** A person's cut total, two decimals. */
+  protected cutTotal(personId: number): string {
+    return fromCents(this.cutCents().get(personId) ?? 0);
+  }
+  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
+  protected readonly sheetCutTotal = computed(() => {
+    const cents = this.cutCents();
+    let sum = 0;
+    for (const p of this.allPeople()) sum += cents.get(p.id) ?? 0;
+    return fromCents(sum);
+  });
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */
   protected readonly editingId = linkedSignal<string | null, number | null>({
@@ -882,4 +906,16 @@ export class People {
       this.busy = false;
     }
   }
+}
+
+/** A two-decimal amount as whole cents. */
+function toCents(amount: string): number {
+  return Math.round(Number(amount) * 100);
+}
+
+/** Whole cents as a two-decimal amount. */
+function fromCents(cents: number): string {
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  return sign + Math.floor(abs / 100) + '.' + String(abs % 100).padStart(2, '0');
 }
