@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c4253bbf..f17ebe5f 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,11 +4,12 @@ import { People } from '../people/people';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
++import { Summary } from '../summary/summary';
+ 
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Periods, Rates, Settings],
++  imports: [People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Signed in">
+@@ -58,6 +59,8 @@ import { Settings } from '../settings/settings';
+ 
+         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
+ 
++        <app-summary [people]="sheet.people" [periods]="sheet.periods" />
++
+         <app-people
+           [sheetId]="sheet.id"
+           [people]="sheet.people"
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+new file mode 100644
+index 00000000..c3932d64
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -0,0 +1,108 @@
++import { Component, computed, input } from '@angular/core';
++import { Period, Person } from '../../core/session';
++
++/** Two-decimal money strings added up exactly, in cents. */
++function addMoney(values: readonly (string | null)[]): string {
++  let cents = 0;
++  for (const v of values) {
++    if (v == null || v === '') continue;
++    const neg = v.startsWith('-');
++    const [whole, frac = ''] = (neg ? v.slice(1) : v).split('.');
++    const c = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
++    cents += neg ? -c : c;
++  }
++  const neg = cents < 0;
++  const abs = Math.abs(cents);
++  return `${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
++}
++
++// A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
++// today (retired people excluded) and their due-totals; per period, its due-total; per status, the
++// count of claims with it.
++@Component({
++  selector: 'app-summary',
++  template: `
++    <section aria-labelledby="summary-heading">
++      <h2 id="summary-heading">Summary</h2>
++
++      <table>
++        <caption>By grade</caption>
++        <thead>
++          <tr>
++            <th scope="col">Grade</th>
++            <th scope="col">People</th>
++            <th scope="col">Due-total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (g of byGrade(); track g.grade) {
++            <tr>
++              <th scope="row">{{ g.grade }}</th>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++
++      <table>
++        <caption>By period</caption>
++        <thead>
++          <tr>
++            <th scope="col">Period</th>
++            <th scope="col">Due-total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (p of periods(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++
++      <table>
++        <caption>By status</caption>
++        <thead>
++          <tr>
++            <th scope="col">Status</th>
++            <th scope="col">Claims</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (s of byStatus(); track s.status) {
++            <tr>
++              <th scope="row">{{ s.status }}</th>
++              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class Summary {
++  readonly people = input.required<Person[]>();
++  readonly periods = input.required<Period[]>();
++
++  private readonly grades = ['A', 'B', 'C'] as const;
++  private readonly statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++  protected readonly byGrade = computed(() => {
++    const current = this.people().filter((p) => !p.retired);
++    return this.grades.map((grade) => {
++      const on = current.filter((p) => p.grade === grade);
++      return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)) };
++    });
++  });
++
++  protected readonly byStatus = computed(() => {
++    const claims = this.people().flatMap((p) => p.claims);
++    return this.statuses.map((status) => ({
++      status,
++      count: claims.filter((c) => (c.status as string) === status).length,
++    }));
++  });
++}
