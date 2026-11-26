@@ -1,5 +1,5 @@
 import { Component, inject, input, signal } from '@angular/core';
-import { Claim, Person, Session } from '../../core/session';
+import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim or saves the claim whose
 // editor is open.
@@ -52,6 +52,19 @@ import { Claim, Person, Session } from '../../core/session';
             <span data-testid="claim-note">{{ c.note }}</span>
             — due
             <span data-testid="claim-due">{{ c.due ?? 'n/a' }}</span>
+            — status
+            <span data-testid="claim-status">{{ c.status }}</span>
+            @for (a of actions; track a.action) {
+              <button
+                type="button"
+                [attr.data-testid]="'claim-' + a.action"
+                [attr.aria-label]="a.label + ' claim of ' + c.amount + ' on ' + c.date"
+                [disabled]="busyId() === c.id"
+                (click)="changeStatus(c, a.action)"
+              >
+                {{ a.label }}
+              </button>
+            }
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
             } @else {
@@ -59,10 +72,15 @@ import { Claim, Person, Session } from '../../core/session';
                 type="button"
                 data-testid="claim-edit"
                 [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date"
-                (click)="edit(c)"
+                (click)="claimError.set(null); edit(c)"
               >
                 Edit
               </button>
+            }
+            @if (claimError(); as ce) {
+              @if (ce.id === c.id) {
+                <p role="alert" data-testid="claim-error">{{ ce.message }}</p>
+              }
             }
           </li>
         }
@@ -80,6 +98,26 @@ export class Claims {
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  /** The refusal of the last action taken on a claim's row; cleared by the next action on a row. */
+  protected readonly claimError = signal<{ id: number; message: string } | null>(null);
+  protected readonly busyId = signal<number | null>(null);
+  protected readonly actions: readonly { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
+
+  protected async changeStatus(c: Claim, action: ClaimAction): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.changeClaimStatus(c.id, action);
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
 
   protected fieldId(field: string): string {
     return `claim-form-${field}-${this.person().id}`;

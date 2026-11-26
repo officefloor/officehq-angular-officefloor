@@ -49,7 +49,14 @@ export interface Claim {
   note: string;
   /** The amount at the person's grade's rate, two decimals; null when the grade has no rate. */
   due: string | null;
+  /** DRAFT, OPEN, SETTLED or VOID. Only OPEN and SETTLED count toward claimed and the totals. */
+  status: ClaimStatus;
 }
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A change of a claim's status. */
+export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** The fields of the claim form. A blank date takes the sheet's today. */
 export interface ClaimInput {
@@ -165,6 +172,26 @@ export class Session {
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
+  }
+
+  /** Change a claim's status on the active sheet. Returns an error, or null once the sheet shows it. */
+  async changeClaimStatus(claimId: number, action: ClaimAction): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
+          { action },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim status could not be changed.';
+    }
   }
 
   private async saveClaim(

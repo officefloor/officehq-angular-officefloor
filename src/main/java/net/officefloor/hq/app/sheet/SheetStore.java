@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -14,6 +15,9 @@ import org.springframework.stereotype.Repository;
 /** The store of sheets. A sheet that was never loaded is created empty on first load. */
 @Repository
 public class SheetStore {
+
+    /** The statuses whose claims count toward claimed and the totals. */
+    private static final Set<String> COUNTED = Set.of("OPEN", "SETTLED");
 
     private final JdbcTemplate jdbc;
 
@@ -65,14 +69,17 @@ public class SheetStore {
                 }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    String status = rs.getString("status");
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates)));
-                    sums.merge(pid, amount, BigDecimal::add);
+                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates), status));
+                    if (COUNTED.contains(status)) {
+                        sums.merge(pid, amount, BigDecimal::add);
+                    }
                 }, id);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
@@ -94,6 +101,31 @@ public class SheetStore {
     public synchronized boolean updateClaim(String id, long claimId, BigDecimal amount, LocalDate date, String note) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 amount, Date.valueOf(date), note, claimId, id) == 1;
+    }
+
+    /** A claim's status on the sheet; null when the sheet has no such claim. */
+    public String claimStatus(String id, long claimId) {
+        List<String> s = jdbc.queryForList("SELECT status FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                claimId, id);
+        return s.isEmpty() ? null : s.get(0);
+    }
+
+    /** Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. */
+    public synchronized boolean setClaimStatus(String id, long claimId, String from, String to) {
+        return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                to, claimId, id, from) == 1;
+    }
+
+    /** What an audit record says of a claim: its person's name, its amount and its date. */
+    public record ClaimFacts(String person, String amount, String date) {
+    }
+
+    public ClaimFacts claimFacts(String id, long claimId) {
+        return jdbc.queryForObject("SELECT p.name, c.amount, c.claim_date FROM claim c "
+                + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, n) -> new ClaimFacts(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                        rs.getDate(3).toLocalDate().toString()),
+                claimId, id);
     }
 
     /** The name of a person on the sheet. */

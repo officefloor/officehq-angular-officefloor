@@ -1,0 +1,50 @@
+package net.officefloor.hq.app.sheet;
+
+import java.util.Map;
+import java.util.Set;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or OPEN to VOID).
+ * A change the claim's status does not allow is refused and nothing changes.
+ */
+public class ApplyClaimStatus {
+
+    private record Transition(Set<String> from, String to, String event) {
+    }
+
+    private static final Map<String, Transition> ACTIONS = Map.of(
+            "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
+            "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
+            "void", new Transition(Set.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
+
+    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @RequestBody ClaimStatusRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+            Out<SheetResponse> sheet)
+            throws InvalidSheetException {
+        String id = SheetIds.check(sheetId);
+        long cid = Claims.id(claimId, "No such claim on this sheet.");
+        String action = request == null || request.action() == null ? "" : request.action().trim();
+        Transition t = ACTIONS.get(action);
+        if (t == null) {
+            throw new InvalidSheetException("The action must be open, settle or void.");
+        }
+        store.ensure(id);
+        String status = store.claimStatus(id, cid);
+        if (status == null) {
+            throw new InvalidSheetException("No such claim on this sheet.");
+        }
+        if (!t.from().contains(status) || !store.setClaimStatus(id, cid, status, t.to())) {
+            throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
+        }
+        SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
+        audit.record(AuditLines.line(t.event(), id, user, "person=" + facts.person(),
+                "amount=" + facts.amount(), "date=" + facts.date()));
+        sheet.set(SheetResponse.of(id, store));
+    }
+}
