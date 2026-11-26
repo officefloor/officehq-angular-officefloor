@@ -35,6 +35,8 @@ package net.officefloor.hq.app.sheet;
  * waived: a steward waived its late charge; it bears none from then on, whatever its overdue state.
  * held: held by a toggle on the claim; it still counts in every total.
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+ * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
+ * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
@@ -42,5 +44,6 @@ public record Claim(long id, String amount, String date, String note, String due
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
         java.util.List<String> lines, boolean reviewLate, boolean waived,
-        java.util.Map<String, Integer> proofsByKind, boolean held) {
+        java.util.Map<String, Integer> proofsByKind, boolean held,
+        java.util.List<String> shares) {
 }

@@ -1920,6 +1920,11 @@ public class SheetRepository {
         Map<Long, List<String>> lines = claimLines(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
+        Map<Long, List<StoredShare>> shares = claimShares(sheetId);
+        Map<Long, String> names = new HashMap<>();
+        jdbc.query("SELECT id, name FROM person WHERE sheet_id = ?", rs -> {
+            names.put(rs.getLong("id"), rs.getString("name"));
+        }, sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
@@ -1983,7 +1988,8 @@ public class SheetRepository {
                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
                             rs.getBoolean("waived"),
-                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held")));
+                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
+                            shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names)));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -2034,9 +2040,24 @@ public class SheetRepository {
                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
                         }
                         if (!NA.equals(due)) {
-                            dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            // each holder of a share takes their part (due x share / 100, half to even); the
+                            // claim's own person keeps the rest
+                            BigDecimal own = new BigDecimal(due);
+                            for (StoredShare sh : shares.getOrDefault(rs.getLong("id"), List.of())) {
+                                if (!names.containsKey(sh.personId())) {
+                                    continue;
+                                }
+                                BigDecimal part = new BigDecimal(due).multiply(sh.share())
+                                        .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                                own = own.subtract(part);
+                                dueSums.merge(sh.personId(), part, BigDecimal::add);
+                                (status == ClaimStatus.SETTLED ? settledSums : openSums)
+                                        .merge(sh.personId(), part, BigDecimal::add);
+                                frozen.add(sh.personId()); // a part keeps a due-total even without a rate
+                            }
+                            dueSums.merge(pid, own, BigDecimal::add);
                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
-                                    .merge(pid, new BigDecimal(due), BigDecimal::add);
+                                    .merge(pid, own, BigDecimal::add);
                             String correctsOf = rs.getString("corrects");
                             if (status == ClaimStatus.SETTLED && (correctsOf == null || correctsOf.isBlank())) {
                                 scoreSettledSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -2124,6 +2145,45 @@ public class SheetRepository {
                                     .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
+    }
+
+    /** A share of a claim held by another person of the sheet. */
+    public record StoredShare(long personId, BigDecimal share) {
+    }
+
+    /** The shares of the sheet's claims by claim id, each claim's in the order added. */
+    public Map<Long, List<StoredShare>> claimShares(String sheetId) {
+        Map<Long, List<StoredShare>> shares = new HashMap<>();
+        jdbc.query("SELECT claim_id, person_id, share FROM claim_share WHERE sheet_id = ? ORDER BY id", rs -> {
+            shares.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>())
+                    .add(new StoredShare(rs.getLong("person_id"), rs.getBigDecimal("share").setScale(2)));
+        }, sheetId);
+        return shares;
+    }
+
+    /** The shares of one claim of the sheet, in the order added. */
+    public List<StoredShare> claimShares(String sheetId, long claimId) {
+        return jdbc.query("SELECT person_id, share FROM claim_share WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                (rs, n) -> new StoredShare(rs.getLong("person_id"), rs.getBigDecimal("share").setScale(2)), sheetId,
+                claimId);
+    }
+
+    /** Give a person of the sheet a share of a claim. */
+    public void addClaimShare(String sheetId, long claimId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId,
+                claimId, personId, share);
+    }
+
+    /** The holders of a claim's shares as {@code <name> <share>}, in the order added (holders gone left out). */
+    private static List<String> shareLines(List<StoredShare> shares, Map<Long, String> names) {
+        List<String> lines = new ArrayList<>();
+        for (StoredShare sh : shares) {
+            String name = names.get(sh.personId());
+            if (name != null) {
+                lines.add(name + " " + sh.share().toPlainString());
+            }
+        }
+        return List.copyOf(lines);
     }
 
     /** The reason of a flag in force on the sheet's today (on or before its until-date), else null. */
@@ -2310,6 +2370,14 @@ public class SheetRepository {
         }
         jdbc.update("DELETE FROM patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, fromId,
                 fromId);
+        // shares the person held pass to the other, unless the other owns the claim or already holds a share of it
+        jdbc.update("UPDATE claim_share s SET person_id = ? WHERE sheet_id = ? AND person_id = ?"
+                + " AND NOT EXISTS (SELECT 1 FROM claim_share o WHERE o.claim_id = s.claim_id AND o.person_id = ?)"
+                + " AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.id = s.claim_id AND c.person_id = ?)",
+                intoId, sheetId, fromId, intoId, intoId);
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND (person_id = ? OR (person_id = ? AND claim_id IN"
+                + " (SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)))", sheetId, fromId, intoId, sheetId,
+                intoId);
         List<Object[]> memberships = jdbc.query("SELECT pool_id, share FROM pool_member WHERE sheet_id = ?"
                 + " AND person_id = ? ORDER BY id", (rs, n) -> new Object[] { rs.getLong("pool_id"),
                         rs.getBigDecimal("share") }, sheetId, fromId);
@@ -2465,6 +2533,10 @@ public class SheetRepository {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", fromSheet,
                     personId, personId);
         }
+        // shares the person holds, and those of their claims, are dropped
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND (person_id = ? OR claim_id IN"
+                + " (SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?))", fromSheet, personId, fromSheet,
+                personId);
         jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan_change WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"

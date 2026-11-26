@@ -1,0 +1,16 @@
+# Share a claim with another person of the sheet: writes CLAIM_SHARED (a claim line ending with=<person>
+# share=<share>), then the rollup. The claim's own person, a person already holding a share, shares totalling more
+# than 100.00, a share not above 0.00, and a SETTLED, VOID or DELETED claim are a 400; a missing claim is a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateShare
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyShare
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

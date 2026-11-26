@@ -106,6 +106,8 @@ export interface Claim {
   comments: string[];
   /** The claim's lines, in the order added: `<label> <qty> x <unit>`; with lines, its amount is their total. */
   lines: string[];
+  /** The other people holding a share of the claim, in the order shared: `<name> <share>`. */
+  shares?: string[];
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -1352,6 +1354,19 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/waive`, null, this.byUser()),
       'The late charge could not be waived.',
+    );
+  }
+
+  /** Share a claim with another person of the sheet at a share percent. Rejects with a message and changes nothing
+   *  when refused (the claim's own person, a person already holding a share, shares over 100.00, a share not above
+   *  0.00, or a SETTLED, VOID or DELETED claim). */
+  async shareClaim(claimId: number, personId: number | null, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (personId === null) throw new Error('Choose a person to share with.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/shares`,
+        { personId, share: share.trim() }, this.byUser()),
+      'The claim could not be shared.',
     );
   }
 

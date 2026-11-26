@@ -109,6 +109,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
+            <span>Shared with <span data-testid="claim-shares">{{ (c.shares ?? []).join(', ') }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -242,6 +243,20 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             </select>
             <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
               [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
+            <label [for]="'claim-share-select-' + c.id">Share with</label>
+            <select [id]="'claim-share-select-' + c.id" data-testid="claim-share-select"
+              (change)="setShareTarget(c.id, $any($event.target).value)">
+              <option value="" [selected]="!shareTargets()[c.id]">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="shareTargets()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <label [for]="'claim-share-pct-' + c.id">Share %</label>
+            <input type="text" inputmode="decimal" [id]="'claim-share-pct-' + c.id" data-testid="claim-share-pct"
+              [value]="sharePcts()[c.id] ?? ''"
+              (input)="setSharePct(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-share-add" (click)="share(c)"
+              [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date">Share</button>
             <label [for]="'claim-inline-amount-' + c.id">New amount</label>
             <input type="text" inputmode="decimal" [id]="'claim-inline-amount-' + c.id" data-testid="claim-inline-amount"
               [value]="inlineAmounts()[c.id] ?? ''"
@@ -308,6 +323,10 @@ export class Claims implements OnInit {
   protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
   protected readonly targets = signal<Record<number, number>>({});
+  /** The person chosen to share each claim with, by claim id. */
+  protected readonly shareTargets = signal<Record<number, number>>({});
+  /** The share percent typed for each claim, by claim id. */
+  protected readonly sharePcts = signal<Record<number, string>>({});
   /** The other people of the sheet a claim of this person can be moved to. */
   protected readonly others = computed(() =>
     (this.session.sheet()?.people ?? []).filter((p) => p.id !== this.person().id));
@@ -489,6 +508,32 @@ export class Claims implements OnInit {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (mine === this.timelineRequest) this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setShareTarget(id: number, value: string): void {
+    this.clearRowError(id);
+    this.shareTargets.update((t) => {
+      const { [id]: _, ...rest } = t;
+      return value ? { ...rest, [id]: Number(value) } : rest;
+    });
+  }
+
+  protected setSharePct(id: number, value: string): void {
+    this.clearRowError(id);
+    this.sharePcts.update((p) => ({ ...p, [id]: value }));
+  }
+
+  /** Share the claim with the chosen person at the typed percent. */
+  protected async share(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.shareClaim(c.id, this.shareTargets()[c.id] ?? null, this.sharePcts()[c.id] ?? '');
+      this.setShareTarget(c.id, '');
+      this.setSharePct(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
   }
 
