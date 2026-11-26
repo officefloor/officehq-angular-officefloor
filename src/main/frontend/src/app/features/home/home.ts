@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, inject, signal } from '@angular/core';
-import { LOCALES, Session } from '../../core/session';
+import { CLAIM_STATUSES, GRADES, LOCALES, Session } from '../../core/session';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
@@ -67,6 +67,30 @@ import { Duplicates } from '../duplicates/duplicates';
             <p>People: <strong data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount ?? sheet.people.length }}</strong></p>
             <p>Due total: <strong data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal ?? sheet.dueTotal | figure }}</strong></p>
             <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal ?? sheet.overdueTotal | figure }}</strong></p>
+            <table>
+              <caption>Consolidated due-total by grade</caption>
+              <thead><tr><th scope="col">Grade</th><th scope="col">Due-total</th></tr></thead>
+              <tbody>
+                @for (g of grades; track g) {
+                  <tr>
+                    <th scope="row">{{ g }}</th>
+                    <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ sheet.consolidatedGradeDueTotals?.[g] ?? '0.00' | figure }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <table>
+              <caption>Consolidated claims by status</caption>
+              <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
+              <tbody>
+                @for (s of claimStatuses; track s) {
+                  <tr>
+                    <th scope="row">{{ s }}</th>
+                    <td [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ sheet.consolidatedStatusCounts?.[s] ?? 0 }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </section>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
@@ -150,6 +174,8 @@ import { Duplicates } from '../duplicates/duplicates';
 })
 export class Home {
   protected readonly session = inject(Session);
+  protected readonly grades = GRADES;
+  protected readonly claimStatuses = CLAIM_STATUSES;
   protected readonly nameInput = signal('');
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetInput = signal('');

@@ -262,10 +262,22 @@ public class SheetRepository {
         int consolidatedPeople = people.size();
         BigDecimal consolidatedDue = dueTotal;
         BigDecimal consolidatedOverdue = overdueTotal;
+        java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
+        }
+        java.util.Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
+        for (ClaimStatus st : ClaimStatus.values()) {
+            if (st != ClaimStatus.DELETED) {
+                statusCounts.put(st.name(), 0);
+            }
+        }
+        addTreeFigures(people, gradeDue, statusCounts);
         if (consolidate) {
             for (String d : descendants(id)) {
                 Sheet child = find(d, false);
                 if (child != null) {
+                    addTreeFigures(child.people(), gradeDue, statusCounts);
                     consolidatedPeople += child.people().size();
                     consolidatedDue = consolidatedDue.add(new BigDecimal(child.dueTotal()));
                     consolidatedOverdue = consolidatedOverdue.add(new BigDecimal(child.overdueTotal()));
@@ -301,7 +313,24 @@ public class SheetRepository {
                 rateCalendar(rates, today), reviewSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
                 proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today),
-                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString());
+                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
+                gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
+                        e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
+                statusCounts);
+    }
+
+    /** Adds a sheet's people into the consolidated per-grade due-totals (retired people left out, n/a as nothing) and
+     *  its claims into the per-status counts. */
+    private static void addTreeFigures(List<Person> people, java.util.Map<String, BigDecimal> gradeDue,
+            java.util.Map<String, Integer> statusCounts) {
+        for (Person p : people) {
+            if (!p.retired() && gradeDue.containsKey(p.grade()) && !NA.equals(p.dueTotal())) {
+                gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
+            }
+            for (Claim c : p.claims()) {
+                statusCounts.computeIfPresent(c.status(), (k, v) -> v + 1);
+            }
+        }
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a

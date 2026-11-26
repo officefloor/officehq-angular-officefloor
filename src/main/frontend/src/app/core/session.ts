@@ -442,6 +442,10 @@ export interface Sheet {
   consolidatedDueTotal?: string;
   /** Overdue-total of the sheet and all its descendants added up, two decimals. */
   consolidatedOverdueTotal?: string;
+  /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
+  consolidatedGradeDueTotals?: Record<string, string>;
+  /** Per claim status, the count of claims in it over the sheet and its descendants. */
+  consolidatedStatusCounts?: Record<string, number>;
   /** The sheet's plans, in the order they were added. */
   plans?: Plan[];
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
