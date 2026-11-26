@@ -92,6 +92,8 @@ export interface Claim {
   reviewLate?: boolean;
   /** PENDING, and the day it last went to PENDING plus the pending SLA is before the sheet's today. */
   pendingLate?: boolean;
+  /** The policy version in force on the claim's date: how many versions have a from-date on or before it. */
+  policy?: number;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
   /** A steward waived its late charge: it bears none from then on. */
@@ -482,6 +484,8 @@ export interface Sheet {
   consolidatedOpenTotal?: string;
   /** Cut totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
   consolidatedCutTotal?: string;
+  /** The current policy version: how many changes to the policy settings have been made (0 with none). */
+  policyVersion?: number;
   /** Everyone's cut total added up, the single highest and lowest left out when three or more, two decimals. */
   cutTotal?: string;
   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */

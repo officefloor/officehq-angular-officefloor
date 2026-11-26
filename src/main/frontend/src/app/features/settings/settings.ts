@@ -406,6 +406,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', '
         <p>Clerk limit for grade {{ g }} in force (blank: the sheet's):
           <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeClerkLimit()[g] | figure }}</strong></p>
       }
+      <p>Policy version: <strong data-testid="policy-version">{{ policyVersion() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() | figure }}</strong></p>
       <p>Rounding mode in force (blank: none): <strong data-testid="setting-rounding-current">{{ rounding() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
@@ -750,6 +751,7 @@ export class Settings {
   }
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
+  protected readonly policyVersion = computed(() => this.session.sheet()?.policyVersion ?? 0);
   protected readonly rounding = computed(() => this.session.sheet()?.rounding ?? '');
   protected readonly roundingInput = signal('');
   protected roundingDirty = false;

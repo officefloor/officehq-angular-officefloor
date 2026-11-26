@@ -341,7 +341,8 @@ public class SheetRepository {
                 sheetGrades(id), pendingSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count(),
                 cutTotal.toPlainString(), trimmedSum(treeSettledFigures).toPlainString(),
-                trimmedSum(treeOpenFigures).toPlainString(), trimmedSum(treeCutFigures).toPlainString());
+                trimmedSum(treeOpenFigures).toPlainString(), trimmedSum(treeCutFigures).toPlainString(),
+                policyVersions(id).current());
     }
 
     /** Each person's cut total (two decimals, 0.00 with none): their cuts across every pool they are a direct member of,
@@ -618,6 +619,18 @@ public class SheetRepository {
         return settings;
     }
 
+    /** The sheet's policy versions, from the log of its dated settings (every change to a policy setting, in order). */
+    public PolicyVersions policyVersions(String sheetId) {
+        PolicyVersions versions = new PolicyVersions();
+        jdbc.query("SELECT setting_key, from_date FROM setting_log WHERE sheet_id = ? ORDER BY id", rs -> {
+            if (PolicyVersions.KEYS.contains(rs.getString("setting_key"))) {
+                Date from = rs.getDate("from_date");
+                versions.add(from == null ? null : from.toLocalDate());
+            }
+        }, sheetId);
+        return versions;
+    }
+
     /** The permission matrix of the sheet: the roles set for each action, by action (an action not set is left out). */
     public Map<String, String> permissions(String sheetId) {
         Map<String, String> out = new java.util.TreeMap<>();
@@ -660,8 +673,8 @@ public class SheetRepository {
         return today == null ? null : settings(sheetId).clerkLimit(today);
     }
 
-    /** The clerk limit in force for a claim on the sheet's today: its person's grade's (grade on today) when set,
-     *  else the sheet's; null for no limit. */
+    /** The clerk limit for a claim: the one in force on the claim's own date, its person's grade's (grade on the
+     *  sheet's today) when set, else the sheet's; null for no limit. */
     public BigDecimal clerkLimitFor(String sheetId, long claimId) {
         LocalDate today = today(sheetId);
         if (today == null) {
@@ -669,7 +682,10 @@ public class SheetRepository {
         }
         Long personId = claimPersonId(sheetId, claimId);
         String grade = personId == null ? null : grades(sheetId).on(personId, today);
-        return settings(sheetId).clerkLimitFor(grade, today);
+        List<Date> dates = jdbc.queryForList("SELECT claim_date FROM claim WHERE id = ? AND sheet_id = ?", Date.class,
+                claimId, sheetId);
+        LocalDate on = dates.isEmpty() || dates.get(0) == null ? today : dates.get(0).toLocalDate();
+        return settings(sheetId).clerkLimitFor(grade, on);
     }
 
     /**
@@ -2095,7 +2111,7 @@ public class SheetRepository {
         Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
         LocalDate activeFrom = today.minusDays(29);
         DatedSettings settings = settings(sheetId);
-        BigDecimal cap = settings.cap(today);
+        PolicyVersions policyVersions = policyVersions(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
@@ -2176,7 +2192,8 @@ public class SheetRepository {
                             proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
                             shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names),
                             rs.getString("review_assigned"),
-                            pendingLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), pendingSla, today)));
+                            pendingLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), pendingSla, today),
+                            policyVersions.on(date)));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -2352,14 +2369,22 @@ public class SheetRepository {
                                     holds.getOrDefault(pid, List.of()), pastRetired.getOrDefault(pid, List.of()),
                                     retiredFrom == null ? null : retiredFrom.toLocalDate().toString()));
                 }, sheetId);
-        return withPatrons(sheetId, capped(sheetId, people, cap, today), today);
+        return withPatrons(sheetId, capped(sheetId, people, settings, today), today);
     }
 
     /** The people with the cap applied: it covers a person's due-total plus their cut total (their cuts across the
      *  sheet's own pools, crews left out, as they stand on its today). The due-total is held to the cap less the cut total (not below 0.00)
-     *  and the excess is what the due-total plus the cut total is above the cap. An n/a due-total is not capped. */
-    private List<Person> capped(String sheetId, List<Person> people, BigDecimal cap, LocalDate today) {
-        if (cap == null) {
+     *  and the excess is what the due-total plus the cut total is above the cap. An n/a due-total is not capped.
+     *  A person's cap is the one in force on the date of their latest claim that counts (the sheet's today with none). */
+    private List<Person> capped(String sheetId, List<Person> people, DatedSettings settings, LocalDate today) {
+        Map<Long, BigDecimal> caps = new HashMap<>();
+        for (Person p : people) {
+            BigDecimal cap = settings.cap(latestCountingDate(p.claims(), today));
+            if (cap != null) {
+                caps.put(p.id(), cap);
+            }
+        }
+        if (caps.isEmpty()) {
             return people;
         }
         Map<Long, BigDecimal> cuts = new HashMap<>();
@@ -2378,7 +2403,8 @@ public class SheetRepository {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         List<Person> result = new ArrayList<>();
         for (Person p : people) {
-            if (NA.equals(p.dueTotal())) {
+            BigDecimal cap = caps.get(p.id());
+            if (cap == null || NA.equals(p.dueTotal())) {
                 result.add(p);
                 continue;
             }
@@ -2390,6 +2416,20 @@ public class SheetRepository {
                     : p.withDueTotal(p.dueTotal(), excess.toPlainString()));
         }
         return result;
+    }
+
+    /** The date of the latest of the claims that counts, or {@code fallback} when none does. */
+    static LocalDate latestCountingDate(List<Claim> claims, LocalDate fallback) {
+        LocalDate latest = null;
+        for (Claim c : claims) {
+            if (c.counting()) {
+                LocalDate d = LocalDate.parse(c.date());
+                if (latest == null || d.isAfter(latest)) {
+                    latest = d;
+                }
+            }
+        }
+        return latest == null ? fallback : latest;
     }
 
     /** A share of a claim held by another person of the sheet. */
@@ -4140,6 +4180,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> counting = new LinkedHashMap<>();
         BigDecimal[] dueSum = { BigDecimal.ZERO.setScale(2) };
         boolean[] frozen = { false };
+        LocalDate[] latestCounting = { null };
         jdbc.query("SELECT id, amount, claim_date, settled_due, stated, stated_due, corrects, due_by, deferred_until,"
                 + " deferred_on, rate_seq, waived, stated_whole FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
@@ -4182,6 +4223,9 @@ public class SheetRepository {
                         return;
                     }
                     counting.put(cid, NA.equals(due) ? null : new BigDecimal(due));
+                    if (latestCounting[0] == null || date.isAfter(latestCounting[0])) {
+                        latestCounting[0] = date;
+                    }
                     if (!NA.equals(due)) {
                         dueSum[0] = dueSum[0].add(new BigDecimal(due));
                         if (bound != null || !claimGrade.equals(grades.on(pid, asOf)) || !date.isAfter(asOf)) {
@@ -4189,7 +4233,7 @@ public class SheetRepository {
                         }
                     }
                 }, sheetId, pid);
-        BigDecimal cap = settings.cap(asOf);
+        BigDecimal cap = settings.cap(latestCounting[0] != null ? latestCounting[0] : asOf);
         String dueTotal;
         if (rates.on(grades.on(pid, asOf), asOf) == null && !frozen[0]) {
             dueTotal = NA;

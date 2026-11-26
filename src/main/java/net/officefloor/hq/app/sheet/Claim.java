@@ -48,5 +48,5 @@ public record Claim(long id, String amount, String date, String note, String due
         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
         java.util.List<String> lines, boolean reviewLate, boolean waived,
         java.util.Map<String, Integer> proofsByKind, boolean held,
-        java.util.List<String> shares, String reviewAssigned, boolean pendingLate) {
+        java.util.List<String> shares, String reviewAssigned, boolean pendingLate, int policy) {
 }

@@ -102,5 +102,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
         Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
         List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount,
-        String cutTotal, String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
+        String cutTotal, String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal,
+        int policyVersion) {
 }
