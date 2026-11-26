@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1f07e2c71fa3887383b3d28b5903e693412235aa",
+  "reset_sha": "",
+  "preagent_sha": "288d40ddddb3e2033d1396fb190b87666a69330e",
+  "prev_sha": "288d40ddddb3e2033d1396fb190b87666a69330e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5173082,
+    "input_tokens": 34,
+    "output_tokens": 4954,
+    "cache_read_tokens": 566461,
+    "cache_creation_tokens": 38100,
+    "num_turns": 16,
+    "duration_ms": 773732,
+    "duration_api_ms": 51835,
+    "model": "claude-opus-5-5",
+    "session_id": "9f108c31-b01a-4569-80c3-c519e86474d3",
+    "stop_reason": "success",
+    "result_text": "A grade merge now applies retroactively. All 4 tests in `bin/e2e` pass.\n\n**What changed (server only; the front end didn't need anything new):**\n- `SheetRepository.regrade(sheetId, personId, from, into)` is a new method. For one person, it changes every grade record on the merged grade to the other grade. That covers both their first grade (`person.grade`) and every dated row in `person_grade`.\n- `ApplyGradeMerge` works as before for each person moved: it gives them the new grade from the sheet's today and writes `PERSON_EDITED` and that person's rollup. After that, it calls `regrade` for each of them. The final rollup for the merge as a whole then shows the retroactive figures. The test's audit records expect exactly this order: Ada's per-person rollup shows due-total 4.00, then the merge's overall rollup shows 6.00.\n\nAll of a moved person's claims now resolve to the other grade whatever their date. Rates, terms and thresholds are all looked up through the same grade-on-a-date lookup, so they all follow. Frozen figures and figures bound by a statement are unaffected because they are stored figures, not recalculated from the grade.\n\n**One trade-off:** the rewrite replaces the old grade in place and keeps each record's original `made_on` date. So if you view the sheet \"as of\" a date before the merge, those people show the other grade, not the one they had then. If the as-of view should keep showing the pre-merge grade, the old records would need to be kept and versioned instead of overwritten.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5173082,
+        "num_turns": 16,
+        "duration_ms": 773732,
+        "duration_api_ms": 51835,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
