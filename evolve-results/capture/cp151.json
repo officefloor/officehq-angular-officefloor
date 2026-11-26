@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "08f6a382b0f59541cf38824df8923c356106168f",
+  "reset_sha": "",
+  "preagent_sha": "8184de01a1294ded3ff4968fb01f6b16cf305b34",
+  "prev_sha": "8184de01a1294ded3ff4968fb01f6b16cf305b34",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4929930000000002,
+    "input_tokens": 68,
+    "output_tokens": 13169,
+    "cache_read_tokens": 2316385,
+    "cache_creation_tokens": 95758,
+    "num_turns": 34,
+    "duration_ms": 538547,
+    "duration_api_ms": 130538,
+    "model": "claude-opus-5-5",
+    "session_id": "03c2f78e-e5c1-4f49-9894-b153e3f6f2d4",
+    "stop_reason": "success",
+    "result_text": "I added the rounding mode setting, and all 4 tests in `bin/e2e` pass. To get there I also fixed one bug outside the rounding work, described below.\n\n**What the setting does**\n- It's a new dated setting, `rounding`, saved from a from-date like the floor. Accepted values are `half-up`, `half-even`, or blank (none). Any other value is refused with the settings error and nothing is saved or audited.\n- Saving it writes `SETTING_CHANGED \u2026 key=rounding value=<half-up|half-even|> from=<date>` to the audit file.\n- A claim with a mode in force on its date now rounds all its live figures by that mode, including late charges and the open and settle dues. A claim with no mode in force rounds by the policy date as before. This applies in the normal view, the as-of view and statements as of a date.\n- One judgement call: a correction looks up the mode on the date of the claim it corrects, the same way the policy date already works for corrections. The request only says \"a claim whose date\", so tell me if corrections should use their own date instead.\n\n**How it's stored and shown**\n- There was no new table or migration. The mode goes in the existing dated-settings table as a number (1 = half-up, 2 = half-even, empty = none). The conversion lives in a new file, `RoundingSetting.java`.\n- The checks are in `ValidateSetting.java`, the in-force lookup is in `DatedSettings.java`, and the rounding choice is in `SheetRepository.rounding(...)`.\n- The sheet now returns a `rounding` field: the mode in force on the sheet's today.\n- On screen, the settings form has new fields `setting-rounding` and `setting-rounding-from`, and the mode in force shows in `setting-rounding-current`. The browser also checks the value before sending it.\n\n**Separate bug fix in the as-of view**\n\"Rounding mode scenario 1\" failed on a check that has nothing to do with rounding. In the as-of view for a date, people showed the snapshot taken when today moved off that date. The snapshot was being saved before the sheet's new today was set, so the history counted it as made on the day being left. In `ApplyToday.java` I now save the snapshot after setting the new today. The `SNAPSHOT` audit lines and the snapshot shown in the normal view are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4929930000000002,
+        "num_turns": 34,
+        "duration_ms": 538547,
+        "duration_api_ms": 130538,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
