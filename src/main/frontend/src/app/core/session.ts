@@ -1472,7 +1472,7 @@ export interface PoolMember {
   active?: boolean;
 }
 
-/** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
+/** A pool of a sheet: its members, their total share (a retired member counts its share as given) and whether it is exactly 100.00. */
 export interface Pool {
   name: string;
   members: PoolMember[];
