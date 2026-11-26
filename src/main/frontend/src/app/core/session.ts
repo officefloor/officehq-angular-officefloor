@@ -329,6 +329,8 @@ export interface Sheet {
   graceDays?: number | null;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
+  /** The alert threshold (not dated), two decimals; null when off. */
+  alertThreshold?: string | null;
   /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
   fiscalStartMonth?: number;
   /** The id of the parent sheet (not dated); null when none. */
@@ -1559,6 +1561,17 @@ export class Session {
     if (v !== '' && !/^\d{1,15}(\.\d{1,2})?$/.test(v)) throw new Error('A pot must be blank or 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'pot', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's alert threshold (not dated; blank: off). Rejects with a message when refused. */
+  async setAlertThreshold(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,15}(\.\d{1,2})?$/.test(v)) throw new Error('An alert threshold must be blank or 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'alert-threshold', value: v }, this.byUser()),
       'The setting could not be saved.',
     );
   }

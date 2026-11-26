@@ -259,7 +259,7 @@ public class SheetRepository {
                 lastBatch(id), templates(id), pools(id, people, pot(id), today),
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
-                fiscalStartMonth);
+                fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString());
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -960,6 +960,17 @@ public class SheetRepository {
 
     public void setPot(String sheetId, BigDecimal pot) {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
+    }
+
+    /** The sheet's alert threshold, or null when off. */
+    public BigDecimal alertThreshold(String sheetId) {
+        List<BigDecimal> t = jdbc.queryForList("SELECT alert_threshold FROM sheet WHERE id = ?", BigDecimal.class,
+                sheetId);
+        return t.isEmpty() || t.get(0) == null ? null : t.get(0).setScale(2);
+    }
+
+    public void setAlertThreshold(String sheetId, BigDecimal threshold) {
+        jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", threshold, sheetId);
     }
 
     /** The id of the sheet's pool of that name, or null when it has none. */

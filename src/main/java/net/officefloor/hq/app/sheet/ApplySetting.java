@@ -39,6 +39,8 @@ public class ApplySetting {
             repository.setFiscalStartMonth(id, setting.value().intValue());
         } else if (ValidateSetting.POT.equals(setting.key())) {
             repository.setPot(id, setting.value());
+        } else if (ValidateSetting.ALERT_THRESHOLD.equals(setting.key())) {
+            repository.setAlertThreshold(id, setting.value());
         } else if (ValidateSetting.ENTRY_DATE.equals(setting.key())) {
             repository.setEntryDate(id, setting.date());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {

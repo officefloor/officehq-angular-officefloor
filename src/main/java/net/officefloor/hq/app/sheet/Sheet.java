@@ -45,7 +45,8 @@ import java.util.List;
  * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
  * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
  * as-of view shows them as they stand now; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
- * starts in, 1 unless set.
+ * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
+ * off.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -60,7 +61,7 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
-        int fiscalStartMonth) {
+        int fiscalStartMonth, String alertThreshold) {
 
     /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
      *  now). */
@@ -74,6 +75,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
                 settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
                 gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
                 from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal(), plans,
-                fiscalStartMonth);
+                fiscalStartMonth, alertThreshold);
     }
 }

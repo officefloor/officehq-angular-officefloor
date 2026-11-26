@@ -296,6 +296,17 @@ public class SheetAudit {
             record("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal() + " due-total=" + after.dueTotal()
                     + " overdue-total=" + after.overdueTotal());
         }
+        // then one ALERT per person whose due-total went from at or below the alert threshold (or none) to above it
+        if (after.alertThreshold() != null) {
+            BigDecimal threshold = new BigDecimal(after.alertThreshold());
+            for (Person p : after.people()) {
+                Person old = was.get(p.id());
+                boolean wasAbove = old != null && new BigDecimal(old.dueTotal()).compareTo(threshold) > 0;
+                if (!wasAbove && new BigDecimal(p.dueTotal()).compareTo(threshold) > 0) {
+                    record("ALERT", sheetId, user, "name=" + p.name() + " due-total=" + p.dueTotal());
+                }
+            }
+        }
     }
 
     private static final String ZERO = "0.00";
