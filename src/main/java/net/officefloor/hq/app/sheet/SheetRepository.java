@@ -1569,18 +1569,29 @@ public class SheetRepository {
         return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, mode).toPlainString();
     }
 
-    /** A claim's live due from its figure (rate figure or the one a statement bound): the figure plus its late
-     *  charge, raised to the floor when below it — the floor applied last. A correction (negative amount) takes
-     *  neither floor nor charge; n/a stays n/a. */
-    static String liveDue(String figure, BigDecimal amount, BigDecimal floor, BigDecimal lateCharge) {
+    /** A claim's figure raised to the floor when below it; a correction (negative amount) takes no floor and n/a
+     *  stays n/a. The late charge is worked out on this floored figure. */
+    static String floored(String figure, BigDecimal amount, BigDecimal floor) {
         if (NA.equals(figure) || amount.signum() < 0) {
             return figure;
         }
-        BigDecimal due = new BigDecimal(figure).setScale(2);
+        BigDecimal f = new BigDecimal(figure).setScale(2);
+        return (floor != null && f.compareTo(floor) < 0 ? floor.setScale(2) : f).toPlainString();
+    }
+
+    /** A claim's live due from its figure (rate figure or the one a statement bound): the figure raised to the floor
+     *  when below it — the floor applied first — plus its late charge (worked out on that floored figure). A
+     *  correction (negative amount) takes neither floor nor charge; n/a stays n/a. */
+    static String liveDue(String figure, BigDecimal amount, BigDecimal floor, BigDecimal lateCharge) {
+        String base = floored(figure, amount, floor);
+        if (NA.equals(base) || amount.signum() < 0) {
+            return base;
+        }
+        BigDecimal due = new BigDecimal(base).setScale(2);
         if (lateCharge != null) {
             due = due.add(lateCharge);
         }
-        return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
+        return due.toPlainString();
     }
 
     /** The due a claim of the sheet shows now (its figure plus any late charge), or n/a; null when no such claim. */
@@ -1625,7 +1636,7 @@ public class SheetRepository {
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(grades.on(rs.getLong("person_id"), date), date));
                     BigDecimal late = lateFrom.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0
                             && !rs.getBoolean("waived")
-                            ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
+                            ? lateCharge(new BigDecimal(floored(figure, amount, settings.floor(date))), settings, lateFrom, today, mode) : null;
                     return liveDue(figure, amount, settings.floor(date), late);
                 }, claimId, sheetId);
         return due.isEmpty() ? NA : due.get(0);
@@ -1728,14 +1739,15 @@ public class SheetRepository {
                     // a claim bound to its due as shown (late charge included) keeps it as it is while bound
                     boolean whole = fixed == null && binding && rs.getBoolean("stated_whole");
                     if (fixed == null && !whole) {
-                        // the late charge is worked out on the figure alone (rate figure, or the one a statement
+                        // the late charge is worked out on the floored figure (rate figure, or the one a statement
                         // bound before statements bound the whole due): it follows the sheet's today until settling
                         // freezes it in;
-                        // the floor in force on the claim's date is applied last; a correction takes neither
+                        // the floor in force on the claim's date is applied first, the late charge worked out on
+                        // the floored figure; a correction takes neither
                         // a waived claim bears no late charge, whatever its overdue state
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
                                 && !rs.getBoolean("waived")
-                                ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
+                                ? lateCharge(new BigDecimal(floored(figure, amount, settings.floor(date))), settings, lateFrom, today, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
@@ -3587,7 +3599,7 @@ public class SheetRepository {
                     if (fixed == null && !whole) {
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
                                 && !rs.getBoolean("waived")
-                                ? lateCharge(new BigDecimal(figure), settings, lateFrom, asOf, mode) : null;
+                                ? lateCharge(new BigDecimal(floored(figure, amount, settings.floor(date))), settings, lateFrom, asOf, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
                     boolean held = heldOut(holds, status, stated, date) || retiredOut(retiredFrom[0], status, stated, asOf);

@@ -11,8 +11,8 @@ package net.officefloor.hq.app.sheet;
  * period: the name of the sheet's period whose dates contain the claim's due-by, null when none does; dueBy: its date
  * plus the terms of its person's grade in force on its date (the sheet's terms when the grade has none), fixed when
  * the claim was created (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. figure: the rate figure
- * (amount times rate, no floor), or the due a statement bound. A live claim's due is the greater of the floor in force
- * on its date and its figure plus its late charge (overdue only, worked out on the figure alone, compounding each 30 days);
+ * (amount times rate, no floor), or the due a statement bound. A live claim's due is its figure raised to the floor in force
+ * on its date, plus its late charge (overdue only, worked out on that floored figure, compounding each 30 days);
  * a statement binds the due as shown, late charge included: while bound, the claim shows and totals that figure and its
  * late charge no longer follows the sheet's today; a settled claim keeps its frozen due. corrects: for a correction (a negative amount), the
  * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
