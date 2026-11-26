@@ -1706,6 +1706,27 @@ export class Session {
   }
 
   /**
+   * Roll the fiscal year named by the year (yyyy) over (a steward only): make the next fiscal year's periods and carry
+   * everyone's open figure into its first period. Resolves with how many periods were made; rejects with a message
+   * and changes nothing when refused.
+   */
+  async rollover(year: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const y = year.trim();
+    if (!/^[1-9]\d{3}$/.test(y)) throw new Error('Enter a fiscal year as yyyy.');
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/rollover`, { year: y }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The year could not be rolled over.'));
+    }
+  }
+
+  /**
    * Generate the four calendar quarters of the year (yyyy) as periods named yyyy-Q1 to yyyy-Q4, each as the period
    * form would add it (one already named or overlapping is left out). Resolves with how many were made; rejects with
    * a message and changes nothing when refused.

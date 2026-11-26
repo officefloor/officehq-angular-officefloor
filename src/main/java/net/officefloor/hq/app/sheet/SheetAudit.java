@@ -188,6 +188,10 @@ public class SheetAudit {
                 + amount.setScale(2).toPlainString());
     }
 
+    public void rollover(String sheetId, String user, String fy, int periods) {
+        record("ROLLOVER", sheetId, user, "fy=" + fy + " periods=" + periods);
+    }
+
     public void roleSet(String sheetId, String user, String name, String role) {
         record("ROLE_SET", sheetId, user, "user=" + name + " role=" + role);
     }

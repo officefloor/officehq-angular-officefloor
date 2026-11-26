@@ -82,6 +82,23 @@ import { Session } from '../../core/session';
         />
         <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
       </form>
+      <form (submit)="rollover($event)" aria-label="Roll a fiscal year over">
+        <label for="rollover-year">Roll over fiscal year (yyyy)</label>
+        <input
+          id="rollover-year"
+          inputmode="numeric"
+          data-testid="rollover-year"
+          [value]="rolloverYear()"
+          (input)="rolloverYear.set($any($event.target).value); rolloverError.set(null)"
+        />
+        <button type="submit" data-testid="rollover">Roll year over</button>
+        @if (rolloverMade() !== null) {
+          <span role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span></span>
+        }
+        @if (rolloverError(); as err) {
+          <p role="alert" data-testid="rollover-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="generateQuarters($event)" aria-label="Generate a year's quarters">
         <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
         <input
@@ -247,6 +264,27 @@ export class Periods {
   protected async generateFy(event: Event): Promise<void> {
     event.preventDefault();
     await this.runGenerate(() => this.session.generateFiscalYear(this.fyYear()));
+  }
+
+  protected readonly rolloverYear = signal('');
+  /** How many periods the last rollover made; null while one runs or before any. */
+  protected readonly rolloverMade = signal<number | null>(null);
+  protected readonly rolloverError = signal<string | null>(null);
+  private rollingOver = false;
+
+  protected async rollover(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.rollingOver) return;
+    this.rollingOver = true;
+    this.rolloverError.set(null);
+    this.rolloverMade.set(null);
+    try {
+      this.rolloverMade.set(await this.session.rollover(this.rolloverYear()));
+    } catch (e) {
+      this.rolloverError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.rollingOver = false;
+    }
   }
 
   protected readonly quartersYear = signal('');

@@ -1,0 +1,16 @@
+# Roll a fiscal year over (a steward only): make the next fiscal year's twelve periods exactly as the fiscal year
+# generator does, carry each person's open figure at the old year's end into the new year's first period as
+# openings (OPENING_SET), then write ROLLOVER. A year with no periods, or a bad year, is refused.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateRollover
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGeneratePeriods

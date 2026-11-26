@@ -2709,6 +2709,19 @@ public class SheetRepository {
         return logs;
     }
 
+    /** The status each claim of the sheet had at the end of a day, as its log records it, by claim id (a claim whose
+     *  log has none then is left out). */
+    public Map<Long, ClaimStatus> statusesOn(String sheetId, LocalDate day) {
+        Map<Long, ClaimStatus> out = new java.util.HashMap<>();
+        statusLogs(sheetId).forEach((cid, log) -> {
+            ClaimStatus status = statusOn(log, day);
+            if (status != null) {
+                out.put(cid, status);
+            }
+        });
+        return out;
+    }
+
     /** The status a claim had at the end of a day, as its log records it (the latest entry dated on or before the
      *  day); null when the log has none then (the claim was added after). */
     private static ClaimStatus statusOn(List<LoggedStatus> log, LocalDate day) {
