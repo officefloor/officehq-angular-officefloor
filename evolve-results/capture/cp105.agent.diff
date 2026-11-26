@@ -1,0 +1,659 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 492d8f0c..fa94a456 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -255,6 +255,8 @@ export interface Sheet {
+   voidReasons?: string[];
+   /** The sheet's claim templates, by name: a claim made from one copies its amount and note at that moment. */
+   templates?: ClaimTemplate[];
++  /** The sheet's pools, in the order they were added. */
++  pools?: Pool[];
+   /** Per void reason on the list, the count of VOID claims voided with it. */
+   voidReasonCounts?: Record<string, number>;
+   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
+@@ -933,6 +935,41 @@ export class Session {
+     );
+   }
+ 
++  /**
++   * Add a pool to the active sheet. Rejects with a message and changes nothing when refused (blank, or a name
++   * already taken).
++   */
++  async addPool(name: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const body = { name: name.trim() };
++    if (!body.name) throw new Error('Enter a pool name.');
++    if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
++    await this.putSheet(
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools`, body, this.byUser()),
++      'The pool could not be added.',
++    );
++  }
++
++  /**
++   * Add a person to a pool with a share percent (two decimals, more than 0.00 and at most 100.00). Rejects with a
++   * message and changes nothing when refused (no person chosen, a bad share, or a person already in the pool).
++   */
++  async addPoolMember(pool: string, personId: number | null, share: string): Promise<void> {
++    const sheet = this.requireSheet();
++    if (personId === null) throw new Error('Choose a person.');
++    const s = share.trim();
++    if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) throw new Error('A share is a percent with at most two decimals.');
++    const n = Number(s);
++    if (!(n > 0) || n > 100) throw new Error('A share is more than 0.00 and at most 100.00.');
++    const found = (sheet.pools ?? []).find((p) => p.name === pool);
++    if (found?.members.some((m) => m.personId === personId)) throw new Error('This person is already in the pool.');
++    await this.putSheet(
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
++        { pool, personId, share: s }, this.byUser()),
++      'The member could not be added.',
++    );
++  }
++
+   /**
+    * Add a holiday (yyyy-mm-dd) to the active sheet's list. Rejects with a message and changes nothing when refused
+    * (a bad date, or a date already on the list).
+@@ -1264,6 +1301,22 @@ function checkTerms(terms: string): string {
+   return t;
+ }
+ 
++/** A member of a pool: the person, their share percent (two decimals) and whether they are retired. */
++export interface PoolMember {
++  personId: number;
++  name: string;
++  share: string;
++  retired: boolean;
++}
++
++/** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
++export interface Pool {
++  name: string;
++  members: PoolMember[];
++  totalShare: string;
++  balanced: boolean;
++}
++
+ /** A claim template of a sheet: its name, amount (two decimals) and note. */
+ export interface ClaimTemplate {
+   name: string;
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4b46a571..84a2fb31 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -5,6 +5,7 @@ import { People } from '../people/people';
+ import { Holidays } from '../holidays/holidays';
+ import { VoidReasons } from '../void-reasons/void-reasons';
+ import { Templates } from '../templates/templates';
++import { Pools } from '../pools/pools';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+@@ -14,7 +15,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, Header, Holidays, People, Periods, Rates, Settings, Summary, Templates, VoidReasons],
++  imports: [AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, VoidReasons],
+   template: `
+     <app-header />
+     @if (session.user(); as user) {
+@@ -75,6 +76,7 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
+           <app-void-reasons />
+           <app-templates />
+           <app-people />
++          <app-pools />
+           <app-summary />
+           <app-audit-viewer />
+         } @else {
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+new file mode 100644
+index 00000000..368db8ee
+--- /dev/null
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -0,0 +1,117 @@
++import { Component, computed, inject, input, signal } from '@angular/core';
++import { Pool, Session } from '../../core/session';
++
++// One pool: its total share, whether it is balanced, its members with their shares, and the entry adding a member.
++@Component({
++  selector: 'app-pool-row',
++  template: `
++    @let p = pool();
++    <h3>{{ p.name }}</h3>
++    <p>
++      Total share: <span data-testid="pool-total-share">{{ p.totalShare }}</span>
++      · Balanced: <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
++    </p>
++    <ul [attr.aria-label]="'Members of ' + p.name">
++      @for (m of p.members; track m.personId) {
++        <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
++          {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
++          @if (m.retired) { (retired) }
++        </li>
++      }
++    </ul>
++    <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + p.name">
++      <label [for]="'pool-member-select-' + p.name">Person</label>
++      <select [id]="'pool-member-select-' + p.name" data-testid="pool-member-select"
++        (change)="personId.set(toId($any($event.target).value)); error.set(null)">
++        <option value="" [selected]="personId() === null">Choose a person</option>
++        @for (person of people(); track person.id) {
++          <option [value]="person.id" [selected]="personId() === person.id">{{ person.name }}</option>
++        }
++      </select>
++      <label [for]="'pool-member-share-' + p.name">Share %</label>
++      <input [id]="'pool-member-share-' + p.name" inputmode="decimal" data-testid="pool-member-share"
++        [value]="share()" (input)="share.set($any($event.target).value); error.set(null)" />
++      <button type="submit" data-testid="pool-member-add">Add member</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="pool-error">{{ err }}</p>
++      }
++    </form>
++  `,
++})
++export class PoolRow {
++  private readonly session = inject(Session);
++  readonly pool = input.required<Pool>();
++  protected readonly people = computed(() => this.session.sheet()?.people ?? []);
++  protected readonly personId = signal<number | null>(null);
++  protected readonly share = signal('');
++  protected readonly error = signal<string | null>(null);
++  /** An add is waiting for its answer; a second submit meanwhile is ignored. */
++  private busy = false;
++
++  protected toId(value: string): number | null {
++    return value === '' ? null : Number(value);
++  }
++
++  protected async add(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    this.error.set(null);
++    try {
++      await this.session.addPoolMember(this.pool().name, this.personId(), this.share());
++      this.share.set('');
++    } catch (e) {
++      this.error.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.busy = false;
++    }
++  }
++}
++
++// The sheet's pools and the form that adds one.
++@Component({
++  selector: 'app-pools',
++  imports: [PoolRow],
++  template: `
++    <section aria-labelledby="pools-heading">
++      <h2 id="pools-heading">Pools</h2>
++      <form (submit)="save($event)" aria-label="Add pool">
++        <label for="pool-form-name">Name</label>
++        <input id="pool-form-name" type="text" data-testid="pool-form-name" [value]="name()"
++          (input)="name.set($any($event.target).value); error.set(null)" />
++        <button type="submit" data-testid="pool-form-submit">Add pool</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="pool-form-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="All pools">
++        @for (p of pools(); track p.name) {
++          <li [attr.data-testid]="'pool-row-' + p.name"><app-pool-row [pool]="p" /></li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Pools {
++  private readonly session = inject(Session);
++  protected readonly pools = computed(() => this.session.sheet()?.pools ?? []);
++  protected readonly name = signal('');
++  protected readonly error = signal<string | null>(null);
++  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
++  private busy = false;
++
++  protected async save(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    this.error.set(null);
++    try {
++      await this.session.addPool(this.name());
++      this.name.set('');
++    } catch (e) {
++      this.error.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java
+new file mode 100644
+index 00000000..9c5210cb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Adds the validated pool to the sheet (creating the sheet when never loaded) and publishes the sheet; refused when
++ * the sheet already has a pool of that name. The sheet's row is locked first so two users cannot both add it.
++ */
++public class ApplyPool {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidPool pool,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPoolException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id);
++        if (repository.poolId(id, pool.name()) != null) {
++            throw new InvalidPoolException(pool.name() + " is already a pool");
++        }
++        repository.addPool(id, pool.name());
++        audit.poolAdded(id, user, pool.name());
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPoolMember.java
+new file mode 100644
+index 00000000..d1e262da
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPoolMember.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Adds a person of the sheet to one of its pools with a share and publishes the sheet. Refused for a pool or person
++ * not on the sheet, or a person already in the pool. The sheet's row is locked first.
++ */
++public class ApplyPoolMember {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidPoolMember member,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPoolException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id);
++        Long poolId = repository.poolId(id, member.pool());
++        if (poolId == null) {
++            throw new InvalidPoolException("No such pool on this sheet");
++        }
++        if (!repository.personExists(id, member.personId())) {
++            throw new InvalidPoolException("No such person on this sheet");
++        }
++        if (repository.isPoolMember(poolId, member.personId())) {
++            throw new InvalidPoolException("This person is already in the pool");
++        }
++        repository.addPoolMember(id, poolId, member.personId(), member.share());
++        audit.poolMemberAdded(id, user, member.pool(), repository.personName(id, member.personId()),
++                member.share().toPlainString());
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidPool.java b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidPool.java
+new file mode 100644
+index 00000000..13a507a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidPool.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Refuses an invalid pool or pool member with 400. */
++public class HandleInvalidPool {
++    public void handle(@Parameter InvalidPoolException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidPoolException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidPoolException.java
+new file mode 100644
+index 00000000..4c4e1a14
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidPoolException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++/** The pool, or the member added to it, is refused: a blank or taken name, a bad share or a person already in it. */
++public class InvalidPoolException extends Exception {
++    public InvalidPoolException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Pool.java b/src/main/java/net/officefloor/hq/app/sheet/Pool.java
+new file mode 100644
+index 00000000..b2c2fd4b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/Pool.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/**
++ * A pool of a sheet: its name, its members in the order they were added, the total of their shares (a retired
++ * member's share counts as 0.00), two decimals, and whether that total is exactly 100.00.
++ */
++public record Pool(String name, List<PoolMember> members, String totalShare, boolean balanced) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java
+new file mode 100644
+index 00000000..ac3d5667
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A member of a pool: the person (id and name), their share percent (two decimals) and whether they are retired. */
++public record PoolMember(long personId, String name, String share, boolean retired) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolMemberRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberRequest.java
+new file mode 100644
+index 00000000..800c1944
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of adding a member to a pool: the pool's name, the person's id and the share percent. */
++public record PoolMemberRequest(String pool, Long personId, String share) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PoolRequest.java
+new file mode 100644
+index 00000000..3010511b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of adding a pool: its name. */
++public record PoolRequest(String name) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 5612fb0c..d7144b2d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -38,7 +38,8 @@ import java.util.List;
+  * decimals; a grade without one is left out); {@code monthTotals} is, for every calendar month (yyyy-MM) any claim on
+  * the sheet is dated in (sorted), the due of the counting claims dated in it added up (n/a skipped), two decimals;
+  * {@code lastBatch} is the number of the sheet's last bulk settle batch, null when there has been none;
+- * {@code templates} are the sheet's claim templates, by name.
++ * {@code templates} are the sheet's claim templates, by name; {@code pools} are the sheet's pools in the order they
++ * were added.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -51,5 +52,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals,
+         List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
+         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
+-        String lastBatch, List<ClaimTemplate> templates) {
++        String lastBatch, List<ClaimTemplate> templates, List<Pool> pools) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index b429f101..0c461d51 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -33,6 +33,16 @@ public class SheetAudit {
+         record("DELEGATED", sheetId, user, "user=" + name + " from=" + from + " to=" + to);
+     }
+ 
++    /** POOL_ADDED: a pool was added to the sheet. */
++    public void poolAdded(String sheetId, String user, String name) {
++        record("POOL_ADDED", sheetId, user, "name=" + name);
++    }
++
++    /** POOL_MEMBER_ADDED: a person was added to a pool with a share (two decimals). */
++    public void poolMemberAdded(String sheetId, String user, String pool, String name, String share) {
++        record("POOL_MEMBER_ADDED", sheetId, user, "pool=" + pool + " name=" + name + " share=" + share);
++    }
++
+     /** SHEET_ARCHIVED: a steward archived the sheet. */
+     public void sheetArchived(String sheetId, String user) {
+         record("SHEET_ARCHIVED", sheetId, user, "");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 102d4b46..e277000a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -162,7 +162,7 @@ public class SheetRepository {
+                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
+                 settings.gradeGrace(today), tagTotals(id, people),
+                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
+-                lastBatch(id), templates(id));
++                lastBatch(id), templates(id), pools(id, people));
+     }
+ 
+     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
+@@ -597,6 +597,62 @@ public class SheetRepository {
+         }
+     }
+ 
++    /** The sheet's pools in the order they were added, each with its members (in the order added) and total share: a
++     *  member with a retirement date set (whatever the date) counts 0.00 toward the total. */
++    private List<Pool> pools(String sheetId, List<Person> people) {
++        Map<Long, Person> byId = new java.util.HashMap<>();
++        for (Person p : people) {
++            byId.put(p.id(), p);
++        }
++        Map<Long, String> names = new java.util.LinkedHashMap<>();
++        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
++                rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, sheetId);
++        Map<Long, List<PoolMember>> members = new java.util.HashMap<>();
++        jdbc.query("SELECT m.pool_id, m.person_id, m.share, p.name, p.retired_from FROM pool_member m"
++                + " JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
++                    long pid = rs.getLong("person_id");
++                    Person person = byId.get(pid);
++                    boolean retired = person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
++                    members.computeIfAbsent(rs.getLong("pool_id"), k -> new ArrayList<>()).add(new PoolMember(pid,
++                            rs.getString("name"), rs.getBigDecimal("share").setScale(2).toPlainString(), retired));
++                }, sheetId);
++        List<Pool> pools = new ArrayList<>();
++        BigDecimal hundred = new BigDecimal("100.00");
++        names.forEach((poolId, name) -> {
++            List<PoolMember> list = members.getOrDefault(poolId, List.of());
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            for (PoolMember m : list) {
++                if (!m.retired()) {
++                    total = total.add(new BigDecimal(m.share()));
++                }
++            }
++            pools.add(new Pool(name, list, total.toPlainString(), total.compareTo(hundred) == 0));
++        });
++        return pools;
++    }
++
++    /** The id of the sheet's pool of that name, or null when it has none. */
++    public Long poolId(String sheetId, String name) {
++        List<Long> ids = jdbc.queryForList("SELECT id FROM pool WHERE sheet_id = ? AND name = ?", Long.class, sheetId,
++                name);
++        return ids.isEmpty() ? null : ids.get(0);
++    }
++
++    public void addPool(String sheetId, String name) {
++        jdbc.update("INSERT INTO pool (sheet_id, name) VALUES (?, ?)", sheetId, name);
++    }
++
++    public boolean isPoolMember(long poolId, long personId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE pool_id = ? AND person_id = ?",
++                Integer.class, poolId, personId);
++        return n != null && n > 0;
++    }
++
++    public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share) {
++        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId, poolId,
++                personId, share);
++    }
++
+     /** The void reasons of the sheet, in the order they were added. */
+     public List<String> voidReasons(String sheetId) {
+         return jdbc.queryForList("SELECT reason FROM void_reason WHERE sheet_id = ? ORDER BY id", String.class,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidPool.java b/src/main/java/net/officefloor/hq/app/sheet/ValidPool.java
+new file mode 100644
+index 00000000..a3e3f8c9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidPool.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A validated pool name: trimmed, not blank, at most 200 characters. */
++public record ValidPool(String name) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidPoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/ValidPoolMember.java
+new file mode 100644
+index 00000000..075485ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidPoolMember.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++
++/** A validated pool member: the pool's name, the person's id and a share of 0.01 to 100.00 (two decimals). */
++public record ValidPoolMember(String pool, long personId, BigDecimal share) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidatePool.java b/src/main/java/net/officefloor/hq/app/sheet/ValidatePool.java
+new file mode 100644
+index 00000000..18c2b13b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidatePool.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a pool name: trimmed, not blank, at most 200 characters. */
++public class ValidatePool {
++    public void validate(@RequestBody PoolRequest request, Out<ValidPool> pool) throws InvalidPoolException {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) {
++            throw new InvalidPoolException("Enter a pool name");
++        }
++        if (name.length() > 200) {
++            throw new InvalidPoolException("A pool name is at most 200 characters");
++        }
++        pool.set(new ValidPool(name));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidatePoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/ValidatePoolMember.java
+new file mode 100644
+index 00000000..0b7b4ff9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidatePoolMember.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a pool member: a pool name, a person and a share percent with at most two decimals, 0.01 to 100.00. */
++public class ValidatePoolMember {
++
++    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
++
++    public void validate(@RequestBody PoolMemberRequest request, Out<ValidPoolMember> member)
++            throws InvalidPoolException {
++        String pool = request == null || request.pool() == null ? "" : request.pool().trim();
++        if (pool.isEmpty()) {
++            throw new InvalidPoolException("Choose a pool");
++        }
++        if (request.personId() == null) {
++            throw new InvalidPoolException("Choose a person");
++        }
++        String text = request.share() == null ? "" : request.share().trim();
++        if (!text.matches("\\d{1,3}(\\.\\d{1,2})?")) {
++            throw new InvalidPoolException("A share is a percent with at most two decimals");
++        }
++        BigDecimal share = new BigDecimal(text).setScale(2);
++        if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
++            throw new InvalidPoolException("A share is more than 0.00 and at most 100.00");
++        }
++        member.set(new ValidPoolMember(pool, request.personId(), share));
++    }
++}
+diff --git a/src/main/resources/db/migration/V65__pool.sql b/src/main/resources/db/migration/V65__pool.sql
+new file mode 100644
+index 00000000..ce8ce440
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__pool.sql
+@@ -0,0 +1,16 @@
++-- A sheet's pools: trimmed, non-blank names, each at most once per sheet, listed in the order they were added.
++CREATE TABLE pool (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name VARCHAR(200) NOT NULL,
++    CONSTRAINT pool_unique UNIQUE (sheet_id, name)
++);
++-- A pool's members: a person of the sheet, at most once per pool, with a share percent (two decimals, 0.01 to 100.00).
++CREATE TABLE pool_member (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    pool_id BIGINT NOT NULL REFERENCES pool (id),
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    share DECIMAL(5, 2) NOT NULL,
++    CONSTRAINT pool_member_unique UNIQUE (pool_id, person_id)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidPoolException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidPoolException.yml
+new file mode 100644
+index 00000000..cd8f2151
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidPoolException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.sheet.HandleInvalidPool
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml
+new file mode 100644
+index 00000000..a4c3b920
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pool-members.POST.yml
+@@ -0,0 +1,14 @@
++# Add a member to a pool of a sheet. Validate the body first so a bad share is a 400.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidatePoolMember
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyPoolMember
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml
+new file mode 100644
+index 00000000..1c1de0ce
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/pools.POST.yml
+@@ -0,0 +1,14 @@
++# Add a pool to a sheet. Validate the body first so a blank name is a 400.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidatePool
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyPool
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
