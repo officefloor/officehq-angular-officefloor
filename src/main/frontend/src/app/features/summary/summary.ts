@@ -16,7 +16,7 @@ function money(total: number): string {
 }
 
 // The sheet's summary: per grade (people on it today, retired excluded) its count, due-totals added up and active people,
-// per period its due-total, and per status the count of claims with it. Derived from the loaded sheet only.
+// per period its due-total and its change from the period before it by start date, and per status the count of claims with it. Derived from the loaded sheet only.
 @Component({
   selector: 'app-summary',
   template: `
@@ -38,15 +38,16 @@ function money(total: number): string {
       </table>
       <table>
         <caption>By period</caption>
-        <thead><tr><th scope="col">Period</th><th scope="col">Due-total</th></tr></thead>
+        <thead><tr><th scope="col">Period</th><th scope="col">Due-total</th><th scope="col">Change</th></tr></thead>
         <tbody>
           @for (p of periods(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
             </tr>
           } @empty {
-            <tr><td colspan="2">No periods.</td></tr>
+            <tr><td colspan="3">No periods.</td></tr>
           }
         </tbody>
       </table>
@@ -92,7 +93,18 @@ export class Summary {
     });
   });
 
-  protected readonly periods = computed(() => this.sheet()?.periods ?? []);
+  // Each period with the change of its due-total from the period before it by start date; blank for the earliest.
+  protected readonly periods = computed(() => {
+    const periods = this.sheet()?.periods ?? [];
+    const byStart = [...periods].sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
+    const changes = new Map<string, string>();
+    byStart.forEach((p, i) => {
+      const prev = i > 0 ? cents(byStart[i - 1].dueTotal) : null;
+      const cur = cents(p.dueTotal);
+      changes.set(p.name, prev === null || cur === null ? '' : money(cur - prev));
+    });
+    return periods.map((p) => ({ ...p, change: changes.get(p.name) ?? '' }));
+  });
 
   protected readonly voidReasons = computed(() => {
     const sheet = this.sheet();
