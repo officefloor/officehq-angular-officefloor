@@ -92,6 +92,8 @@ export interface Claim {
   reminded: string | null;
   /** A steward waived its late charge: it bears none from then on. */
   waived?: boolean;
+  /** Held by its own toggle: while OPEN or PENDING and not bound by a statement it counts in no live total. */
+  held?: boolean;
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
   batch?: string | null;
   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
@@ -1218,6 +1220,15 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/waive`, null, this.byUser()),
       'The late charge could not be waived.',
+    );
+  }
+
+  /** Hold or release an OPEN or PENDING claim. Rejects with a message when refused. */
+  async holdClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/hold`, null, this.byUser()),
+      'The claim could not be held or released.',
     );
   }
 

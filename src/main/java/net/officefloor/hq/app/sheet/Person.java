@@ -59,6 +59,7 @@ public record Person(long id, String name, String grade, String claimed, String 
     public boolean holdsOut(Claim claim, java.time.LocalDate today) {
         ClaimStatus status = ClaimStatus.valueOf(claim.status());
         return SheetRepository.heldOut(holds, status, claim.stated(), java.time.LocalDate.parse(claim.date()))
+                || SheetRepository.claimHeldOut(claim.held(), status, claim.stated())
                 || SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
                         status, claim.stated(), today);
     }

@@ -106,6 +106,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
             <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+            <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             @if (c.log.length) {
@@ -191,6 +192,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
             <button type="button" data-testid="claim-waive" (click)="waive(c)"
               [attr.aria-label]="'Waive the late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
+            <button type="button" data-testid="claim-hold" (click)="toggleHold(c)"
+              [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date">{{ c.held ? 'Release' : 'Hold' }}</button>
             <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
               [attr.aria-label]="'Show the timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
             @if (timelines()[c.id]; as lines) {
@@ -454,6 +457,16 @@ export class Claims implements OnInit {
     this.clearRowError(c.id);
     try {
       await this.session.waiveClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected async toggleHold(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.holdClaim(c.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

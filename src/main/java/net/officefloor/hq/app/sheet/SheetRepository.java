@@ -1545,7 +1545,7 @@ public class SheetRepository {
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
+                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -1601,17 +1601,19 @@ public class SheetRepository {
                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
                             rs.getString("ref"), storedTags(rs.getString("tags")),
                             !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
+                                    || claimHeldOut(rs.getBoolean("held"), status, stated)
                                     || retiredOut(retirements.get(pid), status, stated, today)),
                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
                             rs.getBoolean("waived"),
-                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo"))));
+                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
                     boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
+                            || claimHeldOut(rs.getBoolean("held"), status, stated)
                             || retiredOut(retirements.get(pid), status, stated, today);
                     String shown = due;
                     if (!deferred && !liveHeld && !NA.equals(due)) {
@@ -2169,6 +2171,14 @@ public class SheetRepository {
                 + " AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, sheetId) == 1;
     }
 
+    /** Toggle the hold of an OPEN or PENDING claim of the sheet; true when it is now held. */
+    public boolean toggleClaimHeld(String sheetId, long claimId) {
+        jdbc.update("UPDATE claim SET held = NOT held WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')",
+                claimId, sheetId);
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT held FROM claim WHERE id = ? AND sheet_id = ?",
+                Boolean.class, claimId, sheetId));
+    }
+
     /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
     public boolean deferClaim(String sheetId, long claimId, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ?, deferred_on = (SELECT today FROM sheet WHERE id = ?)"
@@ -2226,6 +2236,12 @@ public class SheetRepository {
             return false;
         }
         return holds.stream().anyMatch(h -> h.covers(date));
+    }
+
+    /** Whether a claim is held out of the live totals by its own hold: held, OPEN (or PENDING) and not bound by a
+     *  statement. */
+    public static boolean claimHeldOut(boolean held, ClaimStatus status, boolean stated) {
+        return held && status.live() && !stated;
     }
 
     /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
