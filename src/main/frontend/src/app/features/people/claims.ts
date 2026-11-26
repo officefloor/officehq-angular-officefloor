@@ -125,6 +125,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             </select>
             <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
               [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
+            <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+            <input type="text" inputmode="decimal" [id]="'claim-inline-amount-' + c.id" data-testid="claim-inline-amount"
+              [value]="inlineAmounts()[c.id] ?? ''"
+              (input)="setInlineAmount(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-inline-save" (click)="saveInline(c)"
+              [attr.aria-label]="'Save the new amount of claim of ' + c.amount + ' on ' + c.date">Save amount</button>
             <button type="button" data-testid="claim-edit" (click)="edit(c)"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
             @if (editingId() === c.id) {
@@ -160,6 +166,8 @@ export class Claims implements OnInit {
   protected readonly newDates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** The amount typed to change each DRAFT claim to in its row, by claim id. */
+  protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
   protected readonly targets = signal<Record<number, number>>({});
   /** The other people of the sheet a claim of this person can be moved to. */
@@ -260,6 +268,35 @@ export class Claims implements OnInit {
     try {
       await this.session.splitClaim(c.id, this.splitAmounts()[c.id] ?? '');
       this.setSplitAmount(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setInlineAmount(id: number, value: string): void {
+    this.clearRowError(id);
+    this.inlineAmounts.update((a) => ({ ...a, [id]: value }));
+  }
+
+  /** Change a DRAFT claim's amount from its row, keeping its date, note and corrects: the claim form's rules. */
+  protected async saveInline(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    const refused = c.status !== 'DRAFT'
+      ? `A ${c.status} claim cannot be edited; void it and add a new one`
+      : this.refusal(c);
+    if (refused) {
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: refused }));
+      return;
+    }
+    try {
+      await this.session.updateClaim(c.id, {
+        amount: this.inlineAmounts()[c.id] ?? '',
+        date: c.date,
+        note: c.note,
+        corrects: c.corrects === null ? '' : String(c.corrects),
+      });
+      this.setInlineAmount(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
