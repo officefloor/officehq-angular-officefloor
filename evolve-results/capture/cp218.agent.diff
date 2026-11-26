@@ -1,0 +1,300 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 86ca74d8..92043952 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -108,6 +108,8 @@ export interface Claim {
+   lines: string[];
+   /** The other people holding a share of the claim, in the order shared: `<name> <share>`. */
+   shares?: string[];
++  /** The user a steward last assigned the claim to for review (kept once it leaves REVIEW); null when never. */
++  reviewAssigned?: string | null;
+ }
+ 
+ /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
+@@ -1379,6 +1381,18 @@ export class Session {
+     );
+   }
+ 
++  /** Assign a REVIEW claim to a user (a steward only). Rejects with a message and changes nothing when refused. */
++  async assignReview(claimId: number, user: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const value = user.trim();
++    if (!value) throw new Error('Enter the user to assign the review to.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/review-assign`,
++        { user: value }, this.byUser()),
++      'The review could not be assigned.',
++    );
++  }
++
+   async remindClaim(claimId: number): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.putSheet(
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 4157eb55..8442f073 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -4,7 +4,7 @@ import { Session, statusCounts } from '../../core/session';
+ 
+ // The header's counters, shown at all times: people on the sheet (retired included), claims per status
+ // (the summary's counts), the sheet's due-total and overdue-total, and the signed-in user's own figures (blank when no
+-// person on the sheet has their name or alias), and their crew total — the due-totals of the crews that person leads,
++// person on the sheet has their name or alias), their crew total, and how many REVIEW claims are assigned to them — the due-totals of the crews that person leads,
+ // added up (blank when they lead none). Derived from the loaded sheet only.
+ @Component({
+   selector: 'app-header',
+@@ -21,6 +21,7 @@ import { Session, statusCounts } from '../../core/session';
+         <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' | figure }}</dd></div>
+         <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' | figure }}</dd></div>
+         <div><dt>My crew due total</dt><dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd></div>
++        <div><dt>My reviews</dt><dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd></div>
+       </dl>
+     </header>
+   `,
+@@ -48,6 +49,13 @@ export class Header {
+       ?? people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key))
+       ?? null;
+   });
++  /** How many REVIEW claims on the sheet are assigned to the signed-in user (case and surrounding spaces ignored). */
++  protected readonly myReviewsCount = computed(() => {
++    const key = foldName(this.session.user() ?? '');
++    if (!key) return 0;
++    return (this.sheet()?.people ?? []).reduce((n, p) => n + p.claims.filter(
++      (c) => c.status === 'REVIEW' && foldName(c.reviewAssigned ?? '') === key).length, 0);
++  });
+   /** The due-totals of the crews led by the signed-in user's person, added up; '' when they lead no crew. */
+   protected readonly myCrewDueTotal = computed(() => {
+     const me = this.me();
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index a9109cf7..8a608936 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -107,6 +107,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
+             <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+             <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
++            <span>Review assigned to <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span></span>
+             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
+             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
+             <span>Shared with <span data-testid="claim-shares">{{ (c.shares ?? []).join(', ') }}</span></span>
+@@ -173,6 +174,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+             <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
+               [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
++            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
++            <input type="text" [id]="'claim-review-user-' + c.id" data-testid="claim-review-user"
++              [value]="reviewUsers()[c.id] ?? ''"
++              (input)="setReviewUser(c.id, $any($event.target).value)" />
++            <button type="button" data-testid="claim-review-assign" (click)="assignReview(c)"
++              [attr.aria-label]="'Assign the review of claim of ' + c.amount + ' on ' + c.date">Assign review</button>
+             <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
+               [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+             <button type="button" data-testid="claim-delete" (click)="act(c, 'delete')"
+@@ -283,6 +290,8 @@ export class Claims implements OnInit {
+   readonly person = input.required<Person>();
+   /** The claim whose editor is open. */
+   protected readonly editingId = signal<number | null>(null);
++  /** The user typed to assign each claim's review to, by claim id. */
++  protected readonly reviewUsers = signal<Record<number, string>>({});
+   protected readonly amount = signal('');
+   protected readonly date = signal('');
+   protected readonly note = signal('');
+@@ -557,6 +566,23 @@ export class Claims implements OnInit {
+     }
+   }
+ 
++  protected setReviewUser(id: number, value: string): void {
++    this.clearRowError(id);
++    this.reviewUsers.update((u) => ({ ...u, [id]: value }));
++  }
++
++  /** Assign the claim's review to the typed user. */
++  protected async assignReview(c: Claim): Promise<void> {
++    this.clearRowError(c.id);
++    try {
++      await this.session.assignReview(c.id, this.reviewUsers()[c.id] ?? '');
++      this.setReviewUser(c.id, '');
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
++    }
++  }
++
+   protected async remind(c: Claim): Promise<void> {
+     this.clearRowError(c.id);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReviewAssign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReviewAssign.java
+new file mode 100644
+index 00000000..deea4ad2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReviewAssign.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Assigns a REVIEW claim of the sheet to a user (a steward only, a delegate acting as one included): records the user
++ * on the claim and writes REVIEW_ASSIGNED naming the claim and ending {@code user=<user>}, then publishes the sheet.
++ * A claim in any other status, or a user who is not a steward, is refused, writing nothing.
++ */
++public class ApplyReviewAssign {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @Val ValidReviewAssign assign, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user,
++            SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
++            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
++        String id = SheetIds.valid(sheetId);
++        long cid = Ids.parse(claimId);
++        repository.lockSheet(id);
++        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
++        if (current == null) {
++            throw new ClaimNotFoundException("No such claim on this sheet");
++        }
++        String by = user == null ? "" : user.trim();
++        if (!"steward".equals(repository.role(id, by))) {
++            throw new InvalidClaimStatusException("Only a steward can assign a review", true);
++        }
++        if (current != ClaimStatus.REVIEW) {
++            throw new InvalidClaimStatusException("A " + current + " claim cannot be assigned for review", true);
++        }
++        if (!repository.setReviewAssigned(id, cid, assign.user())) {
++            throw new InvalidClaimStatusException("A " + current + " claim cannot be assigned for review", true);
++        }
++        StoredClaim claim = repository.claim(id, cid);
++        audit.claimEvent(id, user, "REVIEW_ASSIGNED", claim.person(), claim.amount(), claim.date(), claim.number(),
++                " user=" + assign.user());
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index d9099ec5..e83b36a7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -37,6 +37,7 @@ package net.officefloor.hq.app.sheet;
+  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
+  * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
++ * reviewAssigned: the user a steward last assigned it to for review (kept once it leaves REVIEW), else null.
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
+         boolean stated, String period, String dueBy, boolean overdue, String figure,
+@@ -45,5 +46,5 @@ public record Claim(long id, String amount, String date, String note, String due
+         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
+         java.util.List<String> lines, boolean reviewLate, boolean waived,
+         java.util.Map<String, Integer> proofsByKind, boolean held,
+-        java.util.List<String> shares) {
++        java.util.List<String> shares, String reviewAssigned) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ReviewAssignRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ReviewAssignRequest.java
+new file mode 100644
+index 00000000..09be8883
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ReviewAssignRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of a review assignment of a claim: the user the REVIEW claim is assigned to. */
++public record ReviewAssignRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 85291b1a..c0d4f34c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1926,7 +1926,7 @@ public class SheetRepository {
+             names.put(rs.getLong("id"), rs.getString("name"));
+         }, sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+-                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held FROM claim"
++                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held, review_assigned FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+@@ -1989,7 +1989,8 @@ public class SheetRepository {
+                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
+                             rs.getBoolean("waived"),
+                             proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
+-                            shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names)));
++                            shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names),
++                            rs.getString("review_assigned")));
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+@@ -2647,6 +2648,12 @@ public class SheetRepository {
+                 + " AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, sheetId) == 1;
+     }
+ 
++    /** Assign a REVIEW claim of the sheet to a user (checked in the same update); false when it is not REVIEW. */
++    public boolean setReviewAssigned(String sheetId, long claimId, String user) {
++        return jdbc.update("UPDATE claim SET review_assigned = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'",
++                user, claimId, sheetId) > 0;
++    }
++
+     /** Toggle the hold of an OPEN or PENDING claim of the sheet; true when it is now held. */
+     public boolean toggleClaimHeld(String sheetId, long claimId) {
+         jdbc.update("UPDATE claim SET held = NOT held WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')",
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidReviewAssign.java b/src/main/java/net/officefloor/hq/app/sheet/ValidReviewAssign.java
+new file mode 100644
+index 00000000..8e4be6f3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidReviewAssign.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A validated review assignment: the user (trimmed, never blank) the claim is assigned to. */
++public record ValidReviewAssign(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateReviewAssign.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateReviewAssign.java
+new file mode 100644
+index 00000000..d7658258
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateReviewAssign.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a review assignment: the user is not blank. */
++public class ValidateReviewAssign {
++    public void validate(@RequestBody ReviewAssignRequest request, Out<ValidReviewAssign> assign)
++            throws InvalidClaimStatusException {
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) {
++            throw new InvalidClaimStatusException("Enter the user to assign the review to", false);
++        }
++        assign.set(new ValidReviewAssign(user));
++    }
++}
+diff --git a/src/main/resources/db/migration/V117__claim_review_assigned.sql b/src/main/resources/db/migration/V117__claim_review_assigned.sql
+new file mode 100644
+index 00000000..e34dcd14
+--- /dev/null
++++ b/src/main/resources/db/migration/V117__claim_review_assigned.sql
+@@ -0,0 +1,3 @@
++-- A steward can assign a REVIEW claim to a user: the user it was last assigned to (kept once it leaves REVIEW),
++-- null when never assigned.
++ALTER TABLE claim ADD COLUMN review_assigned VARCHAR(200);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml
+new file mode 100644
+index 00000000..50e16905
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/review-assign.PUT.yml
+@@ -0,0 +1,15 @@
++# Assign a REVIEW claim to a user (a steward only): writes REVIEW_ASSIGNED naming the claim and ending user=<user>.
++# Validate the body first so a blank user is a 400; a claim in any other status or a user who is not a steward is
++# refused, a missing claim a 404. A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateReviewAssign
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyReviewAssign
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
