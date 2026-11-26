@@ -1,0 +1,327 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a20c5c7b..0e6a40dc 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -84,6 +84,8 @@ export interface Claim {
+   lockedBy: string | null;
+   /** Added while the period its date lies in was soft-closed. */
+   lateEntry: boolean;
++  /** REVIEW, and the day it went to REVIEW plus the review SLA is before the sheet's today. */
++  reviewLate?: boolean;
+   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
+   reminded: string | null;
+   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
+@@ -383,6 +385,10 @@ export interface Sheet {
+   graceDays?: number | null;
+   /** The escalation gap in days (not dated); null when off. */
+   escalateAfter?: number | null;
++  /** The review SLA in days (not dated); null for none. */
++  reviewSla?: number | null;
++  /** How many claims are review-late. */
++  reviewLateCount?: number;
+   /** The pot (not dated), two decimals; null when none. */
+   pot?: string | null;
+   /** The alert threshold (not dated), two decimals; null when off. */
+@@ -1751,6 +1757,18 @@ export class Session {
+     );
+   }
+ 
++  /** Set the sheet's review SLA (not dated; blank: none). Rejects with a message when refused. */
++  async setReviewSla(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('A review SLA must be blank or a whole number of days, 0 to 9999.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
++        { key: 'review-sla', value: v }, this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   async setGraceDays(value: string): Promise<void> {
+     const sheet = this.requireSheet();
+     const v = value.trim();
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 6fdd8887..d451ec34 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -102,6 +102,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
+             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
+             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
++            <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
+             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
+             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
+             @if (c.log.length) {
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 7f3f3089..c0eb634e 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -176,6 +176,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           (focus)="escalateAfterDirty = true"
+           (input)="escalateAfterInput.set($any($event.target).value); escalateAfterDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-review-sla">Review SLA in days (blank: none; a claim in REVIEW longer than this is review-late)</label>
++        <input
++          id="setting-review-sla"
++          data-testid="setting-review-sla"
++          inputmode="numeric"
++          [value]="reviewSlaInput()"
++          (focus)="reviewSlaDirty = true"
++          (input)="reviewSlaInput.set($any($event.target).value); reviewSlaDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
+         <input
+           id="setting-parent"
+@@ -332,6 +341,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
+       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
+       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
++      <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
+       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
+       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
+       <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
+@@ -555,6 +565,10 @@ export class Settings {
+   /** Starts at the escalation gap, so clearing it is an edit; focusing it marks it to be saved. */
+   protected readonly escalateAfterInput = linkedSignal(() => this.escalateAfter());
+   protected escalateAfterDirty = false;
++  protected readonly reviewSla = computed(() => this.session.sheet()?.reviewSla?.toString() ?? '');
++  /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
++  protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
++  protected reviewSlaDirty = false;
+   protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
+   /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
+   protected readonly parentInput = linkedSignal(() => this.parent());
+@@ -632,6 +646,7 @@ export class Settings {
+       const saveCap = this.capDirty;
+       const saveGraceDays = this.graceDaysDirty;
+       const saveEscalateAfter = this.escalateAfterDirty;
++      const saveReviewSla = this.reviewSlaDirty;
+       const savePot = this.potDirty;
+       const saveAlertThreshold = this.alertThresholdDirty;
+       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
+@@ -644,7 +659,7 @@ export class Settings {
+       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
+       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
+       const saveLimit = this.limitDirty
+-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
++        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
+@@ -701,6 +716,10 @@ export class Settings {
+         await this.session.setEscalateAfter(this.escalateAfterInput());
+         this.escalateAfterDirty = false;
+       }
++      if (saveReviewSla) {
++        await this.session.setReviewSla(this.reviewSlaInput());
++        this.reviewSlaDirty = false;
++      }
+       if (savePot) {
+         await this.session.setPot(this.potInput());
+         this.potDirty = false;
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 12c61028..afddd95b 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -65,6 +65,7 @@ function money(total: number): string {
+           }
+         </tbody>
+       </table>
++      <p>Review-late claims: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span></p>
+       <h3 id="classic-summary-heading">Classic summary</h3>
+       <table aria-labelledby="classic-summary-heading">
+         <caption>By period, each claim counted by its status now</caption>
+@@ -143,5 +144,6 @@ export class Summary {
+     return (sheet?.voidReasons ?? []).map((reason) => ({ reason, count: counts[reason] ?? 0 }));
+   });
+ 
++  protected readonly reviewLateCount = computed(() => this.sheet()?.reviewLateCount ?? 0);
+   protected readonly statuses = computed(() => statusCounts(this.sheet()));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index 618c68cf..b87d8d3b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -35,6 +35,8 @@ public class ApplySetting {
+             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
+         } else if (ValidateSetting.ESCALATE_AFTER.equals(setting.key())) {
+             repository.setEscalateAfter(id, setting.value() == null ? null : setting.value().intValue());
++        } else if (ValidateSetting.REVIEW_SLA.equals(setting.key())) {
++            repository.setReviewSla(id, setting.value() == null ? null : setting.value().intValue());
+         } else if (ValidateSetting.PARENT.equals(setting.key())) {
+             repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
+         } else if (ValidateSetting.FISCAL_START_MONTH.equals(setting.key())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 4db90977..617bab09 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -30,6 +30,7 @@ package net.officefloor.hq.app.sheet;
+  * batch: the number of the bulk settle batch that settled it, else null (settled one at a time or never).
+  * lines: its lines, in the order added: {@code <label> <qty> x <unit>}; with lines, its amount is their quantities
+  * times unit amounts added up.
++ * reviewLate: REVIEW, and the sheet's today after the day it went to REVIEW (the sheet's today then) plus the review SLA (none: never).
+  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
+@@ -37,5 +38,5 @@ public record Claim(long id, String amount, String date, String note, String due
+         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
+         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
+         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
+-        java.util.List<String> lines) {
++        java.util.List<String> lines, boolean reviewLate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 8a3e0d07..d3554369 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -52,7 +52,9 @@ import java.util.List;
+  * one in force on its date goes to REVIEW), two decimals, null for none; {@code escalateAfter} is the escalation gap
+  * in days (not dated), null when off; {@code crews} are the sheet's crews in the order they were added, each with its
+  * lead, members and due-total (see {@link Crew}); {@code rateCalendar} is, for each month (yyyy-MM) of the sheet's
+- * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out).
++ * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
++ * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
++ * review-late (see {@link Claim}).
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -69,5 +71,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
+         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
+         Integer escalateAfter, List<Crew> crews,
+-        java.util.Map<String, java.util.Map<String, String>> rateCalendar) {
++        java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 895b7055..97c5869c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -271,7 +271,8 @@ public class SheetRepository {
+                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
+                 settings.roundingText(today), classicDueTotal.toPlainString(),
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
+-                rateCalendar(rates, today));
++                rateCalendar(rates, today), reviewSla(id),
++                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count());
+     }
+ 
+     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
+@@ -576,6 +577,31 @@ public class SheetRepository {
+         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, sheetId);
+     }
+ 
++    /** The sheet's review SLA in days, or null for none. */
++    public Integer reviewSla(String sheetId) {
++        List<Integer> d = jdbc.queryForList("SELECT review_sla FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return d.isEmpty() ? null : d.get(0);
++    }
++
++    public void setReviewSla(String sheetId, Integer days) {
++        jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
++    }
++
++    /** Whether a claim is review-late: REVIEW, a review SLA set, and the day it last went to REVIEW (as its status log
++     *  records it) plus the SLA before the sheet's today. */
++    private static boolean reviewLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
++        if (status != ClaimStatus.REVIEW || sla == null) {
++            return false;
++        }
++        LocalDate reviewDay = null;
++        for (LoggedStatus l : log) {
++            if (l.status() == ClaimStatus.REVIEW) {
++                reviewDay = l.on();
++            }
++        }
++        return reviewDay != null && reviewDay.plusDays(sla).isBefore(today);
++    }
++
+     /** The claim's last reminded date, or null when never reminded. */
+     public LocalDate claimReminded(String sheetId, long claimId) {
+         List<Date> d = jdbc.queryForList("SELECT reminded FROM claim WHERE id = ? AND sheet_id = ?", Date.class, claimId, sheetId);
+@@ -1470,6 +1496,7 @@ public class SheetRepository {
+         Map<Long, List<String>> comments = claimComments(sheetId);
+         Map<Long, List<String>> lines = claimLines(sheetId);
+         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
++        Integer reviewSla = reviewSla(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+                 + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+@@ -1525,7 +1552,8 @@ public class SheetRepository {
+                                     || retiredOut(retirements.get(pid), status, stated, today)),
+                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
+                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
+-                            List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of()))));
++                            List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
++                            reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today)));
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+index 4aafd076..20f96b89 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+@@ -36,7 +36,8 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
+     /** Whether the setting is recorded by from-date (all but the policy date, entry date, period numbering from, grace days and permissions). */
+     public boolean dated() {
+         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
+-                && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
++                && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ESCALATE_AFTER.equals(key)
++                && !ValidateSetting.REVIEW_SLA.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
+                 && !ValidateSetting.POT.equals(key) && !ValidateSetting.ALERT_THRESHOLD.equals(key) && !ValidateSetting.FISCAL_START_MONTH.equals(key) && !ValidateSetting.PARENT.equals(key)
+                 && Permissions.actionOf(key) == null;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 336f5691..2c8ff3c9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * separated list of roles (clerk, steward) that may take that action.
+  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+  * Or escalate-after, the escalation gap: blank (off) or a whole number of days (0 to 9999), not dated.
++ * Or review-sla, the review SLA: blank (none) or a whole number of days (0 to 9999), not dated.
+  * Or grace-A, grace-B or grace-C, a grade's grace days (dated; blank: none), 0 to 9999.
+  * Or proof-threshold-A, proof-threshold-B or proof-threshold-C, a grade's proof threshold (dated; blank: none, the sheet's applies).
+  * Or parent, blank (none) or the id of the parent sheet (not dated; checked against the store when applied).
+@@ -38,6 +39,7 @@ public class ValidateSetting {
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+     public static final String GRACE_DAYS = "grace-days";
+     public static final String ESCALATE_AFTER = "escalate-after";
++    public static final String REVIEW_SLA = "review-sla";
+     public static final String ENTRY_DATE = "entry-date";
+     public static final String POT = "pot";
+     public static final String ALERT_THRESHOLD = "alert-threshold";
+@@ -55,7 +57,7 @@ public class ValidateSetting {
+             return;
+         }
+         if (!valid.dated()) {
+-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, pot, alert threshold, parent, fiscal year start month and permissions are not dated");
++            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, fiscal year start month and permissions are not dated");
+         }
+         try {
+             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+@@ -112,6 +114,15 @@ public class ValidateSetting {
+             }
+             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+         }
++        if (REVIEW_SLA.equals(key)) {
++            if (text.isEmpty()) {
++                return new ValidSetting(key, null);
++            }
++            if (!text.matches("\\d{1,4}")) {
++                throw new InvalidSettingException("A review SLA must be blank or a whole number of days, 0 to 9999");
++            }
++            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
++        }
+         if (TERMS.equals(key)) {
+             if (!text.matches("\\d{1,4}")) {
+                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
+diff --git a/src/main/resources/db/migration/V94__review_sla.sql b/src/main/resources/db/migration/V94__review_sla.sql
+new file mode 100644
+index 00000000..6c7e13df
+--- /dev/null
++++ b/src/main/resources/db/migration/V94__review_sla.sql
+@@ -0,0 +1,3 @@
++-- The sheet's review SLA: a whole number of days, NULL for none. Not dated. A REVIEW claim whose review day (the
++-- sheet's today when it went to REVIEW) plus the SLA is before the sheet's today is review-late.
++ALTER TABLE sheet ADD COLUMN review_sla INTEGER;
