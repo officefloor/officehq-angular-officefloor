@@ -1067,7 +1067,8 @@ public class SheetRepository {
             }
         }
         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
-                + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
+                + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDueAtEnd(sheetId, people, name),
+                sheetId, name);
         for (Person p : people) {
             PeriodDue pd = p.periodDues().stream().filter(d -> d.period().equals(name)).findFirst().orElse(null);
             String due = pd == null ? "0.00" : pd.dueTotal();
@@ -1090,6 +1091,29 @@ public class SheetRepository {
             }
         }
         return count;
+    }
+
+    /** A period's classic due-total as fixed at closing: the due shown of every claim whose due-by lies in it and
+     *  whose status at the end of the period's last day (as its log records it) counts (OPEN, SETTLED or PENDING;
+     *  deferral and retirement as for the live totals), n/a skipped. */
+    private BigDecimal classicPeriodDueAtEnd(String sheetId, List<Person> people, String period) {
+        LocalDate end = periods(sheetId).stream().filter(p -> p.name().equals(period)).map(StoredPeriod::to)
+                .findFirst().orElse(null);
+        if (end == null) {
+            return classicPeriodDue(people, period);
+        }
+        Map<Long, ClaimStatus> atEnd = statusesOn(sheetId, end);
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (Person p : people) {
+            for (Claim c : p.claims()) {
+                ClaimStatus status = atEnd.get(c.id());
+                if (status != null && status.counts() && !c.deferred() && period.equals(c.period())
+                        && !NA.equals(c.due()) && (c.counting() || !ClaimStatus.valueOf(c.status()).counts())) {
+                    sum = sum.add(new BigDecimal(c.due()));
+                }
+            }
+        }
+        return sum;
     }
 
     static BigDecimal classicPeriodDue(List<Person> people, String period) {

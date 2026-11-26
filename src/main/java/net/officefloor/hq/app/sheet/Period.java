@@ -7,7 +7,8 @@ package net.officefloor.hq.app.sheet;
  * be added and changed).
  * cap: the most OPEN or PENDING claims a person may have in it, null for none.
  * classicDueTotal: the classic due-total: the due shown of its claims counting by their status now (OPEN, SETTLED and
- * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed.
+ * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed (each claim then counted by its
+ * status at the end of the period's last day).
  * locked: a steward locked it; a locked period cannot be reopened.
  * claimsCount: how many claims belong to it (their due-by falls in it), VOID and DELETED claims left out.
  */

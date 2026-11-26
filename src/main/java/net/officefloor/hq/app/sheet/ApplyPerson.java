@@ -53,7 +53,10 @@ public class ApplyPerson {
         // undated: the terms from the beginning of time — left as they are when the terms entered are those in force
         // on the sheet's today (the editor shows those)
         Integer base = !dated && !java.util.Objects.equals(terms, inForceBefore) ? terms : baseBefore;
-        boolean termsChanged = !java.util.Objects.equals(base, baseBefore);
+        // undated terms other than those in force on the sheet's today are a change of terms (recorded with the terms
+        // then in force), even when the terms from the beginning of time were already those entered
+        boolean termsChanged = !java.util.Objects.equals(base, baseBefore)
+                || (!dated && !java.util.Objects.equals(terms, inForceBefore));
         boolean updated;
         try {
             updated = repository.updatePerson(id, pid, person.name(), base, contact, person.version());
