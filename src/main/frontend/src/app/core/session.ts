@@ -586,6 +586,20 @@ export class Session {
     }
   }
 
+  /** The active sheet's activity: one line "<user> <EVENT> <count>" per user and event of its audit lines, sorted by
+   *  user then event. Reads the file; records nothing. Rejects with a message. */
+  async activityLines(): Promise<string[]> {
+    const sheet = this.requireSheet();
+    try {
+      const activity = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`),
+      );
+      return activity.lines;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The activity could not be read.'));
+    }
+  }
+
   /** The active sheet's audit lines exactly as the audit file holds them, newest first; with a name, only the lines
    *  about that person. Reads the file; records nothing. Rejects with a message. */
   async auditLines(name: string): Promise<string[]> {

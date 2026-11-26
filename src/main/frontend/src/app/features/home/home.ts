@@ -15,12 +15,13 @@ import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
 import { Dashboard } from '../dashboard/dashboard';
 import { AuditViewer } from '../audit-viewer/audit-viewer';
+import { Activity } from '../activity/activity';
 import { TreeSearch } from '../tree-search/tree-search';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -123,6 +124,7 @@ import { TreeSearch } from '../tree-search/tree-search';
           <app-summary />
           <app-tree-search />
           <app-audit-viewer />
+          <app-activity />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }

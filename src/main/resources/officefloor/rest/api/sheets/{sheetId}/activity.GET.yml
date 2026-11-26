@@ -1,0 +1,7 @@
+# The sheet's activity: per user and event of its audit lines, one line "<user> <EVENT> <count>", sorted by user then
+# event. Read only: the file is not written.
+load:
+  class: net.officefloor.hq.app.sheet.LoadActivity
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithActivity
