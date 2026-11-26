@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 657589d4..c592b7d3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -212,8 +212,8 @@ export interface Person {
+   origin?: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+-  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
+-   *  total (claimed, due-total, the sheet's or a period's); their other claims still do. */
++  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) still count in
++   *  claimed but in no due total (due-total, the sheet's or a period's); their other claims count in full. */
+   holds: Hold[];
+   /** How many of the person's counting claims are overdue. */
+   overdueCount: number;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index d9f3f090..7c990969 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -11,8 +11,8 @@ import java.util.List;
+  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
+  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
+  * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
+- * claims dated within a hold and not bound by a statement count in neither claimed nor due-total (nor any sheet or
+- * period total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
++ * claims dated within a hold (or held by the claim's own hold) and not bound by a statement still count in claimed
++ * but in no due figure (due-total, nor any sheet or period due total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
+  * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
+  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
+  * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name share" (100.00 split equally in
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index f5b89052..104fac2a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1645,6 +1645,13 @@ public class SheetRepository {
+                             }
+                         });
+                     }
++                    // a hold (the person's or the claim's) leaves claimed alone: only its due leaves the totals
++                    if (!deferred && counts(status, retiredOut(retirements.get(pid), status, stated, today))) {
++                        String correctsNumber = rs.getString("corrects");
++                        if (correctsNumber == null || correctsNumber.isBlank()) {
++                            claimed.merge(pid, amount, BigDecimal::add); // a correction is left out of claimed
++                        }
++                    }
+                     if (!deferred && counts(status, liveHeld)) {
+                         if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
+                             active.add(pid); // an OPEN or PENDING counting claim dated in the last 30 days
+@@ -1658,10 +1665,6 @@ public class SheetRepository {
+                                     BigDecimal.ZERO.setScale(2) });
+                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
+                         }
+-                        String correctsNumber = rs.getString("corrects");
+-                        if (correctsNumber == null || correctsNumber.isBlank()) {
+-                            claimed.merge(pid, amount, BigDecimal::add); // a correction is left out of claimed
+-                        }
+                         if (!NA.equals(due)) {
+                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
