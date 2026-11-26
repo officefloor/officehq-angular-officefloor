@@ -273,7 +273,7 @@ public class SheetRepository {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
                 rateCalendar(rates, today), reviewSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
-                proofKinds(id));
+                proofKinds(id), notes(id));
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -1294,6 +1294,19 @@ public class SheetRepository {
     }
 
     /** The void reasons of the sheet, in the order they were added. */
+    /** The sheet's notes, newest first. */
+    public List<SheetNote> notes(String sheetId) {
+        return jdbc.query("SELECT added_on, added_by, note_text FROM sheet_note WHERE sheet_id = ? ORDER BY id DESC",
+                (rs, n) -> new SheetNote(rs.getDate("added_on").toLocalDate().toString(), rs.getString("added_by"),
+                        rs.getString("note_text")), sheetId);
+    }
+
+    /** Adds a note by the user, stamped with the sheet's today. */
+    public void addNote(String sheetId, String user, String text) {
+        jdbc.update("INSERT INTO sheet_note (sheet_id, added_on, added_by, note_text) VALUES (?, ?, ?, ?)", sheetId,
+                Date.valueOf(today(sheetId)), user, text);
+    }
+
     public List<String> voidReasons(String sheetId) {
         return jdbc.queryForList("SELECT reason FROM void_reason WHERE sheet_id = ? ORDER BY id", String.class,
                 sheetId);

@@ -303,6 +303,13 @@ export interface PlanInput {
   end: string;
 }
 
+/** A note on a sheet: the sheet's today when it was added (yyyy-mm-dd), who added it, and its text. */
+export interface SheetNote {
+  date: string;
+  user: string;
+  text: string;
+}
+
 export interface Sheet {
   id: string;
   /** The sheet's own today (yyyy-MM-dd). Every date decision and default date uses it. */
@@ -365,6 +372,8 @@ export interface Sheet {
   voidReasonCounts?: Record<string, number>;
   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
   holidays: string[];
+  /** The sheet's notes, newest first: the sheet's today when each was added, its user and its text. */
+  notes?: SheetNote[];
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure plus the charges before every full 30 days (compounding). */
   latePct: string;
   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
@@ -1506,6 +1515,17 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, body, this.byUser()),
       'The member could not be added.',
+    );
+  }
+
+  /** Add a note to the active sheet. Rejects with a message and changes nothing when refused (a blank text). */
+  async addNote(text: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { text: text.trim() };
+    if (!body.text) throw new Error('Enter the note\'s text.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/notes`, body, this.byUser()),
+      'The note could not be added.',
     );
   }
 

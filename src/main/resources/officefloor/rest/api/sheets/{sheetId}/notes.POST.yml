@@ -1,0 +1,14 @@
+# Add a note to a sheet. A viewer, an as-of screen or an archived sheet is refused before anything is read or written;
+# a blank text is a 400.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateNote
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyNote
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

@@ -185,6 +185,11 @@ public class SheetAudit {
         record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
     }
 
+    /** NOTE_ADDED: a note was added to the sheet. */
+    public void noteAdded(String sheetId, String user, String text) {
+        record("NOTE_ADDED", sheetId, user, "text=" + text);
+    }
+
     public void templateSaved(String sheetId, String user, String name, java.math.BigDecimal amount, String note) {
         record("TEMPLATE_SAVED", sheetId, user, "name=" + name + " amount=" + amount.toPlainString() + " note=" + note);
     }
