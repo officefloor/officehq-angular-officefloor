@@ -2454,8 +2454,8 @@ public class SheetRepository {
     /** Add a claim, marked a late entry (added while its period is soft-closed) or not. */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
             boolean lateEntry) {
-        // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
-        // on that date, else the sheet's
+        // the due-by is fixed now: the claim's date plus the terms in force on the day it is created (the sheet's
+        // today): the person's own terms, else the terms of the grade they have that day, else the sheet's
         int terms = termsFor(sheetId, personId, date);
         LocalDate dueBy = businessDaysAfter(date, terms, holidaySet(sheetId));
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
@@ -2573,9 +2573,10 @@ public class SheetRepository {
     }
 
     /** The due-by a claim dated {@code date} of a person of the grade with no terms of their own would be fixed
-     *  with: the business day that many after its date of the grade's terms in force on that date, else the sheet's. */
+     *  with if created now: the business day that many after its date of the grade's terms in force on the sheet's
+     *  today, else the sheet's. */
     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
-        return businessDaysAfter(date, settings(sheetId).termsFor(grade, date), holidaySet(sheetId));
+        return businessDaysAfter(date, settings(sheetId).termsFor(grade, today(sheetId)), holidaySet(sheetId));
     }
 
     /** The sheet's holidays as a set. */
@@ -2606,17 +2607,18 @@ public class SheetRepository {
     }
 
     /** The due-by a claim of a person of the sheet dated {@code date} would be fixed with if added now: the business
-     *  day that many after its date of the person's own terms, else the terms of their grade in force on that date,
-     *  else the sheet's. */
+     *  day that many after its date of the terms in force on the sheet's today (the day it is created). */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
         return businessDaysAfter(date, termsFor(sheetId, personId, date), holidaySet(sheetId));
     }
 
-    /** The terms a claim of a person of the sheet dated {@code date} would be fixed with if added now: the person's
-     *  own terms, else the terms of their grade in force on that date, else the sheet's. */
+    /** The terms a claim of a person of the sheet would be fixed with if added now, each looked up on the sheet's
+     *  today (the day it is created), not the claim's date: the person's own terms, else the terms of the grade they
+     *  have that day, else the sheet's. */
     private int termsFor(String sheetId, long personId, LocalDate date) {
-        Integer own = personTermsOn(sheetId, personId, date);
-        return own != null ? own : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date);
+        LocalDate created = today(sheetId);
+        Integer own = personTermsOn(sheetId, personId, created);
+        return own != null ? own : settings(sheetId).termsFor(grades(sheetId).on(personId, created), created);
     }
 
     /**

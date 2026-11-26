@@ -62,7 +62,7 @@ export interface Claim {
   /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
   period: string | null;
   /** The terms-th business day (not a Saturday, Sunday or holiday) after the claim's date, with the terms of its
-   *  person (else their grade's on that date, else the sheet's), fixed when the claim was created (yyyy-MM-dd). */
+   *  person, else their grade's, else the sheet's, each in force on the day the claim was created (the sheet's today then) (yyyy-MM-dd). */
   dueBy: string;
   /** OPEN or PENDING with its due-by before the sheet's today. */
   overdue: boolean;
