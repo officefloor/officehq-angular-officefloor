@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 406558ab..42b315fa 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -2,7 +2,8 @@ import { Component, computed, inject } from '@angular/core';
+ import { Session, statusCounts } from '../../core/session';
+ 
+ // The header's counters, shown at all times: people on the sheet (retired included), claims per status
+-// (the summary's counts) and the sheet's due-total and overdue-total. Derived from the loaded sheet only.
++// (the summary's counts), the sheet's due-total and overdue-total, and the signed-in user's own figures (blank when no
++// person on the sheet has their name or alias). Derived from the loaded sheet only.
+ @Component({
+   selector: 'app-header',
+   template: `
+@@ -14,6 +15,8 @@ import { Session, statusCounts } from '../../core/session';
+         }
+         <div><dt>Due total</dt><dd data-testid="header-due-total">{{ dueTotal() }}</dd></div>
+         <div><dt>Overdue total</dt><dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd></div>
++        <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</dd></div>
++        <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</dd></div>
+       </dl>
+     </header>
+   `,
+@@ -23,10 +26,27 @@ import { Session, statusCounts } from '../../core/session';
+   `,
+ })
+ export class Header {
+-  private readonly sheet = inject(Session).sheet;
++  private readonly session = inject(Session);
++  private readonly sheet = this.session.sheet;
+ 
+   protected readonly peopleCount = computed(() => this.sheet()?.people.length ?? 0);
+   protected readonly statuses = computed(() => statusCounts(this.sheet()));
+   protected readonly dueTotal = computed(() => this.sheet()?.dueTotal ?? '0.00');
+   protected readonly overdueTotal = computed(() => this.sheet()?.overdueTotal ?? '0.00');
++  /** The person on the sheet with the signed-in user's name (by name or alias, case and surrounding spaces ignored). */
++  protected readonly me = computed(() => {
++    const user = this.session.user();
++    const people = this.sheet()?.people;
++    if (!user || !people) return null;
++    const key = foldName(user);
++    if (!key) return null;
++    return people.find((p) => foldName(p.name) === key)
++      ?? people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key))
++      ?? null;
++  });
++}
++
++/** A name as names are compared: case and surrounding spaces ignored. */
++function foldName(name: string): string {
++  return name.trim().toLowerCase();
+ }
