@@ -73,6 +73,16 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, id);
     }
 
+    /** The sheet's floor: a claim's live due is at least it. */
+    public BigDecimal floor(String id) {
+        return jdbc.queryForObject("SELECT due_floor FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
+    }
+
+    /** Change the sheet's floor. */
+    public synchronized void setFloor(String id, BigDecimal floor) {
+        jdbc.update("UPDATE sheet SET due_floor = ? WHERE id = ?", floor, id);
+    }
+
     /** The sheet's rates, per grade by from-date. */
     public RateTable rates(String id) {
         RateTable rates = new RateTable();
@@ -102,6 +112,7 @@ public class SheetStore {
      */
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         List<Period> periods = periods(id);
+        BigDecimal floor = floor(id);
         Map<Long, String> grades = new LinkedHashMap<>();
         Set<Long> held = new java.util.HashSet<>();
         jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
@@ -126,7 +137,7 @@ public class SheetStore {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates);
+                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
@@ -306,28 +317,34 @@ public class SheetStore {
      * is none.
      */
     public String claimDue(String id, long claimId, RateTable rates) {
+        BigDecimal floor = floor(id);
         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, p.grade, "
                 + "c.claim_date FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> figure(rs.getBigDecimal("settled_due"), rs.getBoolean("stated"),
                         rs.getBigDecimal("stated_due"), rs.getBigDecimal("amount").setScale(2),
-                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates),
+                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates, floor),
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
     }
 
     /**
      * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
-     * bound it to, else its live due at the rate in force on its date; null when there is none.
+     * bound it to, else its live due at the rate in force on its date, at least the sheet's floor; null when
+     * there is none (no rate in force: the floor does not apply).
      */
     private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
-            String grade, LocalDate date, RateTable rates) {
+            String grade, LocalDate date, RateTable rates, BigDecimal floor) {
         if (frozen != null) {
             return frozen.setScale(2).toPlainString();
         }
         if (stated) {
             return bound == null ? null : bound.setScale(2).toPlainString();
         }
-        return Rates.due(amount, grade, date, rates);
+        String due = Rates.due(amount, grade, date, rates);
+        if (due == null) {
+            return null;
+        }
+        return new BigDecimal(due).max(floor).setScale(2).toPlainString();
     }
 
     /** What a statement recorded: the person's name, their due-total (null = n/a) and the claims it bound. */

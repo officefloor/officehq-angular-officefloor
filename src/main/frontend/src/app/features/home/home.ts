@@ -54,7 +54,7 @@ import { Settings } from '../settings/settings';
 
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
 
-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" />
+        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" />
 
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 

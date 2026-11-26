@@ -23,6 +23,8 @@ export interface Sheet {
   roles: Role[];
   /** The clerk limit, two decimals; null when there is none. */
   clerkLimit: string | null;
+  /** The floor a claim's live due is at least, two decimals. */
+  floor: string;
 }
 
 /** A role assigned to a user name on a sheet. */
@@ -225,12 +227,23 @@ export class Session {
   }
 
   /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */
-  async saveSettings(clerkLimit: string): Promise<string | null> {
+  /** Save the settings given; a setting left undefined is not changed. */
+  async saveSettings(changes: { clerkLimit?: string; floor?: string }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    const l = clerkLimit.trim();
-    if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
-    return this.putSheet('/settings', { clerkLimit: l }, 'The settings could not be saved.');
+    const body: { clerkLimit?: string; floor?: string } = {};
+    if (changes.clerkLimit !== undefined) {
+      const l = changes.clerkLimit.trim();
+      if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.clerkLimit = l;
+    }
+    if (changes.floor !== undefined) {
+      const f = changes.floor.trim();
+      if (!AMOUNT_PATTERN.test(f)) return 'The floor must be a number of 0.00 or more with at most two decimals.';
+      body.floor = f;
+    }
+    if (body.clerkLimit === undefined && body.floor === undefined) return null;
+    return this.putSheet('/settings', body, 'The settings could not be saved.');
   }
 
   private async putSheet(path: string, body: object, fallback: string): Promise<string | null> {

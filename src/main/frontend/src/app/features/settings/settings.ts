@@ -1,7 +1,9 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
 import { Role, Session } from '../../core/session';
 
-// The sheet's settings: the role of each user name (clerk by default, or steward) and the clerk limit.
+// The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
+// floor. The fields start at the values in force; saving changes only the settings whose field was edited or
+// differs from the value in force.
 @Component({
   selector: 'app-settings',
   template: `
@@ -61,7 +63,15 @@ import { Role, Session } from '../../core/session';
           data-testid="setting-clerk-limit"
           inputmode="decimal"
           [value]="limit()"
-          (input)="limit.set(value($event)); settingsError.set(null)"
+          (input)="limit.set(value($event)); limitEdited.set(true); settingsError.set(null)"
+        />
+        <label for="setting-floor">Floor (a claim's live due is at least it)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          [value]="floorText()"
+          (input)="floorText.set(value($event)); floorEdited.set(true); settingsError.set(null)"
         />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
@@ -75,6 +85,10 @@ import { Role, Session } from '../../core/session';
           <span>(no limit)</span>
         }
       </p>
+      <p>
+        Floor in force:
+        <span data-testid="setting-floor-current">{{ floor() }}</span>
+      </p>
     </section>
   `,
 })
@@ -83,12 +97,16 @@ export class Settings {
   readonly sheetId = input.required<string>();
   readonly roles = input.required<Role[]>();
   readonly clerkLimit = input.required<string | null>();
+  readonly floor = input.required<string>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
   protected readonly roleError = signal<string | null>(null);
   protected readonly savingRole = signal(false);
-  protected readonly limit = signal('');
+  protected readonly limit = linkedSignal(() => this.clerkLimit() ?? '');
+  protected readonly limitEdited = signal(false);
+  protected readonly floorText = linkedSignal(() => this.floor());
+  protected readonly floorEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -100,7 +118,8 @@ export class Settings {
         this.roleUser.set('');
         this.roleName.set('');
         this.roleError.set(null);
-        this.limit.set('');
+        this.limitEdited.set(false);
+        this.floorEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -128,7 +147,16 @@ export class Settings {
     this.settingsError.set(null);
     this.savingSettings.set(true);
     try {
-      this.settingsError.set(await this.session.saveSettings(this.limit()));
+      const error = await this.session.saveSettings({
+        clerkLimit:
+          this.limitEdited() || this.limit().trim() !== (this.clerkLimit() ?? '') ? this.limit() : undefined,
+        floor: this.floorEdited() || this.floorText().trim() !== this.floor() ? this.floorText() : undefined,
+      });
+      this.settingsError.set(error);
+      if (error === null) {
+        this.limitEdited.set(false);
+        this.floorEdited.set(false);
+      }
     } finally {
       this.savingSettings.set(false);
     }
