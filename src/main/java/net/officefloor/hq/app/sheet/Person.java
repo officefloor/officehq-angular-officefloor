@@ -22,12 +22,15 @@ import java.util.List;
  * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
  * then due by their grade's terms, else the sheet's). {@code active} is whether they have an OPEN or PENDING claim that
  * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
+ * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the dues (n/a skipped) of their OPEN and PENDING claims
+ * that count, split by the days from the claim's date to the sheet's today (a claim dated after today is 0 to 30),
+ * two decimals, 0.00 with none.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
-        boolean active) {
+        boolean active, String aged0to30, String aged31to60, String aged61) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

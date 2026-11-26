@@ -570,6 +570,7 @@ public class SheetRepository {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         Set<Long> active = new HashSet<>();
+        Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
         LocalDate activeFrom = today.minusDays(29);
         DatedSettings settings = settings(sheetId);
         BigDecimal cap = settings.cap(today);
@@ -643,6 +644,15 @@ public class SheetRepository {
                         if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
                             active.add(pid); // an OPEN or PENDING counting claim dated in the last 30 days
                         }
+                        if (status.live() && !NA.equals(due)) {
+                            // aged by the days from the claim's date to the sheet's today; a future date is 0 to 30
+                            long age = java.time.temporal.ChronoUnit.DAYS.between(date, today);
+                            int bucket = age <= 30 ? 0 : age <= 60 ? 1 : 2;
+                            BigDecimal[] buckets = aged.computeIfAbsent(pid, k -> new BigDecimal[] {
+                                    BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
+                                    BigDecimal.ZERO.setScale(2) });
+                            buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
+                        }
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -702,9 +712,16 @@ public class SheetRepository {
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
                             List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
-                            active.contains(pid));
+                            active.contains(pid), agedFigure(aged, pid, 0), agedFigure(aged, pid, 1),
+                            agedFigure(aged, pid, 2));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
+    }
+
+    /** A person's due in one age bucket (0: 0 to 30 days, 1: 31 to 60, 2: 61 or more), 0.00 with none. */
+    private static String agedFigure(Map<Long, BigDecimal[]> aged, long pid, int bucket) {
+        BigDecimal[] buckets = aged.get(pid);
+        return (buckets == null ? BigDecimal.ZERO.setScale(2) : buckets[bucket]).toPlainString();
     }
 
     /** The people with their patrons (names, sorted) and backing: the patrons' frozen dues of their SETTLED claims
@@ -742,7 +759,8 @@ public class SheetRepository {
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
-                    p.excess(), p.periodDues(), p.terms(), p.active()));
+                    p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
+                    p.aged61()));
         }
         return result;
     }

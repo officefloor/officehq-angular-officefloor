@@ -157,7 +157,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -185,6 +185,11 @@ import { Claims } from './claims';
                 <td>
                   <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
                   <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span></span>
+                </td>
+                <td>
+                  <span>0–30 days: <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span></span>,
+                  <span>31–60: <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span></span>,
+                  <span>61+: <span data-testid="person-aged-61">{{ p.aged61 }}</span></span>
                 </td>
                 <td>
                   <span data-testid="person-statement-count">{{ p.statementCount }}</span>
