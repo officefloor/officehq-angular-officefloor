@@ -36,7 +36,8 @@ package net.officefloor.hq.app.sheet;
  * held: held by a toggle on the claim; it still counts in every total.
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
  * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
- * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
+ * part is the amount times their share / 100 times their own grade's rate on its date / 100, rounded like it
+ * (0.00 with no rate; a settled claim's parts are its frozen due times their share / 100, half to even), counted in their totals and taken off its person's.
  * pendingLate: PENDING, and the sheet's today after the day it last went to PENDING (the sheet's today then) plus the pending SLA (none: never).
  * reviewAssigned: the user a steward last assigned it to for review (kept once it leaves REVIEW), else null.
  */

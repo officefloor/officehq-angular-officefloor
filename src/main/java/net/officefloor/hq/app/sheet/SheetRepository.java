@@ -2142,20 +2142,35 @@ public class SheetRepository {
                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
                         }
                         if (!NA.equals(due)) {
-                            // each holder of a share takes their part (due x share / 100, half to even); the
-                            // claim's own person keeps the rest
+                            // each holder of a share takes their part: the amount x share / 100 x the rate of
+                            // the holder's own grade in force on the claim's date / 100, rounded like the claim
+                            // (0.00 when their grade has no rate); a settled claim keeps its parts frozen (its
+                            // frozen due x share / 100, half to even). The claim's own person keeps the rest.
                             BigDecimal own = new BigDecimal(due);
                             for (StoredShare sh : shares.getOrDefault(rs.getLong("id"), List.of())) {
                                 if (!names.containsKey(sh.personId())) {
                                     continue;
                                 }
-                                BigDecimal part = new BigDecimal(due).multiply(sh.share())
-                                        .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                                BigDecimal part;
+                                boolean priced;
+                                if (fixed != null) {
+                                    part = fixed.multiply(sh.share()).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                                    priced = true;
+                                } else {
+                                    BigDecimal holderRate = rates.forClaim(rs.getLong("rate_seq"))
+                                            .on(grades.on(sh.personId(), date), date);
+                                    priced = holderRate != null;
+                                    part = priced ? amount.multiply(sh.share()).multiply(holderRate)
+                                            .divide(HUNDRED.multiply(HUNDRED)).setScale(2, mode)
+                                            : BigDecimal.ZERO.setScale(2);
+                                }
                                 own = own.subtract(part);
                                 dueSums.merge(sh.personId(), part, BigDecimal::add);
                                 (status == ClaimStatus.SETTLED ? settledSums : openSums)
                                         .merge(sh.personId(), part, BigDecimal::add);
-                                frozen.add(sh.personId()); // a part keeps a due-total even without a rate
+                                if (priced) {
+                                    frozen.add(sh.personId()); // a priced part keeps a due-total even without a rate
+                                }
                             }
                             dueSums.merge(pid, own, BigDecimal::add);
                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
