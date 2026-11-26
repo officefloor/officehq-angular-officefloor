@@ -41,6 +41,12 @@ public class SheetAudit {
                 + start + (day != null ? " day=" + day : " every=" + every) + " end=" + end);
     }
 
+    /** PLAN_CHANGED: a person's plan, named by its start, had its amount changed to {@code amount} (two decimals). */
+    public void planChanged(String sheetId, String user, String name, LocalDate start, BigDecimal amount) {
+        record("PLAN_CHANGED", sheetId, user, "name=" + name + " start=" + start + " amount="
+                + amount.setScale(2).toPlainString());
+    }
+
     /** PLAN_PAUSED: a person's plan, named by its start, was paused. */
     public void planPaused(String sheetId, String user, String name, LocalDate start) {
         record("PLAN_PAUSED", sheetId, user, "name=" + name + " start=" + start);

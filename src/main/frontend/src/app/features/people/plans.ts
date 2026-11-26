@@ -23,6 +23,15 @@ import { Person, Session } from '../../core/session';
           paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
           <button type="button" data-testid="plan-pause" (click)="pause(pl.id, true)">Pause plan</button>
           <button type="button" data-testid="plan-resume" (click)="pause(pl.id, false)">Resume plan</button>
+          <label [for]="'plan-new-amount-' + pl.id">New amount</label>
+          <input [id]="'plan-new-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
+            [value]="newAmounts()[pl.id] ?? ''" (input)="typeAmount(pl.id, $any($event.target).value)" />
+          <button type="button" data-testid="plan-amount-save" (click)="changeAmount(pl.id)">Save amount</button>
+          <ul [attr.aria-label]="'Amount changes'">
+            @for (line of pl.changes ?? []; track $index) {
+              <li data-testid="plan-change-line">{{ line }}</li>
+            }
+          </ul>
           @if (rowErrors()[pl.id]; as err) {
             <p role="alert" data-testid="plan-error">{{ err }}</p>
           }
@@ -68,7 +77,29 @@ export class Plans {
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused pause or resume, by plan id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** The new amount typed for each plan, by plan id. */
+  protected readonly newAmounts = signal<Record<number, string>>({});
   private busy = false;
+
+  protected typeAmount(planId: number, value: string): void {
+    this.newAmounts.update((a) => ({ ...a, [planId]: value }));
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+  }
+
+  protected async changeAmount(planId: number): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+    try {
+      await this.session.changePlanAmount(planId, this.newAmounts()[planId] ?? '');
+      this.newAmounts.update(({ [planId]: _, ...rest }) => rest);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [planId]: message }));
+    } finally {
+      this.busy = false;
+    }
+  }
 
   protected async pause(planId: number, on: boolean): Promise<void> {
     if (this.busy) return;

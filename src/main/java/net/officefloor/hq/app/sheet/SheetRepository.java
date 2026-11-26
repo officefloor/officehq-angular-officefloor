@@ -865,6 +865,20 @@ public class SheetRepository {
         return storedPlans(sheetId).stream().filter(p -> p.id() == planId).findFirst().orElse(null);
     }
 
+    /** Change a plan's amount from a day: the plan takes the new amount and the change is recorded. */
+    public void changePlanAmount(String sheetId, long planId, LocalDate on, BigDecimal amount) {
+        jdbc.update("UPDATE plan SET amount = ? WHERE sheet_id = ? AND id = ?", amount, sheetId, planId);
+        jdbc.update("INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)", sheetId,
+                planId, Date.valueOf(on), amount);
+    }
+
+    /** A plan's amount changes, oldest first, each as {@code <date> amount=<amount>}. */
+    public List<String> planChanges(String sheetId, long planId) {
+        return jdbc.query("SELECT changed_on, amount FROM plan_change WHERE sheet_id = ? AND plan_id = ? ORDER BY id",
+                (rs, n) -> rs.getDate("changed_on").toLocalDate() + " amount="
+                        + rs.getBigDecimal("amount").setScale(2).toPlainString(), sheetId, planId);
+    }
+
     /** Whether a plan of the sheet is paused: it has a pause not yet resumed. */
     public boolean planPaused(String sheetId, long planId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM plan_pause WHERE sheet_id = ? AND plan_id = ?"
@@ -917,7 +931,8 @@ public class SheetRepository {
             String next = today == null ? "" : String.join(", ",
                     p.nextDates(today, 5, planSkipped(sheetId, p.id())).stream().map(LocalDate::toString).toList());
             out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next, planPaused(sheetId, p.id())));
+                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next, planPaused(sheetId, p.id()),
+                    planChanges(sheetId, p.id())));
         }
         return out;
     }
@@ -2359,6 +2374,8 @@ public class SheetRepository {
                     personId, personId);
         }
         jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
+                + " AND person_id = ?)", fromSheet, fromSheet, personId);
+        jdbc.update("DELETE FROM plan_change WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan_pause WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);

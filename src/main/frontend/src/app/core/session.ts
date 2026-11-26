@@ -300,6 +300,8 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused: its dates from the day it was paused are skipped until it is resumed. */
   paused: boolean;
+  /** Its amount changes, oldest first, each as `<date> amount=<amount>`. */
+  changes: string[];
 }
 
 /** The fields of the plan form, as typed. */
@@ -917,6 +919,17 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`, body, this.byUser()),
       'The plan could not be added.',
+    );
+  }
+
+  /** Change a plan's amount on the sheet's today: claims generated from then on take it. Rejects with a message
+   *  and changes nothing when refused. */
+  async changePlanAmount(planId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/plans/${planId}/amount`,
+        { amount: amount.trim() }, this.byUser()),
+      'The plan amount could not be changed.',
     );
   }
 
