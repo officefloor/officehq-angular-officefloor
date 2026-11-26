@@ -883,7 +883,6 @@ export class People {
   protected cutTotal(personId: number): string {
     return fromCents(this.cutCents().get(personId) ?? 0);
   }
-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
   /** The person's score band: HIGH at or above the high threshold, MID at or above the mid one, else LOW;
    *  blank while either threshold is blank. */
   protected band(score: number): string {
@@ -894,12 +893,9 @@ export class People {
     return score >= high ? 'HIGH' : score >= mid ? 'MID' : 'LOW';
   }
 
-  protected readonly sheetCutTotal = computed(() => {
-    const cents = this.cutCents();
-    let sum = 0;
-    for (const p of this.allPeople()) sum += cents.get(p.id) ?? 0;
-    return fromCents(sum);
-  });
+  /** The sheet's cut total: everyone's cut totals added up, the single highest and lowest left out when three or
+   *  more people have one (as the store computes it), two decimals. */
+  protected readonly sheetCutTotal = computed(() => this.session.sheet()?.cutTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */
   protected readonly editingId = linkedSignal<string | null, number | null>({

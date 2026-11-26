@@ -28,7 +28,8 @@ import java.util.List;
  * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
  * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
  * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is);
- * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up (not trimmed);
+ * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up, the single highest
+ * and single lowest figure left out when three or more people have one;
  * {@code holidays} are the sheet's holidays (yyyy-MM-dd) in date order; {@code gradeGrace} are the grace days in force
  * for grades on the sheet's today, by grade (a grade without any is left out); {@code tagTotals} is, for every tag ever
  * used on the sheet (sorted), the due of the counting claims that carry it added up (n/a skipped), two decimals;
@@ -74,6 +75,10 @@ import java.util.List;
  * {@code consolidatedOverdueCount} is the count of overdue claims that count over the sheet and all its descendants;
  * {@code pendingSla} is the pending SLA in days (not dated), null for none; {@code pendingLateCount} is how many claims
  * are pending-late (see {@link Claim});
+ * {@code cutTotal} is everyone's cut total (see {@link PoolMember}) added up, the single highest and single lowest
+ * left out when three or more people have one;
+ * {@code consolidatedSettledTotal}, {@code consolidatedOpenTotal} and {@code consolidatedCutTotal} are the settled-totals,
+ * open-totals and cut totals of all the people of the sheet's tree added up, trimmed once over the tree;
  * {@code scoreLog} is the score log switch (not dated): while on, changing the sheet's today writes a SCORE line per person.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
@@ -96,5 +101,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
         Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
-        List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount) {
+        List<String> retiredGrades, List<String> grades, Integer pendingSla, int pendingLateCount,
+        String cutTotal, String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
 }

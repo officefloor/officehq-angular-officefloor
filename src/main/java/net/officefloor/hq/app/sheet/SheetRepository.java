@@ -216,8 +216,8 @@ public class SheetRepository {
         int overdueCount = 0;
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
-        BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> settledFigures = new ArrayList<>();
+        List<BigDecimal> openFigures = new ArrayList<>();
         BigDecimal aged0to30 = BigDecimal.ZERO.setScale(2);
         BigDecimal aged31to60 = BigDecimal.ZERO.setScale(2);
         BigDecimal aged61 = BigDecimal.ZERO.setScale(2);
@@ -226,8 +226,8 @@ public class SheetRepository {
             aged0to30 = aged0to30.add(new BigDecimal(p.aged0to30()));
             aged31to60 = aged31to60.add(new BigDecimal(p.aged31to60()));
             aged61 = aged61.add(new BigDecimal(p.aged61()));
-            settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
-            openTotal = openTotal.add(new BigDecimal(p.openTotal()));
+            settledFigures.add(new BigDecimal(p.settledTotal()));
+            openFigures.add(new BigDecimal(p.openTotal()));
             overdueCount += p.overdueCount();
             overdueFigures.add(new BigDecimal(p.overdueTotal()));
             total = total.add(new BigDecimal(p.claimed()));
@@ -241,6 +241,10 @@ public class SheetRepository {
             classicDueTotal = classicDueTotal.add(f); // the classic due-total: everyone's, not trimmed
         }
         BigDecimal overdueTotal = trimmedSum(overdueFigures);
+        BigDecimal settledTotal = trimmedSum(settledFigures);
+        BigDecimal openTotal = trimmedSum(openFigures);
+        List<Pool> sheetPools = withPeriodCuts(id, pools(id, people, pot(id), today, false), people, stored, today);
+        BigDecimal cutTotal = trimmedSum(cutFigures(people, sheetPools));
         int fiscalStartMonth = fiscalStartMonth(id);
         List<Period> periods = new ArrayList<>();
         for (StoredPeriod sp : stored) {
@@ -262,6 +266,7 @@ public class SheetRepository {
         }
         // the tree's people: the trim applies once over all of them; matching names or aliases are one person
         List<Person> treePeople = new ArrayList<>(people);
+        List<BigDecimal> treeCutFigures = new ArrayList<>(cutFigures(people, sheetPools));
         java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
         for (String g : sheetGrades(id)) {
             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
@@ -281,13 +286,18 @@ public class SheetRepository {
                     addTreeFigures(child.people(), gradeDue, statusCounts);
                     treeOverdueCount += overdueCountingClaims(child.people());
                     treePeople.addAll(child.people());
+                    treeCutFigures.addAll(cutFigures(child.people(), child.pools()));
                 }
             }
         }
         List<BigDecimal> treeDueFigures = new ArrayList<>();
         List<BigDecimal> treeOverdueFigures = new ArrayList<>();
+        List<BigDecimal> treeSettledFigures = new ArrayList<>();
+        List<BigDecimal> treeOpenFigures = new ArrayList<>();
         for (Person p : treePeople) {
             treeOverdueFigures.add(new BigDecimal(p.overdueTotal()));
+            treeSettledFigures.add(new BigDecimal(p.settledTotal()));
+            treeOpenFigures.add(new BigDecimal(p.openTotal()));
             if (!NA.equals(p.dueTotal())) {
                 treeDueFigures.add(new BigDecimal(p.dueTotal()));
             }
@@ -315,7 +325,7 @@ public class SheetRepository {
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
-                lastBatch(id), templates(id), withPeriodCuts(id, pools(id, people, pot(id), today, false), people, stored, today),
+                lastBatch(id), templates(id), sheetPools,
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
@@ -329,7 +339,28 @@ public class SheetRepository {
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
                 statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id),
                 sheetGrades(id), pendingSla(id),
-                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count());
+                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count(),
+                cutTotal.toPlainString(), trimmedSum(treeSettledFigures).toPlainString(),
+                trimmedSum(treeOpenFigures).toPlainString(), trimmedSum(treeCutFigures).toPlainString());
+    }
+
+    /** Each person's cut total (two decimals, 0.00 with none): their cuts across every pool they are a direct member of,
+     *  a pool showing no cuts adding nothing; one figure per person, in the people's order. */
+    private static List<BigDecimal> cutFigures(List<Person> people, List<Pool> pools) {
+        java.util.Map<Long, BigDecimal> cuts = new java.util.HashMap<>();
+        for (Pool pool : pools == null ? List.<Pool>of() : pools) {
+            for (PoolMember m : pool.members()) {
+                if (m.personId() == null || m.pool() != null || m.cut() == null || m.cut().isEmpty()) {
+                    continue;
+                }
+                cuts.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+            }
+        }
+        List<BigDecimal> figures = new ArrayList<>();
+        for (Person p : people) {
+            figures.add(cuts.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2));
+        }
+        return figures;
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:

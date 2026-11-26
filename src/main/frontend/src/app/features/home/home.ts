@@ -95,6 +95,9 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
                 }
               </tbody>
             </table>
+            <p>Settled total: <strong data-testid="consolidated-settled-total">{{ sheet.consolidatedSettledTotal ?? sheet.settledTotal | figure }}</strong></p>
+            <p>Open total: <strong data-testid="consolidated-open-total">{{ sheet.consolidatedOpenTotal ?? sheet.openTotal | figure }}</strong></p>
+            <p>Cut total: <strong data-testid="consolidated-cut-total">{{ sheet.consolidatedCutTotal ?? sheet.cutTotal ?? '0.00' | figure }}</strong></p>
           </section>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>

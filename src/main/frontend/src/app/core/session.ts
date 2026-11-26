@@ -476,6 +476,14 @@ export interface Sheet {
   consolidatedDueTotal?: string;
   /** Overdue-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
   consolidatedOverdueTotal?: string;
+  /** Settled-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+  consolidatedSettledTotal?: string;
+  /** Open-totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+  consolidatedOpenTotal?: string;
+  /** Cut totals of all the people of the tree added up, trimmed once over the whole tree, two decimals. */
+  consolidatedCutTotal?: string;
+  /** Everyone's cut total added up, the single highest and lowest left out when three or more, two decimals. */
+  cutTotal?: string;
   /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
   consolidatedGradeDueTotals?: Record<string, string>;
   /** Per claim status, the count of claims in it over the sheet and its descendants. */
