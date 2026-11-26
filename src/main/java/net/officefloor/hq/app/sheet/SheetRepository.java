@@ -2227,7 +2227,8 @@ public class SheetRepository {
     /**
      * Give a just-opened claim of the sheet its number. While period numbering is on (its date set and the sheet's
      * today on or after it) that is the next number in the claim's period, {@code <period>-<n>}, or {@code X-<n>} in
-     * its own sequence for a claim in no period; otherwise the sheet's next number. A counter is taken and bumped in
+     * its own sequence for a claim in no period; otherwise the tree's next number in the fiscal year of the claim's
+     * due-by, {@code FY<yyyy>-<n>}. A counter is taken and bumped in
      * one statement (and its row stays locked until the transaction ends), so two claims opened at once get
      * different numbers, with no gaps.
      */
@@ -2253,14 +2254,26 @@ public class SheetRepository {
             }
             number = (period == null ? "X" : period) + "-" + n;
         } else {
-            // the tree's one sheet-wide sequence: the next after the last number given on any sheet of the tree
+            // the tree's one sheet-wide sequence, restarting each fiscal year: the next after the last number given
+            // in the claim's fiscal year (of its due-by) on any sheet of the tree
+            StoredClaim claim = claim(sheetId, claimId);
+            LocalDate placed = claim.dueBy() != null ? claim.dueBy() : claim.date();
+            String fy = FiscalYear.nameOf(placed, fiscalStartMonth(sheetId));
             List<String> tree = wholeTree(sheetId);
             String in = String.join(", ", java.util.Collections.nCopies(tree.size(), "?"));
-            List<Integer> last = jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id IN (" + in
-                    + ") ORDER BY id FOR UPDATE", Integer.class, tree.toArray());
-            int n = last.stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
-            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", n, sheetId);
-            number = String.valueOf(n);
+            // lock the tree's sheets so two claims opened at once get different numbers
+            jdbc.queryForList("SELECT id FROM sheet WHERE id IN (" + in + ") ORDER BY id FOR UPDATE", String.class,
+                    tree.toArray());
+            List<Object> args = new ArrayList<>(tree);
+            args.add(fy);
+            Integer last = jdbc.queryForObject("SELECT COALESCE(MAX(last_number), 0) FROM claim_fy_seq WHERE sheet_id IN ("
+                    + in + ") AND fy = ?", Integer.class, args.toArray());
+            int n = (last == null ? 0 : last) + 1;
+            if (jdbc.update("UPDATE claim_fy_seq SET last_number = ? WHERE sheet_id = ? AND fy = ?", n, sheetId,
+                    fy) == 0) {
+                jdbc.update("INSERT INTO claim_fy_seq (sheet_id, fy, last_number) VALUES (?, ?, ?)", sheetId, fy, n);
+            }
+            number = fy + "-" + n;
         }
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
         return number;
