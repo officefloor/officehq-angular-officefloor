@@ -1199,6 +1199,19 @@ export class Session {
     );
   }
 
+  /** Part-settle an OPEN claim of the active sheet: split the amount off it and settle the new claim at once.
+   *  Rejects with a message and changes nothing when refused. */
+  async settlePartClaim(claimId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const value = amount.trim();
+    if (!value) throw new Error('Enter the amount to settle.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/settle-part`,
+        { amount: value }, this.byUser()),
+      'The claim could not be part-settled.',
+    );
+  }
+
   /** Remind an OPEN or PENDING claim on the sheet's today (once per day). Rejects with a message and changes nothing
    *  when refused. */
   /** A claim's timeline: the audit lines about it, newest first, exactly as the audit file holds them. */

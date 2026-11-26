@@ -1,0 +1,15 @@
+# Part-settle an OPEN claim: split an amount off it and settle the new claim at once. Validate the body first so a
+# bad amount is a 400; a split or a settle that would be refused refuses the whole action, a missing claim a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSettlePart
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplySettlePart
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

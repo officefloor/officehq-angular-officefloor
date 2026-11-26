@@ -25,6 +25,17 @@ public class ApplySplit {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
         repository.lockSheet(id);
+        Sheet before = repository.find(id);
+        split(id, cid, split.amount(), user, audit, repository);
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
+    }
+
+    /** Splits the amount off the claim of the (locked) sheet by the rules above, writing CLAIM_SPLIT and CLAIM_OPENED
+     *  (not the moved figures); returns the new claim's id. A refused split throws and writes nothing. */
+    static long split(String id, long cid, BigDecimal amount, String user, SheetAudit audit,
+            SheetRepository repository) throws InvalidClaimStatusException, ClosedPeriodException {
         String by = user == null ? "" : user.trim();
         StoredClaim claim = repository.claim(id, cid);
         if (!repository.allowed(id, "open", by)) {
@@ -37,19 +48,18 @@ public class ApplySplit {
             throw new InvalidClaimStatusException("A deferred claim cannot be split", true);
         }
         repository.checkOpenPeriod(id, claim.dueBy());
-        if (split.amount().compareTo(claim.amount()) >= 0) {
+        if (amount.compareTo(claim.amount()) >= 0) {
             throw new InvalidClaimStatusException(
                     "The amount to split off must be less than the claim's amount of " + claim.amount(), true);
         }
-        Sheet before = repository.find(id);
-        BigDecimal rest = claim.amount().subtract(split.amount()).setScale(2);
+        BigDecimal rest = claim.amount().subtract(amount).setScale(2);
         if (!repository.splitClaim(id, cid, rest)) {
             throw new InvalidClaimStatusException("A " + repository.claimStatus(id, cid) + " claim cannot be split",
                     true);
         }
         long pid = repository.claimPersonId(id, cid);
         // the new claim is a late entry when the due-by it is fixed with lies in a soft-closed period
-        long nid = repository.addClaim(id, pid, split.amount(), claim.date(), repository.claimNote(id, cid), null);
+        long nid = repository.addClaim(id, pid, amount, claim.date(), repository.claimNote(id, cid), null);
         repository.moveClaim(id, nid, ClaimStatus.OPEN, java.util.Set.of(ClaimStatus.DRAFT));
         String number = repository.numberClaim(id, nid);
         repository.setOpenedBy(id, nid, by);
@@ -58,9 +68,7 @@ public class ApplySplit {
         repository.logClaimStatus(id, nid, by);
         audit.claimEvent(id, user, "CLAIM_SPLIT", claim.person(), rest, claim.date(), claim.number(),
                 " into=" + number);
-        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), split.amount(), claim.date(), number, "");
-        Sheet after = repository.find(id);
-        audit.rollup(id, user, before, after);
-        sheet.set(after);
+        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), amount, claim.date(), number, "");
+        return nid;
     }
 }

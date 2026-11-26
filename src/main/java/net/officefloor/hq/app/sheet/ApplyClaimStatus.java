@@ -43,6 +43,14 @@ public class ApplyClaimStatus {
     static Sheet change(String id, long cid, ClaimAction action, String user, SheetAudit audit,
             SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
             ClosedPeriodException {
+        return change(id, cid, action, user, audit, repository, false);
+    }
+
+    /** As {@link #change}; with {@code judged} the four-eyes and proof rules of a settle were already judged on
+     *  another claim (the original a part-settle split this claim off) and are not judged again here. */
+    static Sheet change(String id, long cid, ClaimAction action, String user, SheetAudit audit,
+            SheetRepository repository, boolean judged) throws ClaimNotFoundException, InvalidClaimStatusException,
+            ClosedPeriodException {
         Sheet before = repository.find(id);
         ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
         if (current == null) {
@@ -89,7 +97,9 @@ public class ApplyClaimStatus {
                 target = ClaimStatus.SETTLED;
                 from = Set.of(ClaimStatus.OPEN);
                 if (current == ClaimStatus.OPEN) {
-                    checkSettleOpen(repository, id, cid, by);
+                    if (!judged) {
+                        checkSettleOpen(repository, id, cid, by);
+                    }
                     BigDecimal limit = repository.clerkLimit(id);
                     if (limit != null && !steward) {
                         String due = settleDue(repository, id, cid);

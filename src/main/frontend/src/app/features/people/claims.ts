@@ -221,6 +221,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (input)="setSplitAmount(c.id, $any($event.target).value)" />
             <button type="button" data-testid="claim-split" (click)="split(c)"
               [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date">Split</button>
+            <label [for]="'claim-settle-part-amount-' + c.id">Settle part</label>
+            <input type="text" inputmode="decimal" [id]="'claim-settle-part-amount-' + c.id"
+              data-testid="claim-settle-part-amount"
+              [value]="settlePartAmounts()[c.id] ?? ''"
+              (input)="setSettlePartAmount(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-settle-part" (click)="settlePart(c)"
+              [attr.aria-label]="'Settle part of claim of ' + c.amount + ' on ' + c.date">Settle part</button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select [id]="'claim-reassign-to-' + c.id" data-testid="claim-reassign-to"
               (change)="setTarget(c.id, $any($event.target).value)">
@@ -289,6 +296,8 @@ export class Claims implements OnInit {
   protected readonly newDates = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** The amount typed to part-settle each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<Record<number, string>>({});
   /** The amount typed to change each DRAFT claim to in its row, by claim id. */
   protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** The person chosen to move each claim to, by claim id. */
@@ -402,6 +411,23 @@ export class Claims implements OnInit {
     try {
       await this.session.splitClaim(c.id, this.splitAmounts()[c.id] ?? '');
       this.setSplitAmount(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setSettlePartAmount(id: number, value: string): void {
+    this.clearRowError(id);
+    this.settlePartAmounts.update((a) => ({ ...a, [id]: value }));
+  }
+
+  /** Split an amount off an OPEN claim and settle the new claim at once. */
+  protected async settlePart(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.settlePartClaim(c.id, this.settlePartAmounts()[c.id] ?? '');
+      this.setSettlePartAmount(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
