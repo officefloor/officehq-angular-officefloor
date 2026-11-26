@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0e69d0cd1e45e9131f0b663e6f22a1d9fb8208e3",
+  "reset_sha": "",
+  "preagent_sha": "1761091573c4d928ed25652c7fd3f31a804fa13f",
+  "prev_sha": "1761091573c4d928ed25652c7fd3f31a804fa13f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9747914,
+    "input_tokens": 48,
+    "output_tokens": 12535,
+    "cache_read_tokens": 1198017,
+    "cache_creation_tokens": 60537,
+    "num_turns": 24,
+    "duration_ms": 305033,
+    "duration_api_ms": 108543,
+    "model": "claude-opus-5-5",
+    "session_id": "9193fca6-d5cd-4bfd-8223-8d3d5a1d4788",
+    "stop_reason": "success",
+    "result_text": "Opening balances can now be pasted, and `bin/e2e` passes all 4 tests.\n\n**What it does:** you paste lines of `name,period,amount` into a new box in the periods panel. Every line is checked before anything is saved:\n- the person must be on the sheet, by name or alias (case doesn't matter);\n- the period must be on the sheet;\n- the amount must have exactly two decimals and be 0.00 or more.\n\nIf any line fails, the whole paste is refused, an error shows (`opening-error`), and nothing is saved or audited. If all lines pass, each line's amount is added to that person's carried figure for that period, and an `OPENING_SET name=<name> period=<period> amount=<amount>` line is written to the audit file. The audit always uses the person's real name, so `benny` is recorded as `Ben`. The number of lines that went through shows in `opening-import-done`.\n\n**One behaviour to know:** a closed period keeps the carried figures that were fixed when it closed. You can still paste an opening for a closed period, and it is saved and audited, but its shown carried figure doesn't change until the period is reopened. The test expects exactly this: Ada's closed P2 stays at 5.50 after 9.00 more is pasted.\n\n**Changes:**\n- **Data:** a new table `person_opening` (migration `V95__person_opening.sql`) holds each person's running total per period. When two people are merged, the merged person's openings are added to the other's. When a person is moved to another sheet, their openings are deleted, the same as their other period figures.\n- **Server:** a new `POST /api/sheets/{id}/import-openings` endpoint. It blocks viewers, archived sheets and as-of screens like the other change endpoints, and the save runs in one transaction. Openings are added into the live carried figure in `SheetRepository`.\n- **Front end:** the paste box and button (`opening-import`, `opening-import-submit`) in `features/periods/periods.ts`, backed by a new `importOpenings` in `core/session.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9747914,
+        "num_turns": 24,
+        "duration_ms": 305033,
+        "duration_api_ms": 108543,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
