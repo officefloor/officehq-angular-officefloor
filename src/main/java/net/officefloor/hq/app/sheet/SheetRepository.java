@@ -1843,6 +1843,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
         Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
+        Map<Long, BigDecimal> scoreSettledSums = new LinkedHashMap<>(); // SETTLED claims that correct nothing
         Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
         Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
@@ -1981,6 +1982,10 @@ public class SheetRepository {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
                                     .merge(pid, new BigDecimal(due), BigDecimal::add);
+                            String correctsOf = rs.getString("corrects");
+                            if (status == ClaimStatus.SETTLED && (correctsOf == null || correctsOf.isBlank())) {
+                                scoreSettledSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            }
                         }
                         if (bound != null) {
                             frozen.add(pid);
@@ -2059,7 +2064,9 @@ public class SheetRepository {
                             List.copyOf(snapshotLines.getOrDefault(pid, List.of())),
                             List.copyOf(statementLines.getOrDefault(pid, List.of())),
                             flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today),
-                            rs.getString("approver"));
+                            rs.getString("approver"),
+                            Person.scoreOf(scoreSettledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2))
+                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -2171,7 +2178,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver()));
+                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score()));
         }
         return result;
     }

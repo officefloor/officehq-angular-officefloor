@@ -204,7 +204,7 @@ export interface Person {
   flag?: string | null;
   /** The user name who may approve or reject their PENDING claims as a steward may; null when none. */
   approver?: string | null;
-  /** Their settled-total / 100 minus 5 per overdue counting claim, rounded half to even to a whole number. */
+  /** The settled-total of their SETTLED claims that correct nothing / 100 minus 5 per overdue counting claim, rounded half to even to a whole number. */
   score: number;
   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
   terms: number | null;

@@ -44,7 +44,7 @@ import java.util.List;
  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
  * null otherwise (then the flag has no effect).
  * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
- * {@code score} is their settled-total divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
+ * {@code score} is the settled-total of their SETTLED claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
  * half to even to a whole number.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
