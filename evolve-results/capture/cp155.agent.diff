@@ -1,0 +1,495 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 4988be23..9683bcc6 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -67,11 +67,12 @@ export interface Claim {
+ }
+ 
+ /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
++/** REVIEW: opened with a due above the review threshold, waiting for a steward's review to become OPEN. */
+ /** DELETED: a deleted DRAFT; it counts nowhere and is not among the statuses the header and summary count. */
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+ 
+ /** Every claim status, in the order the summary and header show them. */
+-export const CLAIM_STATUSES: readonly Exclude<ClaimStatus, 'DELETED'>[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
++export const CLAIM_STATUSES: readonly Exclude<ClaimStatus, 'DELETED'>[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+ 
+ /** Per status, the count of the sheet's claims with it (every person's, retired included), in status order. */
+ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count: number }[] {
+@@ -80,12 +81,12 @@ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count:
+ }
+ 
+ /** A change of a claim's status a person can ask for. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
+ 
+ /** The action as the server names it. */
+ const ACTION_STATUS: Record<ClaimAction, string> = {
+   open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT', resettle: 'RESETTLE',
+-  delete: 'DELETE', restore: 'RESTORE',
++  delete: 'DELETE', restore: 'RESTORE', review: 'REVIEW',
+ };
+ 
+ /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
+@@ -331,6 +332,9 @@ export interface Sheet {
+   /** The due above which a claim cannot be opened with an empty note (in force on the claim's date), two
+    *  decimals; null for none. */
+   noteThreshold?: string | null;
++  /** The due above which a claim goes to REVIEW when opened (in force on the claim's date), two decimals; null for
++   *  none. Shown as in force on the sheet's today. */
++  reviewThreshold?: string | null;
+   /** The roles (comma separated) set for each action of the permission matrix; an action on its standing rule is left out. */
+   permissions?: Record<string, string>;
+   /** The grace days (not dated); null when off. */
+@@ -1434,6 +1438,21 @@ export class Session {
+     );
+   }
+ 
++  /** Set the active sheet's review threshold (blank: none). Rejects with a message when refused. */
++  async setReviewThreshold(value: string, from = ''): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    const f = this.settingFrom(from);
++    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) {
++      throw new Error('A review threshold must be blank or 0.00 or more with at most two decimals.');
++    }
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
++        { key: 'review-threshold', value: v, from: f }, this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   /** Set the roles that may take an action (blank: the standing rule). Not dated. Rejects with a message when refused. */
+   async setPermission(action: string, value: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 768181df..e7e597bf 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -159,6 +159,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+               [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
++            <button type="button" data-testid="claim-review" (click)="act(c, 'review')"
++              [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
+             <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
+               [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+             <button type="button" data-testid="claim-delete" (click)="act(c, 'delete')"
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 9f042544..a4ed6583 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -269,6 +269,23 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           [value]="fromInput()['note-threshold'] ?? ''"
+           (input)="setFrom('note-threshold', $any($event.target).value)"
+         />
++        <label for="setting-review-threshold">Review threshold (a claim due above it goes to REVIEW when opened; blank: none)</label>
++        <input
++          id="setting-review-threshold"
++          data-testid="setting-review-threshold"
++          inputmode="decimal"
++          [value]="reviewThresholdInput()"
++          (focus)="reviewThresholdDirty = true"
++          (input)="reviewThresholdInput.set($any($event.target).value); reviewThresholdDirty = true; settingsError.set(null)"
++        />
++        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank: today)</label>
++        <input
++          id="setting-review-threshold-from"
++          data-testid="setting-review-threshold-from"
++          placeholder="yyyy-mm-dd"
++          [value]="fromInput()['review-threshold'] ?? ''"
++          (input)="setFrom('review-threshold', $any($event.target).value)"
++        />
+         <fieldset>
+           <legend>Permissions (roles that may take each action, comma separated; blank: the standing rule)</legend>
+           @for (a of actions; track a) {
+@@ -316,6 +333,8 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+       }
+       <p>Note threshold in force (blank: none):
+         <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong></p>
++      <p>Review threshold in force (blank: none):
++        <strong data-testid="setting-review-threshold-current">{{ reviewThreshold() }}</strong></p>
+       @for (a of actions; track a) {
+         <p>May {{ a }} (blank: {{ standing[a] }}):
+           <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</strong></p>
+@@ -472,6 +491,7 @@ export class Settings {
+       case 'cap': this.capDirty = true; break;
+       case 'proof-threshold': this.proofThresholdDirty = true; break;
+       case 'note-threshold': this.noteThresholdDirty = true; break;
++      case 'review-threshold': this.reviewThresholdDirty = true; break;
+       default:
+         if (key.startsWith('proof-threshold-')) {
+           this.gradeProofThresholdDirty.add(key.slice('proof-threshold-'.length) as Grade);
+@@ -546,6 +566,9 @@ export class Settings {
+   protected readonly noteThreshold = computed(() => this.session.sheet()?.noteThreshold ?? '');
+   protected readonly noteThresholdInput = linkedSignal(() => this.noteThreshold());
+   protected noteThresholdDirty = false;
++  protected readonly reviewThreshold = computed(() => this.session.sheet()?.reviewThreshold ?? '');
++  protected readonly reviewThresholdInput = linkedSignal(() => this.reviewThreshold());
++  protected reviewThresholdDirty = false;
+   protected readonly actions = PERM_ACTIONS;
+   protected readonly standing: Record<string, string> = {
+     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+@@ -598,12 +621,13 @@ export class Settings {
+       const saveParent = this.parentDirty;
+       const saveProofThreshold = this.proofThresholdDirty;
+       const saveNoteThreshold = this.noteThresholdDirty;
++      const saveReviewThreshold = this.reviewThresholdDirty;
+       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
+       const saveGradeGrace = GRADES.filter((g) => this.gradeGraceDirty.has(g));
+       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
+       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
+       const saveLimit = this.limitDirty
+-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold
++        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
+@@ -692,6 +716,11 @@ export class Settings {
+         this.noteThresholdDirty = false;
+         this.clearFrom('note-threshold');
+       }
++      if (saveReviewThreshold) {
++        await this.session.setReviewThreshold(this.reviewThresholdInput(), this.from('review-threshold'));
++        this.reviewThresholdDirty = false;
++        this.clearFrom('review-threshold');
++      }
+       for (const a of savePerms) {
+         await this.session.setPermission(a, this.permInput()[a] ?? '');
+         this.permDirty.delete(a);
+diff --git a/src/main/java/db/migration/V87__claim_review.java b/src/main/java/db/migration/V87__claim_review.java
+new file mode 100644
+index 00000000..4a9788ac
+--- /dev/null
++++ b/src/main/java/db/migration/V87__claim_review.java
+@@ -0,0 +1,38 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Review: a claim opened with a due above the review threshold goes to REVIEW until a steward reviews it. The CHECK
++ * on status is replaced by one that also allows REVIEW.
++ */
++public class V87__claim_review extends BaseJavaMigration {
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        List<String> names = new ArrayList<>();
++        try (Statement s = c.createStatement();
++                ResultSet rs = s.executeQuery("SELECT tc.CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc"
++                        + " JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA"
++                        + " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
++                        + " WHERE tc.TABLE_NAME = 'CLAIM' AND tc.CONSTRAINT_TYPE = 'CHECK'"
++                        + " AND UPPER(cc.CHECK_CLAUSE) LIKE '%STATUS%'")) {
++            while (rs.next()) {
++                names.add(rs.getString(1));
++            }
++        }
++        try (Statement s = c.createStatement()) {
++            for (String name : names) {
++                s.execute("ALTER TABLE claim DROP CONSTRAINT \"" + name + "\"");
++            }
++            s.execute("ALTER TABLE claim ADD CONSTRAINT claim_status_check"
++                    + " CHECK (status IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED', 'REVIEW'))");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index f29decb5..52130e2b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -63,6 +63,9 @@ public class ApplyClaimStatus {
+         if (action.kind() == ClaimAction.Kind.RESETTLE) {
+             return resettle(id, cid, current, steward, by, user, audit, repository, before);
+         }
++        if (action.kind() == ClaimAction.Kind.REVIEW) {
++            return review(id, cid, current, steward, by, user, audit, repository, before);
++        }
+         ClaimStatus target;
+         Set<ClaimStatus> from;
+         String reversed = null; // the frozen figure a voided SETTLED claim takes out of the totals
+@@ -73,6 +76,9 @@ public class ApplyClaimStatus {
+                 if (current == ClaimStatus.DRAFT) {
+                     checkNote(repository, id, cid);
+                     checkPeriodCap(repository, id, cid);
++                    if (aboveReviewThreshold(repository, id, cid)) {
++                        target = ClaimStatus.REVIEW; // waits for a steward's review, unnumbered
++                    }
+                 }
+             }
+             case SETTLE -> {
+@@ -132,7 +138,7 @@ public class ApplyClaimStatus {
+             }
+             default -> {
+                 target = ClaimStatus.VOID;
+-                from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
++                from = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.REVIEW);
+                 if (current == ClaimStatus.SETTLED) {
+                     // a steward may void a SETTLED claim within 7 days of its settlement by the sheet's today
+                     if (!steward) {
+@@ -176,7 +182,9 @@ public class ApplyClaimStatus {
+             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
+         }
+         if (action.kind() == ClaimAction.Kind.OPEN) {
+-            number = repository.numberClaim(id, cid);
++            if (target == ClaimStatus.OPEN) {
++                number = repository.numberClaim(id, cid);
++            }
+             repository.setOpenedBy(id, cid, by);
+         } // a voided claim keeps its number; the number is never given again
+         if (action.kind() == ClaimAction.Kind.REJECT) {
+@@ -187,7 +195,8 @@ public class ApplyClaimStatus {
+         }
+         repository.logClaimStatus(id, cid, by);
+         String event = switch (action.kind()) {
+-            case OPEN -> "CLAIM_OPENED";
++            case OPEN -> target == ClaimStatus.REVIEW ? "CLAIM_REVIEW" : "CLAIM_OPENED";
++            case REVIEW -> "CLAIM_REVIEWED";
+             case SETTLE -> target == ClaimStatus.PENDING ? "CLAIM_PENDING" : "CLAIM_SETTLED";
+             case APPROVE -> "CLAIM_APPROVED";
+             case REJECT -> "CLAIM_REJECTED";
+@@ -270,6 +279,40 @@ public class ApplyClaimStatus {
+         return after;
+     }
+ 
++    /** Reviews a REVIEW claim (a steward only): it becomes OPEN and takes its number; writes CLAIM_REVIEWED then
++     *  CLAIM_OPENED (with the number). Who opened it stays recorded as it was. */
++    private static Sheet review(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
++            SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
++        if (current != ClaimStatus.REVIEW) {
++            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
++        }
++        if (!steward) {
++            throw new InvalidClaimStatusException("Only a steward can review a claim", true);
++        }
++        checkPeriodCap(repository, id, cid);
++        if (!repository.moveClaim(id, cid, ClaimStatus.OPEN, Set.of(ClaimStatus.REVIEW))) {
++            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
++        }
++        String number = repository.numberClaim(id, cid);
++        repository.logClaimStatus(id, cid, by);
++        StoredClaim claim = repository.claim(id, cid);
++        audit.claimEvent(id, user, "CLAIM_REVIEWED", claim.person(), claim.amount(), claim.date(), null, "");
++        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), number, "");
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        return after;
++    }
++
++    /** Whether the claim's due is above the review threshold in force on its date (none: never). */
++    private static boolean aboveReviewThreshold(SheetRepository repository, String id, long cid) {
++        BigDecimal threshold = repository.settings(id).reviewThreshold(repository.claim(id, cid).date());
++        if (threshold == null) {
++            return false;
++        }
++        String due = settleDue(repository, id, cid);
++        return !SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0;
++    }
++
+     /** One NOTIFY line per user watching the claim's person, in the order they started watching. */
+     private static void notifyWatchers(String id, long cid, String user, String person, String number,
+             SheetAudit audit, SheetRepository repository) {
+@@ -334,6 +377,7 @@ public class ApplyClaimStatus {
+             case RESETTLE -> "re-settled";
+             case DELETE -> "deleted";
+             case RESTORE -> "restored";
++            case REVIEW -> "reviewed";
+         };
+         return "A " + current + " claim cannot be " + verb;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+index 24b94e54..21587a4d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+@@ -4,6 +4,6 @@ package net.officefloor.hq.app.sheet;
+  *  for a void, the void reason chosen (trimmed), null when none was. */
+ public record ClaimAction(Kind kind, String reason) {
+     public enum Kind {
+-        OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE, DELETE, RESTORE
++        OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE, DELETE, RESTORE, REVIEW
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
+index 63dd8448..a7fcc3a3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatus.java
+@@ -5,21 +5,23 @@ import java.util.Set;
+ /**
+  * A claim's status. A claim starts as DRAFT; DRAFT can be opened, OPEN settled (by a clerk above the clerk limit it
+  * goes to PENDING instead), PENDING approved (to SETTLED) or rejected (back to OPEN), and DRAFT, OPEN or PENDING
+- * voided; a steward may also void a SETTLED claim within 7 days of its settlement. VOID is final. A DRAFT can be deleted (DELETED, counting nowhere) and restored to DRAFT on the sheet-today it was deleted. Only OPEN,
++ * voided; a steward may also void a SETTLED claim within 7 days of its settlement. VOID is final. A DRAFT can be deleted (DELETED, counting nowhere) and restored to DRAFT on the sheet-today it was deleted. A DRAFT whose due is above the review threshold goes to REVIEW when
++ * opened (counting nowhere) until a steward reviews it (to OPEN); a REVIEW claim can be voided. Only OPEN,
+  * PENDING and SETTLED claims count toward the totals.
+  */
+ public enum ClaimStatus {
+-    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
++    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED, REVIEW;
+ 
+     /** The statuses a claim may be in to move to this one. */
+     public Set<ClaimStatus> allowedFrom() {
+         return switch (this) {
+-            case OPEN -> Set.of(DRAFT, PENDING);
++            case OPEN -> Set.of(DRAFT, PENDING, REVIEW);
+             case PENDING -> Set.of(OPEN);
+             case SETTLED -> Set.of(OPEN, PENDING);
+-            case VOID -> Set.of(DRAFT, OPEN, PENDING);
++            case VOID -> Set.of(DRAFT, OPEN, PENDING, REVIEW);
+             case DELETED -> Set.of(DRAFT);
+             case DRAFT -> Set.of(DELETED);
++            case REVIEW -> Set.of(DRAFT);
+         };
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DatedSettings.java b/src/main/java/net/officefloor/hq/app/sheet/DatedSettings.java
+index 2a49e939..eefd5818 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/DatedSettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/DatedSettings.java
+@@ -8,7 +8,7 @@ import java.util.TreeMap;
+ import java.util.TreeSet;
+ 
+ /**
+- * The dated settings of a sheet: for each key (floor, late-pct, terms, terms-&lt;grade&gt;, clerk-limit, cap, proof-threshold, note-threshold) its values
++ * The dated settings of a sheet: for each key (floor, late-pct, terms, terms-&lt;grade&gt;, clerk-limit, cap, proof-threshold, note-threshold, review-threshold) its values
+  * by from-date. The value in force on a date is the one with the latest from-date on or before it; before every
+  * from-date the starting value applies (floor 1.00, late-pct 0.00, terms 14; none for the others).
+  */
+@@ -149,4 +149,9 @@ public final class DatedSettings {
+     public BigDecimal noteThreshold(LocalDate date) {
+         return on(ValidateSetting.NOTE_THRESHOLD, date);
+     }
++
++    /** The review threshold in force on a date, or null for none: a claim opened with a due above it goes to REVIEW. */
++    public BigDecimal reviewThreshold(LocalDate date) {
++        return on(ValidateSetting.REVIEW_THRESHOLD, date);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 9dcad904..248345d1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -47,7 +47,9 @@ import java.util.List;
+  * as-of view shows them as they stand now; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
+  * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
+  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;
+- * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals.
++ * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals;
++ * {@code reviewThreshold} is the review threshold in force on the sheet's today (a claim opened with a due above the
++ * one in force on its date goes to REVIEW), two decimals, null for none.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -62,7 +64,7 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
+         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
+         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
+-        int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal) {
++        int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold) {
+ 
+     /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
+      *  now). */
+@@ -76,6 +78,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+                 settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
+                 gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
+                 from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal(), plans,
+-                fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
++                fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index a60dea4e..745c15d1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -240,6 +240,7 @@ public class SheetAudit {
+             case VOID -> "CLAIM_VOIDED";
+             case PENDING -> "CLAIM_PENDING";
+             case DELETED -> "CLAIM_DELETED";
++            case REVIEW -> "CLAIM_REVIEW";
+             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
+         };
+         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number)
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index acc30fac..01a89b78 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -249,6 +249,7 @@ public class SheetRepository {
+         BigDecimal cap = settings.cap(today);
+         BigDecimal proofThreshold = settings.proofThreshold(today);
+         BigDecimal noteThreshold = settings.noteThreshold(today);
++        BigDecimal reviewThreshold = settings.reviewThreshold(today);
+         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
+                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
+                 clerkLimit == null ? null : clerkLimit.toPlainString(), settings.floor(today).toPlainString(),
+@@ -267,7 +268,8 @@ public class SheetRepository {
+                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
+                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
+                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
+-                settings.roundingText(today), classicDueTotal.toPlainString());
++                settings.roundingText(today), classicDueTotal.toPlainString(),
++                reviewThreshold == null ? null : reviewThreshold.toPlainString());
+     }
+ 
+     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+index f40f7b13..89049a2d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+@@ -17,10 +17,11 @@ public class ValidateClaimStatus {
+             case "RESETTLE" -> ClaimAction.Kind.RESETTLE;
+             case "DELETE" -> ClaimAction.Kind.DELETE;
+             case "RESTORE" -> ClaimAction.Kind.RESTORE;
++            case "REVIEW" -> ClaimAction.Kind.REVIEW;
+             default -> null;
+         };
+         if (kind == null) {
+-            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected, re-settled, deleted or restored",
++            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected, re-settled, deleted, restored or reviewed",
+                     false);
+         }
+         String reason = request.reason() == null ? "" : request.reason().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 10921ed7..bb96d21b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
+  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
+  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
+- * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold or note-threshold, blank (none) or 0 or more with at most two decimals.
++ * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold, note-threshold or review-threshold, blank (none) or 0 or more with at most two decimals.
+  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
+  * separated list of roles (clerk, steward) that may take that action.
+  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+@@ -28,6 +28,7 @@ public class ValidateSetting {
+     public static final String CAP = "cap";
+     public static final String PROOF_THRESHOLD = "proof-threshold";
+     public static final String NOTE_THRESHOLD = "note-threshold";
++    public static final String REVIEW_THRESHOLD = "review-threshold";
+     public static final String FLOOR = "floor";
+     public static final String ROUNDING = "rounding";
+     public static final String TERMS = "terms";
+@@ -171,6 +172,15 @@ public class ValidateSetting {
+             }
+             return new ValidSetting(key, new BigDecimal(text).setScale(2));
+         }
++        if (REVIEW_THRESHOLD.equals(key)) {
++            if (text.isEmpty()) {
++                return new ValidSetting(key, null);
++            }
++            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
++                throw new InvalidSettingException("A review threshold must be blank or 0.00 or more with at most two decimals");
++            }
++            return new ValidSetting(key, new BigDecimal(text).setScale(2));
++        }
+         if (POT.equals(key)) {
+             if (text.isEmpty()) {
+                 return new ValidSetting(key, null);

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 155,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp155_review-state",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a review threshold (settings, dated like the floor; SETTING_CHANGED\nkey=review-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW naming the claim, no\nnumber yet), recording who opened it. A steward's review button on it makes it OPEN (CLAIM_REVIEWED\nthen CLAIM_OPENED, with its number then); anyone else is refused. A REVIEW claim counts in no total,\ncannot be edited, settled or split, and can be voided; it is counted in the header and summary\nstatus counts as REVIEW. The bulk open button counts a claim that went to REVIEW as opened.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a review threshold (settings, dated like the floor; SETTING_CHANGED\nkey=review-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW naming the claim, no\nnumber yet), recording who opened it. A steward's review button on it makes it OPEN (CLAIM_REVIEWED\nthen CLAIM_OPENED, with its number then); anyone else is refused. A REVIEW claim counts in no total,\ncannot be edited, settled or split, and can be voided; it is counted in the header and summary\nstatus counts as REVIEW. The bulk open button counts a claim that went to REVIEW as opened.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7e3053dc2019a54da59048c18cbdab9781ba36f4",
+  "reset_sha": "",
+  "preagent_sha": "cf2a3addb696a6b9d3df9a23bf606eef02471847",
+  "prev_sha": "cf2a3addb696a6b9d3df9a23bf606eef02471847",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0531909999999995,
+    "input_tokens": 76,
+    "output_tokens": 20030,
+    "cache_read_tokens": 3265675,
+    "cache_creation_tokens": 124894,
+    "num_turns": 39,
+    "duration_ms": 367376,
+    "duration_api_ms": 193149,
+    "model": "claude-opus-5-5",
+    "session_id": "ca2718e2-7d6f-403e-b4a9-6016719ba7fe",
+    "stop_reason": "success",
+    "result_text": "All four Playwright tests pass with `bin/e2e`, including the main review-state test and the three other scenarios, which still pass.\n\n**What a user sees**\n- **New setting:** the sheet has a review threshold. It is dated like the floor, and blank means none. Saving it writes `SETTING_CHANGED \u2026 key=review-threshold value=<amount>`, with `from=` added when a from-date is given.\n- **Opening a claim:** if the claim's due is above the threshold in force on the claim's date, it goes to REVIEW instead of OPEN. It gets no number, the opener is recorded, and `CLAIM_REVIEW` is written. Every way of opening a claim does this, because the bulk open button and pasting claims both go through the same open logic. Bulk open counts a claim that went to REVIEW as opened.\n- **Reviewing:** a new Review button on each claim. Only a steward can use it; anyone else gets the error. It makes the claim OPEN, gives it its number, and writes `CLAIM_REVIEWED` then `CLAIM_OPENED \u2026 number=\u2026`. Who opened the claim stays as it was.\n- **While in REVIEW:** the claim counts in no total. It can't be edited, settled or split, but it can be voided. The header and summary now show a REVIEW count.\n\n**Where the changes are**\n- **Stored data:** a new migration, `V87__claim_review.java`, lets the status column hold REVIEW. The threshold is stored with the other dated settings, so it needed no new table.\n- **Server:** the status list, the new review action, the threshold setting, and the open/review rules in `ApplyClaimStatus.java`. The sheet sent to the screen now includes the threshold in force today.\n- **Front end:** the threshold field, its from-date field and the value in force on the settings screen; REVIEW in the status counts; and the Review button on claims.\n\n**Choices of mine the request didn't cover**\n- Reviewing a claim also applies the period cap (the limit on a person's open claims in a period), since the claim becomes OPEN at that point.\n- The change-of-person action can't move a REVIEW claim, the same as SETTLED and VOID claims. Say if REVIEW claims should be movable.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0531909999999995,
+        "num_turns": 39,
+        "duration_ms": 367376,
+        "duration_api_ms": 193149,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp155.agent.jsonl",
+  "agent_diff_file": "cp155.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
