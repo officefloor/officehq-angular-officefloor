@@ -34,11 +34,13 @@ public class SheetAudit {
     }
 
     /** PLAN_ADDED: a plan was added to a person: its amount (two decimals), start, every N days (or
-     *  day=, the day of the month, for a monthly plan) and end. */
+     *  day=, the day of the month, for a monthly plan) and end; then, when it names a
+     *  descendant sheet its claims go to, sheet=<id>. */
     public void planAdded(String sheetId, String user, String name, BigDecimal amount, LocalDate start, Integer every,
-            Integer day, LocalDate end) {
+            Integer day, LocalDate end, String targetSheet) {
         record("PLAN_ADDED", sheetId, user, "name=" + name + " amount=" + amount.setScale(2).toPlainString() + " start="
-                + start + (day != null ? " day=" + day : " every=" + every) + " end=" + end);
+                + start + (day != null ? " day=" + day : " every=" + every) + " end=" + end
+                + (targetSheet != null ? " sheet=" + targetSheet : ""));
     }
 
     /** PLAN_CHANGED: a person's plan, named by its start, had its amount changed to {@code amount} (two decimals). */

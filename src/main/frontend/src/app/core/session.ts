@@ -314,6 +314,8 @@ export interface PlanInput {
   /** The day of the month; when given the plan runs monthly and every is left blank. */
   day: string;
   end: string;
+  /** A descendant sheet's id: the plan's claims are made there, for the person of the same name. Blank: none. */
+  sheet: string;
 }
 
 /** A note on a sheet: the sheet's today when it was added (yyyy-mm-dd), who added it, and its text. */
@@ -911,7 +913,7 @@ export class Session {
   async addPlan(personId: number, plan: PlanInput): Promise<void> {
     const sheet = this.requireSheet();
     const body = { amount: plan.amount.trim(), start: plan.start.trim(), every: plan.every.trim(), day: plan.day.trim(),
-      end: plan.end.trim() };
+      end: plan.end.trim(), sheet: plan.sheet.trim() };
     if (!/^\d{1,12}(\.\d{1,2})?$/.test(body.amount)) throw new Error('An amount must be a number with at most two decimals.');
     if (body.start && !/^\d{4}-\d{2}-\d{2}$/.test(body.start)) throw new Error('Enter a start date as yyyy-mm-dd.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.end)) throw new Error('Enter an end date as yyyy-mm-dd.');

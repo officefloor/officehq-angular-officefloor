@@ -823,7 +823,7 @@ public class SheetRepository {
 
     /** A plan as stored. */
     public record StoredPlan(long id, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
-            LocalDate end) {
+            LocalDate end, String targetSheet) {
         /** The plan dates from the start up to and including {@code last}: the start then every N days, or, for a
          *  monthly plan, the day in every month from the start's month (falling on the month's last day when beyond
          *  it), those before the start left out. */
@@ -874,20 +874,27 @@ public class SheetRepository {
 
     /** The sheet's plans, in the order they were added. */
     public List<StoredPlan> storedPlans(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, month_day, end_date FROM plan"
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, month_day, end_date, target_sheet_id FROM plan"
                 + " WHERE sheet_id = ?"
                 + " ORDER BY id", (rs, n) -> new StoredPlan(rs.getLong("id"), rs.getLong("person_id"),
                         rs.getBigDecimal("amount").setScale(2), rs.getDate("start_date").toLocalDate(),
                         rs.getObject("every_days", Integer.class), rs.getObject("month_day", Integer.class),
-                        rs.getDate("end_date").toLocalDate()), sheetId);
+                        rs.getDate("end_date").toLocalDate(), rs.getString("target_sheet_id")), sheetId);
     }
 
-    /** Add a plan to a person of the sheet. */
+    /** Add a plan to a person of the sheet; {@code targetSheet} names the descendant its claims go to (null: none). */
     public void addPlan(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
-            LocalDate end) {
-        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, amount, Date.valueOf(start), every, day,
-                Date.valueOf(end));
+            LocalDate end, String targetSheet) {
+        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date,"
+                + " target_sheet_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", sheetId, personId, amount, Date.valueOf(start),
+                every, day, Date.valueOf(end), targetSheet);
+    }
+
+    /** The id of the person of the sheet with exactly this name (case-insensitive), or null when there is none. */
+    public Long personIdByOwnName(String sheetId, String name) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                Long.class, sheetId, name);
+        return ids.isEmpty() ? null : ids.get(0);
     }
 
     /** A plan of the sheet as stored, or null when there is none. */

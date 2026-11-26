@@ -54,6 +54,9 @@ import { Person, Session } from '../../core/session';
       <label [for]="'plan-end-' + person().id">End</label>
       <input [id]="'plan-end-' + person().id" type="date" data-testid="plan-form-end"
         [value]="end()" (input)="end.set($any($event.target).value); error.set(null)" />
+      <label [for]="'plan-sheet-' + person().id">On descendant sheet</label>
+      <input [id]="'plan-sheet-' + person().id" data-testid="plan-form-sheet"
+        [value]="sheet()" (input)="sheet.set($any($event.target).value); error.set(null)" />
       <button type="submit" data-testid="plan-form-submit">Add plan</button>
       @if (error(); as err) {
         <p role="alert" data-testid="plan-error">{{ err }}</p>
@@ -74,6 +77,7 @@ export class Plans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal<string | null>(null);
   /** The error of the last refused pause or resume, by plan id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
@@ -122,13 +126,14 @@ export class Plans {
     this.error.set(null);
     try {
       await this.session.addPlan(this.person().id, {
-        amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end(),
+        amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end(), sheet: this.sheet(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheet.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {
