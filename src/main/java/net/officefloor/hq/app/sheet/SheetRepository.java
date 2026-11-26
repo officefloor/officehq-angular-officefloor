@@ -162,7 +162,7 @@ public class SheetRepository {
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
-                lastBatch(id));
+                lastBatch(id), templates(id));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -574,6 +574,27 @@ public class SheetRepository {
 
     public void addHoliday(String sheetId, LocalDate date) {
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, Date.valueOf(date));
+    }
+
+    /** The claim templates of the sheet, by name. */
+    public List<ClaimTemplate> templates(String sheetId) {
+        return jdbc.query("SELECT name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY name",
+                (rs, n) -> new ClaimTemplate(rs.getString("name"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
+                        rs.getString("note")), sheetId);
+    }
+
+    /** The sheet's claim template of that name as it is now, or null when there is none. */
+    public ClaimTemplate template(String sheetId, String name) {
+        return templates(sheetId).stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Saves a claim template, replacing the sheet's template of the same name. */
+    public void saveTemplate(String sheetId, String name, BigDecimal amount, String note) {
+        if (jdbc.update("UPDATE claim_template SET amount = ?, note = ? WHERE sheet_id = ? AND name = ?", amount, note,
+                sheetId, name) == 0) {
+            jdbc.update("INSERT INTO claim_template (sheet_id, name, amount, note) VALUES (?, ?, ?, ?)", sheetId, name,
+                    amount, note);
+        }
     }
 
     /** The void reasons of the sheet, in the order they were added. */

@@ -1,0 +1,15 @@
+# Add a DRAFT claim to a person from a template of the sheet: its amount and note at this moment, by every rule of
+# the claim form (a claim with no date). A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateTemplateClaim
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.sheet.BuildClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

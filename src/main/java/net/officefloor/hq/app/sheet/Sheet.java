@@ -37,7 +37,8 @@ import java.util.List;
  * {@code gradeProofThreshold} are the grades' own proof thresholds in force on the sheet's today, by grade (two
  * decimals; a grade without one is left out); {@code monthTotals} is, for every calendar month (yyyy-MM) any claim on
  * the sheet is dated in (sorted), the due of the counting claims dated in it added up (n/a skipped), two decimals;
- * {@code lastBatch} is the number of the sheet's last bulk settle batch, null when there has been none.
+ * {@code lastBatch} is the number of the sheet's last bulk settle batch, null when there has been none;
+ * {@code templates} are the sheet's claim templates, by name.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -50,5 +51,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals,
         List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
-        String lastBatch) {
+        String lastBatch, List<ClaimTemplate> templates) {
 }

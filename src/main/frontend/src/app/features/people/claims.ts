@@ -59,6 +59,20 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         <p role="alert" data-testid="claim-form-error">{{ err }}</p>
       }
     </form>
+    <div role="group" [attr.aria-label]="'Add claim from template for ' + person().name">
+      <label [for]="'claim-template-' + person().id">Template</label>
+      <select
+        [id]="'claim-template-' + person().id"
+        data-testid="claim-template-select"
+        (change)="template.set($any($event.target).value); error.set(null)"
+      >
+        <option value="" [selected]="template() === ''">Choose a template</option>
+        @for (t of templates(); track t.name) {
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()">Add claim from template</button>
+    </div>
     @if (person().claims.length) {
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
@@ -198,6 +212,10 @@ export class Claims implements OnInit {
   protected readonly ref = signal('');
   protected readonly tags = signal('');
   protected readonly error = signal<string | null>(null);
+  /** The template chosen to add a claim from. */
+  protected readonly template = signal('');
+  /** The sheet's claim templates, by name. */
+  protected readonly templates = computed(() => this.session.sheet()?.templates ?? []);
   /** The error of the last refused status change on each claim, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** The reason typed to reject each claim, by claim id. */
@@ -515,6 +533,19 @@ export class Claims implements OnInit {
       if (id === null) await this.session.addClaim(this.person().id, claim);
       else await this.session.updateClaim(id, claim);
       this.reset();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    try {
+      await this.session.claimFromTemplate(this.person().id, this.template());
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {

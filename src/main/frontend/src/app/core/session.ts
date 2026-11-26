@@ -253,6 +253,8 @@ export interface Sheet {
   openTotal: string;
   /** The sheet's void reasons, in the order they were added: while any, a void needs one of them. */
   voidReasons?: string[];
+  /** The sheet's claim templates, by name: a claim made from one copies its amount and note at that moment. */
+  templates?: ClaimTemplate[];
   /** Per void reason on the list, the count of VOID claims voided with it. */
   voidReasonCounts?: Record<string, number>;
   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
@@ -888,6 +890,35 @@ export class Session {
   }
 
   /**
+   * Save a claim template (name, amount, note) on the active sheet, replacing the one of the same name. Rejects with a
+   * message and changes nothing when refused (a blank name, or an amount or note the claim form would refuse).
+   */
+  async saveTemplate(name: string, amount: string, note: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (!name.trim()) throw new Error('Enter a template name.');
+    const claim = checkClaim({ amount, date: '', note, corrects: '' });
+    const body = { name: name.trim(), amount: claim.amount, note: claim.note };
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/templates`, body, this.byUser()),
+      'The template could not be saved.',
+    );
+  }
+
+  /**
+   * Add a DRAFT claim to a person from the named template: its amount and note as they are now, dated like a claim
+   * with no date, by every rule of the claim form. Rejects with a message and changes nothing when refused.
+   */
+  async claimFromTemplate(personId: number, template: string): Promise<void> {
+    const sheet = this.requireSheet();
+    if (!template) throw new Error('Choose a template.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/template-claims`,
+        { template }, this.byUser()),
+      'The claim could not be added.',
+    );
+  }
+
+  /**
    * Add a void reason to the end of the active sheet's list. Rejects with a message and changes nothing when refused
    * (blank, or already on the list).
    */
@@ -1231,6 +1262,13 @@ function checkTerms(terms: string): string {
   const t = terms.trim();
   if (t && !/^\d{1,4}$/.test(t)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
   return t;
+}
+
+/** A claim template of a sheet: its name, amount (two decimals) and note. */
+export interface ClaimTemplate {
+  name: string;
+  amount: string;
+  note: string;
 }
 
 function checkClaim(claim: ClaimInput): ClaimInput {

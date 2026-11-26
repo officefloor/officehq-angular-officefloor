@@ -103,6 +103,10 @@ public class SheetAudit {
         record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
     }
 
+    public void templateSaved(String sheetId, String user, String name, java.math.BigDecimal amount, String note) {
+        record("TEMPLATE_SAVED", sheetId, user, "name=" + name + " amount=" + amount.toPlainString() + " note=" + note);
+    }
+
     public void voidReasonAdded(String sheetId, String user, String reason) {
         record("VOID_REASON_ADDED", sheetId, user, "reason=" + reason);
     }
