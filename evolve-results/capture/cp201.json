@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4ea824c9060f918e42e1fe06a6eebe9df56cec0b",
+  "reset_sha": "",
+  "preagent_sha": "4f691dfc8cd31363c0866b30a003233edd9b7a08",
+  "prev_sha": "4f691dfc8cd31363c0866b30a003233edd9b7a08",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.660954,
+    "input_tokens": 36,
+    "output_tokens": 6408,
+    "cache_read_tokens": 742450,
+    "cache_creation_tokens": 48020,
+    "num_turns": 19,
+    "duration_ms": 263364,
+    "duration_api_ms": 65345,
+    "model": "claude-opus-5-5",
+    "session_id": "8b51095d-9238-44f8-baab-0807ad4720bd",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now include a due-total for each grade and a claim count for each status, added up over the sheet and every sheet below it. All 4 tests in `bin/e2e` pass.\n\n**Server** (`SheetRepository.java`, `Sheet.java`):\n- The sheet data sent to the screen has two new fields: `consolidatedGradeDueTotals` (A, B, C) and `consolidatedStatusCounts` (DRAFT, OPEN, PENDING, SETTLED, VOID, REVIEW).\n- Both are worked out in the same place as the existing consolidated people count and due-total. They start from the sheet's own people and claims, then add each child sheet's.\n- The grade totals leave out retired people and count an \"n/a\" due-total as nothing, which matches how the sheet's own summary works out its per-grade figures.\n- Deleted claims are left out of the status counts.\n- Viewing a sheet as of a past date uses the same code, so these figures show the whole tree as it stood on that date.\n\n**Front end** (`home.ts`, `session.ts`): the Consolidated section has two new tables, one by grade and one by status. Their cells carry the test ids `consolidated-grade-<grade>-due-total` and `consolidated-status-<status>-count`.\n\nThis change doesn't write any audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.660954,
+        "num_turns": 19,
+        "duration_ms": 263364,
+        "duration_api_ms": 65345,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

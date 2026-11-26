@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 202e647c..b1c1d3e9 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -442,6 +442,10 @@ export interface Sheet {
+   consolidatedDueTotal?: string;
+   /** Overdue-total of the sheet and all its descendants added up, two decimals. */
+   consolidatedOverdueTotal?: string;
++  /** Per grade, the due-totals of the people on it (retired left out) added up over the sheet and its descendants. */
++  consolidatedGradeDueTotals?: Record<string, string>;
++  /** Per claim status, the count of claims in it over the sheet and its descendants. */
++  consolidatedStatusCounts?: Record<string, number>;
+   /** The sheet's plans, in the order they were added. */
+   plans?: Plan[];
+   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 362f1f9e..7043b0cb 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,6 +1,6 @@
+ import { FigurePipe } from '../../shared/figure.pipe';
+ import { Component, inject, signal } from '@angular/core';
+-import { LOCALES, Session } from '../../core/session';
++import { CLAIM_STATUSES, GRADES, LOCALES, Session } from '../../core/session';
+ import { Header } from '../header/header';
+ import { People } from '../people/people';
+ import { Holidays } from '../holidays/holidays';
+@@ -67,6 +67,30 @@ import { Duplicates } from '../duplicates/duplicates';
+             <p>People: <strong data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount ?? sheet.people.length }}</strong></p>
+             <p>Due total: <strong data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal ?? sheet.dueTotal | figure }}</strong></p>
+             <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal ?? sheet.overdueTotal | figure }}</strong></p>
++            <table>
++              <caption>Consolidated due-total by grade</caption>
++              <thead><tr><th scope="col">Grade</th><th scope="col">Due-total</th></tr></thead>
++              <tbody>
++                @for (g of grades; track g) {
++                  <tr>
++                    <th scope="row">{{ g }}</th>
++                    <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ sheet.consolidatedGradeDueTotals?.[g] ?? '0.00' | figure }}</td>
++                  </tr>
++                }
++              </tbody>
++            </table>
++            <table>
++              <caption>Consolidated claims by status</caption>
++              <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
++              <tbody>
++                @for (s of claimStatuses; track s) {
++                  <tr>
++                    <th scope="row">{{ s }}</th>
++                    <td [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ sheet.consolidatedStatusCounts?.[s] ?? 0 }}</td>
++                  </tr>
++                }
++              </tbody>
++            </table>
+           </section>
+           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+@@ -150,6 +174,8 @@ import { Duplicates } from '../duplicates/duplicates';
+ })
+ export class Home {
+   protected readonly session = inject(Session);
++  protected readonly grades = GRADES;
++  protected readonly claimStatuses = CLAIM_STATUSES;
+   protected readonly nameInput = signal('');
+   protected readonly signinError = signal<string | null>(null);
+   protected readonly sheetInput = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 98916139..d382c8c5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -60,7 +60,11 @@ import java.util.List;
+  * grade without one is left out: the sheet's clerk limit applies);
+  * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user;
+  * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the sheet's age buckets: the people's (see {@link Person})
+- * added up, not trimmed, two decimals.
++ * added up, not trimmed, two decimals;
++ * {@code consolidatedGradeDueTotals} is, per grade (A, B, C), the due-totals of the people on that grade (retired people
++ * left out, n/a counted as nothing) added up over the sheet and all its descendants, two decimals;
++ * {@code consolidatedStatusCounts} is, per claim status (DELETED left out), the count of claims in that status over the
++ * sheet and all its descendants.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -79,5 +83,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         Integer escalateAfter, List<Crew> crews,
+         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
+         String proofKinds, List<SheetNote> notes, String defaultGrade,
+-        java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61) {
++        java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
++        java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index c7f72a15..f26a90af 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -262,10 +262,22 @@ public class SheetRepository {
+         int consolidatedPeople = people.size();
+         BigDecimal consolidatedDue = dueTotal;
+         BigDecimal consolidatedOverdue = overdueTotal;
++        java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
++        for (String g : List.of("A", "B", "C")) {
++            gradeDue.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        java.util.Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
++        for (ClaimStatus st : ClaimStatus.values()) {
++            if (st != ClaimStatus.DELETED) {
++                statusCounts.put(st.name(), 0);
++            }
++        }
++        addTreeFigures(people, gradeDue, statusCounts);
+         if (consolidate) {
+             for (String d : descendants(id)) {
+                 Sheet child = find(d, false);
+                 if (child != null) {
++                    addTreeFigures(child.people(), gradeDue, statusCounts);
+                     consolidatedPeople += child.people().size();
+                     consolidatedDue = consolidatedDue.add(new BigDecimal(child.dueTotal()));
+                     consolidatedOverdue = consolidatedOverdue.add(new BigDecimal(child.overdueTotal()));
+@@ -301,7 +313,24 @@ public class SheetRepository {
+                 rateCalendar(rates, today), reviewSla(id),
+                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
+                 proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today),
+-                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString());
++                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
++                gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
++                        e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
++                statusCounts);
++    }
++
++    /** Adds a sheet's people into the consolidated per-grade due-totals (retired people left out, n/a as nothing) and
++     *  its claims into the per-status counts. */
++    private static void addTreeFigures(List<Person> people, java.util.Map<String, BigDecimal> gradeDue,
++            java.util.Map<String, Integer> statusCounts) {
++        for (Person p : people) {
++            if (!p.retired() && gradeDue.containsKey(p.grade()) && !NA.equals(p.dueTotal())) {
++                gradeDue.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
++            }
++            for (Claim c : p.claims()) {
++                statusCounts.computeIfPresent(c.status(), (k, v) -> v + 1);
++            }
++        }
+     }
+ 
+     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
