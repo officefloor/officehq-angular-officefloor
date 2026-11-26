@@ -1,0 +1,7 @@
+# The sheet's audit lines exactly as the audit file holds them, newest first; ?name= keeps only the lines about that
+# person (name= or person= that name, case and surrounding spaces ignored). Read only: the file is not written.
+load:
+  class: net.officefloor.hq.app.sheet.LoadAuditView
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithAuditView

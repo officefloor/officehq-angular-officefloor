@@ -41,6 +41,18 @@ public class Audit {
         }
     }
 
+    /** Every line the audit file holds now, oldest first, exactly as written; empty when there is no file yet. */
+    public synchronized java.util.List<String> lines() {
+        try {
+            if (!Files.exists(file)) {
+                return java.util.List.of();
+            }
+            return Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {

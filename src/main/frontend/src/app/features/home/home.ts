@@ -8,11 +8,12 @@ import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
+import { AuditViewer } from '../audit-viewer/audit-viewer';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Header, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
+  imports: [AuditViewer, Header, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -73,6 +74,7 @@ import { Summary } from '../summary/summary';
           <app-void-reasons />
           <app-people />
           <app-summary />
+          <app-audit-viewer />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }

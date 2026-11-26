@@ -361,6 +361,22 @@ export class Session {
     }
   }
 
+  /** The active sheet's audit lines exactly as the audit file holds them, newest first; with a name, only the lines
+   *  about that person. Reads the file; records nothing. Rejects with a message. */
+  async auditLines(name: string): Promise<string[]> {
+    const sheet = this.requireSheet();
+    try {
+      const view = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/audit`, {
+          params: { name: name.trim() },
+        }),
+      );
+      return view.lines;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The audit could not be read.'));
+    }
+  }
+
   /** Show the active sheet as it is now again. */
   async clearAsOf(): Promise<void> {
     const sheet = this.requireSheet();
