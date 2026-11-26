@@ -1,0 +1,15 @@
+# Set the due-by of a DRAFT, OPEN or PENDING claim directly (a steward only). Validate the body first so a bad date is
+# a 400; a claim in any other status, or a claim whose due-by (old or new) lies in a closed period, is refused, a
+# missing claim a 404. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateDueBy
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyDueBy
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

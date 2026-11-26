@@ -228,6 +228,12 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (input)="setNewDate(c.id, $any($event.target).value)" />
             <button type="button" data-testid="claim-redate" (click)="redate(c)"
               [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date">Re-date</button>
+            <label [for]="'claim-due-by-new-' + c.id">New due-by</label>
+            <input type="date" [id]="'claim-due-by-new-' + c.id" data-testid="claim-due-by-new"
+              [value]="newDueBys()[c.id] ?? ''"
+              (input)="setNewDueBy(c.id, $any($event.target).value)" />
+            <button type="button" data-testid="claim-set-due-by" (click)="setDueBy(c)"
+              [attr.aria-label]="'Set the due-by of claim of ' + c.amount + ' on ' + c.date">Set due-by</button>
             <label [for]="'claim-split-amount-' + c.id">Split off</label>
             <input type="text" inputmode="decimal" [id]="'claim-split-amount-' + c.id" data-testid="claim-split-amount"
               [value]="splitAmounts()[c.id] ?? ''"
@@ -325,6 +331,7 @@ export class Claims implements OnInit {
   protected readonly deferDates = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim, by claim id. */
   protected readonly newDates = signal<Record<number, string>>({});
+  protected readonly newDueBys = signal<Record<number, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
   /** The amount typed to part-settle each claim, by claim id. */
@@ -437,6 +444,22 @@ export class Claims implements OnInit {
     try {
       await this.session.redateClaim(c.id, this.newDates()[c.id] ?? '');
       this.setNewDate(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setNewDueBy(id: number, value: string): void {
+    this.clearRowError(id);
+    this.newDueBys.update((d) => ({ ...d, [id]: value }));
+  }
+
+  protected async setDueBy(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.setClaimDueBy(c.id, this.newDueBys()[c.id] ?? '');
+      this.setNewDueBy(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

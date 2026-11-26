@@ -1419,6 +1419,20 @@ export class Session {
     );
   }
 
+  /** Set the due-by of a DRAFT, OPEN or PENDING claim of the active sheet directly (a steward only); a holiday added
+   *  later does not move it. Rejects with a message and changes nothing when refused. */
+  async setClaimDueBy(claimId: number, date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const d = date.trim();
+    if (!d) throw new Error("Enter the claim's new due-by.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error("Enter the claim's new due-by as yyyy-mm-dd.");
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/due-by`,
+        { dueBy: d }, this.byUser()),
+      "The claim's due-by could not be set.",
+    );
+  }
+
   /** Split an amount (more than 0.00, less than the claim's amount) off an OPEN claim of the active sheet into a new
    *  OPEN claim of the same person. Rejects with a message and changes nothing when refused. */
   async splitClaim(claimId: number, amount: string): Promise<void> {

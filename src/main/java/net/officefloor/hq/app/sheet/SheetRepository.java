@@ -3256,7 +3256,7 @@ public class SheetRepository {
      * After {@code holiday} is added to the sheet: works out again the due-by of every claim of the sheet that is not
      * SETTLED or VOID and is due on or after the holiday, from its date with the terms it was fixed with, over the
      * holidays now on the sheet. A claim from before its terms were kept takes the business days from its date to its
-     * due-by over the holidays as they were before this one.
+     * due-by over the holidays as they were before this one. A due-by a steward set directly stays as set.
      */
     public void refixDueBys(String sheetId, LocalDate holiday) {
         java.util.Set<LocalDate> now = holidaySet(sheetId);
@@ -3265,7 +3265,7 @@ public class SheetRepository {
         record Due(long id, LocalDate date, LocalDate dueBy, Integer terms) {
         }
         List<Due> dues = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by IS NOT NULL AND due_by >= ?",
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by IS NOT NULL AND NOT due_by_set AND due_by >= ?",
                 (rs, n) -> new Due(rs.getLong("id"), rs.getDate("claim_date").toLocalDate(),
                         rs.getDate("due_by").toLocalDate(), rs.getObject("due_terms", Integer.class)),
                 sheetId, Date.valueOf(holiday));
@@ -3410,6 +3410,17 @@ public class SheetRepository {
         args.addAll(from);
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
                 args.toArray()) == 1;
+    }
+
+    /** Set the due-by of a claim of the sheet directly, if it is in one of the statuses; it then stays as set when a
+     *  holiday is added. Whether it was set. */
+    public boolean setClaimDueBy(String sheetId, long claimId, LocalDate dueBy, Set<ClaimStatus> allowed) {
+        List<String> from = allowed.stream().map(Enum::name).toList();
+        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
+        List<Object> args = new ArrayList<>(List.of(Date.valueOf(dueBy), claimId, sheetId));
+        args.addAll(from);
+        return jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status IN ("
+                + in + ")", args.toArray()) == 1;
     }
 
     /** Keep the reason a steward gave for rejecting a claim of the sheet. */
