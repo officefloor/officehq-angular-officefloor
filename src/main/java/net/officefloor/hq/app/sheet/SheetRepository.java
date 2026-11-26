@@ -1410,20 +1410,27 @@ public class SheetRepository {
     }
 
     /**
-     * Merge a person of the sheet into another (see {@link ApplyMerge}): claims, name and aliases, patrons, pool
-     * memberships and period figures move to the other; everything else of theirs is dropped with them.
+     * Merge a person of the sheet into another (see {@link ApplyMerge}): claims (keeping any figure a statement bound),
+     * statements, name and aliases, patrons, pool memberships and period figures move to the other; everything else of theirs is dropped with them.
      */
     public void mergePerson(String sheetId, long fromId, long intoId) {
+        mergePerson(sheetId, fromId, intoId, true);
+    }
+
+    /** Merge as {@link #mergePerson(String, long, long)}, the merged person's name joining the other's aliases only
+     *  when {@code aliasName}. */
+    private void mergePerson(String sheetId, long fromId, long intoId, boolean aliasName) {
         List<Long> claims = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?"
                 + " ORDER BY COALESCE(listed, id), id", Long.class, sheetId, fromId);
         for (long cid : claims) {
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = (" + NEXT_LISTED
+            jdbc.update("UPDATE claim SET person_id = ?, listed = (" + NEXT_LISTED
                     + ") WHERE id = ? AND sheet_id = ?", intoId, sheetId, cid, sheetId);
         }
+        mergeStatements(sheetId, fromId, intoId);
         String name = personName(sheetId, fromId);
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId,
                 fromId);
-        if (!aliasInUse(sheetId, name)) {
+        if (aliasName && !aliasInUse(sheetId, name)) {
             addAlias(sheetId, intoId, name);
         }
         List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM patron WHERE sheet_id = ? AND person_id = ?"
@@ -1478,6 +1485,35 @@ public class SheetRepository {
     }
 
     /**
+     * Combine the statements of a person of the sheet with another's on a merge: the other's count becomes their own
+     * plus the person's, the person's statements come first in the other's history (so the other's last statement
+     * stays the last), and the other's last statement stays theirs — or, having none, becomes the person's.
+     */
+    private void mergeStatements(String sheetId, long fromId, long intoId) {
+        int fromCount = statementCount(sheetId, fromId);
+        int intoCount = statementCount(sheetId, intoId);
+        if (fromCount == 0) {
+            return;
+        }
+        // shift the other's history after the person's (through negatives, so no two rows share a number on the way)
+        jdbc.update("UPDATE person_statement SET seq = -(seq + CAST(? AS INT)) WHERE sheet_id = ? AND person_id = ?",
+                fromCount, sheetId, intoId);
+        jdbc.update("UPDATE person_statement SET seq = -seq WHERE sheet_id = ? AND person_id = ? AND seq < 0",
+                sheetId, intoId);
+        jdbc.update("UPDATE person_statement SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId,
+                fromId);
+        if (intoCount == 0) {
+            jdbc.update("UPDATE person SET statement_count = ?, statement_total = (SELECT f.statement_total FROM person"
+                    + " f WHERE f.id = ? AND f.sheet_id = ?), statement_date = (SELECT f.statement_date FROM person f"
+                    + " WHERE f.id = ? AND f.sheet_id = ?) WHERE id = ? AND sheet_id = ?", fromCount, fromId, sheetId,
+                    fromId, sheetId, intoId, sheetId);
+        } else {
+            jdbc.update("UPDATE person SET statement_count = statement_count + CAST(? AS INT)"
+                    + " WHERE id = ? AND sheet_id = ?", fromCount, intoId, sheetId);
+        }
+    }
+
+    /**
      * Transfer a person of one sheet to another and merge them there into a person of that sheet (see
      * {@link ApplyTransfer}): they arrive as {@link #transferPerson} has them arrive, then are merged as
      * {@link #mergePerson} merges. Their name and aliases join the other's aliases, skipping any the other already has
@@ -1489,8 +1525,12 @@ public class SheetRepository {
         joining.add(name);
         joining.addAll(personAliases(fromSheet, personId));
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
+        // the person passes through the other sheet under a name no one can have there (theirs may differ from the
+        // other's only by case), and leaves it on the merge; their name joins the other's aliases below
+        jdbc.update("UPDATE person SET name = ? WHERE id = ? AND sheet_id = ?", "~transferring~" + personId, personId,
+                fromSheet);
         transferPerson(fromSheet, personId, toSheet);
-        mergePerson(toSheet, personId, intoId);
+        mergePerson(toSheet, personId, intoId, false);
         String intoName = personName(toSheet, intoId);
         for (String alias : joining) {
             if (alias.equals(intoName) || personAliases(toSheet, intoId).contains(alias)) {
@@ -1520,10 +1560,10 @@ public class SheetRepository {
 
     /**
      * Transfer a person of one sheet to another (see {@link ApplyTransfer}). The person, their grades, aliases and
-     * claims (with their logs and comments) move to the other sheet, keeping their ids; their claims lose any figure a
-     * statement bound, their references, batches and locks, and each that had a number takes the other sheet's next
+     * claims (with their logs and comments) and statements move to the other sheet, keeping their ids; their claims keep
+     * any figure a statement bound and lose their references, batches and locks, and each that had a number takes the other sheet's next
      * one, in the order they were opened (the sheet's today when opened, then the order added); they are listed on
-     * the other sheet in the order they were listed here. Their statements, holds, watches, period figures, patron
+     * the other sheet in the order they were listed here. Their holds, watches, period figures, patron
      * links and pool memberships are dropped.
      */
     public void transferPerson(String fromSheet, long personId, String toSheet) {
@@ -1536,8 +1576,7 @@ public class SheetRepository {
         jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
-        for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch",
-                "person_statement")) {
+        for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         }
         String personTags = jdbc.queryForObject("SELECT tags FROM person WHERE id = ? AND sheet_id = ?", String.class,
@@ -1545,9 +1584,10 @@ public class SheetRepository {
         for (String tag : storedTags(personTags)) {
             jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
         }
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, statement_total = NULL,"
-                + " statement_date = NULL, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet, fromSheet,
-                personId, fromSheet);
+        jdbc.update("UPDATE person SET sheet_id = ?, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet,
+                fromSheet, personId, fromSheet);
+        jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
+                fromSheet, personId);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
@@ -1556,7 +1596,7 @@ public class SheetRepository {
                 fromSheet, personId);
         for (Map<String, Object> c : claims) {
             long cid = ((Number) c.get("ID")).longValue();
-            jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, batch = NULL,"
+            jdbc.update("UPDATE claim SET sheet_id = ?, ref = NULL, batch = NULL,"
                     + " locked_by = NULL, listed = (" + NEXT_LISTED + ") WHERE id = ? AND sheet_id = ?", toSheet,
                     toSheet, cid, fromSheet);
             jdbc.update("UPDATE claim_log SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet, fromSheet,
