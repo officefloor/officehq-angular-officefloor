@@ -133,7 +133,7 @@ public class SheetRepository {
                 if (status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {
                     continue;
                 }
-                if (c.stated() && status != ClaimStatus.PENDING) {
+                if (c.stated()) {
                     continue;
                 }
                 if (!grade.equals(grades.on(p.id(), LocalDate.parse(c.date())))) {
@@ -1513,8 +1513,8 @@ public class SheetRepository {
                             && settledDue != null ? settledDue.setScale(2) : null;
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
-                    // a PENDING claim is not bound by a statement: it shows its live figure until approved or rejected
-                    boolean binding = stated && status != ClaimStatus.PENDING;
+                    // a statement binds any claim that counts, PENDING included
+                    boolean binding = stated;
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
                     RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
@@ -2094,21 +2094,21 @@ public class SheetRepository {
     }
 
     /** Whether a claim is held out of the live totals: OPEN (or PENDING), dated within one of the person's holds,
-     *  and not bound by a statement (a PENDING claim is never bound). */
+     *  and not bound by a statement. */
     public static boolean heldOut(List<Hold> holds, ClaimStatus status, boolean stated, LocalDate date) {
-        if (!status.live() || (stated && status != ClaimStatus.PENDING)) {
+        if (!status.live() || stated) {
             return false;
         }
         return holds.stream().anyMatch(h -> h.covers(date));
     }
 
     /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
-     *  statement (a PENDING claim is never bound), and the sheet's today on or after the retirement date. */
+     *  statement, and the sheet's today on or after the retirement date. */
     public static boolean retiredOut(LocalDate retiredFrom, ClaimStatus status, boolean stated, LocalDate today) {
         if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
             return false;
         }
-        return status.live() && !(stated && status != ClaimStatus.PENDING);
+        return status.live() && !stated;
     }
 
     /** The holds of the people of the sheet, by person id, each person's oldest first. */
@@ -3272,7 +3272,7 @@ public class SheetRepository {
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
                     boolean stated = bindingsThen && rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
-                    boolean binding = stated && status != ClaimStatus.PENDING;
+                    boolean binding = stated;
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
                     RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber), policyDate, asOf);
                     String figure = bound != null ? bound.toPlainString() : binding ? NA : figure(amount, rate, mode);

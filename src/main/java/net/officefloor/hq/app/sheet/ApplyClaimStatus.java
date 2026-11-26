@@ -355,8 +355,8 @@ public class ApplyClaimStatus {
         }
     }
 
-    /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement unless
-     *  PENDING, else live) plus any late charge — or n/a. Read before the claim moves. */
+    /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement when
+     *  stated, else live) plus any late charge — or n/a. Read before the claim moves. */
     private static String settleDue(SheetRepository repository, String id, long cid) {
         String due = repository.currentDue(id, cid);
         if (due != null && !SheetRepository.NA.equals(due)) {
