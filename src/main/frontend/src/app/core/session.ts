@@ -149,6 +149,8 @@ export const AMOUNT_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
 export interface PersonInput {
   name: string;
   grade: string;
+  /** The date the grade applies from (yyyy-mm-dd; blank = the sheet's today). Used by an edit. */
+  gradeFrom?: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -550,7 +552,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade, version: version ?? null },
+          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

@@ -32,6 +32,13 @@ import { QuickAdd } from './quick-add';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from (yyyy-mm-dd, blank = today)</label>
+        <input
+          id="person-form-grade-from"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="saving()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -210,6 +217,8 @@ export class People {
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
+  /** The date the form's grade applies from (blank = the sheet's today). */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the open editor loaded. */
   private readonly editingVersion = signal(0);
@@ -318,6 +327,7 @@ export class People {
     this.editingVersion.set(p.version);
     this.name.set(p.name);
     this.grade.set(p.grade);
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -325,6 +335,7 @@ export class People {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -335,7 +346,7 @@ export class People {
     this.saving.set(true);
     try {
       const id = this.editingId();
-      const input = { name: this.name(), grade: this.grade() };
+      const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom() };
       const err =
         id === null
           ? await this.session.addPerson(input)

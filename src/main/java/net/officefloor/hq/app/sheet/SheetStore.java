@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -135,11 +137,11 @@ public class SheetStore {
         BigDecimal floor = floor(id);
         int terms = terms(id);
         BigDecimal latePct = latePct(id);
-        Map<Long, String> grades = new LinkedHashMap<>();
+        Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         Set<Long> held = new java.util.HashSet<>();
-        jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
+        jdbc.query("SELECT id, held FROM person WHERE sheet_id = ?",
                 rs -> {
-                    grades.put(rs.getLong("id"), rs.getString("grade"));
+                    grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
                     if (rs.getBoolean("held")) {
                         held.add(rs.getLong("id"));
                     }
@@ -163,7 +165,8 @@ public class SheetStore {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = date.plusDays(terms);
                     boolean overdue = "OPEN".equals(status) && dueBy.isBefore(today);
-                    String due = withCharge(figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor),
+                    String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
+                    String due = withCharge(figure(frozen, stated, bound, amount, grade, date, rates, floor),
                             frozen == null && overdue, dueBy, today, latePct);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
@@ -174,7 +177,9 @@ public class SheetStore {
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
-                        if (frozen != null || (stated && bound != null)) {
+                        // a claim figured at a grade other than today's keeps its figure too
+                        if (frozen != null || (stated && bound != null) || (due != null
+                                && !java.util.Objects.equals(grade, gradeOn(grades.get(pid), today)))) {
                             keepsFigure.put(pid, true);
                         }
                         if (overdue) {
@@ -186,10 +191,11 @@ public class SheetStore {
                     }
                 }, id);
         // Each person's due-total (null = n/a): the sum of the counted claims' (already rounded) figures; n/a
-        // when the grade has no rate today, unless a settled claim keeps a figure.
+        // when the grade in force today has no rate today, unless a settled claim, or one figured at another
+        // grade, keeps a figure.
         Map<Long, String> dueTotals = new LinkedHashMap<>();
-        grades.forEach((pid, grade) -> dueTotals.put(pid,
-                rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
+        grades.forEach((pid, graded) -> dueTotals.put(pid,
+                rates.on(gradeOn(graded, today), today) == null && !keepsFigure.containsKey(pid) ? null
                         : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString()));
         Map<Long, List<String>> patronNames = new LinkedHashMap<>();
         Map<Long, BigDecimal> backings = new LinkedHashMap<>();
@@ -208,7 +214,7 @@ public class SheetStore {
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "held FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
-            String grade = rs.getString("grade");
+            String grade = gradeOn(grades.get(pid), today);
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
             String dueTotal = dueTotals.get(pid);
             BigDecimal statedTotal = rs.getBigDecimal("stated_total");
@@ -406,14 +412,16 @@ public class SheetStore {
         int terms = terms(id);
         LocalDate today = today(id);
         BigDecimal latePct = latePct(id);
-        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, p.grade, "
-                + "c.claim_date FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+        Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
+                + "c.person_id, c.claim_date FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = date.plusDays(terms);
                     String fig = figure(frozen, rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
-                            rs.getBigDecimal("amount").setScale(2), rs.getString("grade"), date, rates, floor);
+                            rs.getBigDecimal("amount").setScale(2), gradeOn(grades.get(rs.getLong("person_id")), date), date,
+                            rates, floor);
                     boolean overdue = charged && frozen == null && "OPEN".equals(rs.getString("status"))
                             && dueBy.isBefore(today);
                     return withCharge(fig, overdue, dueBy, today, latePct);
@@ -556,19 +564,51 @@ public class SheetStore {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", id, name, grade);
+        // The first grade a person is given applies from the beginning of time.
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) "
+                + "SELECT sheet_id, id, grade, NULL FROM person WHERE sheet_id = ? AND id = "
+                + "(SELECT MAX(id) FROM person WHERE sheet_id = ?)", id, id);
+    }
+
+    /** Each person's grades on the sheet, by from-date ({@link LocalDate#MIN} = from the beginning of time). */
+    private Map<Long, NavigableMap<LocalDate, String>> grades(String id) {
+        Map<Long, NavigableMap<LocalDate, String>> grades = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ?", rs -> {
+            Date from = rs.getDate("from_date");
+            grades.computeIfAbsent(rs.getLong("person_id"), k -> new TreeMap<>())
+                    .put(from == null ? LocalDate.MIN : from.toLocalDate(), rs.getString("grade"));
+        }, id);
+        return grades;
+    }
+
+    /** The grade in force on {@code date}: the one with the latest from-date on or before it; null when none. */
+    static String gradeOn(NavigableMap<LocalDate, String> grades, LocalDate date) {
+        if (grades == null || date == null) {
+            return null;
+        }
+        Map.Entry<LocalDate, String> e = grades.floorEntry(date);
+        return e == null ? null : e.getValue();
+    }
+
+    /** A person's grade in force on {@code date}; null when none. */
+    private String gradeOn(String id, long personId, LocalDate date) {
+        return gradeOn(grades(id).get(personId), date);
     }
 
     /**
      * Change a person on the sheet; false when the sheet has no such person. Refused when another
      * person on the sheet already has the name, or when {@code version} (the version the editor loaded;
-     * null = unchecked) is no longer the person's version because someone else saved them since.
+     * null = unchecked) is no longer the person's version because someone else saved them since. The grade is
+     * recorded from {@code from} (null = the sheet's today), replacing any grade recorded from that date and
+     * keeping the others; a save leaving the grade as in force today, with no from-date, records nothing.
+     * Returns the person's grade in force on the sheet's today after the save; null when there is no such person.
      */
-    public synchronized boolean updatePerson(String id, long personId, String name, String grade, Long version)
-            throws InvalidSheetException {
+    public synchronized String updatePerson(String id, long personId, String name, String grade, LocalDate from,
+            Long version) throws InvalidSheetException {
         List<Long> current = jdbc.queryForList("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
                 Long.class, personId, id);
         if (current.isEmpty()) {
-            return false;
+            return null;
         }
         if (version != null && !version.equals(current.get(0))) {
             throw new PersonConflictException();
@@ -576,11 +616,19 @@ public class SheetStore {
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        if (jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1 "
+        if (jdbc.update("UPDATE person SET name = ?, version = version + 1 "
                 + "WHERE id = ? AND sheet_id = ? AND version = ?",
-                name, grade, personId, id, current.get(0)) != 1) {
+                name, personId, id, current.get(0)) != 1) {
             throw new PersonConflictException();
         }
-        return true;
+        LocalDate today = today(id);
+        if (from != null || !grade.equals(gradeOn(id, personId, today))) {
+            Date fromDate = Date.valueOf(from == null ? today : from);
+            jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date = ?", id,
+                    personId, fromDate);
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)", id,
+                    personId, grade, fromDate);
+        }
+        return gradeOn(id, personId, today);
     }
 }

@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 
 /** Checks a person's fields; a refusal throws and nothing is written. */
@@ -31,5 +33,18 @@ final class People {
             throw new InvalidSheetException("The grade must be A, B or C.");
         }
         return grade;
+    }
+
+    /** The date the grade applies from; null when blank (the sheet's today). */
+    static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
+        String text = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("The grade's from-date must be a date (yyyy-mm-dd).");
+        }
     }
 }

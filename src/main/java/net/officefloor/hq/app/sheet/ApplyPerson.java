@@ -16,6 +16,7 @@ public class ApplyPerson {
         String id = SheetIds.check(sheetId);
         String name = People.name(request);
         String grade = People.grade(request);
+        java.time.LocalDate from = People.gradeFrom(request);
         long pid;
         try {
             pid = Long.parseLong(personId == null ? "" : personId.trim());
@@ -24,10 +25,11 @@ public class ApplyPerson {
         }
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        if (!store.updatePerson(id, pid, name, grade, request.version())) {
+        String gradeToday = store.updatePerson(id, pid, name, grade, from, request.version());
+        if (gradeToday == null) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
-        audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));
+        audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + gradeToday));
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

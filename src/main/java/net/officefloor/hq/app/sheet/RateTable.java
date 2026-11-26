@@ -21,7 +21,7 @@ public final class RateTable {
 
     /** The grade's rate in force on {@code date}: the one with the latest from-date on or before it; null when none. */
     public BigDecimal on(String grade, LocalDate date) {
-        NavigableMap<LocalDate, BigDecimal> rates = byGrade.get(grade);
+        NavigableMap<LocalDate, BigDecimal> rates = grade == null ? null : byGrade.get(grade);
         if (rates == null || date == null) {
             return null;
         }

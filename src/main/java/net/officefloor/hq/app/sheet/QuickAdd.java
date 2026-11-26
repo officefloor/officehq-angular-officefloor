@@ -20,7 +20,7 @@ public class QuickAdd {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
-        String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null));
+        String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null));
         ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "");
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
