@@ -154,6 +154,8 @@ export interface Person {
   patrons: string[];
   /** The other names they are found by (quick-add, paste), sorted as names are compared. */
   aliases: string[];
+  /** Whether their name or an alias is already used on another sheet of the sheet's tree; their edits are refused until renamed clear. */
+  clashing: boolean;
   /** Their patrons' settled figures of the last 90 days, each times its share / 100, added up and rounded half to even; 0.00 with no patrons. */
   backing: string;
   /** How far the sum of their dues is above the sheet's cap, two decimals; 0.00 when not above it (or n/a). */

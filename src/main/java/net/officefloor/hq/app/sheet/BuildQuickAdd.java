@@ -24,6 +24,9 @@ public class BuildQuickAdd {
         Sheet before = repository.find(id);
         LocalDate today = repository.claimDefaultDate(id); // the entry date while set
         Long pid = repository.personIdByName(id, quickAdd.name());
+        if (pid == null && repository.nameInTree(id, quickAdd.name(), null)) {
+            throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");
+        }
         // the claim's period is the one containing the due-by it would be fixed with (a new person: of the grade given)
         repository.checkOpenPeriod(id, pid != null ? repository.dueByFor(id, pid, today)
                 : repository.dueByForGrade(id, GRADE, today));

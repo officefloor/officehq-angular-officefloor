@@ -1143,7 +1143,7 @@ public class SheetRepository {
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            rs.getString("contact"), List.of());
+                            rs.getString("contact"), List.of(), false);
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1158,6 +1158,7 @@ public class SheetRepository {
      *  dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. */
     private List<Person> withPatrons(String sheetId, List<Person> people, LocalDate today) {
         LocalDate backingFrom = today.minusDays(89);
+        Set<String> tree = treeNameKeys(sheetId, null);
         Map<Long, Person> byId = new LinkedHashMap<>();
         people.forEach(p -> byId.put(p.id(), p));
         Map<Long, List<Long>> patrons = new LinkedHashMap<>();
@@ -1214,7 +1215,8 @@ public class SheetRepository {
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
-                    aliases.getOrDefault(p.id(), List.of())));
+                    aliases.getOrDefault(p.id(), List.of()),
+                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of()))));
         }
         return result;
     }
@@ -1999,6 +2001,58 @@ public class SheetRepository {
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND (? IS NULL OR id <> ?)",
                 Integer.class, sheetId, name, exceptId, exceptId);
         return (n != null && n > 0) || aliasInUse(sheetId, name);
+    }
+
+    /** The sheets of the sheet's tree that exist: its ancestors, then its descendants (never the sheet itself). */
+    public List<String> treeSheets(String sheetId) {
+        List<String> tree = new ArrayList<>();
+        for (String s : ancestors(sheetId)) {
+            if (!tree.contains(s) && !s.equals(sheetId) && today(s) != null) {
+                tree.add(s);
+            }
+        }
+        for (String s : descendants(sheetId)) {
+            if (!tree.contains(s) && !s.equals(sheetId) && today(s) != null) {
+                tree.add(s);
+            }
+        }
+        return tree;
+    }
+
+    /** The case-folded names and aliases used on the other sheets of the sheet's tree, skipping one person (null:
+     *  none skipped). */
+    public Set<String> treeNameKeys(String sheetId, Long exceptPersonId) {
+        Set<String> keys = new HashSet<>();
+        for (String s : treeSheets(sheetId)) {
+            keys.addAll(jdbc.queryForList("SELECT name_key FROM person WHERE sheet_id = ? AND (? IS NULL OR id <> ?)",
+                    String.class, s, exceptPersonId, exceptPersonId));
+            keys.addAll(jdbc.queryForList("SELECT alias_key FROM person_alias WHERE sheet_id = ?"
+                    + " AND (? IS NULL OR person_id <> ?)", String.class, s, exceptPersonId, exceptPersonId));
+        }
+        return keys;
+    }
+
+    /** Whether another sheet of the sheet's tree already uses this as a name or alias, ignoring case. */
+    public boolean nameInTree(String sheetId, String name, Long exceptPersonId) {
+        return treeNameKeys(sheetId, exceptPersonId).contains(name.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Whether a name or any of the aliases is among the tree's case-folded names and aliases. */
+    static boolean clashes(Set<String> treeKeys, String name, List<String> aliases) {
+        if (treeKeys.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+            return true;
+        }
+        for (String a : aliases) {
+            if (treeKeys.contains(a.toLowerCase(java.util.Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a person of the sheet clashes: their name or an alias of theirs is used on another sheet of its tree. */
+    public boolean personClashes(String sheetId, long personId) {
+        return clashes(treeNameKeys(sheetId, null), personName(sheetId, personId), personAliases(sheetId, personId));
     }
 
     /** Whether anyone on the sheet has this alias, ignoring case. */

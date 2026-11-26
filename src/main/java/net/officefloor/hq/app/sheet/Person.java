@@ -31,13 +31,15 @@ import java.util.List;
  * held out), n/a skipped, two decimals, 0.00 with none: together their due-total before the cap.
  * {@code contact} is their contact (trimmed, lower-cased; unique on the sheet), null when none.
  * {@code aliases} are the other names they are found by (quick-add, paste), sorted as names are compared.
+ * {@code clashing} is whether their name or an alias of theirs is already used as a name or alias on another sheet of
+ * the sheet's tree (its ancestors and descendants that exist); a clashing person's edits are refused until renamed clear.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
         boolean active, String aged0to30, String aged31to60, String aged61,
-        String settledTotal, String openTotal, String contact, List<String> aliases) {
+        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

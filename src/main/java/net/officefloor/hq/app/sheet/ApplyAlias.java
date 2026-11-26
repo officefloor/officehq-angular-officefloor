@@ -24,6 +24,9 @@ public class ApplyAlias {
         if (repository.nameInUse(id, alias.alias(), null)) {
             throw new InvalidPersonException("That name or alias is already in use on this sheet");
         }
+        if (repository.nameInTree(id, alias.alias(), null)) {
+            throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");
+        }
         try {
             repository.addAlias(id, pid, alias.alias());
         } catch (DuplicateKeyException e) {

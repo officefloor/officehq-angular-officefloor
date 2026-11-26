@@ -50,6 +50,9 @@ public class ApplyTransfer {
             if (repository.nameOrAliasInUse(to, n)) {
                 throw new InvalidPersonException("The name " + n + " is already on the sheet " + to);
             }
+            if (repository.nameInTree(to, n, pid)) {
+                throw new InvalidPersonException("The name " + n + " is already on a sheet of the tree of " + to);
+            }
         }
         String contact = repository.personContact(id, pid);
         if (contact != null && repository.contactInUse(to, contact, null)) {

@@ -30,6 +30,10 @@ public class ApplyPerson {
         if (repository.nameInUse(id, person.name(), pid)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
+        // a person clashing with the tree may be edited only by a rename that leaves no name or alias clashing
+        if (SheetRepository.clashes(repository.treeNameKeys(id, null), person.name(), repository.personAliases(id, pid))) {
+            throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");
+        }
         String contact = person.contact().isEmpty() ? null : person.contact();
         if (contact != null && repository.contactInUse(id, contact, pid)) {
             throw new InvalidPersonException("That contact is already in use on this sheet");

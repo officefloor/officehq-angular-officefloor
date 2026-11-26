@@ -16,6 +16,9 @@ public class BuildPerson {
         if (repository.nameInUse(id, person.name(), null)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
+        if (repository.nameInTree(id, person.name(), null)) {
+            throw new InvalidPersonException("That name or alias is already in use on a sheet of this sheet's tree");
+        }
         String contact = person.contact().isEmpty() ? null : person.contact();
         if (contact != null && repository.contactInUse(id, contact, null)) {
             throw new InvalidPersonException("That contact is already in use on this sheet");
