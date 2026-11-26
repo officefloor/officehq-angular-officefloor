@@ -1,0 +1,110 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 47205542..39cef3dd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -46,8 +46,13 @@ public class ApplyClaimStatus {
+         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
+         // A voided claim's line carries the number it had; otherwise the number it has now.
+         Long number = "VOID".equals(t.to()) ? before : store.claimNumber(id, cid);
+-        audit.record(AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
+-                "amount=" + facts.amount(), "date=" + facts.date()));
++        String line = AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
++                "amount=" + facts.amount(), "date=" + facts.date());
++        if ("SETTLED".equals(t.to())) {
++            String due = store.claimDue(id, cid, store.rates(id));
++            line += " due=" + (due == null ? "n/a" : due);
++        }
++        audit.record(line);
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index b99f069d..5c7ebcb3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.sheet;
+ 
+ /**
+  * A claim on a person: its amount with two decimals, its date (yyyy-mm-dd), its note, and its due (the
+- * amount at its person's grade's rate; null when that grade has no rate) and its status (DRAFT, OPEN,
++ * amount at its person's grade's rate, or for a settled claim the due fixed when it was settled; null when
++ * there is none) and its status (DRAFT, OPEN,
+  * SETTLED or VOID), and its number (null when it has none: a draft or a voided claim).
+  */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index d7a7e92c..a3161660 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -59,7 +59,7 @@ public class SheetStore {
+ 
+     /**
+      * The sheet's people, in the order they were added, each with their claims (newest first), and each
+-     * claim's due and person's dueTotal at the given rates.
++     * claim's due (its settled due when fixed at settling) and person's dueTotal at the given rates.
+      */
+     public List<PersonResponse> people(String id, Map<String, BigDecimal> rates) {
+         Map<Long, String> grades = new LinkedHashMap<>();
+@@ -69,15 +69,18 @@ public class SheetStore {
+                 }, id);
+         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
+         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
+-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
++        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
++                + "WHERE sheet_id = ? ORDER BY id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                     String status = rs.getString("status");
++                    BigDecimal frozen = rs.getBigDecimal("settled_due");
++                    String due = frozen != null ? frozen.setScale(2).toPlainString()
++                            : Rates.due(amount, grades.get(pid), rates);
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
+                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
+-                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates), status,
+-                            rs.getObject("number", Long.class)));
++                            rs.getString("note"), due, status, rs.getObject("number", Long.class)));
+                     if (COUNTED.contains(status)) {
+                         sums.merge(pid, amount, BigDecimal::add);
+                     }
+@@ -125,12 +128,31 @@ public class SheetStore {
+             jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
+             Long number = jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?", Long.class, id);
+             jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
++        } else if ("SETTLED".equals(to)) {
++            // Fix the due it has now (at its person's grade's rate); with no rate it stays live.
++            String due = claimDue(id, claimId, rates(id));
++            jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
++                    due == null ? null : new BigDecimal(due), claimId, id);
+         } else if ("VOID".equals(to)) {
+             jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, id);
+         }
+         return true;
+     }
+ 
++    /**
++     * The due of a claim on the sheet at the given rates (its settled due when it has one); null when there
++     * is none.
++     */
++    public String claimDue(String id, long claimId, Map<String, BigDecimal> rates) {
++        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, p.grade FROM claim c "
++                + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?", (rs, n) -> {
++                    BigDecimal frozen = rs.getBigDecimal("settled_due");
++                    return frozen != null ? frozen.setScale(2).toPlainString()
++                            : Rates.due(rs.getBigDecimal("amount").setScale(2), rs.getString("grade"), rates);
++                }, claimId, id);
++        return due.isEmpty() ? null : due.get(0);
++    }
++
+     /** A claim's number on the sheet; null when it has none (or there is no such claim). */
+     public Long claimNumber(String id, long claimId) {
+         List<Long> n = jdbc.queryForList("SELECT number FROM claim WHERE id = ? AND sheet_id = ?", Long.class,
+diff --git a/src/main/resources/db/migration/V9__claim_settled_due.sql b/src/main/resources/db/migration/V9__claim_settled_due.sql
+new file mode 100644
+index 00000000..ec762e52
+--- /dev/null
++++ b/src/main/resources/db/migration/V9__claim_settled_due.sql
+@@ -0,0 +1,3 @@
++-- The due a claim had when it was settled, kept so later rate or grade changes do not alter it.
++-- NULL for a claim not settled, or settled while its grade had no rate (its due then stays live).
++ALTER TABLE claim ADD COLUMN settled_due DECIMAL(14,2);
