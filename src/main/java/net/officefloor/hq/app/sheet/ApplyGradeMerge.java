@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Merges a grade into another (a steward only): writes GRADE_MERGED, then gives every person whose grade in force on
  * the sheet's today is the merged grade the other grade from the sheet's today, in list order, exactly as saving the
  * person form with that grade would (the person's version moves on; PERSON_EDITED and the rollup records are written),
- * then the rollup records of the merge as a whole.
+ * then, retroactively, turns every grade record of each person moved on the merged grade into the other grade (so all
+ * their claims, whatever their date, use the other grade's rates, terms and thresholds), then the rollup records of the merge as a whole.
  * Refused, changing nothing, when the user is not a steward or the other grade is retired.
  */
 public class ApplyGradeMerge {
@@ -49,6 +50,9 @@ public class ApplyGradeMerge {
             Sheet after = repository.find(id);
             audit.personEdited(id, user, repository.personName(id, pid), repository.grades(id).on(pid, today), null, null);
             audit.rollup(id, user, before, after);
+        }
+        for (long pid : merging) {
+            repository.regrade(id, pid, request.from(), request.into()); // retroactive: every record on the merged grade
         }
         Sheet end = repository.find(id);
         if (!merging.isEmpty()) {

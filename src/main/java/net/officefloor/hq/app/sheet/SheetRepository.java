@@ -3695,6 +3695,13 @@ public class SheetRepository {
         }
     }
 
+    /** Turn every grade record of a person on one grade (their first grade and every dated one) into another. */
+    public void regrade(String sheetId, long personId, String from, String into) {
+        jdbc.update("UPDATE person SET grade = ? WHERE id = ? AND sheet_id = ? AND grade = ?", into, personId, sheetId, from);
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?", into, sheetId,
+                personId, from);
+    }
+
     /** Retire a person of the sheet from a date. */
     public void retirePerson(String sheetId, long personId, LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ?, retired_on = (SELECT today FROM sheet WHERE id = ?)"
