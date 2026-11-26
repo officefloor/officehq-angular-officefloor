@@ -68,6 +68,15 @@ import { Period, Session } from '../../core/session';
                 >
                   Close
                 </button>
+                <button
+                  type="button"
+                  data-testid="period-reopen"
+                  [disabled]="busy() === p.name"
+                  [attr.aria-label]="'Reopen period ' + p.name"
+                  (click)="reopen(p.name)"
+                >
+                  Reopen
+                </button>
                 @if (rowErrors()[p.name]; as err) {
                   <p role="alert" data-testid="period-error">{{ err }}</p>
                 }
@@ -112,12 +121,20 @@ export class Periods {
     return (e.target as HTMLInputElement).value;
   }
 
-  protected async close(name: string): Promise<void> {
+  protected close(name: string): Promise<void> {
+    return this.act(name, () => this.session.closePeriod(name));
+  }
+
+  protected reopen(name: string): Promise<void> {
+    return this.act(name, () => this.session.reopenPeriod(name));
+  }
+
+  private async act(name: string, run: () => Promise<string | null>): Promise<void> {
     if (this.busy()) return;
     this.rowErrors.update(({ [name]: _, ...rest }) => rest);
     this.busy.set(name);
     try {
-      const err = await this.session.closePeriod(name);
+      const err = await run();
       if (err) this.rowErrors.update((r) => ({ ...r, [name]: err }));
     } finally {
       this.busy.set(null);

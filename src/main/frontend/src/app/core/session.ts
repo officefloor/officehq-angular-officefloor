@@ -453,6 +453,26 @@ export class Session {
     }
   }
 
+  /** Reopen a closed period of the active sheet (stewards only). Returns an error, or null once it shows open. */
+  async reopenPeriod(name: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The period could not be reopened.';
+    }
+  }
+
   /** Add a claim to a person on the active sheet. Returns an error, or null once the sheet shows it. */
   addClaim(personId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('post', `/people/${personId}/claims`, c, 'The claim could not be added.');

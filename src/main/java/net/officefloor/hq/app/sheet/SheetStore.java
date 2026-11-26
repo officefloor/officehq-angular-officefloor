@@ -284,6 +284,12 @@ public class SheetStore {
                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) == 1;
     }
 
+    /** Reopen a closed period of the sheet, so its due-total is live again; false when it is missing or open. */
+    public synchronized boolean reopenPeriod(String id, String name) {
+        return jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL "
+                + "WHERE sheet_id = ? AND name = ? AND closed = TRUE", id, name) == 1;
+    }
+
     /** Refuse a change to a claim dated {@code date} when a closed period of the sheet contains it. */
     public void checkOpenPeriod(String id, LocalDate date) throws InvalidSheetException {
         if (date == null) {
