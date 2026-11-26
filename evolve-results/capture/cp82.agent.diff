@@ -1,0 +1,165 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 9ee42743..27bc8809 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -156,6 +156,10 @@ export interface Person {
+   aged31to60: string;
+   /** As aged0to30, for claims aged 61 days or more. */
+   aged61: string;
++  /** The dues of their counting SETTLED claims (frozen figures, corrections included), n/a skipped, two decimals. */
++  settledTotal: string;
++  /** The dues of their counting OPEN and PENDING claims (not deferred, not held out), n/a skipped, two decimals. */
++  openTotal: string;
+ }
+ 
+ /** A person's due-total for one period, two decimals. */
+@@ -214,6 +218,10 @@ export interface Sheet {
+   overdueCount: number;
+   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
+   overdueTotal: string;
++  /** Everyone's settled-total added up (not trimmed), two decimals. */
++  settledTotal: string;
++  /** Everyone's open-total added up (not trimmed), two decimals. */
++  openTotal: string;
+   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
+   latePct: string;
+   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8042487e..f178b05f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -175,6 +175,8 @@ import { Claims } from './claims';
+                 <td>
+                   <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+                   <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
++                  <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
++                  <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
+                 </td>
+                 <td>
+                   @for (pd of p.periodDues; track pd.period) {
+@@ -299,6 +301,8 @@ import { Claims } from './claims';
+       }
+       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
++      <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>,
++        open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+     </section>
+@@ -374,6 +378,8 @@ export class People {
+   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
+   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
+   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
++  protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
++  protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
+   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
+   /** The person whose editor is open; closed whenever another sheet is loaded. */
+   protected readonly editingId = linkedSignal<string | null, number | null>({
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index ddd3fe87..67b6a234 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -24,13 +24,16 @@ import java.util.List;
+  * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
+  * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the dues (n/a skipped) of their OPEN and PENDING claims
+  * that count, split by the days from the claim's date to the sheet's today (a claim dated after today is 0 to 30),
+- * two decimals, 0.00 with none.
++ * two decimals, 0.00 with none. {@code settledTotal} is the dues of their SETTLED claims that count (frozen figures,
++ * corrections included) and {@code openTotal} those of their OPEN and PENDING claims that count (not deferred, not
++ * held out), n/a skipped, two decimals, 0.00 with none: together their due-total before the cap.
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+-        boolean active, String aged0to30, String aged31to60, String aged61) {
++        boolean active, String aged0to30, String aged31to60, String aged61,
++        String settledTotal, String openTotal) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
+      *  dated within one of their holds or their retirement date reached on the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index c4ca110e..e4c4af49 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -27,7 +27,8 @@ import java.util.List;
+  * the steward role made on the sheet, in the order they were made; {@code archived} is whether a steward
+  * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
+  * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
+- * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is).
++ * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is);
++ * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up (not trimmed).
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -36,5 +37,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         String periodNumberingFrom, String cap, String proofThreshold,
+         java.util.Map<String, String> permissions, Integer graceDays,
+         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
+-        String noteThreshold, String entryDate) {
++        String noteThreshold, String entryDate, String settledTotal, String openTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index dd355a0b..65602942 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -65,7 +65,11 @@ public class SheetRepository {
+         int overdueCount = 0;
+         List<BigDecimal> dueFigures = new ArrayList<>();
+         List<BigDecimal> overdueFigures = new ArrayList<>();
++        BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
++        BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
+         for (Person p : people) {
++            settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
++            openTotal = openTotal.add(new BigDecimal(p.openTotal()));
+             overdueCount += p.overdueCount();
+             overdueFigures.add(new BigDecimal(p.overdueTotal()));
+             total = total.add(new BigDecimal(p.claimed()));
+@@ -104,7 +108,8 @@ public class SheetRepository {
+                 cap == null ? null : cap.toPlainString(),
+                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
+                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
+-                entryDate(id) == null ? null : entryDate(id).toString());
++                entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
++                openTotal.toPlainString());
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -586,6 +591,8 @@ public class SheetRepository {
+         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
++        Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
++        Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
+         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
+         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
+         Set<Long> frozen = new HashSet<>();
+@@ -679,6 +686,8 @@ public class SheetRepository {
+                         claimed.merge(pid, amount, BigDecimal::add);
+                         if (!NA.equals(due)) {
+                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
++                            (status == ClaimStatus.SETTLED ? settledSums : openSums)
++                                    .merge(pid, new BigDecimal(due), BigDecimal::add);
+                         }
+                         if (bound != null) {
+                             frozen.add(pid);
+@@ -736,7 +745,9 @@ public class SheetRepository {
+                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
+                             List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
+                             active.contains(pid), agedFigure(aged, pid, 0), agedFigure(aged, pid, 1),
+-                            agedFigure(aged, pid, 2));
++                            agedFigure(aged, pid, 2),
++                            settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
++                            openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
+                 }, sheetId);
+         return withPatrons(sheetId, people, today);
+     }
+@@ -783,7 +794,7 @@ public class SheetRepository {
+                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
+                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
+                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
+-                    p.aged61()));
++                    p.aged61(), p.settledTotal(), p.openTotal()));
+         }
+         return result;
+     }
