@@ -1,0 +1,11 @@
+# Move a person of a sheet up or down the list, swapping them with their neighbour. The top person cannot move up
+# nor the bottom one down. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyMovePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

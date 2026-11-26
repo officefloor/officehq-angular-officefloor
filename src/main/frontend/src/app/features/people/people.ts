@@ -303,6 +303,10 @@ import { Claims } from './claims';
                   }
                 </td>
                 <td>
+                  <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
+                    [attr.aria-label]="'Move ' + p.name + ' up'">Up</button>
+                  <button type="button" data-testid="person-move-down" (click)="move(p, 'down')"
+                    [attr.aria-label]="'Move ' + p.name + ' down'">Down</button>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                   <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
@@ -373,7 +377,7 @@ import { Claims } from './claims';
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
                 </td>
-                <td><app-claims [person]="p" /></td>
+                <td (click)="clearRowError(p.id)"><app-claims [person]="p" /></td>
               </tr>
             }
           </tbody>
@@ -482,6 +486,7 @@ export class People {
     this.bulkGradeBusy = true;
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    this.session.selectedPeople().forEach((id) => this.clearRowError(id));
     try {
       this.bulkGraded.set(await this.session.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom()));
     } catch (e) {
@@ -666,7 +671,8 @@ export class People {
     }
   }
 
-  private clearRowError(id: number): void {
+  /** Removes the row's errors: the next action on the row (its claims included) clears them. */
+  protected clearRowError(id: number): void {
     this.patronErrors.update((errs) => {
       const { [id]: _, ...rest } = errs;
       return rest;
@@ -771,6 +777,16 @@ export class People {
       };
       this.holdFroms.update(drop);
       this.holdTos.update(drop);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.movePerson(p.id, direction);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

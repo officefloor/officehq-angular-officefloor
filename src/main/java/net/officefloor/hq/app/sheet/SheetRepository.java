@@ -1169,7 +1169,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id",
+                + " retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -2278,6 +2278,22 @@ public class SheetRepository {
     }
 
     /** Lock a person of the sheet's row until the transaction ends. */
+    /** The ids of the sheet's people in list order (by position, new people at the end). */
+    public List<Long> personOrder(String sheetId) {
+        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                Long.class, sheetId);
+    }
+
+    /** Swap the list positions of two people of the sheet. */
+    public void swapPositions(String sheetId, long a, long b) {
+        Long pa = jdbc.queryForObject("SELECT COALESCE(list_position, id) FROM person WHERE id = ? AND sheet_id = ?",
+                Long.class, a, sheetId);
+        Long pb = jdbc.queryForObject("SELECT COALESCE(list_position, id) FROM person WHERE id = ? AND sheet_id = ?",
+                Long.class, b, sheetId);
+        jdbc.update("UPDATE person SET list_position = ? WHERE id = ? AND sheet_id = ?", pb, a, sheetId);
+        jdbc.update("UPDATE person SET list_position = ? WHERE id = ? AND sheet_id = ?", pa, b, sheetId);
+    }
+
     public void lockPerson(String sheetId, long personId) {
         jdbc.queryForList("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE", Long.class, personId, sheetId);
     }

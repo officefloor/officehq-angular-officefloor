@@ -92,6 +92,11 @@ public class SheetAudit {
         record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    /** PERSON_MOVED: a person swapped places with the one above or below; their new position counts from 1. */
+    public void personMoved(String sheetId, String user, String name, int position) {
+        record("PERSON_MOVED", sheetId, user, "name=" + name + " position=" + position);
+    }
+
     public void personWatched(String sheetId, String user, String name) {
         record("PERSON_WATCHED", sheetId, user, "name=" + name);
     }

@@ -509,6 +509,17 @@ export class Session {
     );
   }
 
+  /** Move a person of the active sheet up or down the list, swapping them with their neighbour. Rejects with a
+   *  message when refused (the top person moving up, the bottom one down). */
+  async movePerson(personId: number, direction: 'up' | 'down'): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/move`, { direction },
+        this.byUser()),
+      'The person could not be moved.',
+    );
+  }
+
   /** Merge a person of the active sheet into another (by id). Rejects with a message when refused. */
   async mergePerson(personId: number, intoId: number): Promise<void> {
     const sheet = this.requireSheet();
