@@ -1521,7 +1521,7 @@ public class SheetRepository {
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
+                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -1552,9 +1552,12 @@ public class SheetRepository {
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
                     boolean overdue = status.live() && !deferred && lateFrom.isBefore(today);
                     String due = figure;
-                    if (fixed == null) {
-                        // the late charge is worked out on the figure alone (rate figure or the one a statement
-                        // bound) and is never bound: it follows the sheet's today until settling freezes it in;
+                    // a claim bound to its due as shown (late charge included) keeps it as it is while bound
+                    boolean whole = fixed == null && binding && rs.getBoolean("stated_whole");
+                    if (fixed == null && !whole) {
+                        // the late charge is worked out on the figure alone (rate figure, or the one a statement
+                        // bound before statements bound the whole due): it follows the sheet's today until settling
+                        // freezes it in;
                         // the floor in force on the claim's date is applied last; a correction takes neither
                         // a waived claim bears no late charge, whatever its overdue state
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
@@ -2433,14 +2436,14 @@ public class SheetRepository {
         String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
         List<Object> args = new ArrayList<>(List.of(toId, sheetId, claimId, sheetId, fromId));
         args.addAll(from);
-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_whole = FALSE,"
                 + " listed = (" + NEXT_LISTED + ")"
                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
     }
 
     /** Unbind a claim of the sheet from any statement (a move to its own person). */
     public void unbindClaim(String sheetId, long claimId) {
-        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?", claimId,
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE WHERE id = ? AND sheet_id = ?", claimId,
                 sheetId);
     }
 
@@ -3103,7 +3106,7 @@ public class SheetRepository {
     /** Leave an OPEN claim of the sheet with the rest of its amount after a split, unbound from any statement (checked
      *  OPEN in the same update); false when it is not OPEN. */
     public boolean splitClaim(String sheetId, long claimId, BigDecimal rest) {
-        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL"
+        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL, stated_whole = FALSE"
                 + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN'", rest, claimId, sheetId) == 1;
     }
 
@@ -3133,10 +3136,11 @@ public class SheetRepository {
         jdbc.queryForList("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE", Long.class, personId, sheetId);
     }
 
-    /** Bind a claim of the sheet to a due (null: n/a) when {@code stated}, else leave it unbound (live). */
+    /** Bind a claim of the sheet to a due as shown, late charge included (null: n/a) when {@code stated}, else leave
+     *  it unbound (live). */
     public void bindClaim(String sheetId, long claimId, boolean stated, BigDecimal due) {
-        jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?",
-                stated, stated ? due : null, claimId, sheetId);
+        jdbc.update("UPDATE claim SET stated = ?, stated_due = ?, stated_whole = ? WHERE id = ? AND sheet_id = ?",
+                stated, stated ? due : null, stated, claimId, sheetId);
     }
 
     /** The due a claim of the sheet is bound to by a statement, or null when it is unbound (or bound to n/a). */
@@ -3175,7 +3179,7 @@ public class SheetRepository {
      * (or none).
      */
     public void cancelStatement(String sheetId, long personId) {
-        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?",
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE WHERE person_id = ? AND sheet_id = ?",
                 personId, sheetId);
         jdbc.update("DELETE FROM person_statement WHERE person_id = ? AND sheet_id = ?"
                 + " AND seq >= (SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?)",
@@ -3261,7 +3265,7 @@ public class SheetRepository {
     }
 
     /** A person's figures as they stood at the end of a date: their due-total then, and for each of their claims
-     *  that counted then the figure a statement binds (n/a: null); every other claim is absent. */
+     *  that counted then the due a statement binds, late charge included (n/a: null); every other claim is absent. */
     public record AsOf(String dueTotal, Map<Long, BigDecimal> counting) {
     }
 
@@ -3311,7 +3315,7 @@ public class SheetRepository {
         BigDecimal[] dueSum = { BigDecimal.ZERO.setScale(2) };
         boolean[] frozen = { false };
         jdbc.query("SELECT id, amount, claim_date, settled_due, stated, stated_due, corrects, due_by, deferred_until,"
-                + " deferred_on, rate_seq, waived FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                + " deferred_on, rate_seq, waived, stated_whole FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long cid = rs.getLong("id");
                     ClaimStatus status = statusOn(statusLogs.getOrDefault(cid, List.of()), asOf);
@@ -3339,7 +3343,9 @@ public class SheetRepository {
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
                     boolean overdue = status.live() && !deferred && lateFrom.isBefore(asOf);
                     String due = figure;
-                    if (fixed == null) {
+                    // a claim bound to its due as shown (late charge included) keeps it as it is while bound
+                    boolean whole = fixed == null && binding && rs.getBoolean("stated_whole");
+                    if (fixed == null && !whole) {
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
                                 && !rs.getBoolean("waived")
                                 ? lateCharge(new BigDecimal(figure), settings, lateFrom, asOf, mode) : null;
@@ -3349,7 +3355,7 @@ public class SheetRepository {
                     if (deferred || !counts(status, held)) {
                         return;
                     }
-                    counting.put(cid, NA.equals(figure) ? null : new BigDecimal(figure));
+                    counting.put(cid, NA.equals(due) ? null : new BigDecimal(due));
                     if (!NA.equals(due)) {
                         dueSum[0] = dueSum[0].add(new BigDecimal(due));
                         if (bound != null || !claimGrade.equals(grades.on(pid, asOf)) || !date.isAfter(asOf)) {
