@@ -78,6 +78,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs were added to the claim (0 unless raised). */
   proofs: number;
+  /** That count per kind (receipt, photo). */
+  proofsByKind?: Partial<Record<'receipt' | 'photo', number>>;
   /** For a claim split off another: the number of the claim it was split from; else null. */
   splitFrom: string | null;
   /** The user whose open editor locks the claim for other users; null when it is not locked. */
@@ -401,6 +403,8 @@ export interface Sheet {
   classicDueTotal?: string;
   /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
   fiscalStartMonth?: number;
+  /** The proof kinds (comma separated, not dated) a claim above the proof threshold needs one of each of; null when none. */
+  proofKinds?: string | null;
   /** The id of the parent sheet (not dated); null when none. */
   parent?: string | null;
   /** People count of the sheet and all its descendants (each sheet as it shows itself). */
@@ -1229,10 +1233,12 @@ export class Session {
 
   /** Raise a DRAFT, OPEN or PENDING claim's proofs count by one. Rejects with a message and changes nothing when
    *  refused. */
-  async addProof(claimId: number): Promise<void> {
+  async addProof(claimId: number, kind = ''): Promise<void> {
     const sheet = this.requireSheet();
+    const k = kind.trim();
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/proof`, {}, this.byUser()),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/proof`,
+        k === '' ? {} : { kind: k }, this.byUser()),
       'The proof could not be added.',
     );
   }
@@ -1821,6 +1827,17 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'grace-days', value: v }, this.byUser()),
       'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's proof kinds (not dated; a comma separated list of receipt, photo; blank: none). Rejects with a
+   *  message when refused. */
+  async setProofKinds(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'proof-kinds', value: v }, this.byUser()),
+      'The proof kinds could not be set.',
     );
   }
 

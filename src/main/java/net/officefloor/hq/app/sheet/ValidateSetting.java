@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or parent, blank (none) or the id of the parent sheet (not dated; checked against the store when applied).
  * Or pot, blank (none) or 0 or more with at most two decimals (not dated).
  * Or alert-threshold, blank (off) or 0 or more with at most two decimals (not dated).
+ * Or proof-kinds, blank (none) or a comma separated list of proof kinds (receipt, photo) (not dated).
  * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
  * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
@@ -45,6 +46,7 @@ public class ValidateSetting {
     public static final String ALERT_THRESHOLD = "alert-threshold";
     public static final String PARENT = "parent";
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
+    public static final String PROOF_KINDS = "proof-kinds";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -57,7 +59,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pot, alert threshold, parent, proof kinds, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -75,6 +77,19 @@ public class ValidateSetting {
                 throw new InvalidSettingException("A fiscal year start month must be a whole number, 1 to 12");
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
+        if (PROOF_KINDS.equals(key)) {
+            java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+            if (!text.isEmpty()) {
+                for (String k : text.split(",", -1)) {
+                    String kind = k.trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!ProofKinds.ALL.contains(kind)) {
+                        throw new InvalidSettingException("Proof kinds must be blank or a comma separated list of kinds (receipt, photo)");
+                    }
+                    kinds.add(kind);
+                }
+            }
+            return ValidSetting.proofKinds(String.join(",", kinds));
         }
         if (PARENT.equals(key)) {
             if (text.length() > 200) {

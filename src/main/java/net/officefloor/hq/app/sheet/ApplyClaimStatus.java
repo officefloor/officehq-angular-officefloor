@@ -321,7 +321,8 @@ public class ApplyClaimStatus {
         }
     }
 
-    /** Refuses settling or approving a claim with no proofs whose due is above the proof threshold in force on its
+    /** Refuses settling or approving a claim with no proofs (or, while the sheet's proof kinds are set, without a
+     *  proof of each listed kind) whose due is above the proof threshold in force on its
      *  date: its person's grade's (on that date) when set, else the sheet's (none: no threshold). */
     private static void checkProofs(SheetRepository repository, String id, long cid, String verb)
             throws InvalidClaimStatusException {
@@ -329,13 +330,19 @@ public class ApplyClaimStatus {
         Long personId = repository.claimPersonId(id, cid);
         String grade = personId == null ? null : repository.grades(id).on(personId, date);
         BigDecimal threshold = repository.settings(id).proofThresholdFor(grade, date);
-        if (threshold == null || repository.proofs(id, cid) > 0) {
+        if (threshold == null) {
+            return;
+        }
+        java.util.List<String> kinds = ProofKinds.parse(repository.proofKinds(id));
+        java.util.Map<String, Integer> byKind = repository.proofsByKind(id, cid);
+        String missing = kinds.stream().filter(k -> byKind.getOrDefault(k, 0) == 0).findFirst().orElse(null);
+        if (repository.proofs(id, cid) > 0 && missing == null) {
             return;
         }
         String due = settleDue(repository, id, cid);
         if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0) {
             throw new InvalidClaimStatusException("A claim with a due above the proof threshold of " + threshold
-                    + " cannot be " + verb + " without a proof", true);
+                    + " cannot be " + verb + " without " + (missing == null ? "a proof" : "a proof of kind " + missing), true);
         }
     }
 

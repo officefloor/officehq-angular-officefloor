@@ -20,7 +20,7 @@ package net.officefloor.hq.app.sheet;
  * the date the sheet's today and the due the claim's due at the moment of the change.
  * deferred: deferred (when OPEN, kept if then voided) until a date after the sheet's today (it counts in no total, is not overdue, cannot be
  * settled and is left unbound by a statement); deferredUntil: the date it was last deferred until (kept once that date has passed), else null.
- * proofs: how many proofs were added to it (0 unless raised).
+ * proofs: how many proofs were added to it (0 unless raised); proofsByKind: that count per kind (receipt, photo).
  * splitFrom: for a claim split off another, the number of the claim it was split from; else null.
  * lockedBy: the user whose open editor locks it for other users, else null.
  * lateEntry: added while the period its date lies in was soft-closed.
@@ -40,5 +40,6 @@ public record Claim(long id, String amount, String date, String note, String due
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
-        java.util.List<String> lines, boolean reviewLate, boolean waived) {
+        java.util.List<String> lines, boolean reviewLate, boolean waived,
+        java.util.Map<String, Integer> proofsByKind) {
 }

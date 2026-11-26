@@ -1,4 +1,4 @@
-# Add a proof to a claim: raise its proofs count by one. A SETTLED or VOID claim, or one in a closed period, is
+# Add a proof to a claim: raise its proofs count by one, of the kind in the body ({"kind": "receipt"|"photo"}; none: receipt). A SETTLED or VOID claim, or one in a closed period, is
 # refused; a missing claim is a 404.
 # A viewer may change nothing: refuse before anything is read or written.
 authorize:

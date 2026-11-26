@@ -272,7 +272,8 @@ public class SheetRepository {
                 settings.roundingText(today), classicDueTotal.toPlainString(),
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
                 rateCalendar(rates, today), reviewSla(id),
-                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count());
+                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
+                proofKinds(id));
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -1158,6 +1159,16 @@ public class SheetRepository {
         return p.isEmpty() || p.get(0) == null ? null : p.get(0).setScale(2);
     }
 
+    /** The sheet's proof kinds (not dated): comma separated, null when none. */
+    public String proofKinds(String sheetId) {
+        List<String> k = jdbc.queryForList("SELECT proof_kinds FROM sheet WHERE id = ?", String.class, sheetId);
+        return k.isEmpty() || k.get(0) == null || k.get(0).isEmpty() ? null : k.get(0);
+    }
+
+    public void setProofKinds(String sheetId, String kinds) {
+        jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
+    }
+
     public void setPot(String sheetId, BigDecimal pot) {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, sheetId);
     }
@@ -1521,7 +1532,7 @@ public class SheetRepository {
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
+                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -1582,7 +1593,8 @@ public class SheetRepository {
                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
-                            rs.getBoolean("waived")));
+                            rs.getBoolean("waived"),
+                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo"))));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -2127,11 +2139,32 @@ public class SheetRepository {
                 + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN'", Date.valueOf(until), sheetId, claimId, sheetId) == 1;
     }
 
+    /** A claim's proofs count per kind (receipt, photo): photos as counted, the rest receipts. */
+    static Map<String, Integer> proofsByKind(int proofs, int photos) {
+        Map<String, Integer> byKind = new java.util.LinkedHashMap<>();
+        byKind.put(ProofKinds.RECEIPT, proofs - photos);
+        byKind.put(ProofKinds.PHOTO, photos);
+        return byKind;
+    }
+
+    /** A claim's proofs count per kind (receipt, photo). */
+    public Map<String, Integer> proofsByKind(String sheetId, long claimId) {
+        return jdbc.queryForObject("SELECT proofs, proofs_photo FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimId, sheetId);
+    }
+
     /** Raise the proofs count of a DRAFT, OPEN or PENDING claim of the sheet by one (checked in the same update); the
      *  new count, or -1 when the claim's status does not allow it. */
     public int addProof(String sheetId, long claimId) {
-        if (jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ?"
-                + " AND status IN ('DRAFT', 'OPEN', 'PENDING')", claimId, sheetId) != 1) {
+        return addProof(sheetId, claimId, ProofKinds.RECEIPT);
+    }
+
+    /** Raise the proofs count of a DRAFT, OPEN or PENDING claim of the sheet by one proof of the kind (receipt or
+     *  photo); the new count, or -1 when the claim's status does not allow it. */
+    public int addProof(String sheetId, long claimId, String kind) {
+        int photo = ProofKinds.PHOTO.equals(kind) ? 1 : 0;
+        if (jdbc.update("UPDATE claim SET proofs = proofs + 1, proofs_photo = proofs_photo + ? WHERE id = ? AND sheet_id = ?"
+                + " AND status IN ('DRAFT', 'OPEN', 'PENDING')", photo, claimId, sheetId) != 1) {
             return -1;
         }
         return proofs(sheetId, claimId);
