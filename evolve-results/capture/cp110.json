@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "693eaa8c523a679b225bcb5ca5c2ef720f9f799e",
+  "reset_sha": "",
+  "preagent_sha": "11a93d080f04e63179c47d65cfc48de27501e589",
+  "prev_sha": "11a93d080f04e63179c47d65cfc48de27501e589",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5682680000000001,
+    "input_tokens": 6,
+    "output_tokens": 772,
+    "cache_read_tokens": 104526,
+    "cache_creation_tokens": 1602,
+    "num_turns": 2,
+    "duration_ms": 9244,
+    "duration_api_ms": 59099,
+    "model": "claude-opus-5-5",
+    "session_id": "f891fef6-93c8-42c8-8a39-71467e9b81a4",
+    "stop_reason": "success",
+    "result_text": "The screen now shows consolidated figures for the loaded sheet plus all its descendants: the number of people, the due-total and the overdue-total. All 4 acceptance tests pass in `bin/e2e`.\n\n**How it adds up:** each figure is the sheet's own number plus each descendant's number exactly as that sheet would show it. That means each sheet uses its own \"today\", rates and trimming rule. A sheet with no children shows its own figures. The \"parent\" setting and its table already existed, so nothing new is stored and no database change was needed.\n\n**What changed:**\n- **Server** (`SheetRepository.java`):\n  - New `children(id)` and `descendants(id)` methods. `descendants` walks down every level and visits each sheet only once, so a loop in the parent links can't make it run forever.\n  - When a sheet is loaded, it is also built once for each descendant. Those descendant loads skip the consolidation step, so they don't go on to load their own descendants again.\n- **Data sent to the screen** (`Sheet.java`): three new fields at the end \u2014 `consolidatedPeopleCount`, `consolidatedDueTotal` and `consolidatedOverdueTotal`.\n- **Front end:** the three fields are added to the `Sheet` type in `core/session.ts`. `home.ts` gets a small \"Consolidated\" section with the test ids `consolidated-people-count`, `consolidated-due-total` and `consolidated-overdue-total`. If the fields are missing, it falls back to the sheet's own figures.\n\n**Things to know:**\n- **Cost:** loading a sheet with many descendants now does a full load of each of them every time, so it will get slower as the tree grows.\n- **\"Show as of\" date:** I didn't check how the consolidated figures behave when you view a sheet as of a past date. That view is built differently, and the tests only cover the normal view.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5682680000000001,
+        "num_turns": 2,
+        "duration_ms": 9244,
+        "duration_api_ms": 59099,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
