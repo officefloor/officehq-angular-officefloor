@@ -41,6 +41,8 @@ export interface Person {
   dueTotal: string | null;
   /** The person's claims, newest first. */
   claims: Claim[];
+  /** Raised by every edit; an editor saves only the version it loaded. */
+  version: number;
 }
 
 export interface Claim {
@@ -168,9 +170,13 @@ export class Session {
     return this.savePerson('post', '/people', p, 'The person could not be added.');
   }
 
-  /** Change a person on the active sheet. Returns an error, or null once the sheet shows it. */
-  updatePerson(id: number, p: PersonInput): Promise<string | null> {
-    return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.');
+  /**
+   * Change a person on the active sheet, as of the version the editor loaded. Returns an error, or null
+   * once the sheet shows it. When someone else saved the person since, the save is refused and the
+   * sheet is re-loaded so it holds the person's current values.
+   */
+  async updatePerson(id: number, p: PersonInput, version: number): Promise<string | null> {
+    return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.', version);
   }
 
   /** Add a claim to a person on the active sheet. Returns an error, or null once the sheet shows it. */
@@ -236,6 +242,7 @@ export class Session {
     path: string,
     p: PersonInput,
     fallback: string,
+    version?: number,
   ): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
@@ -244,7 +251,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade },
+          body: { name: p.name, grade: p.grade, version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );
@@ -252,6 +259,7 @@ export class Session {
       return null;
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      if (e instanceof HttpErrorResponse && e.status === 409) await this.loadSheet(sheet.id);
       return msg || fallback;
     }
   }

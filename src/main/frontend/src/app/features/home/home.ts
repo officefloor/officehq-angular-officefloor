@@ -112,6 +112,7 @@ export class Home {
 
   protected async saveToday(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.savingToday()) return;
     this.sheetErr.set(null);
     this.savingToday.set(true);
     try {

@@ -95,6 +95,8 @@ export class People {
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
+  /** The version of the person the open editor loaded. */
+  private readonly editingVersion = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
 
@@ -112,6 +114,7 @@ export class People {
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);
+    this.editingVersion.set(p.version);
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set(null);
@@ -126,15 +129,24 @@ export class People {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.saving()) return;
     this.error.set(null);
     this.saving.set(true);
     try {
       const id = this.editingId();
       const input = { name: this.name(), grade: this.grade() };
       const err =
-        id === null ? await this.session.addPerson(input) : await this.session.updatePerson(id, input);
-      if (err) this.error.set(err);
-      else this.reset();
+        id === null
+          ? await this.session.addPerson(input)
+          : await this.session.updatePerson(id, input, this.editingVersion());
+      if (err) {
+        // a stale editor shows the person as they are now (the sheet was re-loaded), keeping the error
+        const current = id === null ? undefined : this.session.sheet()?.people.find((x) => x.id === id);
+        if (current && current.version !== this.editingVersion()) {
+          this.edit(current);
+        }
+        this.error.set(err);
+      } else this.reset();
     } finally {
       this.saving.set(false);
     }

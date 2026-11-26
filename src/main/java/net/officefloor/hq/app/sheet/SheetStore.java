@@ -101,7 +101,7 @@ public class SheetStore {
                         }
                     }
                 }, id);
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -110,7 +110,7 @@ public class SheetStore {
             String dueTotal = rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
                     : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
             return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
-                    dueTotal, claims.getOrDefault(pid, List.of()));
+                    dueTotal, claims.getOrDefault(pid, List.of()), rs.getLong("version"));
         }, id);
     }
 
@@ -232,14 +232,27 @@ public class SheetStore {
 
     /**
      * Change a person on the sheet; false when the sheet has no such person. Refused when another
-     * person on the sheet already has the name.
+     * person on the sheet already has the name, or when {@code version} (the version the editor loaded;
+     * null = unchecked) is no longer the person's version because someone else saved them since.
      */
-    public synchronized boolean updatePerson(String id, long personId, String name, String grade)
+    public synchronized boolean updatePerson(String id, long personId, String name, String grade, Long version)
             throws InvalidSheetException {
+        List<Long> current = jdbc.queryForList("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
+                Long.class, personId, id);
+        if (current.isEmpty()) {
+            return false;
+        }
+        if (version != null && !version.equals(current.get(0))) {
+            throw new PersonConflictException();
+        }
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                name, grade, personId, id) == 1;
+        if (jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1 "
+                + "WHERE id = ? AND sheet_id = ? AND version = ?",
+                name, grade, personId, id, current.get(0)) != 1) {
+            throw new PersonConflictException();
+        }
+        return true;
     }
 }

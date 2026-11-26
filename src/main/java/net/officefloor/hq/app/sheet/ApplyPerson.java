@@ -23,7 +23,7 @@ public class ApplyPerson {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         store.ensure(id);
-        if (!store.updatePerson(id, pid, name, grade)) {
+        if (!store.updatePerson(id, pid, name, grade, request.version())) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));

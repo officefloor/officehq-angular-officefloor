@@ -8,5 +8,5 @@ import java.util.List;
  * settled claim keeps a due).
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
-        List<ClaimResponse> claims) {
+        List<ClaimResponse> claims, long version) {
 }
