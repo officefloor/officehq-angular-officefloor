@@ -1,0 +1,89 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPlanAmount.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPlanAmount.java
+index 2f5bbd26..c7885e4f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPlanAmount.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPlanAmount.java
+@@ -1,12 +1,14 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.HttpHeaderParameter;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Changes a plan's amount on the sheet's today, records the change and publishes the sheet. */
++/** Changes a plan's amount on the sheet's today, records the change, carries the new amount to the claims the plan
++ *  made that are still DRAFT (each as the claim form would edit it, writing CLAIM_EDITED) and publishes the sheet. */
+ public class ApplyPlanAmount {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("planId") String planId,
+             @Val ValidPlanAmount amount, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+@@ -18,8 +20,51 @@ public class ApplyPlanAmount {
+             throw new PersonNotFoundException("No such plan on this sheet");
+         }
+         repository.lockSheet(id);
++        String target = plan.targetSheet() == null ? id : plan.targetSheet();
++        if (!target.equals(id)) {
++            repository.lockSheet(target);
++        }
++        Sheet before = repository.find(target);
+         repository.changePlanAmount(id, plan.id(), today, amount.amount());
+         audit.planChanged(id, user, repository.personName(id, plan.personId()), plan.start(), amount.amount());
++        String by = user == null ? "" : user.trim();
++        boolean edited = false;
++        for (long cid : repository.planClaimIds(id, plan.id())) {
++            if (editDraft(target, cid, amount.amount(), by, user, audit, repository)) {
++                edited = true;
++            }
++        }
++        if (edited) {
++            audit.rollup(target, user, before, repository.find(target));
++        }
+         sheet.set(repository.find(id));
+     }
++
++    /** Sets a generated claim's amount when the claim form would let it be edited: still DRAFT, in an open period,
++     *  not being edited by someone else and not totalled from lines. */
++    private static boolean editDraft(String sheetId, long cid, BigDecimal amount, String by, String user,
++            SheetAudit audit, SheetRepository repository) {
++        if (repository.claimStatus(sheetId, cid) != ClaimStatus.DRAFT) {
++            return false;
++        }
++        String lockedBy = repository.claimLockedBy(sheetId, cid);
++        if (lockedBy != null && !lockedBy.equalsIgnoreCase(by)) {
++            return false;
++        }
++        if (repository.claimLineTotal(sheetId, cid) != null) {
++            return false;
++        }
++        StoredClaim was = repository.claim(sheetId, cid);
++        try {
++            repository.checkOpenPeriod(sheetId, was.dueBy());
++        } catch (ClosedPeriodException e) {
++            return false;
++        }
++        if (!repository.setDraftAmount(sheetId, cid, amount)) {
++            return false;
++        }
++        repository.setEditedBy(sheetId, cid, by);
++        audit.claimEdited(sheetId, user, was.person(), amount, was.date(), was.number());
++        return true;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 44a1ca48..e18f2b31 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -975,6 +975,12 @@ public class SheetRepository {
+                 planId, Date.valueOf(date), claimId);
+     }
+ 
++    /** The ids of the claims a plan of the sheet made, oldest plan date first (on the plan's target sheet, if any). */
++    public List<Long> planClaimIds(String sheetId, long planId) {
++        return jdbc.queryForList("SELECT claim_id FROM plan_made WHERE sheet_id = ? AND plan_id = ?"
++                + " AND claim_id IS NOT NULL ORDER BY plan_date, id", Long.class, sheetId, planId);
++    }
++
+     /** The sheet's plans as the screen shows them, in the order they were added. */
+     public List<Plan> plans(String sheetId) {
+         Map<Long, Integer> counts = new HashMap<>();
