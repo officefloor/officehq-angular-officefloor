@@ -1,0 +1,199 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ae64b145..959517a3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -589,6 +589,20 @@ export class Session {
+     }
+   }
+ 
++  /** Read another sheet by id without loading or creating it; null when no sheet has that id. Rejects with a message. */
++  async peekSheet(id: string): Promise<Sheet | null> {
++    const trimmed = id.trim();
++    if (!trimmed) throw new Error('Enter a sheet id.');
++    try {
++      const r = await firstValueFrom(
++        this.http.get<{ sheet: Sheet | null }>(`/api/sheets/${encodeURIComponent(trimmed)}/peek`),
++      );
++      return r.sheet ?? null;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The sheet could not be read.'));
++    }
++  }
++
+   /** Show the active sheet as it stood at the end of a date (yyyy-MM-dd), on this screen only. Rejects with a
+    *  message and leaves the screen as it was when the date is not one or the sheet cannot be read. */
+   async setAsOf(date: string): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 62a2e820..d973ecb5 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -19,11 +19,12 @@ import { Activity } from '../activity/activity';
+ import { TreeSearch } from '../tree-search/tree-search';
+ import { Duplicates } from '../duplicates/duplicates';
+ import { SnapshotCompare } from '../snapshot-compare/snapshot-compare';
++import { SheetCompare } from '../sheet-compare/sheet-compare';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, VoidReasons],
++  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, SheetCompare, VoidReasons],
+   template: `
+     <app-header />
+     @if (session.user(); as user) {
+@@ -150,6 +151,7 @@ import { SnapshotCompare } from '../snapshot-compare/snapshot-compare';
+           <app-summary />
+           <app-duplicates />
+           <app-snapshot-compare />
++          <app-sheet-compare />
+           <app-tree-search />
+           <app-audit-viewer />
+           <app-activity />
+diff --git a/src/main/frontend/src/app/features/sheet-compare/sheet-compare.ts b/src/main/frontend/src/app/features/sheet-compare/sheet-compare.ts
+new file mode 100644
+index 00000000..80c89183
+--- /dev/null
++++ b/src/main/frontend/src/app/features/sheet-compare/sheet-compare.ts
+@@ -0,0 +1,48 @@
++import { Component, inject, signal } from '@angular/core';
++import { GRADES, Session } from '../../core/session';
++import { gradeDueTotals } from '../summary/summary';
++
++// Compares the loaded sheet's summary due-total per grade with another sheet's; no lines when that sheet does not exist.
++@Component({
++  selector: 'app-sheet-compare',
++  template: `
++    <section aria-labelledby="sheet-compare-heading">
++      <h2 id="sheet-compare-heading">Compare with another sheet</h2>
++      <form (submit)="compare($event)" aria-label="Compare with another sheet">
++        <label for="compare-sheet">Other sheet id</label>
++        <input id="compare-sheet" data-testid="compare-sheet" [value]="other()"
++          (input)="other.set($any($event.target).value); error.set(null)" />
++        <button type="submit" data-testid="compare">Compare</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="compare-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Sheet comparison">
++        @for (line of lines(); track $index) {
++          <li data-testid="compare-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class SheetCompare {
++  private readonly session = inject(Session);
++  protected readonly other = signal('');
++  protected readonly lines = signal<readonly string[]>([]);
++  protected readonly error = signal<string | null>(null);
++
++  protected async compare(event: Event): Promise<void> {
++    event.preventDefault();
++    this.lines.set([]);
++    this.error.set(null);
++    try {
++      const other = await this.session.peekSheet(this.other());
++      if (!other) return;
++      const mine = gradeDueTotals(this.session.sheet());
++      const theirs = gradeDueTotals(other);
++      this.lines.set(GRADES.map((g) => `${g} ${mine[g]} ${theirs[g]}`));
++    } catch (e) {
++      this.error.set(e instanceof Error ? e.message : String(e));
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index afddd95b..380362a1 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -1,6 +1,6 @@
+ import { FigurePipe } from '../../shared/figure.pipe';
+ import { Component, computed, inject } from '@angular/core';
+-import { GRADES, Session, statusCounts } from '../../core/session';
++import { GRADES, Session, Sheet, statusCounts } from '../../core/session';
+ 
+ /** Two-decimal money as whole cents; null for "n/a" or anything else that is not a figure. */
+ function cents(value: string | null | undefined): number | null {
+@@ -16,6 +16,16 @@ function money(total: number): string {
+   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+ }
+ 
++/** Per grade, the summary's due-total of the sheet: its people on the grade today, retired excluded, added up. */
++export function gradeDueTotals(sheet: Sheet | null): Record<string, string> {
++  const people = (sheet?.people ?? []).filter((p) => !p.retired);
++  const totals: Record<string, string> = {};
++  for (const grade of GRADES) {
++    totals[grade] = money(people.filter((p) => p.grade === grade).reduce((sum, p) => sum + (cents(p.dueTotal) ?? 0), 0));
++  }
++  return totals;
++}
++
+ // The sheet's summary: per grade (people on it today, retired excluded) its count, due-totals added up and active people,
+ // per period its due-total and its change from the period before it by start date, and per status the count of claims with it. Derived from the loaded sheet only.
+ @Component({
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+index 1230d945..8dedb6dd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+@@ -66,7 +66,7 @@ public class ApplyReassign {
+             throw new InvalidClaimStatusException("The claim could not be moved", true);
+         }
+         if (same) {
+-            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
++            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound and is listed newest
+         }
+         String number = claim.number();
+         if (number != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeekSheet.java b/src/main/java/net/officefloor/hq/app/sheet/PeekSheet.java
+new file mode 100644
+index 00000000..9719cb4b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeekSheet.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Reads the sheet named by the path without creating it: {@code sheet} is null when it does not exist. */
++public class PeekSheet {
++
++    /** The sheet as stored, or null when no such sheet exists. */
++    public record Peek(Sheet sheet) {
++    }
++
++    public void peek(@PathVariable("sheetId") String sheetId, SheetRepository repository,
++            ObjectResponse<Peek> response) throws InvalidSheetIdException {
++        response.send(new Peek(repository.find(SheetIds.valid(sheetId))));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 7ff63544..84003443 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2898,10 +2898,11 @@ public class SheetRepository {
+                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
+     }
+ 
+-    /** Unbind a claim of the sheet from any statement (a move to its own person). */
++    /** Unbind a claim of the sheet from any statement and list it as its person's newest claim (a move to its own
++     *  person). */
+     public void unbindClaim(String sheetId, long claimId) {
+-        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE WHERE id = ? AND sheet_id = ?", claimId,
+-                sheetId);
++        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE, listed = (" + NEXT_LISTED
++                + ") WHERE id = ? AND sheet_id = ?", sheetId, claimId, sheetId);
+     }
+ 
+     /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/peek.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/peek.GET.yml
+new file mode 100644
+index 00000000..7203e5c3
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/peek.GET.yml
+@@ -0,0 +1,4 @@
++# Read a sheet by id without creating it: {"sheet": null} when no sheet has that id. Read only.
++peek:
++  class: net.officefloor.hq.app.sheet.PeekSheet
++  govern: [ readonly-transaction ]
