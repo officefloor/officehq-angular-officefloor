@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { ConflictError, GRADES, Grade, Person, Session } from '../../core/session';
+import { ConflictError, GRADES, Grade, PEOPLE_COLUMNS, Person, Session } from '../../core/session';
 import { Claims } from './claims';
 import { PlanGenerate, Plans } from './plans';
 
@@ -143,6 +143,15 @@ function csvCell(v: string): string {
         />
         <label for="show-retired">Show retired</label>
       </p>
+      <fieldset>
+        <legend>Columns shown</legend>
+        @for (c of columns; track c.key) {
+          <input type="checkbox" [id]="'column-' + c.key" [attr.data-testid]="'column-' + c.key"
+            [checked]="shows(c.key)"
+            (change)="session.setColumnShown(c.key, $any($event.target).checked)" />
+          <label [attr.for]="'column-' + c.key">{{ c.label }}</label>
+        }
+      </fieldset>
       <p>
         <label for="sort-by">Sort people by</label>
         <select id="sort-by" data-testid="sort-by" [value]="sortBy()"
@@ -257,7 +266,7 @@ function csvCell(v: string): string {
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Add alias</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Settled, open, cut</th><th scope="col">Due by period</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Due by age</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Last statement on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Active</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Holds</th><th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}<th scope="col">Add patron</th>@if (shows('backing')) {<th scope="col">Backing</th>}<th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -285,13 +294,13 @@ function csvCell(v: string): string {
                   <button type="button" data-testid="person-inline-grade-save" (click)="saveInlineGrade(p)"
                     [attr.aria-label]="'Save grade of ' + p.name">Save grade</button>
                 </td>
-                <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
-                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                @if (shows('terms')) {<td data-testid="person-terms">{{ p.terms ?? '' }}</td>}
+                @if (shows('contact')) {<td data-testid="person-contact">{{ p.contact ?? '' }}</td>}
                 <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+                @if (shows('aliases')) {<td><span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span></td>}
                 <td>
-                  <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
                   <label [attr.for]="'person-alias-input-' + p.id" class="visually-hidden">Alias for {{ p.name }}</label>
                   <input
                     [id]="'person-alias-input-' + p.id"
@@ -302,10 +311,10 @@ function csvCell(v: string): string {
                   <button type="button" data-testid="person-alias-add" (click)="addAlias(p)"
                     [attr.aria-label]="'Add alias for ' + p.name">Add alias</button>
                 </td>
-                <td data-testid="person-claimed">{{ p.claimed | figure }}</td>
+                @if (shows('claimed')) {<td data-testid="person-claimed">{{ p.claimed | figure }}</td>}
+                @if (shows('due-total')) {<td><span data-testid="person-due-total">{{ p.dueTotal | figure }}</span></td>}
+                @if (shows('excess')) {<td><span data-testid="person-excess">{{ p.excess }}</span></td>}
                 <td>
-                  <span data-testid="person-due-total">{{ p.dueTotal | figure }}</span>
-                  <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
                   <span> settled <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span></span>
                   <span> open <span data-testid="person-open-total">{{ p.openTotal | figure }}</span></span>
                   <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) | figure }}</span></span>
@@ -323,22 +332,18 @@ function csvCell(v: string): string {
                     @if (!$last) { <span>, </span> }
                   }
                 </td>
-                <td>
-                  <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
-                  <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span></span>
-                </td>
+                @if (shows('overdue-count')) {<td><span data-testid="person-overdue-count">{{ p.overdueCount }}</span></td>}
+                @if (shows('overdue-total')) {<td><span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span></td>}
                 <td>
                   <span>0–30 days: <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span></span>,
                   <span>31–60: <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span></span>,
                   <span>61+: <span data-testid="person-aged-61">{{ p.aged61 }}</span></span>
                 </td>
+                @if (shows('statement-count')) {<td><span data-testid="person-statement-count">{{ p.statementCount }}</span></td>}
+                @if (shows('stated-total')) {<td><span data-testid="person-stated-total">{{ p.statedTotal ?? '' | figure }}</span></td>}
+                @if (shows('statement-date')) {<td><span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></td>}
+                @if (shows('retired')) {<td><span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span></td>}
                 <td>
-                  <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-                  <span> last: <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | figure }}</span></span>
-                  <span> on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></span>
-                </td>
-                <td>
-                  <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
                   @if (p.retirements.length) {
                     <ul>
@@ -351,8 +356,8 @@ function csvCell(v: string): string {
                 <td>
                   <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
                 </td>
+                @if (shows('hold')) {<td><span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span></td>}
                 <td>
-                  <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
                   @if (p.holds.length) {
                     <ul>
                       @for (h of p.holds; track $index) {
@@ -369,9 +374,8 @@ function csvCell(v: string): string {
                     {{ session.isWatching(p.id) ? 'Unwatch' : 'Watch' }}
                   </button>
                 </td>
+                @if (shows('patrons')) {<td><span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span></td>}
                 <td>
-                  <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
-                  <span> backing <span data-testid="person-backing">{{ p.backing }}</span></span>
                   <label [attr.for]="'person-patron-select-' + p.id" class="visually-hidden">Patron for {{ p.name }}</label>
                   <select
                     [id]="'person-patron-select-' + p.id"
@@ -390,6 +394,7 @@ function csvCell(v: string): string {
                     <p role="alert" data-testid="person-patron-error">{{ err }}</p>
                   }
                 </td>
+                @if (shows('backing')) {<td><span data-testid="person-backing">{{ p.backing }}</span></td>}
                 <td>
                   <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
                     [attr.aria-label]="'Move ' + p.name + ' up'">Up</button>
@@ -505,6 +510,11 @@ function csvCell(v: string): string {
 export class People {
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
+  protected readonly columns = PEOPLE_COLUMNS;
+  /** Whether the signed-in user's screen shows the given people-list column. */
+  protected shows(key: string): boolean {
+    return !this.session.hiddenColumns().has(key);
+  }
   protected readonly allPeople = computed(() => this.session.sheet()?.people ?? []);
   protected readonly showRetired = this.session.showRetired;
   /** What the last bulk open reported; cleared while the next one runs. */

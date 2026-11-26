@@ -21,6 +21,25 @@ export function formatFigure(value: string | number | null | undefined, locale: 
 
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** The columns of the people list a user may switch off on their screen. */
+export const PEOPLE_COLUMNS: readonly { key: string; label: string }[] = [
+  { key: 'terms', label: 'Terms' },
+  { key: 'contact', label: 'Contact' },
+  { key: 'aliases', label: 'Aliases' },
+  { key: 'claimed', label: 'Claimed' },
+  { key: 'due-total', label: 'Due' },
+  { key: 'excess', label: 'Excess' },
+  { key: 'overdue-count', label: 'Overdue count' },
+  { key: 'overdue-total', label: 'Overdue total' },
+  { key: 'statement-count', label: 'Statements' },
+  { key: 'stated-total', label: 'Last stated total' },
+  { key: 'statement-date', label: 'Last statement date' },
+  { key: 'retired', label: 'Retired' },
+  { key: 'hold', label: 'On hold' },
+  { key: 'patrons', label: 'Patrons' },
+  { key: 'backing', label: 'Backing' },
+];
+
 export interface Claim {
   id: number;
   /** Two decimals, e.g. "2.50". */
@@ -404,6 +423,39 @@ export class Session {
   readonly today = computed(() => this.sheet()?.today ?? null);
   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
   readonly showRetired = signal(false);
+  /** The people-list columns switched off, per user name; belongs to the user's screen. */
+  private readonly hiddenColumnsByUser = signal<Readonly<Record<string, readonly string[]>>>({});
+  /** The people-list columns the signed-in user has switched off. */
+  readonly hiddenColumns = computed(() => {
+    const u = this.user();
+    return new Set(u ? this.hiddenColumnsByUser()[u] ?? this.storedHiddenColumns(u) : []);
+  });
+
+  /** Switch a people-list column on or off for the signed-in user. */
+  setColumnShown(key: string, shown: boolean): void {
+    const u = this.user();
+    if (!u) return;
+    const next = new Set(this.hiddenColumns());
+    if (shown) next.delete(key);
+    else next.add(key);
+    const list = [...next];
+    this.hiddenColumnsByUser.update((m) => ({ ...m, [u]: list }));
+    try {
+      globalThis.localStorage?.setItem('hidden-columns:' + u, JSON.stringify(list));
+    } catch {
+      /* storage unavailable: kept for this screen only */
+    }
+  }
+
+  private storedHiddenColumns(user: string): readonly string[] {
+    try {
+      const raw = globalThis.localStorage?.getItem('hidden-columns:' + user);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
   /** The date (yyyy-MM-dd) this screen shows the sheet as of, or null for the sheet as it is now. It belongs to this
    *  screen alone, is kept by loading a sheet, and while it is set every change is refused. */
   readonly asOf = signal<string | null>(null);
