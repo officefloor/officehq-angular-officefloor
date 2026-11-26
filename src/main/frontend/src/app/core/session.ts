@@ -295,8 +295,11 @@ export interface Plan {
   end: string;
   /** How many claims it has made so far. */
   generated: number;
-  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+  /** The first five plan dates after the sheet's today and on or before the end that a pause does not skip, comma
+   *  and space separated. */
   nextDates: string;
+  /** Whether the plan is paused: its dates from the day it was paused are skipped until it is resumed. */
+  paused: boolean;
 }
 
 /** The fields of the plan form, as typed. */
@@ -914,6 +917,17 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`, body, this.byUser()),
       'The plan could not be added.',
+    );
+  }
+
+  /** Pause (true) or resume (false) a plan of the active sheet on the sheet's today. Rejects with a message when
+   *  refused: pausing a paused plan or resuming a running one. */
+  async pausePlan(planId: number, pause: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/plans/${planId}/${pause ? 'pause' : 'resume'}`,
+        null, this.byUser()),
+      pause ? 'The plan could not be paused.' : 'The plan could not be resumed.',
     );
   }
 

@@ -19,7 +19,13 @@ import { Person, Session } from '../../core/session';
           from <span data-testid="plan-start">{{ pl.start }}</span>
           to <span data-testid="plan-end">{{ pl.end }}</span>;
           made <span data-testid="plan-generated">{{ pl.generated }}</span>;
-          next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+          next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>;
+          paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+          <button type="button" data-testid="plan-pause" (click)="pause(pl.id, true)">Pause plan</button>
+          <button type="button" data-testid="plan-resume" (click)="pause(pl.id, false)">Resume plan</button>
+          @if (rowErrors()[pl.id]; as err) {
+            <p role="alert" data-testid="plan-error">{{ err }}</p>
+          }
         </li>
       }
     </ul>
@@ -60,7 +66,23 @@ export class Plans {
   protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
+  /** The error of the last refused pause or resume, by plan id. */
+  protected readonly rowErrors = signal<Record<number, string>>({});
   private busy = false;
+
+  protected async pause(planId: number, on: boolean): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.rowErrors.update(({ [planId]: _, ...rest }) => rest);
+    try {
+      await this.session.pausePlan(planId, on);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [planId]: message }));
+    } finally {
+      this.busy = false;
+    }
+  }
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();

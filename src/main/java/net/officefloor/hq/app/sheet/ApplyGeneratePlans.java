@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Makes, for every plan on the sheet in the order they were added, a DRAFT claim with the plan's amount for every plan
- * date (the start, then every N days; or the day of every month for a monthly plan) up to the end and the sheet's today that has none yet, dated that day with an
+ * date (the start, then every N days; or the day of every month for a monthly plan) up to the end and the sheet's today that has none yet and no pause skips, dated that day with an
  * empty note, by the claim form's rules: a date the form refuses (a closed period, the person retired) is skipped and
  * tried again next time. Audits each claim made, then the rollup. A viewer makes nothing (0 made, nothing written),
  * as with the bulk actions; an archived sheet is refused.
@@ -36,8 +36,9 @@ public class ApplyGeneratePlans {
         for (SheetRepository.StoredPlan plan : repository.storedPlans(id)) {
             java.util.Set<LocalDate> done = repository.planDatesMade(id, plan.id());
             LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
+            java.util.function.Predicate<LocalDate> skipped = repository.planSkipped(id, plan.id());
             for (LocalDate d : plan.datesUpTo(last)) {
-                if (done.contains(d)) {
+                if (done.contains(d) || skipped.test(d)) {
                     continue;
                 }
                 try {

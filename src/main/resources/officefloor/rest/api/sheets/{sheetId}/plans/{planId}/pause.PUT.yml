@@ -1,0 +1,11 @@
+# Pause a plan of a sheet on the sheet's today: writes PLAN_PAUSED naming the plan's person and start. Pausing a paused plan is
+# refused; a missing plan is a 404. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyPlanPause
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

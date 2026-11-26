@@ -1,0 +1,11 @@
+# Resume a plan of a sheet on the sheet's today: writes PLAN_RESUMED naming the plan's person and start. Resuming a running plan is
+# refused; a missing plan is a 404. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyPlanResume
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

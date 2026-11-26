@@ -763,14 +763,15 @@ public class SheetRepository {
             return out;
         }
 
-        /** The first {@code count} plan dates after {@code after} and on or before the end. */
-        public List<LocalDate> nextDates(LocalDate after, int count) {
+        /** The first {@code count} plan dates after {@code after} and on or before the end, those {@code skipped}
+         *  left out. */
+        public List<LocalDate> nextDates(LocalDate after, int count, java.util.function.Predicate<LocalDate> skipped) {
             List<LocalDate> out = new ArrayList<>();
             if (day != null) {
                 for (java.time.YearMonth m = java.time.YearMonth.from(start); out.size() < count
                         && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
                     LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
-                    if (!d.isBefore(start) && d.isAfter(after) && !d.isAfter(end)) {
+                    if (!d.isBefore(start) && d.isAfter(after) && !d.isAfter(end) && !skipped.test(d)) {
                         out.add(d);
                     }
                 }
@@ -781,7 +782,7 @@ public class SheetRepository {
                     d = start.plusDays(steps * every);
                 }
                 for (; out.size() < count && !d.isAfter(end); d = d.plusDays(every)) {
-                    if (d.isAfter(after)) {
+                    if (d.isAfter(after) && !skipped.test(d)) {
                         out.add(d);
                     }
                 }
@@ -808,6 +809,40 @@ public class SheetRepository {
                 Date.valueOf(end));
     }
 
+    /** A plan of the sheet as stored, or null when there is none. */
+    public StoredPlan storedPlan(String sheetId, long planId) {
+        return storedPlans(sheetId).stream().filter(p -> p.id() == planId).findFirst().orElse(null);
+    }
+
+    /** Whether a plan of the sheet is paused: it has a pause not yet resumed. */
+    public boolean planPaused(String sheetId, long planId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM plan_pause WHERE sheet_id = ? AND plan_id = ?"
+                + " AND resumed_on IS NULL", Integer.class, sheetId, planId);
+        return n != null && n > 0;
+    }
+
+    /** Pause a plan of the sheet from a day. */
+    public void pausePlan(String sheetId, long planId, LocalDate from) {
+        jdbc.update("INSERT INTO plan_pause (sheet_id, plan_id, paused_from) VALUES (?, ?, ?)", sheetId, planId,
+                Date.valueOf(from));
+    }
+
+    /** Resume a paused plan of the sheet on a day. */
+    public void resumePlan(String sheetId, long planId, LocalDate on) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE sheet_id = ? AND plan_id = ? AND resumed_on IS NULL",
+                Date.valueOf(on), sheetId, planId);
+    }
+
+    /** The plan dates of a plan of the sheet that its pauses skip: on or after a day it was paused and before the
+     *  day it was resumed (or any day after, while still paused). */
+    public java.util.function.Predicate<LocalDate> planSkipped(String sheetId, long planId) {
+        List<LocalDate[]> pauses = jdbc.query("SELECT paused_from, resumed_on FROM plan_pause WHERE sheet_id = ?"
+                + " AND plan_id = ?", (rs, n) -> new LocalDate[] { rs.getDate("paused_from").toLocalDate(),
+                        rs.getDate("resumed_on") == null ? null : rs.getDate("resumed_on").toLocalDate() },
+                sheetId, planId);
+        return d -> pauses.stream().anyMatch(x -> !d.isBefore(x[0]) && (x[1] == null || d.isBefore(x[1])));
+    }
+
     /** The plan dates a plan of the sheet has made its claim for. */
     public Set<LocalDate> planDatesMade(String sheetId, long planId) {
         return new java.util.HashSet<>(jdbc.query("SELECT plan_date FROM plan_made WHERE sheet_id = ? AND plan_id = ?",
@@ -829,9 +864,9 @@ public class SheetRepository {
         List<Plan> out = new ArrayList<>();
         for (StoredPlan p : storedPlans(sheetId)) {
             String next = today == null ? "" : String.join(", ",
-                    p.nextDates(today, 5).stream().map(LocalDate::toString).toList());
+                    p.nextDates(today, 5, planSkipped(sheetId, p.id())).stream().map(LocalDate::toString).toList());
             out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next));
+                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next, planPaused(sheetId, p.id())));
         }
         return out;
     }
@@ -2273,6 +2308,8 @@ public class SheetRepository {
                     personId, personId);
         }
         jdbc.update("DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
+                + " AND person_id = ?)", fromSheet, fromSheet, personId);
+        jdbc.update("DELETE FROM plan_pause WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE sheet_id = ?"
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", fromSheet, personId);

@@ -41,6 +41,16 @@ public class SheetAudit {
                 + start + (day != null ? " day=" + day : " every=" + every) + " end=" + end);
     }
 
+    /** PLAN_PAUSED: a person's plan, named by its start, was paused. */
+    public void planPaused(String sheetId, String user, String name, LocalDate start) {
+        record("PLAN_PAUSED", sheetId, user, "name=" + name + " start=" + start);
+    }
+
+    /** PLAN_RESUMED: a person's paused plan, named by its start, was resumed. */
+    public void planResumed(String sheetId, String user, String name, LocalDate start) {
+        record("PLAN_RESUMED", sheetId, user, "name=" + name + " start=" + start);
+    }
+
     /** POOL_ADDED: a pool was added to the sheet. */
     public void poolAdded(String sheetId, String user, String name) {
         record("POOL_ADDED", sheetId, user, "name=" + name);
