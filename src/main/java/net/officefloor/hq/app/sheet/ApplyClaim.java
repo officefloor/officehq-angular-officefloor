@@ -26,8 +26,8 @@ public class ApplyClaim {
             throw new InvalidClaimStatusException("This claim is being edited by " + lockedBy, true);
         }
         if (today != null && current != null) {
-            repository.checkOpenPeriod(id, repository.claim(id, cid).date());
-            repository.checkOpenPeriod(id, date);
+            // an edit leaves the due-by as it was fixed, so the claim's period stays the one containing it
+            repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
             repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
         }

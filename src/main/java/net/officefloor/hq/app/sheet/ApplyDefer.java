@@ -24,7 +24,7 @@ public class ApplyDefer {
         }
         repository.lockSheet(id);
         StoredClaim claim = repository.claim(id, cid);
-        repository.checkOpenPeriod(id, claim.date());
+        repository.checkOpenPeriod(id, claim.dueBy());
         LocalDate today = repository.today(id);
         if (!defer.until().isAfter(today)) {
             throw new InvalidClaimStatusException("A claim can only be deferred to a date after " + today, true);

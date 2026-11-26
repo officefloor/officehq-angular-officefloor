@@ -45,7 +45,7 @@ public class ApplyReassign {
         if (repository.claimCorrects(id, cid) != null) {
             throw new InvalidClaimStatusException("A correction stays with the person of the claim it corrects", true);
         }
-        repository.checkOpenPeriod(id, claim.date());
+        repository.checkOpenPeriod(id, claim.dueBy());
         try {
             repository.checkNotRetired(id, toId, claim.date());
         } catch (InvalidClaimException e) {

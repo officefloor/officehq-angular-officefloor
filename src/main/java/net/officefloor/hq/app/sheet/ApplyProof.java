@@ -21,7 +21,7 @@ public class ApplyProof {
         }
         repository.lockSheet(id);
         StoredClaim claim = repository.claim(id, cid);
-        repository.checkOpenPeriod(id, claim.date());
+        repository.checkOpenPeriod(id, claim.dueBy());
         int proofs = repository.addProof(id, cid);
         if (proofs < 0) {
             throw new InvalidClaimStatusException("A proof cannot be added to a " + claim.status() + " claim", true);

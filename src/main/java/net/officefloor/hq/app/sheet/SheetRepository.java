@@ -642,7 +642,7 @@ public class SheetRepository {
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
                             status.name(), rs.getString("number"), rs.getString("opened_by"), stated,
-                            periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
+                            periods.stream().filter(p -> p.contains(dueBy)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
@@ -654,7 +654,7 @@ public class SheetRepository {
                             || retiredOut(retirements.get(pid), status, stated, today);
                     String shown = due;
                     if (!deferred && !liveHeld && !NA.equals(due)) {
-                        periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> {
+                        periods.stream().filter(p -> p.contains(dueBy)).findFirst().ifPresent(p -> {
                             ClaimStatus atEnd = statusOn(statusLogs.getOrDefault(claimId, List.of()), p.to());
                             if (atEnd != null && atEnd.counts()) {
                                 periodSums.computeIfAbsent(pid, k -> new LinkedHashMap<>())
@@ -1003,7 +1003,8 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
-        return addClaim(sheetId, personId, amount, date, note, corrects, inSoftClosedPeriod(sheetId, date));
+        return addClaim(sheetId, personId, amount, date, note, corrects,
+                inSoftClosedPeriod(sheetId, dueByFor(sheetId, personId, date)));
     }
 
     /** Add a claim, marked a late entry (added while its period is soft-closed) or not. */
@@ -1011,9 +1012,7 @@ public class SheetRepository {
             boolean lateEntry) {
         // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
         // on that date, else the sheet's
-        Integer own = personTerms(sheetId, personId);
-        LocalDate dueBy = date.plusDays(own != null ? own
-                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
+        LocalDate dueBy = dueByFor(sheetId, personId, date);
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(
@@ -1081,12 +1080,36 @@ public class SheetRepository {
     /** A claim of the sheet as stored, with its person's name. */
     public StoredClaim claim(String sheetId, long claimId) {
         return jdbc.queryForObject(
-                "SELECT p.name, c.amount, c.claim_date, c.status, c.number, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id"
+                "SELECT p.name, c.amount, c.claim_date, c.status, c.number, c.opened_by, c.due_by FROM claim c JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
                         rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
-                        rs.getString("number"), rs.getString("opened_by")),
+                        rs.getString("number"), rs.getString("opened_by"), storedDueBy(sheetId, rs)),
                 claimId, sheetId);
+    }
+
+    /** A claim row's stored due-by, else (a claim from before due-bys were kept) its date plus the sheet's terms. */
+    private LocalDate storedDueBy(String sheetId, java.sql.ResultSet rs) throws java.sql.SQLException {
+        Date stored = rs.getDate("due_by");
+        if (stored != null) {
+            return stored.toLocalDate();
+        }
+        LocalDate date = rs.getDate("claim_date").toLocalDate();
+        return date.plusDays(settings(sheetId).terms(date));
+    }
+
+    /** The due-by a claim dated {@code date} of a person of the grade with no terms of their own would be fixed
+     *  with: its date plus the grade's terms in force on that date, else the sheet's. */
+    public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
+        return date.plusDays(settings(sheetId).termsFor(grade, date));
+    }
+
+    /** The due-by a claim of a person of the sheet dated {@code date} would be fixed with if added now: its date
+     *  plus the person's own terms, else the terms of their grade in force on that date, else the sheet's. */
+    public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+        Integer own = personTerms(sheetId, personId);
+        return date.plusDays(own != null ? own
+                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
     }
 
     /**
@@ -1133,8 +1156,8 @@ public class SheetRepository {
         LocalDate today = today(sheetId);
         String number;
         if (from != null && today != null && !today.isBefore(from)) {
-            LocalDate date = claim(sheetId, claimId).date();
-            String period = periods(sheetId).stream().filter(p -> p.contains(date)).map(StoredPeriod::name)
+            LocalDate dueBy = claim(sheetId, claimId).dueBy();
+            String period = periods(sheetId).stream().filter(p -> p.contains(dueBy)).map(StoredPeriod::name)
                     .findFirst().orElse(null);
             String key = period == null ? "" : period.toLowerCase();
             List<Integer> bumped = jdbc.queryForList("SELECT last_number FROM FINAL TABLE (UPDATE claim_number_seq"

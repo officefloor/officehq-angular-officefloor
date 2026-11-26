@@ -31,7 +31,7 @@ public class ApplyClaimStatus {
         if (current == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
-        repository.checkOpenPeriod(id, repository.claim(id, cid).date());
+        repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
         String by = user == null ? "" : user.trim();
         boolean steward = "steward".equals(repository.role(id, by));
         String perm = switch (action.kind()) {

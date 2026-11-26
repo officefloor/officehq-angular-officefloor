@@ -23,8 +23,10 @@ public class BuildQuickAdd {
         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
         Sheet before = repository.find(id);
         LocalDate today = repository.claimDefaultDate(id); // the entry date while set
-        repository.checkOpenPeriod(id, today);
         Long pid = repository.personIdByName(id, quickAdd.name());
+        // the claim's period is the one containing the due-by it would be fixed with (a new person: of the grade given)
+        repository.checkOpenPeriod(id, pid != null ? repository.dueByFor(id, pid, today)
+                : repository.dueByForGrade(id, GRADE, today));
         Sheet mid = before;
         boolean added = pid == null;
         if (added) {

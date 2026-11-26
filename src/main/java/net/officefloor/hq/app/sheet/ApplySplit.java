@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  * note, the next number, opened by the user and with its due-by fixed now, is listed under the person, showing the
  * original's number as split-from. Writes CLAIM_SPLIT (the original with its remaining amount, ending
  * {@code into=<new number>}), CLAIM_OPENED for the new claim and the moved figures. Refused for a claim that is not
- * OPEN, deferred, in a closed period, or for a user whose role may not open a claim.
+ * OPEN, deferred, with its due-by in a closed period (judged by the original claim alone), or for a user whose role may not open a claim.
  */
 public class ApplySplit {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -36,7 +36,7 @@ public class ApplySplit {
         if (repository.isDeferred(id, cid)) {
             throw new InvalidClaimStatusException("A deferred claim cannot be split", true);
         }
-        repository.checkOpenPeriod(id, claim.date());
+        repository.checkOpenPeriod(id, claim.dueBy());
         if (split.amount().compareTo(claim.amount()) >= 0) {
             throw new InvalidClaimStatusException(
                     "The amount to split off must be less than the claim's amount of " + claim.amount(), true);
@@ -48,8 +48,8 @@ public class ApplySplit {
                     true);
         }
         long pid = repository.claimPersonId(id, cid);
-        long nid = repository.addClaim(id, pid, split.amount(), claim.date(), repository.claimNote(id, cid), null,
-                false);
+        // the new claim is a late entry when the due-by it is fixed with lies in a soft-closed period
+        long nid = repository.addClaim(id, pid, split.amount(), claim.date(), repository.claimNote(id, cid), null);
         repository.moveClaim(id, nid, ClaimStatus.OPEN, java.util.Set.of(ClaimStatus.DRAFT));
         String number = repository.numberClaim(id, nid);
         repository.setOpenedBy(id, nid, by);

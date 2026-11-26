@@ -25,7 +25,7 @@ public class ApplyClaimLock {
             throw new InvalidClaimStatusException("A " + current + " claim cannot be edited; void it and add a new one",
                     true);
         }
-        repository.checkOpenPeriod(id, repository.claim(id, cid).date());
+        repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
         String by = user == null ? "" : user.trim();
         String lockedBy = repository.claimLockedBy(id, cid);
         if (lockedBy != null && !lockedBy.equalsIgnoreCase(by)) {

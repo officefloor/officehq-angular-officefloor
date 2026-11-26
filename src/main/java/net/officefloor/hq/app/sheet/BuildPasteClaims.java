@@ -35,7 +35,7 @@ public class BuildPasteClaims {
             }
             LocalDate date = line.claim().date() == null ? today : line.claim().date();
             try {
-                repository.checkOpenPeriod(id, date);
+                repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
             } catch (ClosedPeriodException e) {
                 throw new InvalidClaimException(where + e.getMessage());
             }

@@ -19,7 +19,7 @@ public class BuildClaim {
             throw new PersonNotFoundException("No such person on this sheet");
         }
         LocalDate date = claim.date() == null ? repository.claimDefaultDate(id) : claim.date();
-        repository.checkOpenPeriod(id, date);
+        repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
         repository.checkNotRetired(id, pid, date);
         repository.checkCorrects(id, pid, claim.corrects());
         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());

@@ -8,7 +8,7 @@ package net.officefloor.hq.app.sheet;
  * SETTLED or VOID), number: given when opened, null for a draft (a voided claim keeps the one it had), and openedBy: the user who
  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
- * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
+ * period: the name of the sheet's period whose dates contain the claim's due-by, null when none does; dueBy: its date
  * plus the terms of its person's grade in force on its date (the sheet's terms when the grade has none), fixed when
  * the claim was created (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. figure: the rate figure
  * (amount times rate, no floor), or the one a statement bound. A live claim's due is the greater of the floor in force
