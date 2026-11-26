@@ -9,6 +9,8 @@ export interface Sheet {
   today: string;
   /** The sheet's people, in the order they were added. */
   people: Person[];
+  /** Everyone's claimed added up, with two decimals. */
+  claimedTotal: string;
 }
 
 export type Grade = 'A' | 'B' | 'C';
@@ -17,7 +19,30 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The sum of the person's claim amounts, with two decimals. */
+  claimed: string;
+  /** The person's claims, newest first. */
+  claims: Claim[];
 }
+
+export interface Claim {
+  id: number;
+  /** The amount with two decimals. */
+  amount: string;
+  /** yyyy-mm-dd */
+  date: string;
+  note: string;
+}
+
+/** The fields of the claim form. A blank date takes the sheet's today. */
+export interface ClaimInput {
+  amount: string;
+  date: string;
+  note: string;
+}
+
+/** A number of 0.00 or more with at most two decimals. */
+export const AMOUNT_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
 
 /** The fields of the person form. */
 export interface PersonInput {
@@ -89,6 +114,44 @@ export class Session {
   /** Change a person on the active sheet. Returns an error, or null once the sheet shows it. */
   updatePerson(id: number, p: PersonInput): Promise<string | null> {
     return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.');
+  }
+
+  /** Add a claim to a person on the active sheet. Returns an error, or null once the sheet shows it. */
+  addClaim(personId: number, c: ClaimInput): Promise<string | null> {
+    return this.saveClaim('post', `/people/${personId}/claims`, c, 'The claim could not be added.');
+  }
+
+  /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
+  updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
+    return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
+  }
+
+  private async saveClaim(
+    method: 'post' | 'put',
+    path: string,
+    c: ClaimInput,
+    fallback: string,
+  ): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const amount = c.amount.trim();
+    if (!amount) return 'An amount is required.';
+    if (!AMOUNT_PATTERN.test(amount)) return 'The amount must be a number of 0.00 or more with at most two decimals.';
+    const date = c.date.trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'The date must be a date (yyyy-mm-dd).';
+    try {
+      const updated = await firstValueFrom(
+        this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
+          body: { amount, date, note: c.note },
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || fallback;
+    }
   }
 
   private async savePerson(

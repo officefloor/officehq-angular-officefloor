@@ -49,7 +49,7 @@ import { People } from '../people/people';
           }
         </form>
 
-        <app-people [sheetId]="sheet.id" [people]="sheet.people" />
+        <app-people [sheetId]="sheet.id" [people]="sheet.people" [claimedTotal]="sheet.claimedTotal" />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

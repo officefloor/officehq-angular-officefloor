@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Person, Session } from '../../core/session';
+import { Claims } from './claims';
 
 // The sheet's people: one form adds a person, or saves the person whose editor is open.
 @Component({
   selector: 'app-people',
+  imports: [Claims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -43,6 +45,8 @@ import { Person, Session } from '../../core/session';
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
+            <th scope="col">Claimed</th>
+            <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -51,6 +55,8 @@ import { Person, Session } from '../../core/session';
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-claimed">{{ p.claimed }}</td>
+              <td><app-claims [person]="p" /></td>
               <td>
                 <button
                   type="button"
@@ -64,6 +70,13 @@ import { Person, Session } from '../../core/session';
             </tr>
           }
         </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="2">Claimed total</th>
+            <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
+            <td colspan="2"></td>
+          </tr>
+        </tfoot>
       </table>
     </section>
   `,
@@ -72,6 +85,7 @@ export class People {
   private readonly session = inject(Session);
   readonly sheetId = input.required<string>();
   readonly people = input.required<Person[]>();
+  readonly claimedTotal = input.required<string>();
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');
