@@ -65,6 +65,7 @@ function money(total: number): string {
           }
         </tbody>
       </table>
+      <p>Review-late claims: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span></p>
       <h3 id="classic-summary-heading">Classic summary</h3>
       <table aria-labelledby="classic-summary-heading">
         <caption>By period, each claim counted by its status now</caption>
@@ -143,5 +144,6 @@ export class Summary {
     return (sheet?.voidReasons ?? []).map((reason) => ({ reason, count: counts[reason] ?? 0 }));
   });
 
+  protected readonly reviewLateCount = computed(() => this.sheet()?.reviewLateCount ?? 0);
   protected readonly statuses = computed(() => statusCounts(this.sheet()));
 }

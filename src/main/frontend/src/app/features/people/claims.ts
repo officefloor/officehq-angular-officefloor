@@ -102,6 +102,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+            <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             @if (c.log.length) {

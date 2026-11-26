@@ -35,6 +35,8 @@ public class ApplySetting {
             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
         } else if (ValidateSetting.ESCALATE_AFTER.equals(setting.key())) {
             repository.setEscalateAfter(id, setting.value() == null ? null : setting.value().intValue());
+        } else if (ValidateSetting.REVIEW_SLA.equals(setting.key())) {
+            repository.setReviewSla(id, setting.value() == null ? null : setting.value().intValue());
         } else if (ValidateSetting.PARENT.equals(setting.key())) {
             repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
         } else if (ValidateSetting.FISCAL_START_MONTH.equals(setting.key())) {

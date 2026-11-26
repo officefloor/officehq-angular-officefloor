@@ -176,6 +176,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="escalateAfterDirty = true"
           (input)="escalateAfterInput.set($any($event.target).value); escalateAfterDirty = true; settingsError.set(null)"
         />
+        <label for="setting-review-sla">Review SLA in days (blank: none; a claim in REVIEW longer than this is review-late)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSlaInput()"
+          (focus)="reviewSlaDirty = true"
+          (input)="reviewSlaInput.set($any($event.target).value); reviewSlaDirty = true; settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet (its rates apply to a grade with none here; blank: none)</label>
         <input
           id="setting-parent"
@@ -332,6 +341,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
       <p>Escalation gap (blank: off): <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong></p>
+      <p>Review SLA (blank: none): <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong></p>
       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
       <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
@@ -555,6 +565,10 @@ export class Settings {
   /** Starts at the escalation gap, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly escalateAfterInput = linkedSignal(() => this.escalateAfter());
   protected escalateAfterDirty = false;
+  protected readonly reviewSla = computed(() => this.session.sheet()?.reviewSla?.toString() ?? '');
+  /** Starts at the review SLA, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly reviewSlaInput = linkedSignal(() => this.reviewSla());
+  protected reviewSlaDirty = false;
   protected readonly parent = computed(() => this.session.sheet()?.parent ?? '');
   /** Starts at the parent sheet, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly parentInput = linkedSignal(() => this.parent());
@@ -632,6 +646,7 @@ export class Settings {
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
       const saveEscalateAfter = this.escalateAfterDirty;
+      const saveReviewSla = this.reviewSlaDirty;
       const savePot = this.potDirty;
       const saveAlertThreshold = this.alertThresholdDirty;
       const saveFiscalStartMonth = this.fiscalStartMonthDirty;
@@ -644,7 +659,7 @@ export class Settings {
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -700,6 +715,10 @@ export class Settings {
       if (saveEscalateAfter) {
         await this.session.setEscalateAfter(this.escalateAfterInput());
         this.escalateAfterDirty = false;
+      }
+      if (saveReviewSla) {
+        await this.session.setReviewSla(this.reviewSlaInput());
+        this.reviewSlaDirty = false;
       }
       if (savePot) {
         await this.session.setPot(this.potInput());

@@ -271,7 +271,8 @@ public class SheetRepository {
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
                 settings.roundingText(today), classicDueTotal.toPlainString(),
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
-                rateCalendar(rates, today));
+                rateCalendar(rates, today), reviewSla(id),
+                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count());
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -574,6 +575,31 @@ public class SheetRepository {
 
     public void setEscalateAfter(String sheetId, Integer days) {
         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The sheet's review SLA in days, or null for none. */
+    public Integer reviewSla(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT review_sla FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setReviewSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** Whether a claim is review-late: REVIEW, a review SLA set, and the day it last went to REVIEW (as its status log
+     *  records it) plus the SLA before the sheet's today. */
+    private static boolean reviewLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
+        if (status != ClaimStatus.REVIEW || sla == null) {
+            return false;
+        }
+        LocalDate reviewDay = null;
+        for (LoggedStatus l : log) {
+            if (l.status() == ClaimStatus.REVIEW) {
+                reviewDay = l.on();
+            }
+        }
+        return reviewDay != null && reviewDay.plusDays(sla).isBefore(today);
     }
 
     /** The claim's last reminded date, or null when never reminded. */
@@ -1470,6 +1496,7 @@ public class SheetRepository {
         Map<Long, List<String>> comments = claimComments(sheetId);
         Map<Long, List<String>> lines = claimLines(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
+        Integer reviewSla = reviewSla(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
@@ -1525,7 +1552,8 @@ public class SheetRepository {
                                     || retiredOut(retirements.get(pid), status, stated, today)),
                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
-                            List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of()))));
+                            List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
+                            reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today)));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");

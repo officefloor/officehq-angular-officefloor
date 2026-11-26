@@ -52,7 +52,9 @@ import java.util.List;
  * one in force on its date goes to REVIEW), two decimals, null for none; {@code escalateAfter} is the escalation gap
  * in days (not dated), null when off; {@code crews} are the sheet's crews in the order they were added, each with its
  * lead, members and due-total (see {@link Crew}); {@code rateCalendar} is, for each month (yyyy-MM) of the sheet's
- * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out).
+ * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
+ * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
+ * review-late (see {@link Claim}).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -69,5 +71,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
         Integer escalateAfter, List<Crew> crews,
-        java.util.Map<String, java.util.Map<String, String>> rateCalendar) {
+        java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount) {
 }

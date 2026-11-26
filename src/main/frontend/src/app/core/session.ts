@@ -84,6 +84,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Added while the period its date lies in was soft-closed. */
   lateEntry: boolean;
+  /** REVIEW, and the day it went to REVIEW plus the review SLA is before the sheet's today. */
+  reviewLate?: boolean;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
@@ -383,6 +385,10 @@ export interface Sheet {
   graceDays?: number | null;
   /** The escalation gap in days (not dated); null when off. */
   escalateAfter?: number | null;
+  /** The review SLA in days (not dated); null for none. */
+  reviewSla?: number | null;
+  /** How many claims are review-late. */
+  reviewLateCount?: number;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
   /** The alert threshold (not dated), two decimals; null when off. */
@@ -1747,6 +1753,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'escalate-after', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's review SLA (not dated; blank: none). Rejects with a message when refused. */
+  async setReviewSla(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('A review SLA must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'review-sla', value: v }, this.byUser()),
       'The setting could not be saved.',
     );
   }

@@ -30,6 +30,7 @@ package net.officefloor.hq.app.sheet;
  * batch: the number of the bulk settle batch that settled it, else null (settled one at a time or never).
  * lines: its lines, in the order added: {@code <label> <qty> x <unit>}; with lines, its amount is their quantities
  * times unit amounts added up.
+ * reviewLate: REVIEW, and the sheet's today after the day it went to REVIEW (the sheet's today then) plus the review SLA (none: never).
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
@@ -37,5 +38,5 @@ public record Claim(long id, String amount, String date, String note, String due
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
-        java.util.List<String> lines) {
+        java.util.List<String> lines, boolean reviewLate) {
 }
