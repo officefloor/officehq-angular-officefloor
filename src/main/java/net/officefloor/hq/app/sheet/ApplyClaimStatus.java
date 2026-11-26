@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -218,10 +219,13 @@ public class ApplyClaimStatus {
     }
 
     /** Refuses settling or approving a claim with no proofs whose due is above the proof threshold in force on its
-     *  date (none: no threshold). */
+     *  date: its person's grade's (on that date) when set, else the sheet's (none: no threshold). */
     private static void checkProofs(SheetRepository repository, String id, long cid, String verb)
             throws InvalidClaimStatusException {
-        BigDecimal threshold = repository.settings(id).proofThreshold(repository.claim(id, cid).date());
+        LocalDate date = repository.claim(id, cid).date();
+        Long personId = repository.claimPersonId(id, cid);
+        String grade = personId == null ? null : repository.grades(id).on(personId, date);
+        BigDecimal threshold = repository.settings(id).proofThresholdFor(grade, date);
         if (threshold == null || repository.proofs(id, cid) > 0) {
             return;
         }

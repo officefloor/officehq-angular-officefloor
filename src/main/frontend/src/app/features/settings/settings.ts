@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -183,6 +183,24 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           [value]="fromInput()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', $any($event.target).value)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank: none; the sheet's applies)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProofThresholdInput()[g]"
+            (input)="setGradeProofThresholdInput(g, $any($event.target).value)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from (yyyy-mm-dd; blank: today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromInput()['proof-threshold-' + g] ?? ''"
+            (input)="setFrom('proof-threshold-' + g, $any($event.target).value)"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
         <input
           id="setting-note-threshold"
@@ -236,6 +254,10 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
+      @for (g of grades; track g) {
+        <p>Proof threshold for grade {{ g }} in force (blank: the sheet's):
+          <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] }}</strong></p>
+      }
       <p>Note threshold in force (blank: none):
         <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong></p>
       @for (a of actions; track a) {
@@ -363,6 +385,22 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected readonly gradeProofThreshold = computed(() => {
+    const own = this.session.sheet()?.gradeProofThreshold ?? {};
+    const shown: Record<string, string> = {};
+    for (const g of GRADES) shown[g] = own[g] ?? '';
+    return shown;
+  });
+  protected readonly gradeProofThresholdInput = signal<Record<string, string>>({ A: '', B: '', C: '' });
+  /** The grades whose proof threshold was edited since the last save. */
+  private readonly gradeProofThresholdDirty = new Set<Grade>();
+
+  protected setGradeProofThresholdInput(grade: Grade, value: string): void {
+    this.gradeProofThresholdInput.update((v) => ({ ...v, [grade]: value }));
+    this.gradeProofThresholdDirty.add(grade);
+    this.settingsError.set(null);
+  }
+
   /** The from-date typed for each dated setting, by key; cleared once that setting is saved. */
   protected readonly fromInput = signal<Record<string, string>>({});
 
@@ -378,6 +416,10 @@ export class Settings {
       case 'proof-threshold': this.proofThresholdDirty = true; break;
       case 'note-threshold': this.noteThresholdDirty = true; break;
       default:
+        if (key.startsWith('proof-threshold-')) {
+          this.gradeProofThresholdDirty.add(key.slice('proof-threshold-'.length) as Grade);
+          break;
+        }
         if (key.startsWith('grace-')) {
           this.gradeGraceDirty.add(key.slice('grace-'.length) as Grade);
           break;
@@ -477,10 +519,11 @@ export class Settings {
       const saveNoteThreshold = this.noteThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveGradeGrace = GRADES.filter((g) => this.gradeGraceDirty.has(g));
+      const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
         || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
-          && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && savePerms.length === 0);
+          && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
         this.limitDirty = false;
@@ -536,6 +579,11 @@ export class Settings {
         await this.session.setProofThreshold(this.proofThresholdInput(), this.from('proof-threshold'));
         this.proofThresholdDirty = false;
         this.clearFrom('proof-threshold');
+      }
+      for (const g of saveGradeProofThreshold) {
+        await this.session.setGradeProofThreshold(g, this.gradeProofThresholdInput()[g], this.from('proof-threshold-' + g));
+        this.gradeProofThresholdDirty.delete(g);
+        this.clearFrom('proof-threshold-' + g);
       }
       if (saveNoteThreshold) {
         await this.session.setNoteThreshold(this.noteThresholdInput(), this.from('note-threshold'));

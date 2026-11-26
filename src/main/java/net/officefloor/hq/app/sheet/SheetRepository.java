@@ -111,7 +111,7 @@ public class SheetRepository {
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
                 settings.gradeGrace(today), tagTotals(id, people),
-                voidReasons(id), voidReasonCounts(id));
+                voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today));
     }
 
     /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */

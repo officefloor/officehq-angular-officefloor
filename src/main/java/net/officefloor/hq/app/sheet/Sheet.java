@@ -33,7 +33,9 @@ import java.util.List;
  * for grades on the sheet's today, by grade (a grade without any is left out); {@code tagTotals} is, for every tag ever
  * used on the sheet (sorted), the due of the counting claims that carry it added up (n/a skipped), two decimals;
  * {@code voidReasons} are the sheet's void reasons in the order they were added (while any, a void needs one of them);
- * {@code voidReasonCounts} is, per void reason on the list, the count of VOID claims voided with it.
+ * {@code voidReasonCounts} is, per void reason on the list, the count of VOID claims voided with it;
+ * {@code gradeProofThreshold} are the grades' own proof thresholds in force on the sheet's today, by grade (two
+ * decimals; a grade without one is left out).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -44,5 +46,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
         String noteThreshold, String entryDate, String settledTotal, String openTotal, List<String> holidays,
         java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals,
-        List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts) {
+        List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
+        java.util.Map<String, String> gradeProofThreshold) {
 }

@@ -228,6 +228,9 @@ export interface Sheet {
   gradeTerms: Partial<Record<Grade, number>>;
   /** The grace days in force for grades on the sheet's today, by grade; a grade left out has none. */
   gradeGrace?: Partial<Record<Grade, number>>;
+  /** The grades' own proof thresholds in force on the sheet's today (two decimals), by grade; a grade left out
+   *  uses the sheet's. */
+  gradeProofThreshold?: Partial<Record<Grade, string>>;
   /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
   tagTotals?: Record<string, string>;
   /** Everyone's overdue count added up. */
@@ -1044,6 +1047,22 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `grace-${grade}`, value: v, from: f },
         this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set a grade's proof threshold on the active sheet, dated (blank: none, the sheet's applies). Rejects with a
+   *  message when refused. */
+  async setGradeProofThreshold(grade: Grade, value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v !== '' && !/^\d{1,15}(\.\d{1,2})?$/.test(v)) {
+      throw new Error('A proof threshold must be blank or 0.00 or more with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: `proof-threshold-${grade}`, value: v, from: f }, this.byUser()),
       'The setting could not be saved.',
     );
   }

@@ -113,6 +113,28 @@ public final class DatedSettings {
         return on(ValidateSetting.PROOF_THRESHOLD, date);
     }
 
+    /** The proof threshold in force for a claim of a grade dated {@code date}: the grade's own when set then, else
+     *  the sheet's (null for none). */
+    public BigDecimal proofThresholdFor(String grade, LocalDate date) {
+        BigDecimal own = grade == null ? null : on(GradeProofThreshold.PREFIX + grade, date);
+        return own != null ? own : proofThreshold(date);
+    }
+
+    /** The grades' own proof thresholds in force on a date, by grade (a grade without one is left out). */
+    public Map<String, String> gradeProofThreshold(LocalDate date) {
+        Map<String, String> out = new TreeMap<>();
+        for (String key : new TreeSet<>(byKey.keySet())) {
+            String grade = GradeProofThreshold.gradeOf(key);
+            if (grade != null) {
+                BigDecimal v = on(key, date);
+                if (v != null) {
+                    out.put(grade, v.toPlainString());
+                }
+            }
+        }
+        return out;
+    }
+
     /** The note threshold in force on a date, or null for none. */
     public BigDecimal noteThreshold(LocalDate date) {
         return on(ValidateSetting.NOTE_THRESHOLD, date);
