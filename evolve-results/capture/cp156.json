@@ -1,0 +1,69 @@
+{
+  "checkpoint": 156,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp156_forward-only-rates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    118
+  ],
+  "replaced_tests": [
+    "cp118_import-rates.spec.ts::import rates",
+    "cp118_import-rates.spec.ts::import rates scenario 3"
+  ],
+  "request": {
+    "spec": "A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "df7b6a2ee599a719e6be964afe96ca0e90719d70",
+  "reset_sha": "",
+  "preagent_sha": "0ba62c78a2cd45a565e841ffe74f494dcb1c32c0",
+  "prev_sha": "0ba62c78a2cd45a565e841ffe74f494dcb1c32c0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.2532842000000004,
+    "input_tokens": 112,
+    "output_tokens": 26039,
+    "cache_read_tokens": 4566441,
+    "cache_creation_tokens": 102346,
+    "num_turns": 57,
+    "duration_ms": 1005780,
+    "duration_api_ms": 280115,
+    "model": "claude-opus-5-5",
+    "session_id": "79c82d80-de21-4943-8e25-e7cc035901bb",
+    "stop_reason": "success",
+    "result_text": "Forward-only rates are in, and `bin/e2e` now passes all 4 tests in the spec.\n\n**How it works**\n- **Ordering:** a new migration, `V88__rate_forward_only.sql`, adds one shared sequence. Every rate saved and every claim added takes its next number, which records which came first. The number is set as a column default on the claim table, so it covers claims added by any path: add, paste, import, plan, template, quick add and so on.\n- **Marking a rate:** when a rate is saved, the server marks it forward-only if its from-date is on or after the sheet's today. A rate with no from-date, or an earlier one, is never marked.\n- **Working out a claim's rate:** `Rates.forClaim(seq)` rebuilds the rates from the rate log, leaving out forward-only rates saved after that claim was added, including ones on parent sheets. If a forward-only rate replaced an existing rate for the same grade and date, older claims go back to the earlier value. Everywhere a claim's due is worked out now uses this: the sheet's people, the open due, the rate used when settling, and the as-of view.\n- **What stays as before:** the rates panel, rate history and rate calendar still show the rate in force. The rate preview compares the dues claims actually show today against the hypothetical single rate, which gives the spec's expected `count: 4, diff: 9.00`.\n\n**A separate bug I had to fix**\nTwo of the scenarios were failing for a reason unrelated to rates. When an alert threshold was set, the alert check in `SheetAudit` crashed on a person whose due-total is `n/a` (a grade with no rate). The change was saved, but the response came back empty, so the screen reported \"could not be added\". It now treats `n/a` as never above the threshold.\n\nI removed the temporary debug spec and config I used to track this down.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.2532842000000004,
+        "num_turns": 57,
+        "duration_ms": 1005780,
+        "duration_api_ms": 280115,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp156.agent.jsonl",
+  "agent_diff_file": "cp156.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
