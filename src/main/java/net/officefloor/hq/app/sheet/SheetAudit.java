@@ -303,12 +303,18 @@ public class SheetAudit {
             BigDecimal threshold = new BigDecimal(after.alertThreshold());
             for (Person p : after.people()) {
                 Person old = was.get(p.id());
-                boolean wasAbove = old != null && new BigDecimal(old.dueTotal()).compareTo(threshold) > 0;
-                if (!wasAbove && new BigDecimal(p.dueTotal()).compareTo(threshold) > 0) {
+                boolean wasAbove = old != null && above(old.dueTotal(), threshold);
+                if (!wasAbove && above(p.dueTotal(), threshold)) {
                     record("ALERT", sheetId, user, "name=" + p.name() + " due-total=" + p.dueTotal());
                 }
             }
         }
+    }
+
+    /** Whether a due-total is above the threshold; an n/a one (no rate) never is. */
+    private static boolean above(String dueTotal, BigDecimal threshold) {
+        return dueTotal != null && !SheetRepository.NA.equals(dueTotal)
+                && new BigDecimal(dueTotal).compareTo(threshold) > 0;
     }
 
     private static final String ZERO = "0.00";

@@ -1118,7 +1118,23 @@ public class SheetRepository {
                             rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate(),
                             rs.getInt("version"));
                 }, sheetId);
+        logRates(sheetId, rates, null);
         return rates;
+    }
+
+    /** Record on the rates every rate set on the sheet, in the order set (those made by the end of {@code asOf} when
+     *  given), so a claim keeps the rates that applied to it when a forward-only rate came after it. */
+    private void logRates(String sheetId, Rates rates, LocalDate asOf) {
+        jdbc.query("SELECT grade, rate, from_date, to_date, made_on, seq, forward_only FROM rate_log WHERE sheet_id = ?"
+                + " ORDER BY id", rs -> {
+                    if (asOf == null || madeBy(rs.getDate("made_on"), asOf)) {
+                        Date from = rs.getDate("from_date");
+                        Date to = rs.getDate("to_date");
+                        rates.logged(rs.getLong("seq"), rs.getString("grade"), from == null ? null : from.toLocalDate(),
+                                rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate(),
+                                rs.getBoolean("forward_only"));
+                    }
+                }, sheetId);
     }
 
     /** Set the rate of a grade from a date (null: from the beginning) through a date (null: no end). When the grade
@@ -1136,8 +1152,11 @@ public class SheetRepository {
             jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
                     sheetId, grade, rate, fromDate, toDate);
         }
-        jdbc.update("INSERT INTO rate_log (sheet_id, grade, rate, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?,"
-                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, grade, rate, fromDate, toDate, sheetId);
+        // a rate from the sheet's today or later is forward-only: it applies only to claims added after it
+        jdbc.update("INSERT INTO rate_log (sheet_id, grade, rate, from_date, to_date, made_on, forward_only) VALUES"
+                + " (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?),"
+                + " COALESCE(CAST(? AS DATE) >= (SELECT today FROM sheet WHERE id = ?), FALSE))",
+                sheetId, grade, rate, fromDate, toDate, sheetId, fromDate, sheetId);
     }
 
     /** An amount times a percent rate divided by 100, rounded to two decimals by the claim's rounding, raised to the
@@ -1198,12 +1217,13 @@ public class SheetRepository {
         DatedSettings settings = settings(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
-        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by FROM claim"
+        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by, rate_seq FROM claim"
                 + " WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
+                    BigDecimal rate = rates.forClaim(rs.getLong("rate_seq"))
+                            .on(grades.on(rs.getLong("person_id"), date), date);
                     RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
                     String figure = figure(amount, rate, mode);
@@ -1231,10 +1251,10 @@ public class SheetRepository {
     public BigDecimal claimRate(String sheetId, long claimId) {
         Grades grades = grades(sheetId);
         Rates rates = rates(sheetId);
-        List<BigDecimal> rate = jdbc.query("SELECT person_id, claim_date FROM claim WHERE id = ? AND sheet_id = ?",
+        List<BigDecimal> rate = jdbc.query("SELECT person_id, claim_date, rate_seq FROM claim WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    return rates.on(grades.on(rs.getLong("person_id"), date), date);
+                    return rates.forClaim(rs.getLong("rate_seq")).on(grades.on(rs.getLong("person_id"), date), date);
                 },
                 claimId, sheetId);
         return rate.isEmpty() ? null : rate.get(0);
@@ -1278,14 +1298,14 @@ public class SheetRepository {
         Map<Long, List<String>> lines = claimLines(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     String claimGrade = grades.on(pid, date);
-                    BigDecimal rate = rates.on(claimGrade, date);
+                    BigDecimal rate = rates.forClaim(rs.getLong("rate_seq")).on(claimGrade, date);
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     // a SETTLED claim keeps its frozen figure, and so does one voided after settling
@@ -2822,6 +2842,7 @@ public class SheetRepository {
                                 rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate());
                     }
                 }, sheetId);
+        logRates(sheetId, rates, asOf);
         return rates;
     }
 
@@ -2912,7 +2933,7 @@ public class SheetRepository {
         BigDecimal[] dueSum = { BigDecimal.ZERO.setScale(2) };
         boolean[] frozen = { false };
         jdbc.query("SELECT id, amount, claim_date, settled_due, stated, stated_due, corrects, due_by, deferred_until,"
-                + " deferred_on FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                + " deferred_on, rate_seq FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long cid = rs.getLong("id");
                     ClaimStatus status = statusOn(statusLogs.getOrDefault(cid, List.of()), asOf);
@@ -2922,7 +2943,7 @@ public class SheetRepository {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     String claimGrade = grades.on(pid, date);
-                    BigDecimal rate = rates.on(claimGrade, date);
+                    BigDecimal rate = rates.forClaim(rs.getLong("rate_seq")).on(claimGrade, date);
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
                     boolean stated = bindingsThen && rs.getBoolean("stated");

@@ -16,7 +16,20 @@ public final class Rates {
     private record Entry(BigDecimal rate, LocalDate to, int version) {
     }
 
+    /** A rate as it was set, in the order set: {@code seq} places it in time against the claims added. */
+    private record Logged(long seq, String grade, LocalDate from, BigDecimal rate, LocalDate to, boolean forwardOnly) {
+    }
+
     private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
+
+    /** Every rate set on the sheet, in the order set (to work out the rates a claim added earlier keeps). */
+    private final List<Logged> log = new ArrayList<>();
+
+    /** Grades given one rate on every date (a preview): they apply whatever the claim. */
+    private final Map<String, BigDecimal> only = new TreeMap<>();
+
+    /** The rates as a claim added at a given place in time sees them, by that place. */
+    private final Map<Long, Rates> forClaims = new java.util.HashMap<>();
 
     /** The parent sheet's rates (with their own parents), used for a grade with no rate in force here; null: none. */
     private Rates parent;
@@ -37,6 +50,47 @@ public final class Rates {
     void put(String grade, LocalDate from, BigDecimal rate, LocalDate to, int version) {
         byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
                 new Entry(rate, to, version));
+    }
+
+    /** Record a rate as set, in the order set; a forward-only one applies only to claims added after it. */
+    void logged(long seq, String grade, LocalDate from, BigDecimal rate, LocalDate to, boolean forwardOnly) {
+        log.add(new Logged(seq, grade, from, rate, to, forwardOnly));
+    }
+
+    /**
+     * The rates a claim added at {@code claimSeq} uses: every rate, but those forward-only rates saved after the
+     * claim was added (here or on a parent sheet) left out, so it keeps the rates that applied to it.
+     */
+    public Rates forClaim(long claimSeq) {
+        Rates cached = forClaims.get(claimSeq);
+        if (cached != null) {
+            return cached;
+        }
+        Rates up = parent == null ? null : parent.forClaim(claimSeq);
+        boolean skips = log.stream().anyMatch(l -> l.forwardOnly() && l.seq() > claimSeq);
+        Rates result;
+        if (!skips && up == parent) {
+            result = this;
+        } else {
+            result = new Rates();
+            result.parent = up;
+            if (skips) {
+                for (Logged l : log) {
+                    if (!(l.forwardOnly() && l.seq() > claimSeq)) {
+                        result.put(l.grade(), l.from(), l.rate(), l.to());
+                    }
+                }
+            } else {
+                byGrade.forEach((g, rates) -> result.byGrade.put(g, new TreeMap<>(rates)));
+            }
+            only.forEach((g, rate) -> {
+                NavigableMap<LocalDate, Entry> one = new TreeMap<>();
+                one.put(LocalDate.MIN, new Entry(rate, null, 1));
+                result.byGrade.put(g, one);
+            });
+        }
+        forClaims.put(claimSeq, result);
+        return result;
     }
 
     /** The rate in force on the date: the one with the latest from-date on or before it, unless it ended before. */
@@ -96,6 +150,9 @@ public final class Rates {
         Rates copy = new Rates();
         copy.parent = parent;
         byGrade.forEach((g, rates) -> copy.byGrade.put(g, new TreeMap<>(rates)));
+        copy.log.addAll(log);
+        copy.only.putAll(only);
+        copy.only.put(grade, rate);
         NavigableMap<LocalDate, Entry> only = new TreeMap<>();
         only.put(LocalDate.MIN, new Entry(rate, null, 1));
         copy.byGrade.put(grade, only);
