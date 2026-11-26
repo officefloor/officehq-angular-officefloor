@@ -162,6 +162,8 @@ export interface Period {
   cap?: string | null;
   /** The classic due-total: its claims' dues counted by their status now (OPEN, SETTLED, PENDING), two decimals; once closed, the figure fixed then. */
   classicDueTotal?: string;
+  /** Locked by a steward: it cannot be reopened until unlocked. */
+  locked?: boolean;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
@@ -1626,6 +1628,17 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`, {},
         this.byUser()),
       'The period could not be reopened.',
+    );
+  }
+
+  /** Lock (or unlock) a period of the active sheet (stewards only). Rejects with a message and changes nothing when refused. */
+  async lockPeriod(name: string, lock: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    const action = lock ? 'lock' : 'unlock';
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/${action}`, {},
+        this.byUser()),
+      `The period could not be ${action}ed.`,
     );
   }
 

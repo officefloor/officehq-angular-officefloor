@@ -1,0 +1,12 @@
+# Unlock a period of a sheet. Only a steward may; a missing period, a user who is not a steward, or a period
+# already unlocked is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.sheet.UnlockPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

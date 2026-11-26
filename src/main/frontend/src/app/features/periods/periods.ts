@@ -102,7 +102,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>All periods</caption>
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Actions</th></tr>
+          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
@@ -114,6 +114,7 @@ import { Session } from '../../core/session';
               <td data-testid="period-closed">{{ p.soft ? 'soft' : p.closed ? 'yes' : 'no' }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
+              <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
               <td>
                 @if (!p.closed || p.soft) {
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
@@ -123,6 +124,10 @@ import { Session } from '../../core/session';
                   [attr.aria-label]="'Soft-close period ' + p.name">Soft-close</button>
                 <button type="button" data-testid="period-reopen" (click)="reopen(p.name)"
                   [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+                <button type="button" data-testid="period-lock" (click)="lock(p.name, true)"
+                  [attr.aria-label]="'Lock period ' + p.name">Lock</button>
+                <button type="button" data-testid="period-unlock" (click)="lock(p.name, false)"
+                  [attr.aria-label]="'Unlock period ' + p.name">Unlock</button>
                 @if (rowErrors()[p.name]; as err) {
                   <p role="alert" data-testid="period-error">{{ err }}</p>
                 }
@@ -165,6 +170,10 @@ export class Periods {
 
   protected reopen(name: string): Promise<void> {
     return this.act(name, () => this.session.reopenPeriod(name));
+  }
+
+  protected lock(name: string, lock: boolean): Promise<void> {
+    return this.act(name, () => this.session.lockPeriod(name, lock));
   }
 
   private async act(name: string, action: () => Promise<void>): Promise<void> {

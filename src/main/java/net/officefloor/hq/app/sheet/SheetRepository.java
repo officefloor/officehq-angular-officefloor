@@ -230,7 +230,7 @@ public class SheetRepository {
                     : classicPeriodDue(people, sp.name());
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
                     sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
-                    sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString()));
+                    sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString(), sp.locked()));
         }
         int consolidatedPeople = people.size();
         BigDecimal consolidatedDue = dueTotal;
@@ -769,7 +769,7 @@ public class SheetRepository {
 
     /** A period as stored. */
     public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
-            boolean soft, Integer cap, BigDecimal classicTotal) {
+            boolean soft, Integer cap, BigDecimal classicTotal, boolean locked) {
         boolean contains(LocalDate date) {
             return !date.isBefore(from) && !date.isAfter(to);
         }
@@ -777,12 +777,13 @@ public class SheetRepository {
 
     /** The periods of the sheet, in from-date order. */
     public List<StoredPeriod> periods(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft, cap, classic_total FROM period"
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft, cap, classic_total, locked FROM period"
                 + " WHERE sheet_id = ?"
                 + " ORDER BY from_date",
                 (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
                         rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
-                        rs.getBoolean("soft"), rs.getObject("cap", Integer.class), rs.getBigDecimal("classic_total")),
+                        rs.getBoolean("soft"), rs.getObject("cap", Integer.class), rs.getBigDecimal("classic_total"),
+                        rs.getBoolean("locked")),
                 sheetId);
     }
 
@@ -870,6 +871,11 @@ public class SheetRepository {
                 + " WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+    }
+
+    /** Lock or unlock a period of the sheet; a locked period cannot be reopened. */
+    public void lockPeriod(String sheetId, String name, boolean locked) {
+        jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ?", locked, sheetId, name);
     }
 
     /** Whether the date lies inside a soft-closed period of the sheet. */

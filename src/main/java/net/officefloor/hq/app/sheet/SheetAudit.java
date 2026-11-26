@@ -216,6 +216,11 @@ public class SheetAudit {
         record("LATE_ENTRY", sheetId, user, claimFields(person, amount, date));
     }
 
+    /** PERIOD_LOCKED / PERIOD_UNLOCKED: a steward locked or unlocked a period. */
+    public void periodLocked(String sheetId, String user, String name, boolean locked) {
+        record(locked ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED", sheetId, user, "period=" + name);
+    }
+
     public void periodReopened(String sheetId, String user, String name) {
         record("PERIOD_REOPENED", sheetId, user, "period=" + name);
     }

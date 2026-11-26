@@ -1,0 +1,12 @@
+# Lock a period of a sheet. Only a steward may; a missing period, a user who is not a steward, or a period
+# already locked is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: lock
+lock:
+  class: net.officefloor.hq.app.sheet.LockPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

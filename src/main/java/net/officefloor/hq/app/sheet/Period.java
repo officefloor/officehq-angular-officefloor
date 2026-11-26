@@ -8,7 +8,8 @@ package net.officefloor.hq.app.sheet;
  * cap: the most OPEN or PENDING claims a person may have in it, null for none.
  * classicDueTotal: the classic due-total: the due shown of its claims counting by their status now (OPEN, SETTLED and
  * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed.
+ * locked: a steward locked it; a locked period cannot be reopened.
  */
 public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy,
-        String cap, String classicDueTotal) {
+        String cap, String classicDueTotal, boolean locked) {
 }

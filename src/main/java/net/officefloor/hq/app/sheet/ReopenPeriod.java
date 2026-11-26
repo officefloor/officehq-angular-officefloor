@@ -21,6 +21,9 @@ public class ReopenPeriod {
         if (!repository.allowed(id, "reopen", user)) {
             throw new InvalidPeriodException("Your role may not reopen a period");
         }
+        if (period.locked()) {
+            throw new InvalidPeriodException("Period " + period.name() + " is locked");
+        }
         if (!period.closed()) {
             throw new InvalidPeriodException("Period " + period.name() + " is not closed");
         }
