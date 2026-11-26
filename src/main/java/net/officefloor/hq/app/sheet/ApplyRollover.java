@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  * Rolls a fiscal year over (a steward only; the old year must have periods): makes the next fiscal year's twelve
  * periods exactly as the fiscal year generator does, then adds each person's open figure at the end of the old year's
  * last period (the due of their counting claims belonging to a period of the old year, OPEN or PENDING at that
- * period's end) to their opening for the new year's first period (writing OPENING_SET), then writes ROLLOVER. What
+ * period's end) to their opening for the new year's first period (writing OPENING_SET), then writes ROLLOVER, then soft-closes
+ * every still-open period of the old year in start-date order (writing PERIOD_SOFT_CLOSED for each). What
  * it made and added is kept as the sheet's last rollover, so it can be undone the same sheet-today.
  */
 public class ApplyRollover {
@@ -78,6 +79,16 @@ public class ApplyRollover {
         }
         repository.saveLastRollover(id, by, repository.today(id), oldFy, madeNames, added);
         audit.rollover(id, user, oldFy, made);
+        // then every still-open period of the old year is soft-closed, in start-date order, as a soft close would
+        Sheet afterRoll = repository.find(id);
+        List<Period> toClose = afterRoll.periods().stream().filter(p -> oldNames.contains(p.name()) && !p.closed())
+                .sorted((a, b) -> a.from().compareTo(b.from())).toList();
+        for (Period p : toClose) {
+            Sheet current = repository.find(id);
+            Period now = current.periods().stream().filter(q -> q.name().equals(p.name())).findFirst().orElseThrow();
+            repository.closePeriod(id, now.name(), new BigDecimal(now.dueTotal()), current.people(), true);
+            audit.periodSoftClosed(id, user, now.name(), now.dueTotal());
+        }
         result.set(new GeneratePeriodsResult(repository.find(id), made));
     }
 }
