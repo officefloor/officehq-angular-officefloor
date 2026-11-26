@@ -1,0 +1,125 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index feffb8a0..a23c752d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -367,6 +367,12 @@ export interface Sheet {
+   settledTotal: string;
+   /** Everyone's open-total added up (not trimmed), two decimals. */
+   openTotal: string;
++  /** The people's aged0to30 added up (not trimmed), two decimals. */
++  aged0to30?: string;
++  /** The people's aged31to60 added up (not trimmed), two decimals. */
++  aged31to60?: string;
++  /** The people's aged61 added up (not trimmed), two decimals. */
++  aged61?: string;
+   /** The sheet's void reasons, in the order they were added: while any, a void needs one of them. */
+   voidReasons?: string[];
+   /** The sheet's claim templates, by name: a claim made from one copies its amount and note at that moment. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index dedb5715..87ccd811 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -546,6 +546,9 @@ function csvCell(v: string): string {
+         open total: <strong data-testid="rollup-open-total">{{ openTotal() | figure }}</strong></p>
+       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() | figure }}</strong></p>
++      <p>Due by age: 0–30 days: <strong data-testid="rollup-aged-0-30">{{ aged0to30() | figure }}</strong>,
++        31–60: <strong data-testid="rollup-aged-31-60">{{ aged31to60() | figure }}</strong>,
++        61+: <strong data-testid="rollup-aged-61">{{ aged61() | figure }}</strong></p>
+       <p>Cut total: <strong data-testid="rollup-cut-total">{{ sheetCutTotal() | figure }}</strong></p>
+       @if (tagTotals().length) {
+         <h3>Due by tag</h3>
+@@ -741,6 +744,9 @@ export class People {
+   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
+   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
+   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
++  protected readonly aged0to30 = computed(() => this.session.sheet()?.aged0to30 ?? '0.00');
++  protected readonly aged31to60 = computed(() => this.session.sheet()?.aged31to60 ?? '0.00');
++  protected readonly aged61 = computed(() => this.session.sheet()?.aged61 ?? '0.00');
+   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
+   protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
+   protected readonly tagTotals = computed(() =>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index a7cf5d0b..b85702eb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -39,9 +39,9 @@ import java.util.List;
+  * person carries the tag (once).
+  * {@code snapshots} are their snapshot lines, one per SNAPSHOT written for them, oldest first, as "day due-total"
+  * (the day being left and their due-total on it).
+- * {@code statements} are their statement lines, one per statement still standing (a cancelled one is gone), oldest
+- * first by statement date (then in the order taken; those a merge or transfer brought over fall among them by date),
+- * as "statement-date due-total".
++ * {@code statements} are their statement lines, one per statement still standing (a cancelled one is gone), in the
++ * order taken (an as-of statement where it was taken; those a merge brought over after their own), as
++ * "statement-date due-total".
+  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
+  * null otherwise (then the flag has no effect).
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 23e9566e..98916139 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -58,7 +58,9 @@ import java.util.List;
+  * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
+  * {@code gradeClerkLimit} are the grades' own clerk limits in force on the sheet's today, by grade (two decimals; a
+  * grade without one is left out: the sheet's clerk limit applies);
+- * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
++ * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user;
++ * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the sheet's age buckets: the people's (see {@link Person})
++ * added up, not trimmed, two decimals.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -77,5 +79,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         Integer escalateAfter, List<Crew> crews,
+         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
+         String proofKinds, List<SheetNote> notes, String defaultGrade,
+-        java.util.Map<String, String> gradeClerkLimit) {
++        java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index ae7d2e63..817e08bd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -218,7 +218,14 @@ public class SheetRepository {
+         List<BigDecimal> overdueFigures = new ArrayList<>();
+         BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal openTotal = BigDecimal.ZERO.setScale(2);
++        BigDecimal aged0to30 = BigDecimal.ZERO.setScale(2);
++        BigDecimal aged31to60 = BigDecimal.ZERO.setScale(2);
++        BigDecimal aged61 = BigDecimal.ZERO.setScale(2);
+         for (Person p : people) {
++            // the sheet's age buckets: the people's added up, not trimmed
++            aged0to30 = aged0to30.add(new BigDecimal(p.aged0to30()));
++            aged31to60 = aged31to60.add(new BigDecimal(p.aged31to60()));
++            aged61 = aged61.add(new BigDecimal(p.aged61()));
+             settledTotal = settledTotal.add(new BigDecimal(p.settledTotal()));
+             openTotal = openTotal.add(new BigDecimal(p.openTotal()));
+             overdueCount += p.overdueCount();
+@@ -293,7 +300,8 @@ public class SheetRepository {
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
+                 rateCalendar(rates, today), reviewSla(id),
+                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
+-                proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today));
++                proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today),
++                aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString());
+     }
+ 
+     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
+@@ -3263,12 +3271,12 @@ public class SheetRepository {
+         return lines;
+     }
+ 
+-    /** The standing statements of each person of the sheet, as "statement-date due-total" lines, oldest first
+-     *  (by statement date, then in the order taken). */
++    /** The standing statements of each person of the sheet, as "statement-date due-total" lines, in the order
++     *  taken (an as-of statement falls where it was taken, not by its date). */
+     private Map<Long, List<String>> statementLines(String sheetId) {
+         Map<Long, List<String>> lines = new LinkedHashMap<>();
+         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+-                + " ORDER BY person_id, statement_date, seq",
++                + " ORDER BY person_id, seq",
+                 rs -> {
+                     Date date = rs.getDate("statement_date");
+                     String total = rs.getString("due_total");
