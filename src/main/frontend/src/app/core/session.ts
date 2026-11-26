@@ -27,6 +27,8 @@ export interface Sheet {
   floor: string;
   /** The sheet's terms: a claim's due-by is its date plus this many days. */
   terms: number;
+  /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
+  latePct: string;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -242,10 +244,15 @@ export class Session {
 
   /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */
   /** Save the settings given; a setting left undefined is not changed. */
-  async saveSettings(changes: { clerkLimit?: string; floor?: string; terms?: string }): Promise<string | null> {
+  async saveSettings(changes: {
+    clerkLimit?: string;
+    floor?: string;
+    terms?: string;
+    latePct?: string;
+  }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    const body: { clerkLimit?: string; floor?: string; terms?: string } = {};
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
       if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
@@ -261,7 +268,18 @@ export class Session {
       if (!/^\d{1,4}$/.test(t)) return 'The terms must be a whole number of days, 0 or more.';
       body.terms = t;
     }
-    if (body.clerkLimit === undefined && body.floor === undefined && body.terms === undefined) return null;
+    if (changes.latePct !== undefined) {
+      const p = changes.latePct.trim();
+      if (!/^\d{1,5}(\.\d{1,2})?$/.test(p)) return 'The late percent must be a percent of 0.00 or more with at most two decimals.';
+      body.latePct = p;
+    }
+    if (
+      body.clerkLimit === undefined &&
+      body.floor === undefined &&
+      body.terms === undefined &&
+      body.latePct === undefined
+    )
+      return null;
     return this.putSheet('/settings', body, 'The settings could not be saved.');
   }
 

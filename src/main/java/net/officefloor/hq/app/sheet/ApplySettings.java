@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit), the floor
  * (0.00 or more, at most two decimals) and the terms (whole days, 0 or more). Only the settings sent are
- * changed; all are checked before any is saved. A floor change moves live dues, so its rollup is audited.
+ * changed; all are checked before any is saved. A floor or late percent change
+ * moves live dues, so its rollup is audited. The late percent is 0.00 or more with at most two decimals.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -22,6 +23,7 @@ public class ApplySettings {
         String limitText = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
         String floorText = request == null || request.floor() == null ? null : request.floor().trim();
         String termsText = request == null || request.terms() == null ? null : request.terms().trim();
+        String lateText = request == null || request.latePct() == null ? null : request.latePct().trim();
         BigDecimal limit = null;
         if (limitText != null && !limitText.isEmpty()) {
             if (!limitText.matches(AMOUNT)) {
@@ -44,6 +46,14 @@ public class ApplySettings {
             }
             terms = Integer.parseInt(termsText);
         }
+        BigDecimal latePct = null;
+        if (lateText != null) {
+            if (!lateText.matches("\\d{1,5}(\\.\\d{1,2})?")) {
+                throw new InvalidSheetException(
+                        "The late percent must be a percent of 0.00 or more with at most two decimals.");
+            }
+            latePct = new BigDecimal(lateText).setScale(2);
+        }
         store.ensure(id);
         if (limitText != null) {
             store.setClerkLimit(id, limit);
@@ -59,6 +69,13 @@ public class ApplySettings {
         if (terms != null) {
             store.setTerms(id, terms);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms", "value=" + terms));
+        }
+        if (latePct != null) {
+            Rollup before = Rollup.of(id, store);
+            store.setLatePct(id, latePct);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=late-pct",
+                    "value=" + latePct.toPlainString()));
+            Rollup.record(before, id, user, store, audit);
         }
         sheet.set(SheetResponse.of(id, store));
     }

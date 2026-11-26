@@ -3,7 +3,8 @@ package net.officefloor.hq.app.sheet;
 /**
  * A claim on a person: its amount with two decimals, its date (yyyy-mm-dd), its note, and its due (the
  * amount at its person's grade's rate, or for a settled claim the due fixed when it was settled; null when
- * there is none) and its status (DRAFT, OPEN,
+ * there is none; an overdue claim's due adds the sheet's late percent of its figure per full 30 days overdue)
+ * and its status (DRAFT, OPEN,
  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
  * and the name of the period whose dates contain its date (null when none does), and its due-by (its date

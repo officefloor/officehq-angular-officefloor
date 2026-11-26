@@ -88,6 +88,16 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, id);
     }
 
+    /** The sheet's late percent: an overdue claim's due gains this percent of its figure per full 30 days. */
+    public BigDecimal latePct(String id) {
+        return jdbc.queryForObject("SELECT late_pct FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
+    }
+
+    /** Change the sheet's late percent. */
+    public synchronized void setLatePct(String id, BigDecimal pct) {
+        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, id);
+    }
+
     /** Change the sheet's floor. */
     public synchronized void setFloor(String id, BigDecimal floor) {
         jdbc.update("UPDATE sheet SET due_floor = ? WHERE id = ?", floor, id);
@@ -124,6 +134,7 @@ public class SheetStore {
         List<Period> periods = periods(id);
         BigDecimal floor = floor(id);
         int terms = terms(id);
+        BigDecimal latePct = latePct(id);
         Map<Long, String> grades = new LinkedHashMap<>();
         Set<Long> held = new java.util.HashSet<>();
         jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
@@ -150,9 +161,10 @@ public class SheetStore {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor);
                     LocalDate dueBy = date.plusDays(terms);
                     boolean overdue = "OPEN".equals(status) && dueBy.isBefore(today);
+                    String due = withCharge(figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor),
+                            frozen == null && overdue, dueBy, today, latePct);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
@@ -315,6 +327,8 @@ public class SheetStore {
      * its number (never given out again).
      */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
+        // A settled claim keeps the due it has while still open, its late charge frozen in.
+        String settledDue = "SETTLED".equals(to) ? claimDue(id, claimId, rates(id)) : null;
         if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 to, claimId, id, from) != 1) {
             return false;
@@ -326,10 +340,9 @@ public class SheetStore {
             jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
                     claimId, id);
         } else if ("SETTLED".equals(to)) {
-            // Fix the due it has now (at its person's grade's rate); with no rate it stays live.
-            String due = claimDue(id, claimId, rates(id));
+            // Fix the due it had (at its person's grade's rate, with its late charge); with no rate it stays live.
             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
-                    due == null ? null : new BigDecimal(due), claimId, id);
+                    settledDue == null ? null : new BigDecimal(settledDue), claimId, id);
         }
         return true;
     }
@@ -339,14 +352,51 @@ public class SheetStore {
      * is none.
      */
     public String claimDue(String id, long claimId, RateTable rates) {
+        return claimDue(id, claimId, rates, true);
+    }
+
+    /**
+     * The due of a claim on the sheet at the given rates, with its late charge when {@code charged} (else just
+     * its figure); its settled due when it has one; null when there is none.
+     */
+    private String claimDue(String id, long claimId, RateTable rates, boolean charged) {
         BigDecimal floor = floor(id);
-        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, p.grade, "
+        int terms = terms(id);
+        LocalDate today = today(id);
+        BigDecimal latePct = latePct(id);
+        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, p.grade, "
                 + "c.claim_date FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
-                (rs, n) -> figure(rs.getBigDecimal("settled_due"), rs.getBoolean("stated"),
-                        rs.getBigDecimal("stated_due"), rs.getBigDecimal("amount").setScale(2),
-                        rs.getString("grade"), rs.getDate("claim_date").toLocalDate(), rates, floor),
+                (rs, n) -> {
+                    BigDecimal frozen = rs.getBigDecimal("settled_due");
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    LocalDate dueBy = date.plusDays(terms);
+                    String fig = figure(frozen, rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
+                            rs.getBigDecimal("amount").setScale(2), rs.getString("grade"), date, rates, floor);
+                    boolean overdue = charged && frozen == null && "OPEN".equals(rs.getString("status"))
+                            && dueBy.isBefore(today);
+                    return withCharge(fig, overdue, dueBy, today, latePct);
+                },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
+    }
+
+    /**
+     * A figure with its late charge added when it is overdue: the late percent of the figure for every full 30
+     * days from its due-by to {@code today}, rounded half to even to two decimals; null stays null.
+     */
+    private static String withCharge(String figure, boolean overdue, LocalDate dueBy, LocalDate today,
+            BigDecimal latePct) {
+        if (figure == null || !overdue) {
+            return figure;
+        }
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
+        if (periods <= 0 || latePct.signum() == 0) {
+            return figure;
+        }
+        BigDecimal base = new BigDecimal(figure);
+        BigDecimal charge = base.multiply(latePct).multiply(BigDecimal.valueOf(periods))
+                .divide(new BigDecimal(100)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        return base.add(charge).setScale(2).toPlainString();
     }
 
     /**
@@ -386,10 +436,12 @@ public class SheetStore {
         }
         int count = 0;
         for (ClaimResponse c : person.claims()) {
-            if (COUNTED.contains(c.status())) {
+            if (counts(c.status(), person.held())) {
                 count++;
+                // The statement binds the figure under the late charge; the charge keeps following today.
+                String figure = claimDue(id, c.id(), rates(id), false);
                 jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
-                        c.due() == null ? null : new BigDecimal(c.due()), c.id(), id);
+                        figure == null ? null : new BigDecimal(figure), c.id(), id);
             } else {
                 jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?",
                         c.id(), id);

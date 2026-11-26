@@ -2,7 +2,7 @@ import { Component, effect, inject, input, linkedSignal, signal, untracked } fro
 import { Role, Session } from '../../core/session';
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by). The fields start at the values in force; saving changes only the settings whose field was edited or
+// floor and the terms (days from a claim's date to its due-by) and the late percent. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force.
 @Component({
   selector: 'app-settings',
@@ -64,6 +64,7 @@ import { Role, Session } from '../../core/session';
           inputmode="decimal"
           [value]="limit()"
           (input)="limit.set(value($event)); limitEdited.set(true); settingsError.set(null)"
+          (focus)="limitEdited.set(true)"
         />
         <label for="setting-floor">Floor (a claim's live due is at least it)</label>
         <input
@@ -72,6 +73,7 @@ import { Role, Session } from '../../core/session';
           inputmode="decimal"
           [value]="floorText()"
           (input)="floorText.set(value($event)); floorEdited.set(true); settingsError.set(null)"
+          (focus)="floorEdited.set(true)"
         />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
@@ -80,6 +82,16 @@ import { Role, Session } from '../../core/session';
           inputmode="numeric"
           [value]="termsText()"
           (input)="termsText.set(value($event)); termsEdited.set(true); settingsError.set(null)"
+          (focus)="termsEdited.set(true)"
+        />
+        <label for="setting-late-pct">Late percent (an overdue claim's due gains it per full 30 days)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePctText()"
+          (input)="latePctText.set(value($event)); latePctEdited.set(true); settingsError.set(null)"
+          (focus)="latePctEdited.set(true)"
         />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
@@ -101,6 +113,10 @@ import { Role, Session } from '../../core/session';
         Terms in force:
         <span data-testid="setting-terms-current">{{ terms() }}</span> days
       </p>
+      <p>
+        Late percent in force:
+        <span data-testid="setting-late-pct-current">{{ latePct() }}</span>%
+      </p>
     </section>
   `,
 })
@@ -111,6 +127,7 @@ export class Settings {
   readonly clerkLimit = input.required<string | null>();
   readonly floor = input.required<string>();
   readonly terms = input.required<number>();
+  readonly latePct = input.required<string>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -122,6 +139,8 @@ export class Settings {
   protected readonly floorEdited = signal(false);
   protected readonly termsText = linkedSignal(() => String(this.terms()));
   protected readonly termsEdited = signal(false);
+  protected readonly latePctText = linkedSignal(() => this.latePct());
+  protected readonly latePctEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -136,6 +155,7 @@ export class Settings {
         this.limitEdited.set(false);
         this.floorEdited.set(false);
         this.termsEdited.set(false);
+        this.latePctEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -169,12 +189,15 @@ export class Settings {
         floor: this.floorEdited() || this.floorText().trim() !== this.floor() ? this.floorText() : undefined,
         terms:
           this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
+        latePct:
+          this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
       });
       this.settingsError.set(error);
       if (error === null) {
         this.limitEdited.set(false);
         this.floorEdited.set(false);
         this.termsEdited.set(false);
+        this.latePctEdited.set(false);
       }
     } finally {
       this.savingSettings.set(false);
