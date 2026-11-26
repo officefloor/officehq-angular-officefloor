@@ -50,7 +50,7 @@ import { Rates } from '../rates/rates';
           }
         </form>
 
-        <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" />
+        <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
 
         <app-people
           [sheetId]="sheet.id"

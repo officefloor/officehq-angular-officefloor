@@ -11,16 +11,19 @@ export interface Sheet {
   people: Person[];
   /** Everyone's claimed added up, with two decimals. */
   claimedTotal: string;
-  /** The rate set for each grade (grade order); a grade with no rate is absent. */
+  /** The rate in force on the sheet's today for each grade (grade order); a grade with none is absent. */
   rates: Rate[];
   /** Everyone's due-total added up (those with none skipped), with two decimals. */
   dueTotal: string;
+  /** Every rate set, in grade order then from-date order (no from-date first). */
+  rateList: Rate[];
 }
 
-/** A grade's rate: a percent with two decimals. */
+/** A grade's rate: a percent with two decimals, from a date (null = from the beginning of time). */
 export interface Rate {
   grade: Grade;
   rate: string;
+  from: string | null;
 }
 
 /** A percent of 0.00 or more with at most two decimals. */
@@ -133,18 +136,20 @@ export class Session {
   }
 
   /** Set a grade's rate on the active sheet. Returns an error, or null once the sheet shows it. */
-  async setRate(grade: string, rate: string): Promise<string | null> {
+  async setRate(grade: string, rate: string, from: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
     const r = rate.trim();
     if (!r) return 'A rate is required.';
     if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
+    const f = from.trim();
+    if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) return 'The from-date must be a date (yyyy-mm-dd).';
     try {
       const updated = await firstValueFrom(
         this.http.put<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/rates`,
-          { grade, rate: r },
+          { grade, rate: r, from: f },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

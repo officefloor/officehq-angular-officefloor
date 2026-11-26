@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Rate, Session } from '../../core/session';
 
-// The sheet's rate for each grade, and the form that sets one.
+// The rate in force for each grade on the sheet's today, every rate with its from-date, and the form that sets one.
 @Component({
   selector: 'app-rates',
   template: `
@@ -28,6 +28,14 @@ import { Rate, Session } from '../../core/session';
           [value]="pct()"
           (input)="pct.set(value($event)); error.set(null)"
         />
+        <label for="rate-form-from">From (yyyy-mm-dd, blank = always)</label>
+        <input
+          id="rate-form-from"
+          data-testid="rate-form-from"
+          placeholder="yyyy-mm-dd"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="saving()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -35,6 +43,7 @@ import { Rate, Session } from '../../core/session';
       </form>
 
       <table>
+        <caption>In force on {{ today() }}</caption>
         <thead>
           <tr>
             <th scope="col">Grade</th>
@@ -43,10 +52,32 @@ import { Rate, Session } from '../../core/session';
         </thead>
         <tbody>
           @for (r of rows(); track r.grade) {
-            <tr [attr.data-testid]="r.rate === null ? null : 'rate-row-' + r.grade + '-start'">
+            <tr>
               <th scope="row">{{ r.grade }}</th>
-              <td [attr.data-testid]="'rate-current-' + r.grade">@if (r.rate !== null) {<span data-testid="rate-pct">{{ r.rate }}</span>} @else {n/a}</td>
+              <td [attr.data-testid]="'rate-current-' + r.grade">{{ r.rate ?? 'n/a' }}</td>
             </tr>
+          }
+        </tbody>
+      </table>
+
+      <table>
+        <caption>All rates</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            <th scope="col">From</th>
+            <th scope="col">Rate (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rateList(); track r.grade + '-' + (r.from ?? 'start')) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
+              <th scope="row">{{ r.grade }}</th>
+              <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+              <td><span data-testid="rate-pct">{{ r.rate }}</span></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="3">No rates set.</td></tr>
           }
         </tbody>
       </table>
@@ -56,7 +87,11 @@ import { Rate, Session } from '../../core/session';
 export class Rates {
   private readonly session = inject(Session);
   readonly sheetId = input.required<string>();
+  /** Each grade's rate in force on the sheet's today. */
   readonly rates = input.required<Rate[]>();
+  /** Every rate set, with its from-date. */
+  readonly rateList = input.required<Rate[]>();
+  readonly today = input.required<string>();
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly rows = computed(() =>
@@ -64,6 +99,7 @@ export class Rates {
   );
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
 
@@ -74,6 +110,7 @@ export class Rates {
       untracked(() => {
         this.grade.set('A');
         this.pct.set('');
+        this.from.set('');
         this.error.set(null);
       });
     });
@@ -89,9 +126,12 @@ export class Rates {
     this.error.set(null);
     this.saving.set(true);
     try {
-      const err = await this.session.setRate(this.grade(), this.pct());
+      const err = await this.session.setRate(this.grade(), this.pct(), this.from());
       if (err) this.error.set(err);
-      else this.pct.set('');
+      else {
+        this.pct.set('');
+        this.from.set('');
+      }
     } finally {
       this.saving.set(false);
     }

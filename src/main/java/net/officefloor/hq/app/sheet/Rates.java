@@ -2,7 +2,8 @@ package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Map;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 
 /** Checks a rate's fields and works out what is due at a rate. */
@@ -33,9 +34,25 @@ final class Rates {
         return new BigDecimal(text).setScale(2);
     }
 
-    /** {@code amount} times the grade's rate, divided by 100, rounded half up to two decimals; null when the grade has no rate. */
-    static String due(BigDecimal amount, String grade, Map<String, BigDecimal> rates) {
-        BigDecimal rate = rates.get(grade);
+    /** The from-date, or null (from the beginning of time) when blank. */
+    static LocalDate from(RateRequest request) throws InvalidSheetException {
+        String text = request == null || request.from() == null ? "" : request.from().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("The from-date must be a date (yyyy-mm-dd).");
+        }
+    }
+
+    /**
+     * {@code amount} times the grade's rate in force on {@code date}, divided by 100, rounded half up to two
+     * decimals; null when no rate of the grade is in force on that date.
+     */
+    static String due(BigDecimal amount, String grade, LocalDate date, RateTable rates) {
+        BigDecimal rate = rates.on(grade, date);
         if (rate == null) {
             return null;
         }

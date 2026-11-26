@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -41,27 +40,33 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
-    /** The sheet's rates by grade (in grade order); a grade with no rate is absent. */
-    public Map<String, BigDecimal> rates(String id) {
-        Map<String, BigDecimal> rates = new TreeMap<>();
-        jdbc.query("SELECT grade, rate FROM grade_rate WHERE sheet_id = ?",
+    /** The sheet's rates, per grade by from-date. */
+    public RateTable rates(String id) {
+        RateTable rates = new RateTable();
+        jdbc.query("SELECT grade, rate, from_date FROM grade_rate WHERE sheet_id = ?",
                 rs -> {
-                    rates.put(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2));
+                    Date from = rs.getDate("from_date");
+                    rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
+                            rs.getBigDecimal("rate").setScale(2));
                 }, id);
         return rates;
     }
 
-    /** Set the rate for a grade on the sheet, replacing any it had. */
-    public synchronized void setRate(String id, String grade, BigDecimal rate) {
-        jdbc.update("MERGE INTO grade_rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
-                id, grade, rate);
+    /** Set the rate for a grade and from-date (null = from the beginning of time), replacing any it had. */
+    public synchronized void setRate(String id, String grade, LocalDate from, BigDecimal rate) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                id, grade, fromDate);
+        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
+                id, grade, rate, fromDate);
     }
 
     /**
      * The sheet's people, in the order they were added, each with their claims (newest first), and each
-     * claim's due (its settled due when fixed at settling) and person's dueTotal at the given rates.
+     * claim's due (its settled due when fixed at settling, else at the rate in force on its date) and
+     * person's dueTotal (at the rate in force on {@code today}).
      */
-    public List<PersonResponse> people(String id, Map<String, BigDecimal> rates) {
+    public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         Map<Long, String> grades = new LinkedHashMap<>();
         jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
                 rs -> {
@@ -76,10 +81,11 @@ public class SheetStore {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     String status = rs.getString("status");
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
                     String due = frozen != null ? frozen.setScale(2).toPlainString()
-                            : Rates.due(amount, grades.get(pid), rates);
+                            : Rates.due(amount, grades.get(pid), date, rates);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
-                            amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
+                            amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class)));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
@@ -90,7 +96,7 @@ public class SheetStore {
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
             return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
-                    Rates.due(claimed, grade, rates), claims.getOrDefault(pid, List.of()));
+                    Rates.due(claimed, grade, today, rates), claims.getOrDefault(pid, List.of()));
         }, id);
     }
 
@@ -143,12 +149,13 @@ public class SheetStore {
      * The due of a claim on the sheet at the given rates (its settled due when it has one); null when there
      * is none.
      */
-    public String claimDue(String id, long claimId, Map<String, BigDecimal> rates) {
-        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, p.grade FROM claim c "
+    public String claimDue(String id, long claimId, RateTable rates) {
+        List<String> due = jdbc.query("SELECT c.amount, c.settled_due, p.grade, c.claim_date FROM claim c "
                 + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?", (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     return frozen != null ? frozen.setScale(2).toPlainString()
-                            : Rates.due(rs.getBigDecimal("amount").setScale(2), rs.getString("grade"), rates);
+                            : Rates.due(rs.getBigDecimal("amount").setScale(2), rs.getString("grade"),
+                                    rs.getDate("claim_date").toLocalDate(), rates);
                 }, claimId, id);
         return due.isEmpty() ? null : due.get(0);
     }
