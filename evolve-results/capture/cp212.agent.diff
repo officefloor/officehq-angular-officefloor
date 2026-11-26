@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 69e249ae..e21fb3e4 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -204,7 +204,7 @@ export interface Person {
+   flag?: string | null;
+   /** The user name who may approve or reject their PENDING claims as a steward may; null when none. */
+   approver?: string | null;
+-  /** Their settled-total / 100 minus 5 per overdue counting claim, rounded half to even to a whole number. */
++  /** The settled-total of their SETTLED claims that correct nothing / 100 minus 5 per overdue counting claim, rounded half to even to a whole number. */
+   score: number;
+   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
+   terms: number | null;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 8e9ba3c6..302b0abc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -44,7 +44,7 @@ import java.util.List;
+  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
+  * null otherwise (then the flag has no effect).
+  * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
+- * {@code score} is their settled-total divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
++ * {@code score} is the settled-total of their SETTLED claims that correct nothing divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
+  * half to even to a whole number.
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index e6c6dcae..0f22c80e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1843,6 +1843,7 @@ public class SheetRepository {
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+         Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
++        Map<Long, BigDecimal> scoreSettledSums = new LinkedHashMap<>(); // SETTLED claims that correct nothing
+         Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
+         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
+         Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
+@@ -1981,6 +1982,10 @@ public class SheetRepository {
+                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
+                                     .merge(pid, new BigDecimal(due), BigDecimal::add);
++                            String correctsOf = rs.getString("corrects");
++                            if (status == ClaimStatus.SETTLED && (correctsOf == null || correctsOf.isBlank())) {
++                                scoreSettledSums.merge(pid, new BigDecimal(due), BigDecimal::add);
++                            }
+                         }
+                         if (bound != null) {
+                             frozen.add(pid);
+@@ -2059,7 +2064,9 @@ public class SheetRepository {
+                             List.copyOf(snapshotLines.getOrDefault(pid, List.of())),
+                             List.copyOf(statementLines.getOrDefault(pid, List.of())),
+                             flagShown(rs.getString("flag_reason"), rs.getDate("flag_until"), today),
+-                            rs.getString("approver"));
++                            rs.getString("approver"),
++                            Person.scoreOf(scoreSettledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2))
++                                    .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
+                 }, sheetId);
+         return withPatrons(sheetId, people, today);
+     }
+@@ -2171,7 +2178,7 @@ public class SheetRepository {
+                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                     aliases.getOrDefault(p.id(), List.of()),
+                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
+-                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver()));
++                    p.retirements(), p.tags(), p.snapshots(), p.statements(), p.flag(), p.approver(), p.score()));
+         }
+         return result;
+     }
