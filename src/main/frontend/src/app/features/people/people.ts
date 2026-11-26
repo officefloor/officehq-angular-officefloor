@@ -64,6 +64,8 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Retired</th>
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
+            <th scope="col">Patrons</th>
+            <th scope="col">Backing</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -95,13 +97,42 @@ import { QuickAdd } from './quick-add';
                 totalling
                 <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
               </td>
+              <td>
+                <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
+                <label class="visually-hidden" [for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
+                <select
+                  [id]="'person-patron-select-' + p.id"
+                  data-testid="person-patron-select"
+                  (change)="setPatronChoice(p.id, value($event))"
+                >
+                  <option value="" [selected]="!patronChoices()[p.id]">Choose patron</option>
+                  @for (o of people(); track o.id) {
+                    <option [value]="o.id" [selected]="patronChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-patron-add"
+                  [attr.aria-label]="'Add patron for ' + p.name"
+                  [disabled]="patronAddingId() === p.id"
+                  (click)="addPatron(p)"
+                >
+                  Add patron
+                </button>
+                @if (patronError(); as pe) {
+                  @if (pe.id === p.id) {
+                    <p role="alert" data-testid="person-patron-error">{{ pe.message }}</p>
+                  }
+                }
+              </td>
+              <td data-testid="person-backing">{{ p.backing }}</td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="personError.set(null); edit(p)"
+                  (click)="personError.set(null); patronError.set(null); edit(p)"
                 >
                   Edit
                 </button>
@@ -160,7 +191,7 @@ import { QuickAdd } from './quick-add';
               totalling
               <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
             </td>
-            <td colspan="2"></td>
+            <td colspan="4"></td>
           </tr>
         </tfoot>
       </table>
@@ -189,6 +220,11 @@ export class People {
   protected readonly statingId = signal<number | null>(null);
   protected readonly retiringId = signal<number | null>(null);
   protected readonly holdingId = signal<number | null>(null);
+  protected readonly patronAddingId = signal<number | null>(null);
+  /** The refusal of the last patron added on a row; cleared by the next action on a row. */
+  protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+  /** The patron chosen on each row (a person id; blank = none). */
+  protected readonly patronChoices = signal<Record<number, string>>({});
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
@@ -208,6 +244,7 @@ export class People {
   protected async retire(p: Person): Promise<void> {
     if (this.retiringId() !== null) return;
     this.personError.set(null);
+    this.patronError.set(null);
     this.retiringId.set(p.id);
     try {
       const err = await this.session.retirePerson(p.id, this.retireDates()[p.id] ?? '');
@@ -218,9 +255,30 @@ export class People {
     }
   }
 
+  protected setPatronChoice(id: number, choice: string): void {
+    this.patronChoices.update((c) => ({ ...c, [id]: choice }));
+    if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  protected async addPatron(p: Person): Promise<void> {
+    if (this.patronAddingId() !== null) return;
+    this.personError.set(null);
+    this.patronError.set(null);
+    this.patronAddingId.set(p.id);
+    try {
+      const choice = this.patronChoices()[p.id] ?? '';
+      const err = await this.session.addPatron(p.id, choice === '' ? null : Number(choice));
+      if (err) this.patronError.set({ id: p.id, message: err });
+      else this.patronChoices.update((c) => ({ ...c, [p.id]: '' }));
+    } finally {
+      this.patronAddingId.set(null);
+    }
+  }
+
   protected async toggleHold(p: Person): Promise<void> {
     if (this.holdingId() !== null) return;
     this.personError.set(null);
+    this.patronError.set(null);
     this.holdingId.set(p.id);
     try {
       const err = await this.session.toggleHold(p.id);
@@ -233,6 +291,7 @@ export class People {
   protected async takeStatement(p: Person): Promise<void> {
     if (this.statingId() !== null) return;
     this.personError.set(null);
+    this.patronError.set(null);
     this.statingId.set(p.id);
     try {
       const err = await this.session.takeStatement(p.id);

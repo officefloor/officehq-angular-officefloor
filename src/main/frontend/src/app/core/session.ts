@@ -99,6 +99,10 @@ export interface Person {
   overdueCount: number;
   /** The dues of the person's counted overdue claims added up, two decimals. */
   overdueTotal: string;
+  /** The names of the person's patrons, sorted. */
+  patrons: string[];
+  /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
+  backing: string;
 }
 
 export interface Claim {
@@ -403,6 +407,27 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The hold could not be changed.';
+    }
+  }
+
+  /** Name another person as a person's patron. Returns an error, or null once the sheet shows it. */
+  async addPatron(personId: number, patronId: number | null): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (patronId === null) return 'Choose a patron.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/patrons`,
+          { patronId },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The patron could not be added.';
     }
   }
 

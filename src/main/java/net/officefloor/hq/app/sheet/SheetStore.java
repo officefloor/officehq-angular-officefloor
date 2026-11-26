@@ -185,15 +185,32 @@ public class SheetStore {
                         }
                     }
                 }, id);
+        // Each person's due-total (null = n/a): the sum of the counted claims' (already rounded) figures; n/a
+        // when the grade has no rate today, unless a settled claim keeps a figure.
+        Map<Long, String> dueTotals = new LinkedHashMap<>();
+        grades.forEach((pid, grade) -> dueTotals.put(pid,
+                rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
+                        : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString()));
+        Map<Long, List<String>> patronNames = new LinkedHashMap<>();
+        Map<Long, BigDecimal> backings = new LinkedHashMap<>();
+        jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
+                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ?",
+                rs -> {
+                    long pid = rs.getLong("person_id");
+                    patronNames.computeIfAbsent(pid, k -> new ArrayList<>()).add(rs.getString("name"));
+                    String patronDue = dueTotals.get(rs.getLong("patron_id"));
+                    if (patronDue != null) {
+                        backings.merge(pid, new BigDecimal(patronDue), BigDecimal::add);
+                    }
+                }, id);
+        patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
+                .thenComparing(java.util.Comparator.naturalOrder())));
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "held FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = rs.getString("grade");
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
-            // The sum of the counted claims' (already rounded) figures; n/a when the grade has no rate today,
-            // unless a settled claim keeps a figure.
-            String dueTotal = rates.on(grade, today) == null && !keepsFigure.containsKey(pid) ? null
-                    : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
+            String dueTotal = dueTotals.get(pid);
             BigDecimal statedTotal = rs.getBigDecimal("stated_total");
             Date statementDate = rs.getDate("statement_date");
             Date retiredFrom = rs.getDate("retired_from");
@@ -203,7 +220,9 @@ public class SheetStore {
                     statementDate == null ? null : statementDate.toLocalDate().toString(),
                     retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
                     rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
-                    overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
+                    overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                    patronNames.getOrDefault(pid, List.of()),
+                    backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
         }, id);
     }
 
@@ -219,6 +238,29 @@ public class SheetStore {
         }
         return jdbc.queryForObject("SELECT held FROM person WHERE id = ? AND sheet_id = ?", Boolean.class,
                 personId, id);
+    }
+
+    /**
+     * Name a person on the sheet as another's patron; refused when either is not on the sheet, when the
+     * patron is the person themselves, or when they already are the person's patron.
+     */
+    public synchronized void addPatron(String id, long personId, long patronId) throws InvalidSheetException {
+        Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id IN (?, ?)",
+                Integer.class, id, personId, patronId);
+        if (known == null || known < (personId == patronId ? 1 : 2)) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        if (personId == patronId) {
+            throw new InvalidSheetException("A person cannot be their own patron.");
+        }
+        Integer already = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?", Integer.class,
+                personId, patronId);
+        if (already != null && already > 0) {
+            throw new InvalidSheetException("That person is already a patron.");
+        }
+        jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", id, personId,
+                patronId);
     }
 
     /** The sheet's periods, in date order. */
