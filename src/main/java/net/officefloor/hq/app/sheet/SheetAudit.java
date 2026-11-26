@@ -65,6 +65,11 @@ public class SheetAudit {
         record("PERSON_RETIRED", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    /** PERSON_MERGED: a person was merged into another and left the sheet. */
+    public void personMerged(String sheetId, String user, String from, String into) {
+        record("PERSON_MERGED", sheetId, user, "from=" + from + " into=" + into);
+    }
+
     public void patronAdded(String sheetId, String user, String name, String patron) {
         record("PATRON_ADDED", sheetId, user, "name=" + name + " patron=" + patron);
     }

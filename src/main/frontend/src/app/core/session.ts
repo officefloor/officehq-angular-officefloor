@@ -497,6 +497,16 @@ export class Session {
     );
   }
 
+  /** Merge a person of the active sheet into another (by id). Rejects with a message when refused. */
+  async mergePerson(personId: number, intoId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/merge`, { intoId },
+        this.byUser()),
+      'The person could not be merged.',
+    );
+  }
+
   /** Add a hold to a person of the active sheet: from `from` (blank: the sheet's today) to `to` (blank: no end).
    *  Rejects with a message when refused. */
   async holdPerson(personId: number, from: string, to: string): Promise<void> {

@@ -1,0 +1,15 @@
+# Merge this person into another of the sheet. Validate the body first so a bad body is a 400 before a missing
+# person's 404; a merge not allowed (not a steward, into themselves, either retired) is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateMerge
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyMerge
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

@@ -1116,6 +1116,73 @@ public class SheetRepository {
                 patronId);
     }
 
+    /**
+     * Merge a person of the sheet into another (see {@link ApplyMerge}): claims, name and aliases, patrons, pool
+     * memberships and period figures move to the other; everything else of theirs is dropped with them.
+     */
+    public void mergePerson(String sheetId, long fromId, long intoId) {
+        List<Long> claims = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY COALESCE(listed, id), id", Long.class, sheetId, fromId);
+        for (long cid : claims) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = (" + NEXT_LISTED
+                    + ") WHERE id = ? AND sheet_id = ?", intoId, sheetId, cid, sheetId);
+        }
+        String name = personName(sheetId, fromId);
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId,
+                fromId);
+        if (!aliasInUse(sheetId, name)) {
+            addAlias(sheetId, intoId, name);
+        }
+        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM patron WHERE sheet_id = ? AND person_id = ?",
+                Long.class, sheetId, fromId);
+        for (long patronId : patrons) {
+            if (patronId != intoId && patronId != fromId && !isPatron(sheetId, intoId, patronId)) {
+                addPatron(sheetId, intoId, patronId);
+            }
+        }
+        List<Long> naming = jdbc.queryForList("SELECT person_id FROM patron WHERE sheet_id = ? AND patron_id = ?"
+                + " ORDER BY person_id", Long.class, sheetId, fromId);
+        for (long personId : naming) {
+            if (personId != intoId && personId != fromId && !isPatron(sheetId, personId, intoId)) {
+                addPatron(sheetId, personId, intoId);
+            }
+        }
+        jdbc.update("DELETE FROM patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, fromId,
+                fromId);
+        List<Object[]> memberships = jdbc.query("SELECT pool_id, share FROM pool_member WHERE sheet_id = ?"
+                + " AND person_id = ? ORDER BY id", (rs, n) -> new Object[] { rs.getLong("pool_id"),
+                        rs.getBigDecimal("share") }, sheetId, fromId);
+        for (Object[] m : memberships) {
+            long poolId = (Long) m[0];
+            BigDecimal share = (BigDecimal) m[1];
+            if (isPoolMember(poolId, intoId)) {
+                jdbc.update("UPDATE pool_member SET share = share + ? WHERE pool_id = ? AND person_id = ?", share,
+                        poolId, intoId);
+            } else {
+                jdbc.update("UPDATE pool_member SET person_id = ? WHERE pool_id = ? AND person_id = ?", intoId, poolId,
+                        fromId);
+            }
+        }
+        List<Object[]> periodDues = jdbc.query("SELECT period_name, due_total FROM person_period_due WHERE sheet_id = ?"
+                + " AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
+                        rs.getBigDecimal("due_total") }, sheetId, fromId);
+        for (Object[] pd : periodDues) {
+            String period = (String) pd[0];
+            int added = jdbc.update("UPDATE person_period_due SET due_total = due_total + ? WHERE sheet_id = ?"
+                    + " AND period_name = ? AND person_id = ?", pd[1], sheetId, period, intoId);
+            if (added == 0) {
+                jdbc.update("UPDATE person_period_due SET person_id = ? WHERE sheet_id = ? AND period_name = ?"
+                        + " AND person_id = ?", intoId, sheetId, period, fromId);
+            }
+        }
+        for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
+                "person_watch", "person_statement")) {
+            jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        }
+        jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
+        touchPerson(sheetId, intoId);
+    }
+
     /** Whether a claim is deferred now: OPEN and deferred until a date after the sheet's today. From that date on it is
      *  an OPEN claim like any other. */
     public static boolean deferred(ClaimStatus status, LocalDate deferredUntil, LocalDate today) {

@@ -308,6 +308,20 @@ import { Claims } from './claims';
                   />
                   <button type="button" data-testid="person-retire" (click)="retire(p)"
                     [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                  <label [attr.for]="'person-merge-into-' + p.id">Merge into</label>
+                  <select
+                    [id]="'person-merge-into-' + p.id"
+                    data-testid="person-merge-into"
+                    [value]="mergeChoices()[p.id] ?? ''"
+                    (change)="setMergeChoice(p.id, $any($event.target).value)"
+                  >
+                    <option value="">Choose a person</option>
+                    @for (o of allPeople(); track o.id) {
+                      <option [value]="'' + o.id">{{ o.name }}</option>
+                    }
+                  </select>
+                  <button type="button" data-testid="person-merge" (click)="merge(p)"
+                    [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'">Merge</button>
                   <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
                   <input
                     [id]="'person-hold-from-' + p.id"
@@ -624,6 +638,30 @@ export class People {
       await this.session.addAlias(p.id, alias);
       this.aliasInputs.update((a) => {
         const { [p.id]: _, ...rest } = a;
+        return rest;
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  /** The person chosen to merge each person's row into (a person id as text), by person id. */
+  protected readonly mergeChoices = signal<Record<number, string>>({});
+
+  protected setMergeChoice(id: number, value: string): void {
+    this.mergeChoices.update((c) => ({ ...c, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected async merge(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    const choice = this.mergeChoices()[p.id] ?? '';
+    try {
+      if (!choice) throw new Error('Choose a person to merge into.');
+      await this.session.mergePerson(p.id, Number(choice));
+      this.mergeChoices.update((c) => {
+        const { [p.id]: _, ...rest } = c;
         return rest;
       });
     } catch (e) {
