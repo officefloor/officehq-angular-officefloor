@@ -1,0 +1,64 @@
+{
+  "checkpoint": 126,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp126_clone-sheet",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9d87b12a9a2cbe58d4addeb493c6ea354a00b0af",
+  "reset_sha": "",
+  "preagent_sha": "e9d34f83ddae2845f8199d7f9de785a716babe0a",
+  "prev_sha": "e9d34f83ddae2845f8199d7f9de785a716babe0a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6837365999999998,
+    "input_tokens": 50,
+    "output_tokens": 20792,
+    "cache_read_tokens": 1892243,
+    "cache_creation_tokens": 111156,
+    "num_turns": 26,
+    "duration_ms": 409640,
+    "duration_api_ms": 196696,
+    "model": "claude-opus-5-5",
+    "session_id": "ef60904d-7d98-461e-bcba-7d536f82dbb7",
+    "stop_reason": "success",
+    "result_text": "Sheet cloning is in, and all 4 tests in the e2e spec pass on `bin/e2e`, including the clone test and the three other scenarios.\n\n**What the user sees** (`features/home/home.ts`, `core/session.ts`): a \"Clone to sheet id\" box (`sheet-clone-to`), a \"Clone sheet\" button (`sheet-clone`), and a \"Last clone made\" value (`sheet-cloned-to`). That value is cleared each time the button is pressed and filled in again if the clone goes through. A refused clone shows its message in the existing `sheet-error` element, which clears as soon as you type in the box.\n\n**Server** \u2014 a new `POST /api/sheets/{sheetId}/clone` endpoint:\n- **Who can clone:** only a steward, and only to an id that has never been used. Anyone else, or a used id (including this sheet's own), gets a 400. A refused clone writes nothing to the store or the audit file. Clones are also refused from the as-of view.\n- **Audit:** this sheet gets `SHEET_CLONE_MADE to=<id>`. The clone gets `SHEET_CLONED from=<id>`, then a rollup line for each person and its totals.\n- **What's copied:** the method is `SheetRepository.cloneSheet`, and everything you listed is copied. The clone starts unarchived. Statements, and figures that only a statement fixed, are left out. All periods start open, with no closed totals or per-person period figures.\n- **Claim numbers:** given afresh by the clone's own numbering, so period numbering is used if the clone has it on. They go in order of the sheet's today when each claim was opened, then the order the claims were added. A claim that pointed at another claim's number (a correction or a split) is updated to the new number.\n\n**Decisions for you to check:**\n- **Tie-break order:** \"the order they were added\" means the order the claims are added to the clone, which is person by person in the list order. Ordering by the original claim ids would number Cam's claim 1, but the test expects 4.\n- **Also copied:** delegations, the permission settings and the list of tags used. I counted these as part of \"settings, roles\" and \"tags\".\n- **Not copied:** watches, claim locks, the parent-sheet link and the as-of history. The test expects the clone to have no parent.\n- **Archived source:** an archived sheet can still be cloned, because the endpoint doesn't use the usual \"no changes to an archived sheet\" check.\n\nThe other new server files are in `src/main/java/net/officefloor/hq/app/sheet/`: `ApplyClone`, `ValidateClone`, `CloneRequest`, `ValidClone`, `CloneRefusedException` and `HandleCloneRefused`. Their wiring is in `clone.POST.yml` and the matching file under `escalation/`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6837365999999998,
+        "num_turns": 26,
+        "duration_ms": 409640,
+        "duration_api_ms": 196696,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp126.agent.jsonl",
+  "agent_diff_file": "cp126.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
