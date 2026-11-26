@@ -1,0 +1,59 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 93e111c6..066dbb77 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -36,7 +36,8 @@ package net.officefloor.hq.app.sheet;
+  * held: held by a toggle on the claim; it still counts in every total.
+  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
+- * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
++ * part is the amount times their share / 100 times their own grade's rate on its date / 100, rounded like it
++ * (0.00 with no rate; a settled claim's parts are its frozen due times their share / 100, half to even), counted in their totals and taken off its person's.
+  * pendingLate: PENDING, and the sheet's today after the day it last went to PENDING (the sheet's today then) plus the pending SLA (none: never).
+  * reviewAssigned: the user a steward last assigned it to for review (kept once it leaves REVIEW), else null.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 98bc219c..20258f42 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2142,20 +2142,35 @@ public class SheetRepository {
+                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
+                         }
+                         if (!NA.equals(due)) {
+-                            // each holder of a share takes their part (due x share / 100, half to even); the
+-                            // claim's own person keeps the rest
++                            // each holder of a share takes their part: the amount x share / 100 x the rate of
++                            // the holder's own grade in force on the claim's date / 100, rounded like the claim
++                            // (0.00 when their grade has no rate); a settled claim keeps its parts frozen (its
++                            // frozen due x share / 100, half to even). The claim's own person keeps the rest.
+                             BigDecimal own = new BigDecimal(due);
+                             for (StoredShare sh : shares.getOrDefault(rs.getLong("id"), List.of())) {
+                                 if (!names.containsKey(sh.personId())) {
+                                     continue;
+                                 }
+-                                BigDecimal part = new BigDecimal(due).multiply(sh.share())
+-                                        .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
++                                BigDecimal part;
++                                boolean priced;
++                                if (fixed != null) {
++                                    part = fixed.multiply(sh.share()).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
++                                    priced = true;
++                                } else {
++                                    BigDecimal holderRate = rates.forClaim(rs.getLong("rate_seq"))
++                                            .on(grades.on(sh.personId(), date), date);
++                                    priced = holderRate != null;
++                                    part = priced ? amount.multiply(sh.share()).multiply(holderRate)
++                                            .divide(HUNDRED.multiply(HUNDRED)).setScale(2, mode)
++                                            : BigDecimal.ZERO.setScale(2);
++                                }
+                                 own = own.subtract(part);
+                                 dueSums.merge(sh.personId(), part, BigDecimal::add);
+                                 (status == ClaimStatus.SETTLED ? settledSums : openSums)
+                                         .merge(sh.personId(), part, BigDecimal::add);
+-                                frozen.add(sh.personId()); // a part keeps a due-total even without a rate
++                                if (priced) {
++                                    frozen.add(sh.personId()); // a priced part keeps a due-total even without a rate
++                                }
+                             }
+                             dueSums.merge(pid, own, BigDecimal::add);
+                             (status == ClaimStatus.SETTLED ? settledSums : openSums)
