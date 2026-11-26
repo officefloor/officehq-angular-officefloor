@@ -574,21 +574,45 @@ public class SheetRepository {
     }
 
     /** A plan as stored. */
-    public record StoredPlan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+    public record StoredPlan(long id, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
+            LocalDate end) {
+        /** The plan dates from the start up to and including {@code last}: the start then every N days, or, for a
+         *  monthly plan, the day in every month from the start's month (falling on the month's last day when beyond
+         *  it), those before the start left out. */
+        public List<LocalDate> datesUpTo(LocalDate last) {
+            List<LocalDate> out = new ArrayList<>();
+            if (day != null) {
+                for (java.time.YearMonth m = java.time.YearMonth.from(start); !m.atDay(1).isAfter(last); m = m.plusMonths(1)) {
+                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
+                    if (!d.isBefore(start) && !d.isAfter(last)) {
+                        out.add(d);
+                    }
+                }
+            } else {
+                for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(every)) {
+                    out.add(d);
+                }
+            }
+            return out;
+        }
     }
 
     /** The sheet's plans, in the order they were added. */
     public List<StoredPlan> storedPlans(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date FROM plan WHERE sheet_id = ?"
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, month_day, end_date FROM plan"
+                + " WHERE sheet_id = ?"
                 + " ORDER BY id", (rs, n) -> new StoredPlan(rs.getLong("id"), rs.getLong("person_id"),
                         rs.getBigDecimal("amount").setScale(2), rs.getDate("start_date").toLocalDate(),
-                        rs.getInt("every_days"), rs.getDate("end_date").toLocalDate()), sheetId);
+                        rs.getObject("every_days", Integer.class), rs.getObject("month_day", Integer.class),
+                        rs.getDate("end_date").toLocalDate()), sheetId);
     }
 
     /** Add a plan to a person of the sheet. */
-    public void addPlan(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
-        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date)"
-                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, personId, amount, Date.valueOf(start), every, Date.valueOf(end));
+    public void addPlan(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
+            LocalDate end) {
+        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, amount, Date.valueOf(start), every, day,
+                Date.valueOf(end));
     }
 
     /** The plan dates a plan of the sheet has made its claim for. */
@@ -611,7 +635,7 @@ public class SheetRepository {
         List<Plan> out = new ArrayList<>();
         for (StoredPlan p : storedPlans(sheetId)) {
             out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                    p.end().toString(), counts.getOrDefault(p.id(), 0)));
+                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0)));
         }
         return out;
     }

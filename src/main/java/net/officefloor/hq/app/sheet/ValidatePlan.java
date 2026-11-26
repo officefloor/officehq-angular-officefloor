@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Validates a plan: the amount by the claim form's rules (no correction), a start and an end date (yyyy-mm-dd; a
- * blank start takes the sheet's today, applied when stored), the end not before the start, and every N days a whole
- * number of at least 1.
+ * blank start takes the sheet's today, applied when stored), the end not before the start, and either every N days a
+ * whole number of at least 1 or (when a day is given) a day of the month from 1 to 31.
  */
 public class ValidatePlan {
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
@@ -27,13 +27,27 @@ public class ValidatePlan {
             throw new InvalidClaimException("Enter an end date as yyyy-mm-dd");
         }
         String every = request.every() == null ? "" : request.every().trim();
-        if (!every.matches("\\d{1,6}") || Integer.parseInt(every) < 1) {
-            throw new InvalidClaimException("Every must be a whole number of days, at least 1");
+        String day = request.day() == null ? "" : request.day().trim();
+        Integer everyDays = null;
+        Integer monthDay = null;
+        if (!day.isEmpty()) {
+            if (!every.isEmpty()) {
+                throw new InvalidClaimException("Enter either every N days or a day of the month, not both");
+            }
+            if (!day.matches("\\d{1,2}") || Integer.parseInt(day) < 1 || Integer.parseInt(day) > 31) {
+                throw new InvalidClaimException("The day of the month must be a whole number from 1 to 31");
+            }
+            monthDay = Integer.parseInt(day);
+        } else {
+            if (!every.matches("\\d{1,6}") || Integer.parseInt(every) < 1) {
+                throw new InvalidClaimException("Every must be a whole number of days, at least 1");
+            }
+            everyDays = Integer.parseInt(every);
         }
         if (start != null && end.isBefore(start)) {
             throw new InvalidClaimException("The end date cannot be before the start date");
         }
-        plan.set(new ValidPlan(amount.amount(), start, Integer.parseInt(every), end));
+        plan.set(new ValidPlan(amount.amount(), start, everyDays, monthDay, end));
     }
 
     private static LocalDate date(String raw, String error) throws InvalidClaimException {

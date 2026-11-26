@@ -9,7 +9,11 @@ import { Person, Session } from '../../core/session';
       @for (pl of plans(); track pl.id) {
         <li [attr.data-testid]="'plan-row-' + pl.id">
           <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
-          every <span data-testid="plan-every">{{ pl.every }}</span> days
+          @if (pl.day !== null) {
+            monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+          } @else {
+            every <span data-testid="plan-every">{{ pl.every }}</span> days
+          }
           from <span data-testid="plan-start">{{ pl.start }}</span>
           to <span data-testid="plan-end">{{ pl.end }}</span>;
           made <span data-testid="plan-generated">{{ pl.generated }}</span>
@@ -26,6 +30,9 @@ import { Person, Session } from '../../core/session';
       <label [for]="'plan-every-' + person().id">Every (days)</label>
       <input [id]="'plan-every-' + person().id" data-testid="plan-form-every" inputmode="numeric"
         [value]="every()" (input)="every.set($any($event.target).value); error.set(null)" />
+      <label [for]="'plan-day-' + person().id">Or monthly on day</label>
+      <input [id]="'plan-day-' + person().id" data-testid="plan-form-day" inputmode="numeric"
+        [value]="day()" (input)="day.set($any($event.target).value); error.set(null)" />
       <label [for]="'plan-end-' + person().id">End</label>
       <input [id]="'plan-end-' + person().id" type="date" data-testid="plan-form-end"
         [value]="end()" (input)="end.set($any($event.target).value); error.set(null)" />
@@ -47,6 +54,7 @@ export class Plans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   private busy = false;
@@ -58,11 +66,12 @@ export class Plans {
     this.error.set(null);
     try {
       await this.session.addPlan(this.person().id, {
-        amount: this.amount(), start: this.start(), every: this.every(), end: this.end(),
+        amount: this.amount(), start: this.start(), every: this.every(), day: this.day(), end: this.end(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));

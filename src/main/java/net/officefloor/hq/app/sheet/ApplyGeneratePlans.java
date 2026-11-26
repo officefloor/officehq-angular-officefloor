@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Makes, for every plan on the sheet in the order they were added, a DRAFT claim with the plan's amount for every plan
- * date (the start, then every N days) up to the end and the sheet's today that has none yet, dated that day with an
+ * date (the start, then every N days; or the day of every month for a monthly plan) up to the end and the sheet's today that has none yet, dated that day with an
  * empty note, by the claim form's rules: a date the form refuses (a closed period, the person retired) is skipped and
  * tried again next time. Audits each claim made, then the rollup.
  */
@@ -28,7 +28,7 @@ public class ApplyGeneratePlans {
         for (SheetRepository.StoredPlan plan : repository.storedPlans(id)) {
             java.util.Set<LocalDate> done = repository.planDatesMade(id, plan.id());
             LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
-            for (LocalDate d = plan.start(); !d.isAfter(last); d = d.plusDays(plan.every())) {
+            for (LocalDate d : plan.datesUpTo(last)) {
                 if (done.contains(d)) {
                     continue;
                 }

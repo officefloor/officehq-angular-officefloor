@@ -21,8 +21,9 @@ public class ApplyPlan {
         if (plan.end().isBefore(start)) {
             throw new InvalidClaimException("The end date cannot be before the start date");
         }
-        repository.addPlan(id, pid, plan.amount(), start, plan.every(), plan.end());
-        audit.planAdded(id, user, repository.personName(id, pid), plan.amount(), start, plan.every(), plan.end());
+        repository.addPlan(id, pid, plan.amount(), start, plan.every(), plan.day(), plan.end());
+        audit.planAdded(id, user, repository.personName(id, pid), plan.amount(), start, plan.every(), plan.day(),
+                plan.end());
         sheet.set(repository.find(id));
     }
 }

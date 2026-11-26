@@ -216,7 +216,7 @@ export interface ClaimInput {
   tags?: string;
 }
 
-/** A person's plan: a DRAFT claim of `amount` every `every` days from `start` to `end`. */
+/** A person's plan: a DRAFT claim of `amount` every `every` days, or on day `day` of every month, from `start` to `end`. */
 export interface Plan {
   id: number;
   personId: number;
@@ -224,7 +224,10 @@ export interface Plan {
   amount: string;
   /** yyyy-MM-dd. */
   start: string;
-  every: number;
+  /** Every how many days; null for a monthly plan. */
+  every: number | null;
+  /** The day of the month (1 to 31) a monthly plan runs on; null otherwise. */
+  day: number | null;
   /** yyyy-MM-dd. */
   end: string;
   /** How many claims it has made so far. */
@@ -236,6 +239,8 @@ export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  /** The day of the month; when given the plan runs monthly and every is left blank. */
+  day: string;
   end: string;
 }
 
@@ -653,11 +658,19 @@ export class Session {
   /** Add a plan to a person of the active sheet. Rejects with a message and changes nothing when refused. */
   async addPlan(personId: number, plan: PlanInput): Promise<void> {
     const sheet = this.requireSheet();
-    const body = { amount: plan.amount.trim(), start: plan.start.trim(), every: plan.every.trim(), end: plan.end.trim() };
+    const body = { amount: plan.amount.trim(), start: plan.start.trim(), every: plan.every.trim(), day: plan.day.trim(),
+      end: plan.end.trim() };
     if (!/^\d{1,12}(\.\d{1,2})?$/.test(body.amount)) throw new Error('An amount must be a number with at most two decimals.');
     if (body.start && !/^\d{4}-\d{2}-\d{2}$/.test(body.start)) throw new Error('Enter a start date as yyyy-mm-dd.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.end)) throw new Error('Enter an end date as yyyy-mm-dd.');
-    if (!/^\d+$/.test(body.every) || Number(body.every) < 1) throw new Error('Every must be a whole number of days, at least 1.');
+    if (body.day) {
+      if (body.every) throw new Error('Enter either every N days or a day of the month, not both.');
+      if (!/^\d{1,2}$/.test(body.day) || Number(body.day) < 1 || Number(body.day) > 31) {
+        throw new Error('The day of the month must be a whole number from 1 to 31.');
+      }
+    } else if (!/^\d+$/.test(body.every) || Number(body.every) < 1) {
+      throw new Error('Every must be a whole number of days, at least 1.');
+    }
     if (body.end < (body.start || sheet.today)) throw new Error('The end date cannot be before the start date.');
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`, body, this.byUser()),
