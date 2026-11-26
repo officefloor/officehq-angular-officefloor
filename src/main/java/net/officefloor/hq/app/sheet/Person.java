@@ -44,6 +44,8 @@ import java.util.List;
  * {@code flag} is the reason they are flagged for while the sheet's today is on or before the flag's until-date,
  * null otherwise (then the flag has no effect).
  * {@code approver} is the user name who may approve or reject their PENDING claims as a steward may, null when none.
+ * {@code score} is their settled-total divided by 100, minus 5 for every overdue claim of theirs that counts, rounded
+ * half to even to a whole number.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
@@ -52,7 +54,30 @@ public record Person(long id, String name, String grade, String claimed, String 
         boolean active, String aged0to30, String aged31to60, String aged61,
         String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
         List<String> retirements, List<String> tags, List<String> snapshots,
-        List<String> statements, String flag, String approver) {
+        List<String> statements, String flag, String approver, long score) {
+
+    /** A person whose score is worked out from their settled-total and overdue count. */
+    public Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+            int statementCount, String statedTotal, String statementDate,
+            boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+            List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+            boolean active, String aged0to30, String aged31to60, String aged61,
+            String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
+            List<String> retirements, List<String> tags, List<String> snapshots,
+            List<String> statements, String flag, String approver) {
+        this(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal, statementDate, retired,
+                retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess, periodDues, terms, active,
+                aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, origin, retirements,
+                tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount));
+    }
+
+    /** The settled-total / 100 minus 5 per overdue claim, rounded half to even to a whole number. */
+    static long scoreOf(String settledTotal, int overdueCount) {
+        java.math.BigDecimal settled = settledTotal == null ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(settledTotal);
+        return settled.divide(java.math.BigDecimal.valueOf(100))
+                .subtract(java.math.BigDecimal.valueOf(5L * overdueCount))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+    }
 
     /** Whether a claim of theirs is left out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  their retirement date reached on the sheet's today. A hold never leaves a claim out. */
