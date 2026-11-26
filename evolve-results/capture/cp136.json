@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d918fedff0657cfef95790bf6d1edd1b0b07fce6",
+  "reset_sha": "",
+  "preagent_sha": "15ddc214082f09e45b49fe109011580e47799862",
+  "prev_sha": "15ddc214082f09e45b49fe109011580e47799862",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6274028000000005,
+    "input_tokens": 90,
+    "output_tokens": 22340,
+    "cache_read_tokens": 2773214,
+    "cache_creation_tokens": 78200,
+    "num_turns": 45,
+    "duration_ms": 1332840,
+    "duration_api_ms": 225181,
+    "model": "claude-opus-5-5",
+    "session_id": "4800421b-6f89-4d29-a6b5-8757ed5c3d26",
+    "stop_reason": "success",
+    "result_text": "Claims that move with a merge or a transfer now keep the figure their statement bound them to, and statement counts combine as requested. `bin/e2e` passes all 4 tests. After that run I only reworded a doc comment, so I didn't run it again.\n\nAll the changes are in `SheetRepository.java`. No schema or front-end changes were needed.\n\n- **Merge:** moved claims keep their statement-bound figure (`stated` / `stated_due`) instead of having it cleared. A new `mergeStatements` step sets the receiving person's statement count to their own plus the other's. Their last statement total and date stay theirs; if they had none, they take the other's. The merged person's statement history now moves across too. It is numbered so the receiving person's last statement is still the last one, which means \"cancel statement\" still removes the right one.\n- **Transfer:** a transferred person now brings their claim bindings, statement count and statement history to the new sheet instead of having them reset. If the transfer ends in a merge, the merge rules above apply.\n\n**A bug I had to fix along the way:** a transfer that merges into a person whose name differs only by case (the test's \"ada\" arriving where \"Ada\" exists) always failed. The cause was the database's case-insensitive unique-name index, and it was there before my change. The server returned an empty response and logged nothing, so the screen showed neither success nor an error. To fix it, the arriving person gets a temporary placeholder name (`~transferring~<id>`) while they are moved and merged; they are deleted at the end, so it never shows. Their real name still joins the receiving person's aliases, as before.\n\nI also updated the doc comments on `ApplyMerge` and the repository methods to describe the new behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6274028000000005,
+        "num_turns": 45,
+        "duration_ms": 1332840,
+        "duration_api_ms": 225181,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
