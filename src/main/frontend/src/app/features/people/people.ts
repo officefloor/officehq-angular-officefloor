@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { ConflictError, GRADES, Grade, PEOPLE_COLUMNS, Person, Session } from '../../core/session';
+import { ClaimStatus, ConflictError, GRADES, Grade, PEOPLE_COLUMNS, Person, Session } from '../../core/session';
 import { Claims } from './claims';
 import { PlanGenerate, Plans } from './plans';
 
@@ -377,6 +377,8 @@ const PERSON_EXPORT_CELLS = [
                 <td>
                   <span> settled <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span></span>
                   <span> open <span data-testid="person-open-total">{{ p.openTotal | figure }}</span></span>
+                  <span> open claims <span data-testid="person-claims-OPEN-count">{{ claimCount(p, 'OPEN') }}</span></span>
+                  <span> settled claims <span data-testid="person-claims-SETTLED-count">{{ claimCount(p, 'SETTLED') }}</span></span>
                   <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) | figure }}</span></span>
                   @if (p.snapshots.length) {
                     <ul aria-label="Snapshots">
@@ -633,6 +635,11 @@ const PERSON_EXPORT_CELLS = [
 })
 export class People {
   protected readonly session = inject(Session);
+
+  /** The count of the person's claims with the status. */
+  protected claimCount(p: Person, status: ClaimStatus): number {
+    return p.claims.filter((c) => c.status === status).length;
+  }
   protected readonly grades = this.session.grades;
   protected readonly columns = PEOPLE_COLUMNS;
   /** Whether the signed-in user's screen shows the given people-list column. */
