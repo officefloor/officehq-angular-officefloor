@@ -2,6 +2,11 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { ConflictError, GRADES, Person, Session } from '../../core/session';
 import { Claims } from './claims';
 
+/** A CSV cell: quoted (inner quotes doubled) when it holds a quote, comma or line end. */
+function csvCell(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
 // The people kept on the active sheet, in the order they were added, and the one form that adds a
 // person or, once a person's editor is opened, edits them.
 @Component({
@@ -130,6 +135,7 @@ import { Claims } from './claims';
       </p>
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+        <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
       </p>
       <p>
         <button type="button" data-testid="bulk-open" (click)="bulkOpen()">Open selected claims</button>
@@ -661,16 +667,31 @@ export class People {
 
   /** Downloads every person (retired included), in list order, as a CSV file. */
   protected exportCsv(): void {
-    const cell = (v: string) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of this.allPeople()) {
-      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal].map(cell).join(','));
+      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal].map(csvCell).join(','));
     }
+    this.downloadCsv('people', lines);
+  }
+
+  /** Downloads every claim as a CSV file: people in list order (retired included), each person's claims oldest
+   *  first, with the figures as the claim rows show them. */
+  protected exportClaims(): void {
+    const lines = ['person,number,date,amount,due,status,period'];
+    for (const p of this.allPeople()) {
+      for (const c of [...p.claims].reverse()) {
+        lines.push([p.name, c.number ?? '', c.date, c.amount, c.due, c.status, c.period ?? ''].map(csvCell).join(','));
+      }
+    }
+    this.downloadCsv('claims', lines);
+  }
+
+  private downloadCsv(kind: string, lines: string[]): void {
     const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'people-' + (this.sheetId() ?? 'sheet') + '.csv';
+    a.download = kind + '-' + (this.sheetId() ?? 'sheet') + '.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
