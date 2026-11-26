@@ -1645,6 +1645,13 @@ public class SheetRepository {
                             }
                         });
                     }
+                    // a hold (the person's or the claim's) leaves claimed alone: only its due leaves the totals
+                    if (!deferred && counts(status, retiredOut(retirements.get(pid), status, stated, today))) {
+                        String correctsNumber = rs.getString("corrects");
+                        if (correctsNumber == null || correctsNumber.isBlank()) {
+                            claimed.merge(pid, amount, BigDecimal::add); // a correction is left out of claimed
+                        }
+                    }
                     if (!deferred && counts(status, liveHeld)) {
                         if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
                             active.add(pid); // an OPEN or PENDING counting claim dated in the last 30 days
@@ -1657,10 +1664,6 @@ public class SheetRepository {
                                     BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2),
                                     BigDecimal.ZERO.setScale(2) });
                             buckets[bucket] = buckets[bucket].add(new BigDecimal(due));
-                        }
-                        String correctsNumber = rs.getString("corrects");
-                        if (correctsNumber == null || correctsNumber.isBlank()) {
-                            claimed.merge(pid, amount, BigDecimal::add); // a correction is left out of claimed
                         }
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);

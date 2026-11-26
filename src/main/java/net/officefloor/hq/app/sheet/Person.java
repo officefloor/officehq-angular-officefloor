@@ -11,8 +11,8 @@ import java.util.List;
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
  * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
- * claims dated within a hold and not bound by a statement count in neither claimed nor due-total (nor any sheet or
- * period total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
+ * claims dated within a hold (or held by the claim's own hold) and not bound by a statement still count in claimed
+ * but in no due figure (due-total, nor any sheet or period due total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
  * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name share" (100.00 split equally in

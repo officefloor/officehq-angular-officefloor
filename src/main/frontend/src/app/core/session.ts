@@ -212,8 +212,8 @@ export interface Person {
   origin?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
-  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
-   *  total (claimed, due-total, the sheet's or a period's); their other claims still do. */
+  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) still count in
+   *  claimed but in no due total (due-total, the sheet's or a period's); their other claims count in full. */
   holds: Hold[];
   /** How many of the person's counting claims are overdue. */
   overdueCount: number;
