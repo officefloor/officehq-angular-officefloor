@@ -292,6 +292,31 @@ function csvCell(v: string): string {
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkHold($event)" aria-label="Hold selected people">
+        <label for="bulk-hold-from">Hold selected people from (blank: today)</label>
+        <input
+          id="bulk-hold-from"
+          type="date"
+          data-testid="bulk-hold-from"
+          [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set($any($event.target).value); bulkHoldError.set(null)"
+        />
+        <label for="bulk-hold-to">to (blank: no end)</label>
+        <input
+          id="bulk-hold-to"
+          type="date"
+          data-testid="bulk-hold-to"
+          [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set($any($event.target).value); bulkHoldError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-hold">Hold selected people</button>
+        @if (bulkHeld() !== null) {
+          <span role="status">Held <span data-testid="bulk-held">{{ bulkHeld() }}</span></span>
+        }
+        @if (bulkHoldError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       @if (allPeople().length) {
         <table>
           <thead>
@@ -738,6 +763,29 @@ export class People {
       this.bulkRetireError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkRetireBusy = false;
+    }
+  }
+  /** The bulk hold form: its from-date (blank: the sheet's today), to-date (blank: no end), how many the last one
+   *  held (cleared while the next one runs) and why it was refused. */
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+  protected readonly bulkHeld = signal<number | null>(null);
+  protected readonly bulkHoldError = signal<string | null>(null);
+  private bulkHoldBusy = false;
+
+  protected async bulkHold(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkHoldBusy) return;
+    this.bulkHoldBusy = true;
+    this.bulkHeld.set(null);
+    this.bulkHoldError.set(null);
+    this.session.selectedPeople().forEach((id) => this.clearRowError(id));
+    try {
+      this.bulkHeld.set(await this.session.bulkHold(this.bulkHoldFrom(), this.bulkHoldTo()));
+    } catch (e) {
+      this.bulkHoldError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkHoldBusy = false;
     }
   }
   /** The sort chosen on each signed-in user's screen (by folded user name); "added" is list order. */

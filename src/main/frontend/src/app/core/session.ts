@@ -1277,6 +1277,32 @@ export class Session {
   }
 
   /**
+   * Hold the selected people of the active sheet together from a date (blank: the sheet's today) to an optional
+   * to-date (blank: no end), in list order, each exactly as the row's hold would. Resolves with how many were held,
+   * and clears the selection. Rejects with a message, changing nothing, when refused.
+   */
+  async bulkHold(from: string, to: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const personIds = [...this.selectedPeople()];
+    from = from.trim();
+    to = to.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error("Enter a hold's from-date as yyyy-mm-dd.");
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Enter a hold's to-date as yyyy-mm-dd.");
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; held: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-hold`,
+          { personIds, from, to }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.held;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The people could not be put on hold.'));
+    }
+  }
+
+  /**
    * Open the selected claims of the active sheet together, in list order; each that cannot be opened is left as it
    * is. Resolves with how many were opened and refused, and clears the selection. Rejects with a message when the
    * request itself fails.
