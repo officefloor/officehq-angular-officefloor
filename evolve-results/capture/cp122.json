@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0fd4a7a1178465d1fb5d87b7cde3de92c8b5d375",
+  "reset_sha": "",
+  "preagent_sha": "b7ec5ebc8322e783e9a8331efab3c8dacbf8f44b",
+  "prev_sha": "b7ec5ebc8322e783e9a8331efab3c8dacbf8f44b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8153828,
+    "input_tokens": 40,
+    "output_tokens": 9747,
+    "cache_read_tokens": 819974,
+    "cache_creation_tokens": 57036,
+    "num_turns": 19,
+    "duration_ms": 264809,
+    "duration_api_ms": 86167,
+    "model": "claude-opus-5-5",
+    "session_id": "cec9712e-085e-44e0-a1d2-a8c36f3b3521",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now carry an optional from-date and to-date. `bin/e2e` passes all 4 tests in the spec.\n\n**What it does now:**\n- **Adding a member:** the add-member form has two new fields, `pool-member-from` and `pool-member-to`. Both are optional. A to-date before the from-date is refused and shows `pool-error`; nothing is stored and nothing goes to the audit file.\n- **Who counts:** a member is in the pool only when the sheet's today falls between their dates, both days included. A member outside their dates is still listed with their share, but their share is left out of the total, they don't affect whether the pool balances, and their cut is blank. A missing date means no limit on that side.\n- **Audit:** `POOL_MEMBER_ADDED` adds ` from=<date>` and/or ` to=<date>` at the end of the line, only when given.\n\n**Changes by area:**\n- **Database:** new migration `V73__pool_member_dates.sql` adds nullable `from_date` and `to_date` columns to `pool_member`.\n- **Server:**\n  - `ValidatePoolMember` checks the dates and refuses a to-date before the from-date.\n  - `ApplyPoolMember` and `SheetRepository` store the dates.\n  - `SheetRepository.pools()` works out which members are in on today and leaves the others out of the total and the cuts.\n  - `PoolMember` gains an `active` flag.\n  - `SheetAudit` writes the new fields.\n- **Front end:**\n  - `pools.ts` has the two new inputs and shows \"(not active today)\" next to a member who is out.\n  - `session.ts` checks the date format and order before sending, and sends the dates.\n\nA blank from-date stays open-ended rather than becoming the sheet's today. That's what the test expects: the member added with only a to-date logs no `from=`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8153828,
+        "num_turns": 19,
+        "duration_ms": 264809,
+        "duration_api_ms": 86167,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
