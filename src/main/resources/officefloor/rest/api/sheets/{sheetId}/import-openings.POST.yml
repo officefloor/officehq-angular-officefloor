@@ -1,0 +1,16 @@
+# Paste opening balances: lines of name,period,amount. Every line is checked (its form, its person by name or alias,
+# its period) before any is stored; then, in order and in one transaction, each adds its amount to the person's
+# opening balance for the period (writing OPENING_SET), so a refused paste changes nothing.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateImportOpenings
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyImportOpenings
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithImportOpenings

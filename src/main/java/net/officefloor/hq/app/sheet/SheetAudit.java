@@ -152,6 +152,11 @@ public class SheetAudit {
                 + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
     }
 
+    public void openingSet(String sheetId, String user, String name, String period, BigDecimal amount) {
+        record("OPENING_SET", sheetId, user, "name=" + name + " period=" + period + " amount="
+                + amount.setScale(2).toPlainString());
+    }
+
     public void roleSet(String sheetId, String user, String name, String role) {
         record("ROLE_SET", sheetId, user, "user=" + name + " role=" + role);
     }

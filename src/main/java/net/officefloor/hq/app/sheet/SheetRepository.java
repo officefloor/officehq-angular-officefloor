@@ -831,6 +831,27 @@ public class SheetRepository {
         return fixed;
     }
 
+    /** The opening balances of the sheet: period name to person id to the sum of the amounts pasted. */
+    private Map<String, Map<Long, BigDecimal>> openings(String sheetId) {
+        Map<String, Map<Long, BigDecimal>> openings = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, person_id, amount FROM person_opening WHERE sheet_id = ?",
+                rs -> {
+                    openings.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2));
+                }, sheetId);
+        return openings;
+    }
+
+    /** Adds an amount to a person's opening balance for a period of the sheet. */
+    public void addOpening(String sheetId, long personId, String period, BigDecimal amount) {
+        int added = jdbc.update("UPDATE person_opening SET amount = amount + ? WHERE sheet_id = ? AND period_name = ?"
+                + " AND person_id = ?", amount, sheetId, period, personId);
+        if (added == 0) {
+            jdbc.update("INSERT INTO person_opening (sheet_id, period_name, person_id, amount) VALUES (?, ?, ?, ?)",
+                    sheetId, period, personId, amount);
+        }
+    }
+
     /** The figures fixed for the closed periods of the sheet: period name to person id to due-total. */
     private Map<String, Map<Long, BigDecimal>> fixedPeriodDues(String sheetId) {
         Map<String, Map<Long, BigDecimal>> fixed = new LinkedHashMap<>();
@@ -1482,6 +1503,7 @@ public class SheetRepository {
         Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
         Map<String, Map<Long, BigDecimal>> fixedPeriodCarried = fixedPeriodCarried(sheetId);
+        Map<String, Map<Long, BigDecimal>> openings = openings(sheetId);
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
@@ -1653,7 +1675,8 @@ public class SheetRepository {
                                 : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
                                         BigDecimal.ZERO.setScale(2));
                         BigDecimal liveCarried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
-                                BigDecimal.ZERO.setScale(2));
+                                BigDecimal.ZERO.setScale(2)).add(openings.getOrDefault(sp.name(), Map.of())
+                                        .getOrDefault(pid, BigDecimal.ZERO.setScale(2)));
                         // a closed period keeps everyone's carried figure as fixed on closing (none: 0.00)
                         BigDecimal carried = !sp.closed() ? liveCarried
                                 : fixedPeriodDues.getOrDefault(sp.name(), Map.of()).containsKey(pid)
@@ -1858,6 +1881,12 @@ public class SheetRepository {
                         + " AND person_id = ?", intoId, sheetId, period, fromId);
             }
         }
+        List<Object[]> fromOpenings = jdbc.query("SELECT period_name, amount FROM person_opening"
+                + " WHERE sheet_id = ? AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
+                        rs.getBigDecimal("amount") }, sheetId, fromId);
+        for (Object[] o : fromOpenings) {
+            addOpening(sheetId, intoId, (String) o[0], (BigDecimal) o[1]);
+        }
         // crews: the crews the person leads are led by the other (who leaves them as a member); the person's
         // memberships pass to the other where the other is neither the lead nor already a member
         jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, sheetId, fromId);
@@ -1868,7 +1897,7 @@ public class SheetRepository {
                 + " AND NOT EXISTS (SELECT 1 FROM crew c WHERE c.id = m.crew_id AND c.lead_id = ?)",
                 intoId, sheetId, fromId, intoId, intoId);
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
-        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_alias", "person_grade", "person_terms", "person_hold",
+        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_opening", "person_alias", "person_grade", "person_terms", "person_hold",
                 "person_watch", "person_statement", "person_retirement", "person_snapshot")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         }
@@ -1969,7 +1998,7 @@ public class SheetRepository {
                 + " AND person_id = ?)", fromSheet, fromSheet, personId);
         jdbc.update("DELETE FROM plan WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", fromSheet, personId);
-        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_hold", "person_watch")) {
+        for (String table : List.of("crew_member", "pool_member", "person_period_due", "person_opening", "person_hold", "person_watch")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
         }
         String personTags = jdbc.queryForObject("SELECT tags FROM person WHERE id = ? AND sheet_id = ?", String.class,

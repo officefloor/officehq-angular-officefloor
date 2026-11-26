@@ -82,6 +82,23 @@ import { Session } from '../../core/session';
         />
         <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
       </form>
+      <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
+        <label for="opening-import">Opening balances (one per line: name,period,amount)</label>
+        <textarea
+          id="opening-import"
+          data-testid="opening-import"
+          rows="4"
+          [value]="openingText()"
+          (input)="openingText.set($any($event.target).value); openingError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="opening-import-submit">Paste opening balances</button>
+        @if (openingDone() !== null) {
+          <span role="status">Lines through: <span data-testid="opening-import-done">{{ openingDone() }}</span></span>
+        }
+        @if (openingError(); as err) {
+          <p role="alert" data-testid="opening-error">{{ err }}</p>
+        }
+      </form>
       <table>
         <caption>All periods</caption>
         <thead>
@@ -180,6 +197,28 @@ export class Periods {
       this.genError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.generating = false;
+    }
+  }
+
+  protected readonly openingText = signal('');
+  /** How many lines the last paste of opening balances put through; cleared while the next one runs. */
+  protected readonly openingDone = signal<number | null>(null);
+  protected readonly openingError = signal<string | null>(null);
+  private openingBusy = false;
+
+  protected async importOpenings(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.openingBusy) return;
+    this.openingBusy = true;
+    this.openingDone.set(null);
+    this.openingError.set(null);
+    try {
+      this.openingDone.set(await this.session.importOpenings(this.openingText()));
+      this.openingText.set('');
+    } catch (e) {
+      this.openingError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.openingBusy = false;
     }
   }
 

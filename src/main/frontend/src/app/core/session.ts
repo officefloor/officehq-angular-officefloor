@@ -1275,6 +1275,29 @@ export class Session {
   }
 
   /**
+   * Paste opening balances: lines of `name,period,amount` (a person by name or alias, a period on the sheet, an
+   * amount of two decimals, 0.00 or more), all checked before any is stored; each adds its amount to the person's
+   * carried figure for the period. Resolves with how many lines went through, or rejects with a message and changes
+   * nothing when any line is refused.
+   */
+  async importOpenings(text: string): Promise<number> {
+    const sheet = this.requireSheet();
+    if (text.split(/\r?\n|\r/).every((l) => l.trim() === '')) {
+      throw new Error('Paste at least one line of name,period,amount.');
+    }
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; set: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/import-openings`, { text }, this.byUser()),
+      );
+      if (this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.set;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The opening balances could not be pasted.'));
+    }
+  }
+
+  /**
    * Preview a candidate rate for a grade on the active sheet: how many OPEN and PENDING claims of people on that
    * grade would show a different due were it the grade's rate on every date, and the sum of the differences.
    * Nothing is saved. Rejects with a message when the grade or rate is invalid.
