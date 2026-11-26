@@ -25,6 +25,9 @@ public final class Permissions {
 
     /** Whether a role may take an action, given the roles set for it (null or blank: the standing rule). */
     public static boolean allows(String action, String setRoles, String role) {
+        if ("restricted".equals(role)) {
+            role = "clerk"; // a restricted user sees fewer people, and acts as a clerk
+        }
         String roles = setRoles == null || setRoles.isBlank() ? STANDING.get(action) : setRoles;
         for (String r : roles.split(",")) {
             if (r.trim().equals(role)) {

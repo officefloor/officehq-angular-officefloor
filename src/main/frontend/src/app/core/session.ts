@@ -169,7 +169,7 @@ export interface Period {
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
 export interface Role {
   user: string;
-  role: 'clerk' | 'steward' | 'viewer';
+  role: 'clerk' | 'steward' | 'viewer' | 'restricted';
 }
 
 export interface Person {
@@ -1768,12 +1768,12 @@ export class Session {
     );
   }
 
-  /** Assign a role (clerk, steward or viewer) to a user name on the active sheet. Rejects with a message when refused. */
+  /** Assign a role (clerk, steward, viewer or restricted) to a user name on the active sheet. Rejects with a message when refused. */
   async setRole(user: string, role: string): Promise<void> {
     const sheet = this.requireSheet();
     const body = { user: user.trim(), role: role.trim() };
     if (!body.user) throw new Error('Enter a user name.');
-    if (body.role !== 'clerk' && body.role !== 'steward' && body.role !== 'viewer') throw new Error('A role must be clerk, steward or viewer.');
+    if (!['clerk', 'steward', 'viewer', 'restricted'].includes(body.role)) throw new Error('A role must be clerk, steward, viewer or restricted.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, body, this.byUser()),
       'The role could not be set.',

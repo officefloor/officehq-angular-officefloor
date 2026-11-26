@@ -746,10 +746,35 @@ export class People {
     const user = foldName(this.session.user() ?? '');
     this.sortByUser.update((m) => ({ ...m, [user]: key }));
   }
+  /** For a user whose role on the sheet is restricted, the ids of the people they may see listed: the person with
+   *  their name (by name or alias, case and surrounding spaces ignored) and the leads and members of the crews that
+   *  person leads or belongs to. Null for any other role: everyone is listed. Only the list is narrowed; every
+   *  figure stays over the whole sheet. */
+  private readonly visibleTo = computed<Set<number> | null>(() => {
+    const sheet = this.session.sheet();
+    const key = foldName(this.session.user() ?? '');
+    if (!sheet) return null;
+    const role = sheet.roles.find((r) => foldName(r.user) === key)?.role;
+    if (role !== 'restricted') return null;
+    const visible = new Set<number>();
+    const me = sheet.people.find((p) => foldName(p.name) === key)
+      ?? sheet.people.find((p) => (p.aliases ?? []).some((a) => foldName(a) === key));
+    if (!key || !me) return visible;
+    visible.add(me.id);
+    for (const crew of sheet.crews ?? []) {
+      const ids = crew.members.map((m) => m.personId);
+      if (crew.leadId !== null) ids.push(crew.leadId);
+      if (!ids.includes(me.id)) continue;
+      for (const id of ids) visible.add(id);
+    }
+    return visible;
+  });
   /** The people listed: retired people only while "show retired" is on, in the screen's sort. Sorting changes
    *  only what is shown: list order (positions, rollups, actions) stays the store's. */
   protected readonly people = computed(() => {
-    const listed = this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired);
+    const visible = this.visibleTo();
+    const all = visible ? this.allPeople().filter((p) => visible.has(p.id)) : this.allPeople();
+    const listed = this.showRetired() ? all : all.filter((p) => !p.retired);
     const key = this.sortBy();
     if (key === 'added') return listed;
     const compare = PERSON_COMPARE[key];
