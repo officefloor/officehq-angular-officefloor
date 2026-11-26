@@ -1,4 +1,4 @@
-# Settle the selected claims together, in list order, by the rules of settling one; each refused is left as it is.
+# Settle the selected claims together, all or nothing, in list order, by the rules of settling one.
 authorize:
   class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
   next: apply

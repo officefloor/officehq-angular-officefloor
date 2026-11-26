@@ -6,10 +6,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Settles each selected claim of the sheet by the signed-in user, in list order (people in their order, newest claim
- * first within a person), by exactly the rules of settling one claim; a claim that goes to PENDING counts as settled,
- * each that cannot be settled is left as it is and counted as refused. Each settle writes the same audit records as
- * settling the claim on its own.
+ * Settles the selected claims of the sheet by the signed-in user, all or nothing: when any of them cannot be settled
+ * (any refusal settling it on its own would give; going to PENDING is not one) none is settled and every one counts
+ * as refused. Otherwise each is settled in list order (people in their order, newest claim first within a person),
+ * writing the same audit records as settling it on its own, then one BATCH_SETTLED line.
  */
 public class ApplyBulkSettle {
     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,

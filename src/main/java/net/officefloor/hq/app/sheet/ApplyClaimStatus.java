@@ -62,18 +62,7 @@ public class ApplyClaimStatus {
                 target = ClaimStatus.SETTLED;
                 from = Set.of(ClaimStatus.OPEN);
                 if (current == ClaimStatus.OPEN) {
-                    if (repository.isDeferred(id, cid)) {
-                        throw new InvalidClaimStatusException("A deferred claim cannot be settled until its date", true);
-                    }
-                    String openedBy = repository.claim(id, cid).openedBy();
-                    if (openedBy != null && openedBy.equals(by)) {
-                        throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
-                    }
-                    String editedBy = repository.claimEditedBy(id, cid);
-                    if (editedBy != null && editedBy.equals(by)) {
-                        throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it", true);
-                    }
-                    checkProofs(repository, id, cid, "settled");
+                    checkSettleOpen(repository, id, cid, by);
                     BigDecimal limit = repository.clerkLimit(id);
                     if (limit != null && !steward) {
                         String due = settleDue(repository, id, cid);
@@ -185,6 +174,42 @@ public class ApplyClaimStatus {
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
+    }
+
+    /** Refuses (throws) when the user could not settle the claim of the sheet now, by exactly the rules of settling
+     *  it on its own; writes nothing. Going to PENDING is not a refusal. */
+    static void checkSettle(String id, long cid, String user, SheetRepository repository)
+            throws ClaimNotFoundException, InvalidClaimStatusException, ClosedPeriodException {
+        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
+        if (current == null) {
+            throw new ClaimNotFoundException("No such claim on this sheet");
+        }
+        repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
+        String by = user == null ? "" : user.trim();
+        if (!repository.allowed(id, "settle", by)) {
+            throw new InvalidClaimStatusException("Your role may not settle a claim", true);
+        }
+        if (current != ClaimStatus.OPEN) {
+            throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.SETTLE), true);
+        }
+        checkSettleOpen(repository, id, cid, by);
+    }
+
+    /** The refusals particular to settling an OPEN claim. */
+    private static void checkSettleOpen(SheetRepository repository, String id, long cid, String by)
+            throws InvalidClaimStatusException {
+        if (repository.isDeferred(id, cid)) {
+            throw new InvalidClaimStatusException("A deferred claim cannot be settled until its date", true);
+        }
+        String openedBy = repository.claim(id, cid).openedBy();
+        if (openedBy != null && openedBy.equals(by)) {
+            throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
+        }
+        String editedBy = repository.claimEditedBy(id, cid);
+        if (editedBy != null && editedBy.equals(by)) {
+            throw new InvalidClaimStatusException("The user who last edited a claim cannot settle it", true);
+        }
+        checkProofs(repository, id, cid, "settled");
     }
 
     /** Re-settles a SETTLED claim (a steward only): freezes it again at the figure it would show today as an open

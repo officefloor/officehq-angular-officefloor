@@ -186,6 +186,12 @@ public class SheetAudit {
         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number) + extra);
     }
 
+    /** BATCH_SETTLED: after a bulk settle's claim lines, its batch number, how many claims it holds and the frozen
+     *  figures of those SETTLED added up. */
+    public void batchSettled(String sheetId, String user, int batch, int count, String total) {
+        record("BATCH_SETTLED", sheetId, user, "batch=" + batch + " count=" + count + " total=" + total);
+    }
+
     /** One SNAPSHOT line per person, in list order, with the due-total as it stands in {@code sheet}. */
     public void snapshot(String sheetId, String user, Sheet sheet) {
         if (sheet == null) {

@@ -49,6 +49,9 @@ public class ApplyBulkOpen {
                 }
             }
             refused += selected.size() - listed.size(); // not a claim of this sheet
+            if (kind == ClaimAction.Kind.SETTLE) {
+                return settleAll(id, sheet, selected, listed, user, audit, repository);
+            }
             java.util.List<Long> changed = new java.util.ArrayList<>();
             for (long cid : listed) {
                 try {
@@ -59,13 +62,52 @@ public class ApplyBulkOpen {
                     refused++;
                 }
             }
-            if (kind == ClaimAction.Kind.SETTLE && !changed.isEmpty()) {
-                repository.recordBatch(id, changed); // a bulk settle that settles any claim is a batch
-            }
             sheet = repository.find(id);
         } else {
             refused = selected.size();
         }
         return new BulkOutcome(sheet, done, refused);
+    }
+
+    /** A bulk settle is all-or-nothing: when any selected claim cannot be settled by the user, none is and every one
+     *  counts as refused; otherwise each is settled in list order, the claims are marked with a new batch, and
+     *  BATCH_SETTLED is written after their own lines. */
+    private static BulkOutcome settleAll(String id, Sheet sheet, Set<Long> selected, Set<Long> listed, String user,
+            SheetAudit audit, SheetRepository repository) {
+        if (selected.isEmpty()) {
+            return new BulkOutcome(sheet, 0, 0);
+        }
+        if (listed.size() != selected.size()) {
+            return new BulkOutcome(sheet, 0, selected.size()); // a selected claim is not on this sheet
+        }
+        try {
+            for (long cid : listed) {
+                ApplyClaimStatus.checkSettle(id, cid, user, repository);
+            }
+        } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
+            return new BulkOutcome(sheet, 0, selected.size());
+        }
+        java.util.List<Long> changed = new java.util.ArrayList<>();
+        for (long cid : listed) {
+            try {
+                ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.SETTLE, null), user, audit,
+                        repository);
+                changed.add(cid);
+            } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
+                throw new IllegalStateException("A checked claim could not be settled", e); // rolls back
+            }
+        }
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO.setScale(2);
+        for (long cid : changed) {
+            if (repository.claimStatus(id, cid) == ClaimStatus.SETTLED) {
+                String due = repository.currentDue(id, cid);
+                if (due != null && !SheetRepository.NA.equals(due)) {
+                    total = total.add(new java.math.BigDecimal(due));
+                }
+            }
+        }
+        int batch = repository.recordBatch(id, changed);
+        audit.batchSettled(id, user, batch, changed.size(), total.setScale(2).toPlainString());
+        return new BulkOutcome(repository.find(id), changed.size(), 0);
     }
 }
