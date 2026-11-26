@@ -11,7 +11,20 @@ export interface Sheet {
   people: Person[];
   /** Everyone's claimed added up, with two decimals. */
   claimedTotal: string;
+  /** The rate set for each grade (grade order); a grade with no rate is absent. */
+  rates: Rate[];
+  /** Everyone's due-total added up (those with none skipped), with two decimals. */
+  dueTotal: string;
 }
+
+/** A grade's rate: a percent with two decimals. */
+export interface Rate {
+  grade: Grade;
+  rate: string;
+}
+
+/** A percent of 0.00 or more with at most two decimals. */
+export const RATE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;
 
 export type Grade = 'A' | 'B' | 'C';
 
@@ -21,6 +34,8 @@ export interface Person {
   grade: Grade;
   /** The sum of the person's claim amounts, with two decimals. */
   claimed: string;
+  /** Claimed at the person's grade's rate, two decimals; null when the grade has no rate. */
+  dueTotal: string | null;
   /** The person's claims, newest first. */
   claims: Claim[];
 }
@@ -32,6 +47,8 @@ export interface Claim {
   /** yyyy-mm-dd */
   date: string;
   note: string;
+  /** The amount at the person's grade's rate, two decimals; null when the grade has no rate. */
+  due: string | null;
 }
 
 /** The fields of the claim form. A blank date takes the sheet's today. */
@@ -103,6 +120,30 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'Today could not be changed.';
+    }
+  }
+
+  /** Set a grade's rate on the active sheet. Returns an error, or null once the sheet shows it. */
+  async setRate(grade: string, rate: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    const r = rate.trim();
+    if (!r) return 'A rate is required.';
+    if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/rates`,
+          { grade, rate: r },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The rate could not be set.';
     }
   }
 

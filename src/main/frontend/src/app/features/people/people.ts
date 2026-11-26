@@ -46,6 +46,7 @@ import { Claims } from './claims';
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
+            <th scope="col">Due total</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -56,6 +57,7 @@ import { Claims } from './claims';
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
+              <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button
@@ -74,6 +76,7 @@ import { Claims } from './claims';
           <tr>
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
+            <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
             <td colspan="2"></td>
           </tr>
         </tfoot>
@@ -86,6 +89,7 @@ export class People {
   readonly sheetId = input.required<string>();
   readonly people = input.required<Person[]>();
   readonly claimedTotal = input.required<string>();
+  readonly dueTotal = input.required<string>();
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');

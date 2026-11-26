@@ -50,6 +50,8 @@ import { Claim, Person, Session } from '../../core/session';
             <span data-testid="claim-date">{{ c.date }}</span>
             —
             <span data-testid="claim-note">{{ c.note }}</span>
+            — due
+            <span data-testid="claim-due">{{ c.due ?? 'n/a' }}</span>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
             } @else {

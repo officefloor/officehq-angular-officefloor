@@ -21,6 +21,10 @@ final class People {
         return name;
     }
 
+    static boolean isGrade(String grade) {
+        return GRADES.contains(grade);
+    }
+
     static String grade(PersonRequest request) throws InvalidSheetException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (!GRADES.contains(grade)) {

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -36,8 +37,32 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
-    /** The sheet's people, in the order they were added, each with their claims (newest first). */
-    public List<PersonResponse> people(String id) {
+    /** The sheet's rates by grade (in grade order); a grade with no rate is absent. */
+    public Map<String, BigDecimal> rates(String id) {
+        Map<String, BigDecimal> rates = new TreeMap<>();
+        jdbc.query("SELECT grade, rate FROM grade_rate WHERE sheet_id = ?",
+                rs -> {
+                    rates.put(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2));
+                }, id);
+        return rates;
+    }
+
+    /** Set the rate for a grade on the sheet, replacing any it had. */
+    public synchronized void setRate(String id, String grade, BigDecimal rate) {
+        jdbc.update("MERGE INTO grade_rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
+                id, grade, rate);
+    }
+
+    /**
+     * The sheet's people, in the order they were added, each with their claims (newest first), and each
+     * claim's due and person's dueTotal at the given rates.
+     */
+    public List<PersonResponse> people(String id, Map<String, BigDecimal> rates) {
+        Map<Long, String> grades = new LinkedHashMap<>();
+        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+                rs -> {
+                    grades.put(rs.getLong("id"), rs.getString("grade"));
+                }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
@@ -46,14 +71,15 @@ public class SheetStore {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note")));
+                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates)));
                     sums.merge(pid, amount, BigDecimal::add);
                 }, id);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
-            return new PersonResponse(pid, rs.getString("name"), rs.getString("grade"),
-                    sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                    claims.getOrDefault(pid, List.of()));
+            String grade = rs.getString("grade");
+            BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+            return new PersonResponse(pid, rs.getString("name"), grade, claimed.toPlainString(),
+                    Rates.due(claimed, grade, rates), claims.getOrDefault(pid, List.of()));
         }, id);
     }
 
