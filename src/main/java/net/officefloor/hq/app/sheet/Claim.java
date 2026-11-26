@@ -18,7 +18,7 @@ package net.officefloor.hq.app.sheet;
  * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
  * log: its status log, oldest first, one line per status it has had: {@code <STATUS> by <user> on <date> due=<due>},
  * the date the sheet's today and the due the claim's due at the moment of the change.
- * deferred: deferred (when OPEN, kept if then voided) until a date after the sheet's today (it counts in no total, is not overdue, cannot be
+ * deferred: deferred (when OPEN, kept if then voided) until a date after the sheet's today and not bound by a statement (it counts in no total, is not overdue, cannot be
  * settled and is left unbound by a statement); deferredUntil: the date it was last deferred until (kept once that date has passed), else null.
  * proofs: how many proofs were added to it (0 unless raised); proofsByKind: that count per kind (receipt, photo).
  * splitFrom: for a claim split off another, the number of the claim it was split from; else null.

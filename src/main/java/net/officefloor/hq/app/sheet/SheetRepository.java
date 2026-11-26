@@ -2037,7 +2037,8 @@ public class SheetRepository {
                             : date.plusDays(settings.terms(date));
                     Date storedUntil = rs.getDate("deferred_until");
                     LocalDate deferredUntil = storedUntil == null ? null : storedUntil.toLocalDate();
-                    boolean deferred = deferred(status, deferredUntil, today);
+                    // a deferral takes effect only once no statement binds the claim
+                    boolean deferred = !stated && deferred(status, deferredUntil, today);
                     // a grade's grace in force on the claim's date pushes back when it goes overdue
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
                     boolean overdue = status.live() && !deferred && lateFrom.isBefore(today);
@@ -2740,13 +2741,17 @@ public class SheetRepository {
         return deferredUntil != null && deferredUntil.isAfter(today);
     }
 
-    /** Whether a claim of the sheet is deferred on the sheet's today. */
+    /** Whether a claim of the sheet is deferred on the sheet's today (a claim a statement binds is not, until the
+     *  binding ends). */
     public boolean isDeferred(String sheetId, long claimId) {
         LocalDate today = today(sheetId);
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status, deferred_until FROM claim WHERE id = ?"
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status, deferred_until, stated FROM claim WHERE id = ?"
                 + " AND sheet_id = ?", claimId, sheetId);
         if (rows.isEmpty() || today == null) {
             return false;
+        }
+        if (Boolean.TRUE.equals(rows.get(0).get("STATED"))) {
+            return false; // bound by a statement: the deferral waits until the binding ends
         }
         Object until = rows.get(0).get("DEFERRED_UNTIL");
         return deferred(ClaimStatus.valueOf((String) rows.get(0).get("STATUS")),
@@ -4036,7 +4041,7 @@ public class SheetRepository {
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
                             : date.plusDays(settings.terms(date));
                     Date storedUntil = rs.getDate("deferred_until");
-                    boolean deferred = storedUntil != null && madeBy(rs.getDate("deferred_on"), asOf)
+                    boolean deferred = !stated && storedUntil != null && madeBy(rs.getDate("deferred_on"), asOf)
                             && deferred(status, storedUntil.toLocalDate(), asOf);
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(claimGrade, date));
                     boolean overdue = status.live() && !deferred && lateFrom.isBefore(asOf);

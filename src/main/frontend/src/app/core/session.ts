@@ -74,7 +74,7 @@ export interface Claim {
   corrects: string | null;
   /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>" per status the claim has had. */
   log: string[];
-  /** Deferred (when OPEN, kept if then voided) until a date after the sheet's today: counts in no total, not overdue, cannot be settled. */
+  /** Deferred (when OPEN, kept if then voided) until a date after the sheet's today, and not bound by a statement: counts in no total, not overdue, cannot be settled. */
   deferred: boolean;
   /** The date the claim was last deferred until (yyyy-MM-dd), kept once it has passed; null when never deferred. */
   deferredUntil: string | null;
