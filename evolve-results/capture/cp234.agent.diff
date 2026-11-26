@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 9074341e..726c4b41 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -710,6 +710,20 @@ export class Session {
+     }
+   }
+ 
++  /** The people of the active sheet's whole tree, one row each as [sheet, name, grade, due-total]: this sheet's
++   *  first in list order, then the other sheets' by sheet id. Rejects with a message. */
++  async treePeople(): Promise<string[][]> {
++    const sheet = this.requireSheet();
++    try {
++      const found = await firstValueFrom(
++        this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-people`),
++      );
++      return found.rows;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The tree could not be exported.'));
++    }
++  }
++
+   /** Wraps the shown-sheet signal so that a sheet set while a preview date is on is swapped for its preview view. */
+   private previewing(inner: WritableSignal<Sheet | null>): WritableSignal<Sheet | null> {
+     const setRaw = inner.set.bind(inner);
+diff --git a/src/main/frontend/src/app/features/tree-search/tree-search.ts b/src/main/frontend/src/app/features/tree-search/tree-search.ts
+index e35cadef..0ca1f630 100644
+--- a/src/main/frontend/src/app/features/tree-search/tree-search.ts
++++ b/src/main/frontend/src/app/features/tree-search/tree-search.ts
+@@ -28,6 +28,10 @@ import { Session } from '../../core/session';
+           <li data-testid="search-line">{{ line }}</li>
+         }
+       </ol>
++      <button type="button" data-testid="export-tree" (click)="exportTree()">Export the tree's people (CSV)</button>
++      @if (exportError(); as err) {
++        <p role="alert" data-testid="export-tree-error">{{ err }}</p>
++      }
+     </section>
+   `,
+ })
+@@ -37,6 +41,7 @@ export class TreeSearch {
+   protected readonly lines = signal<readonly string[]>([]);
+   protected readonly count = signal('');
+   protected readonly error = signal<string | null>(null);
++  protected readonly exportError = signal<string | null>(null);
+   /** Counts presses so only the latest press's answer is shown. */
+   private request = 0;
+ 
+@@ -55,4 +60,28 @@ export class TreeSearch {
+       if (mine === this.request) this.error.set(e instanceof Error ? e.message : String(e));
+     }
+   }
++
++  /** Downloads the people of the whole tree as a CSV file: sheet,name,grade,due-total, this sheet first. */
++  protected async exportTree(): Promise<void> {
++    this.exportError.set(null);
++    try {
++      const rows = await this.session.treePeople();
++      const lines = ['sheet,name,grade,due-total', ...rows.map((r) => r.map((v) => csvCell(v ?? '')).join(','))];
++      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++      const url = URL.createObjectURL(blob);
++      const a = document.createElement('a');
++      a.href = url;
++      a.download = 'tree-' + (this.session.sheet()?.id ?? 'sheet') + '.csv';
++      document.body.appendChild(a);
++      a.click();
++      a.remove();
++      setTimeout(() => URL.revokeObjectURL(url), 1000);
++    } catch (e) {
++      this.exportError.set(e instanceof Error ? e.message : String(e));
++    }
++  }
++}
++
++function csvCell(v: string): string {
++  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyWaive.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyWaive.java
+index 163d3e6a..8be81d8b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyWaive.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyWaive.java
+@@ -6,7 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Waives the late charge of an OPEN or PENDING claim of the sheet (a steward only): the claim bears no late charge
+- * from then on. Writes CLAIM_WAIVED naming the claim and publishes the sheet. Refused, writing nothing, when the user
++ * from then on. Writes CLAIM_WAIVED naming the claim, then the rollup of
++ * the figures it moved, and publishes the sheet. Refused, writing nothing, when the user
+  * is not a steward, the claim is in any other status, or its late charge is already waived.
+  */
+ public class ApplyWaive {
+@@ -29,10 +30,13 @@ public class ApplyWaive {
+         if (!claim.status().live()) {
+             throw new InvalidClaimStatusException("A " + claim.status() + " claim's late charge cannot be waived", true);
+         }
++        Sheet before = repository.find(id);
+         if (!repository.waiveClaim(id, cid)) {
+             throw new InvalidClaimStatusException("This claim's late charge is already waived", true);
+         }
+         audit.claimEvent(id, user, "CLAIM_WAIVED", claim.person(), claim.amount(), claim.date(), claim.number(), "");
+-        sheet.set(repository.find(id));
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadTreePeople.java b/src/main/java/net/officefloor/hq/app/sheet/LoadTreePeople.java
+new file mode 100644
+index 00000000..ad51d199
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadTreePeople.java
+@@ -0,0 +1,43 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Lists every person of the sheet named by the path and of the other sheets of its tree (its topmost ancestor and all
++ * that one's descendants, those that exist): this sheet's people first in list order, then the other sheets' by sheet
++ * id, each sheet's in its list order. Each row is the sheet id, the name, the grade and the due-total as that sheet
++ * shows it. Writes nothing.
++ */
++public class LoadTreePeople {
++
++    public void load(@PathVariable("sheetId") String sheetId, SheetRepository repository, Out<TreePeople> result)
++            throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        List<List<String>> rows = new ArrayList<>();
++        addPeople(rows, repository.find(id));
++        List<String> others = new ArrayList<>();
++        for (String s : repository.wholeTree(id)) {
++            if (!s.equals(id) && !others.contains(s) && repository.today(s) != null) {
++                others.add(s);
++            }
++        }
++        Collections.sort(others);
++        for (String s : others) {
++            addPeople(rows, repository.find(s));
++        }
++        result.set(new TreePeople(rows));
++    }
++
++    private static void addPeople(List<List<String>> rows, Sheet sheet) {
++        if (sheet == null) {
++            return;
++        }
++        for (Person p : sheet.people()) {
++            rows.add(java.util.Arrays.asList(sheet.id(), p.name(), p.grade(), p.dueTotal()));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreePeople.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreePeople.java
+new file mode 100644
+index 00000000..23b5dd24
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreePeople.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the people of a whole tree for the tree export. */
++public class RespondWithTreePeople {
++    public void respond(@Val TreePeople people, ObjectResponse<TreePeople> response) {
++        response.send(people);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TreePeople.java b/src/main/java/net/officefloor/hq/app/sheet/TreePeople.java
+new file mode 100644
+index 00000000..f1ed4d1b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/TreePeople.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The people of a whole tree for the tree export: one row each as [sheet, name, grade, due-total]. */
++public record TreePeople(List<List<String>> rows) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+new file mode 100644
+index 00000000..8348f281
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+@@ -0,0 +1,7 @@
++# The people of the sheet's whole tree, for the tree export: one row each as [sheet, name, grade, due-total], this
++# sheet's first in list order, then the other sheets' by sheet id. Read only.
++load:
++  class: net.officefloor.hq.app.sheet.LoadTreePeople
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithTreePeople

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2dec6649f7f85e8c637ab12c9543b10422692c5d",
+  "reset_sha": "",
+  "preagent_sha": "fa0ce775496ed5f4e250f25381e3ab62de4112e2",
+  "prev_sha": "fa0ce775496ed5f4e250f25381e3ab62de4112e2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8412088000000001,
+    "input_tokens": 62,
+    "output_tokens": 9825,
+    "cache_read_tokens": 1241264,
+    "cache_creation_tokens": 49526,
+    "num_turns": 31,
+    "duration_ms": 812616,
+    "duration_api_ms": 106613,
+    "model": "claude-opus-5-5",
+    "session_id": "a3c84f12-285c-4c2a-a9e7-162d7b1a3b0c",
+    "stop_reason": "success",
+    "result_text": "I added the tree export button, and all 4 tests in `bin/e2e` now pass. Getting there also needed a fix to an existing bug, explained below.\n\n**The export:**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/tree-people` (`LoadTreePeople`, `RespondWithTreePeople`, `TreePeople`). It finds the sheets in the tree the same way the existing tree search does. It returns the current sheet's people first, in list order, then each other sheet's people, ordered by sheet id. Each row is the sheet, name, grade and the due-total as that sheet shows it. It writes nothing to the store or the audit file.\n- **Front end:** an `export-tree` button in the \"Search the tree\" panel downloads `tree-<sheet>.csv`. The file starts with the header `sheet,name,grade,due-total` and uses the same CSV quoting as the app's other exports. If the export fails, an `export-tree-error` message appears.\n\n**Fix outside the request:** the first run failed in \"tree export scenario 2\" even though that test never presses the export button. The test expects a `ROLLUP`/`TOTALS` audit record after a claim's late charge is waived, because waiving changes people's due-totals. `ApplyWaive.java` was the only change of this kind that didn't write those records. I made it write them the same way the other actions do. This changes what the app writes to the audit file whenever a late charge is waived, not just in this test.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8412088000000001,
+        "num_turns": 31,
+        "duration_ms": 812616,
+        "duration_api_ms": 106613,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
