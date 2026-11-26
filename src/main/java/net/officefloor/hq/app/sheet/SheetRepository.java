@@ -209,6 +209,7 @@ public class SheetRepository {
         }
         BigDecimal dueTotal = trimmedSum(dueFigures);
         BigDecimal overdueTotal = trimmedSum(overdueFigures);
+        int fiscalStartMonth = fiscalStartMonth(id);
         List<Period> periods = new ArrayList<>();
         for (StoredPeriod sp : stored) {
             // the period's due-total is always the sum of the people's figures for it
@@ -221,7 +222,7 @@ public class SheetRepository {
                 }
             }
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
-                    sp.closed(), sp.soft()));
+                    sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth)));
         }
         int consolidatedPeople = people.size();
         BigDecimal consolidatedDue = dueTotal;
@@ -257,7 +258,8 @@ public class SheetRepository {
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
                 lastBatch(id), templates(id), pools(id, people, pot(id), today),
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
-                consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id));
+                consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
+                fiscalStartMonth);
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -525,6 +527,16 @@ public class SheetRepository {
         }
         LocalDate entry = entryDate(sheetId);
         return entry != null ? entry : today;
+    }
+
+    /** The sheet's fiscal year start month, 1 to 12 (1 unless set). */
+    public int fiscalStartMonth(String sheetId) {
+        List<Integer> m = jdbc.queryForList("SELECT fiscal_start_month FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return m.isEmpty() || m.get(0) == null ? 1 : m.get(0);
+    }
+
+    public void setFiscalStartMonth(String sheetId, int month) {
+        jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
     }
 
     /** The sheet's grace days, or null when off. */

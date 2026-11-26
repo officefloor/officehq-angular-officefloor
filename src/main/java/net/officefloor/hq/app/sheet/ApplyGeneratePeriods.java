@@ -24,8 +24,15 @@ public class ApplyGeneratePeriods {
         if (request.to().isBefore(fromDate)) {
             throw new InvalidPeriodException("The to-date must not be before the from-date");
         }
+        int made = generate(id, fromDate, request.to(), user, audit, repository);
+        result.set(new GeneratePeriodsResult(repository.find(id), made));
+    }
+
+    /** Makes the monthly periods from the from-date's month to the to-date's month: how many were made. */
+    static int generate(String id, LocalDate fromDate, LocalDate toDate, String user, SheetAudit audit,
+            SheetRepository repository) {
         int made = 0;
-        YearMonth last = YearMonth.from(request.to());
+        YearMonth last = YearMonth.from(toDate);
         for (YearMonth m = YearMonth.from(fromDate); !m.isAfter(last); m = m.plusMonths(1)) {
             String name = m.toString(); // yyyy-MM
             LocalDate from = m.atDay(1);
@@ -37,6 +44,6 @@ public class ApplyGeneratePeriods {
             audit.periodAdded(id, user, name, from, to);
             made++;
         }
-        result.set(new GeneratePeriodsResult(repository.find(id), made));
+        return made;
     }
 }

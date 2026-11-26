@@ -111,6 +111,8 @@ export interface Period {
   closed: boolean;
   /** Soft-closed (closed is also true): its figures are fixed, but its claims can still be added and changed. */
   soft: boolean;
+  /** The fiscal year (FY<yyyy>) its from-date falls in. */
+  fy?: string;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
@@ -327,6 +329,8 @@ export interface Sheet {
   graceDays?: number | null;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
+  /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
+  fiscalStartMonth?: number;
   /** The id of the parent sheet (not dated); null when none. */
   parent?: string | null;
   /** People count of the sheet and all its descendants (each sheet as it shows itself). */
@@ -1255,6 +1259,26 @@ export class Session {
     }
   }
 
+  /**
+   * Generate the twelve monthly periods of the fiscal year named by the year (yyyy), exactly as generatePeriods
+   * does. Resolves with how many were made; rejects with a message and changes nothing when refused.
+   */
+  async generateFiscalYear(year: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const y = year.trim();
+    if (!/^[1-9]\d{3}$/.test(y)) throw new Error('Enter a fiscal year as yyyy.');
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-fy`, { year: y }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The fiscal year could not be generated.'));
+    }
+  }
+
   /** Close a period of the active sheet, fixing its due-total. Rejects with a message and changes nothing when refused. */
   async closePeriod(name: string): Promise<void> {
     const sheet = this.requireSheet();
@@ -1489,6 +1513,19 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'parent', value: v }, this.byUser()),
       'The parent sheet could not be set.',
+    );
+  }
+
+  /** Set the sheet's fiscal year start month (1 to 12, not dated). Rejects with a message when refused. */
+  async setFiscalStartMonth(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (!/^\d{1,2}$/.test(v) || Number(v) < 1 || Number(v) > 12) {
+      throw new Error('A fiscal year start month must be a whole number, 1 to 12.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'fiscal-start-month', value: v }, this.byUser()),
+      'The setting could not be saved.',
     );
   }
 

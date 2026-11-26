@@ -61,10 +61,21 @@ import { Session } from '../../core/session';
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="generateFy($event)" aria-label="Generate a fiscal year's periods">
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          inputmode="numeric"
+          data-testid="period-generate-fy-year"
+          [value]="fyYear()"
+          (input)="fyYear.set($any($event.target).value); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+      </form>
       <table>
         <caption>All periods</caption>
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Actions</th></tr>
+          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
@@ -74,6 +85,7 @@ import { Session } from '../../core/session';
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.soft ? 'soft' : p.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-fy">{{ p.fy }}</td>
               <td>
                 @if (!p.closed || p.soft) {
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
@@ -141,17 +153,29 @@ export class Periods {
 
   protected async generate(event: Event): Promise<void> {
     event.preventDefault();
+    await this.runGenerate(() => this.session.generatePeriods(this.genFrom(), this.genTo()));
+  }
+
+  /** Runs a generate, showing how many it made (the old count is gone while it runs) or its error. */
+  private async runGenerate(run: () => Promise<number>): Promise<void> {
     if (this.generating) return;
     this.generating = true;
     this.genError.set(null);
     this.generated.set(null);
     try {
-      this.generated.set(await this.session.generatePeriods(this.genFrom(), this.genTo()));
+      this.generated.set(await run());
     } catch (e) {
       this.genError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.generating = false;
     }
+  }
+
+  protected readonly fyYear = signal('');
+
+  protected async generateFy(event: Event): Promise<void> {
+    event.preventDefault();
+    await this.runGenerate(() => this.session.generateFiscalYear(this.fyYear()));
   }
 
   protected async save(event: Event): Promise<void> {

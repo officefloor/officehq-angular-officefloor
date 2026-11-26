@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or proof-threshold-A, proof-threshold-B or proof-threshold-C, a grade's proof threshold (dated; blank: none, the sheet's applies).
  * Or parent, blank (none) or the id of the parent sheet (not dated; checked against the store when applied).
  * Or pot, blank (none) or 0 or more with at most two decimals (not dated).
+ * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -34,6 +35,7 @@ public class ValidateSetting {
     public static final String ENTRY_DATE = "entry-date";
     public static final String POT = "pot";
     public static final String PARENT = "parent";
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -46,7 +48,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, pot, parent and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, pot, parent, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -59,6 +61,12 @@ public class ValidateSetting {
     }
 
     private static ValidSetting parse(String key, String text) throws InvalidSettingException {
+        if (FISCAL_START_MONTH.equals(key)) {
+            if (!text.matches("\\d{1,2}") || Integer.parseInt(text) < 1 || Integer.parseInt(text) > 12) {
+                throw new InvalidSettingException("A fiscal year start month must be a whole number, 1 to 12");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
         if (PARENT.equals(key)) {
             if (text.length() > 200) {
                 throw new InvalidSettingException("A parent sheet id must be at most 200 characters");

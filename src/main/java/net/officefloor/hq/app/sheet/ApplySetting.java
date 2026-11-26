@@ -35,6 +35,8 @@ public class ApplySetting {
             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
         } else if (ValidateSetting.PARENT.equals(setting.key())) {
             repository.setParent(id, setting.parent().isEmpty() ? null : setting.parent());
+        } else if (ValidateSetting.FISCAL_START_MONTH.equals(setting.key())) {
+            repository.setFiscalStartMonth(id, setting.value().intValue());
         } else if (ValidateSetting.POT.equals(setting.key())) {
             repository.setPot(id, setting.value());
         } else if (ValidateSetting.ENTRY_DATE.equals(setting.key())) {

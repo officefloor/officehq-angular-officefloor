@@ -1,0 +1,14 @@
+# Generate the twelve monthly periods of a fiscal year, exactly as the period generator does.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateGenerateFiscalYear
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyGenerateFiscalYear
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGeneratePeriods
