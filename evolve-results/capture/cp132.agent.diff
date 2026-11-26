@@ -1,0 +1,40 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 585dbe7c..96aa037f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2091,15 +2091,32 @@ public class SheetRepository {
+             }
+             number = (period == null ? "X" : period) + "-" + n;
+         } else {
+-            Integer n = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE"
+-                    + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class,
+-                    sheetId);
++            // the tree's one sheet-wide sequence: the next after the last number given on any sheet of the tree
++            List<String> tree = wholeTree(sheetId);
++            String in = String.join(", ", java.util.Collections.nCopies(tree.size(), "?"));
++            List<Integer> last = jdbc.queryForList("SELECT last_claim_number FROM sheet WHERE id IN (" + in
++                    + ") ORDER BY id FOR UPDATE", Integer.class, tree.toArray());
++            int n = last.stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
++            jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", n, sheetId);
+             number = String.valueOf(n);
+         }
+         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
+         return number;
+     }
+ 
++    /** Every sheet of the sheet's tree, itself included: its topmost ancestor and all that one's descendants. */
++    public List<String> wholeTree(String sheetId) {
++        List<String> up = ancestors(sheetId);
++        String root = up.isEmpty() ? sheetId : up.get(up.size() - 1);
++        List<String> tree = new ArrayList<>();
++        tree.add(root);
++        tree.addAll(descendants(root));
++        if (!tree.contains(sheetId)) {
++            tree.add(sheetId);
++        }
++        return tree;
++    }
++
+     /** Whether period numbering is on: its date set and the sheet's today on or after it. */
+     public boolean periodNumberingOn(String sheetId) {
+         LocalDate from = periodNumberingFrom(sheetId);
