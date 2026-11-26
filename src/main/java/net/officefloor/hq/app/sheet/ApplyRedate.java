@@ -23,7 +23,13 @@ public class ApplyRedate {
             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
             ClosedPeriodException {
         String id = SheetIds.valid(sheetId);
-        long cid = Ids.parse(claimId);
+        sheet.set(redate(id, Ids.parse(claimId), redate.date(), user, audit, repository));
+    }
+
+    /** Re-date one claim of the sheet by the rules above, writing its audit records; the sheet after it. */
+    static Sheet redate(String id, long cid, java.time.LocalDate date, String user, SheetAudit audit,
+            SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
+            ClosedPeriodException {
         Long personId = cid < 0 ? null : repository.claimPersonId(id, cid);
         if (personId == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
@@ -39,19 +45,19 @@ public class ApplyRedate {
         }
         repository.checkOpenPeriod(id, claim.dueBy());
         try {
-            repository.checkNotRetired(id, personId, redate.date());
+            repository.checkNotRetired(id, personId, date);
         } catch (InvalidClaimException e) {
             throw new InvalidClaimStatusException(e.getMessage(), true);
         }
         Sheet before = repository.find(id);
-        if (!repository.redateClaim(id, cid, redate.date(), REDATABLE)) {
+        if (!repository.redateClaim(id, cid, date, REDATABLE)) {
             throw new InvalidClaimStatusException("The claim could not be re-dated", true);
         }
         String number = claim.number();
-        audit.claimEvent(id, user, "CLAIM_REDATED", claim.person(), claim.amount(), redate.date(), number,
-                " old=" + claim.date() + " new=" + redate.date());
+        audit.claimEvent(id, user, "CLAIM_REDATED", claim.person(), claim.amount(), date, number,
+                " old=" + claim.date() + " new=" + date);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
-        sheet.set(after);
+        return after;
     }
 }

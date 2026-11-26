@@ -928,6 +928,29 @@ export class Session {
     }
   }
 
+  /**
+   * Re-date the selected claims of the active sheet together, in list order, each by the rules of re-dating one claim;
+   * each that cannot be re-dated is left as it is. Resolves with how many were re-dated and refused, and clears the
+   * selection. Rejects with a message when the date is missing or malformed or the request itself fails.
+   */
+  async bulkRedate(date: string): Promise<{ redated: number; refused: number }> {
+    const sheet = this.requireSheet();
+    if (!date.trim()) throw new Error('Enter the new date for the selected claims.');
+    const claimIds = [...this.selectedClaims()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; redated: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-redate`, { claimIds, date: date.trim() }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
+      return { redated: result.redated, refused: result.refused };
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The claims could not be re-dated.'));
+    }
+  }
+
   /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
    *  changes nothing when refused. */
   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {

@@ -13,12 +13,17 @@ public class ValidateRedate {
             .withResolverStyle(ResolverStyle.STRICT);
 
     public void validate(@RequestBody RedateRequest request, Out<ValidRedate> redate) throws InvalidClaimStatusException {
-        String text = request == null || request.date() == null ? "" : request.date().trim();
+        redate.set(new ValidRedate(parse(request == null ? null : request.date())));
+    }
+
+    /** The new date of a re-dating, refused unless it is a real date yyyy-MM-dd. */
+    static LocalDate parse(String date) throws InvalidClaimStatusException {
+        String text = date == null ? "" : date.trim();
         if (text.isEmpty()) {
             throw new InvalidClaimStatusException("Enter the claim's new date", false);
         }
         try {
-            redate.set(new ValidRedate(LocalDate.parse(text, ISO)));
+            return LocalDate.parse(text, ISO);
         } catch (DateTimeParseException e) {
             throw new InvalidClaimStatusException("Enter the claim's new date as yyyy-mm-dd", false);
         }

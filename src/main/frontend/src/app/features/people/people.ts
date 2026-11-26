@@ -195,6 +195,19 @@ function csvCell(v: string): string {
           <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input id="bulk-redate-date" type="date" data-testid="bulk-redate-date"
+          [value]="bulkRedateDate()" (input)="bulkRedateDate.set($any($event.target).value); bulkRedateError.set(null)" />
+        <button type="button" data-testid="bulk-redate" (click)="bulkRedate()">Re-date selected claims</button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">Re-dated <span data-testid="bulk-redated">{{ r.redated }}</span>,
+            refused <span data-testid="bulk-redate-refused">{{ r.refused }}</span></span>
+        }
+        @if (bulkRedateError(); as err) {
+          <span role="alert" data-testid="bulk-redate-error">{{ err }}</span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select
@@ -541,6 +554,25 @@ export class People {
       this.bulkReassignError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkReassignBusy = false;
+    }
+  }
+  /** The bulk re-date: the new date, what the last one reported (cleared while the next one runs) and why it failed. */
+  protected readonly bulkRedateDate = signal('');
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly bulkRedateError = signal<string | null>(null);
+  private bulkRedateBusy = false;
+
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedateBusy) return;
+    this.bulkRedateBusy = true;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set(null);
+    try {
+      this.bulkRedateResult.set(await this.session.bulkRedate(this.bulkRedateDate()));
+    } catch (e) {
+      this.bulkRedateError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkRedateBusy = false;
     }
   }
   /** The bulk grade form: the grade, its from-date (blank: the sheet's today), what the last one changed (cleared
