@@ -1,6 +1,7 @@
 # Transfer this person to another sheet by id. Validate the body first so a bad body is a 400 before a missing
-# person's 404; a transfer not allowed (not a steward, a retired person, this sheet, a name, alias or contact already
-# on the other sheet) is a 400.
+# person's 404; a transfer not allowed (not a steward, a retired person, this sheet, a name or alias on another sheet of
+# the other sheet's tree, a contact already on the other sheet) is a 400. A name or alias already on the other sheet
+# merges the arriving person into whoever has it there.
 # A viewer may change nothing: refuse before anything is read or written.
 authorize:
   class: net.officefloor.hq.app.sheet.AuthorizeChange

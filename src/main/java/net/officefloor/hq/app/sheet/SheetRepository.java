@@ -1421,6 +1421,36 @@ public class SheetRepository {
         touchPerson(sheetId, intoId);
     }
 
+    /**
+     * Transfer a person of one sheet to another and merge them there into a person of that sheet (see
+     * {@link ApplyTransfer}): they arrive as {@link #transferPerson} has them arrive, then are merged as
+     * {@link #mergePerson} merges. Their name and aliases join the other's aliases, skipping any the other already has
+     * exactly (or as their name) and any that, ignoring case, another person of that sheet has as a name or alias.
+     */
+    public void transferAndMergePerson(String fromSheet, long personId, String toSheet, long intoId) {
+        String name = personName(fromSheet, personId);
+        List<String> joining = new ArrayList<>();
+        joining.add(name);
+        joining.addAll(personAliases(fromSheet, personId));
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
+        transferPerson(fromSheet, personId, toSheet);
+        mergePerson(toSheet, personId, intoId);
+        String intoName = personName(toSheet, intoId);
+        for (String alias : joining) {
+            if (alias.equals(intoName) || personAliases(toSheet, intoId).contains(alias)) {
+                continue;
+            }
+            Integer others = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id <> ?"
+                    + " AND name_key = LOWER(?)", Integer.class, toSheet, intoId, alias);
+            Integer otherAliases = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ?"
+                    + " AND person_id <> ? AND alias_key = LOWER(?)", Integer.class, toSheet, intoId, alias);
+            if ((others == null || others == 0) && (otherAliases == null || otherAliases == 0)) {
+                addAlias(toSheet, intoId, alias);
+            }
+        }
+        touchPerson(toSheet, intoId);
+    }
+
     /** Whether anyone on the sheet has this name or alias, ignoring case. */
     public boolean nameOrAliasInUse(String sheetId, String name) {
         return nameInUse(sheetId, name, null);
