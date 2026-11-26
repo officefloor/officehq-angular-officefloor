@@ -2269,7 +2269,8 @@ export interface PoolMember {
   /** Whether the membership's dates include the sheet's today; a member not active is left out of the pool. */
   active?: boolean;
   /** For each period whose to-date is on or before the sheet's today, by name, their cut as it stood at the end of
-   *  that period; null when there was none. */
+   *  that period; a closed or soft-closed period (whatever its to-date) shows instead the cut fixed when it was
+   *  closed, until reopened. Null when there was none. */
   periodCuts?: Record<string, string | null> | null;
 }
 

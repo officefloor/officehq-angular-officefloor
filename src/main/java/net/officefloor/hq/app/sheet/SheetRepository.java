@@ -1020,6 +1020,15 @@ public class SheetRepository {
     /** Close (soft: soft-close) a period of the sheet, fixing its due-total and every person's figure for it as they
      *  are now; a soft-closed period's claims can still be changed. */
     public void closePeriod(String sheetId, String name, BigDecimal total, List<Person> people, boolean soft) {
+        // every pool member's cut is fixed for the period as it stands now
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        for (Pool pool : find(sheetId).pools()) {
+            for (PoolMember m : pool.members()) {
+                jdbc.update("INSERT INTO period_pool_cut (sheet_id, period_name, pool_name, member_key, cut)"
+                        + " VALUES (?, ?, ?, ?, ?)", sheetId, name, pool.name(), m.key(),
+                        m.cut() == null ? null : new BigDecimal(m.cut()));
+            }
+        }
         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
                 + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
         for (Person p : people) {
@@ -1096,6 +1105,7 @@ public class SheetRepository {
                 + " WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }
 
     /** Lock or unlock a period of the sheet; a locked period cannot be reopened. */
@@ -1306,12 +1316,32 @@ public class SheetRepository {
     }
 
     /** The pools with each member's cut at the end of each period whose to-date is on or before today: the pools,
-     *  their members, the pot and the holds as they stood then, with that day as the sheet's today. */
+     *  their members, the pot and the holds as they stood then, with that day as the sheet's today. A closed or
+     *  soft-closed period instead shows the cuts fixed when it was closed (whatever its to-date), until reopened. */
     private List<Pool> withPeriodCuts(String sheetId, List<Pool> pools, List<Person> people,
             List<StoredPeriod> stored, LocalDate today) {
         Map<String, Map<String, Map<String, String>>> cuts = new HashMap<>(); // pool -> member key -> period -> cut
+        // the cuts fixed when a period was closed or soft-closed: period -> pool -> member key -> cut
+        Map<String, Map<String, Map<String, String>>> fixed = new HashMap<>();
+        jdbc.query("SELECT period_name, pool_name, member_key, cut FROM period_pool_cut WHERE sheet_id = ?", rs -> {
+            BigDecimal cut = rs.getBigDecimal("cut");
+            fixed.computeIfAbsent(rs.getString("period_name"), k -> new HashMap<>())
+                    .computeIfAbsent(rs.getString("pool_name"), k -> new HashMap<>())
+                    .put(rs.getString("member_key"), cut == null ? null : cut.setScale(2).toPlainString());
+        }, sheetId);
+        java.util.function.Predicate<StoredPeriod> shownPeriod = sp -> !sp.to().isAfter(today)
+                || (sp.closed() && fixed.containsKey(sp.name()));
         for (StoredPeriod sp : stored) {
             LocalDate end = sp.to();
+            if (sp.closed() && fixed.containsKey(sp.name())) {
+                fixed.get(sp.name()).forEach((pool, byKey) -> byKey.forEach((key, cut) -> {
+                    if (cut != null) {
+                        cuts.computeIfAbsent(pool, k -> new HashMap<>())
+                                .computeIfAbsent(key, k -> new LinkedHashMap<>()).put(sp.name(), cut);
+                    }
+                }));
+                continue;
+            }
             if (end.isAfter(today)) {
                 continue;
             }
@@ -1332,7 +1362,7 @@ public class SheetRepository {
                 Map<String, String> periodCuts = new LinkedHashMap<>();
                 Map<String, String> found = byMember.getOrDefault(m.key(), Map.of());
                 for (StoredPeriod sp : stored) {
-                    if (!sp.to().isAfter(today)) {
+                    if (shownPeriod.test(sp)) {
                         periodCuts.put(sp.name(), found.get(sp.name()));
                     }
                 }

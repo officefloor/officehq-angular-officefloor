@@ -79,7 +79,7 @@ export class PoolRow {
   private busy = false;
 
   /** A member's key in its row's data-testid: the person's id, or pool-<name> for a pool. */
-  /** The member's cut at the end of each ended period, in the order the server lists the periods. */
+  /** The member's cut for each ended period (fixed at its close for a closed one), in the order the server lists the periods. */
   protected periodCuts(m: PoolMember): { period: string; cut: string | null }[] {
     return Object.entries(m.periodCuts ?? {}).map(([period, cut]) => ({ period, cut }));
   }
