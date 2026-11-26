@@ -1,0 +1,51 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index ad1df1e2..4d9a65d7 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,6 +1,11 @@
+ import { Component, computed, inject, input, signal } from '@angular/core';
+ import { Pool, PoolMember, PoolMemberChoice, Session } from '../../core/session';
+ 
++/** A CSV cell: quoted (inner quotes doubled) when it holds a quote, comma or line end. */
++function csvCell(v: string): string {
++  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
++}
++
+ // One pool: its total share, its members (people or other pools), whether it is balanced, its members with their shares and cuts of the pot, and the entry adding a member.
+ @Component({
+   selector: 'app-pool-row',
+@@ -109,6 +114,7 @@ export class PoolRow {
+           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
+       <ul aria-label="All pools">
+         @for (p of pools(); track p.name) {
+           <li [attr.data-testid]="'pool-row-' + p.name"><app-pool-row [pool]="p" /></li>
+@@ -125,6 +131,26 @@ export class Pools {
+   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+   private busy = false;
+ 
++  /** Downloads every pool member as a CSV file: pools and their members in the order added, a pool member as
++   *  pool:<name>, the cut as shown (empty when none). */
++  protected exportCsv(): void {
++    const lines = ['pool,member,share,cut'];
++    for (const p of this.pools()) {
++      for (const m of p.members) {
++        lines.push([p.name, m.pool ? 'pool:' + m.pool : m.name, m.share, m.cut ?? ''].map(csvCell).join(','));
++      }
++    }
++    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = 'pools-' + (this.session.sheet()?.id ?? 'sheet') + '.csv';
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected async save(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.busy) return;
