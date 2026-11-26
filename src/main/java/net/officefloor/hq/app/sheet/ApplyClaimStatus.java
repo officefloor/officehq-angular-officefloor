@@ -10,10 +10,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or OPEN to VOID).
- * A change the claim's status does not allow is refused and nothing changes. The user who opened a claim
- * may not settle it (four eyes). A clerk (any user not set as a steward) may settle only a claim whose due is
- * at or below the sheet's clerk limit, when there is one; a claim with no due is within any limit.
+ * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED), void (DRAFT, OPEN or PENDING to
+ * VOID), approve (PENDING to SETTLED) or reject with a reason (PENDING back to OPEN). A change the claim's
+ * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
+ * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
+ * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
+ * steward may approve or reject a PENDING claim.
  */
 public class ApplyClaimStatus {
 
@@ -23,7 +25,11 @@ public class ApplyClaimStatus {
     private static final Map<String, Transition> ACTIONS = Map.of(
             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "void", new Transition(Set.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"),
+            "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
+            "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
+
+    private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING");
 
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request,
@@ -35,22 +41,23 @@ public class ApplyClaimStatus {
         String action = request == null || request.action() == null ? "" : request.action().trim();
         Transition t = ACTIONS.get(action);
         if (t == null) {
-            throw new InvalidSheetException("The action must be open, settle or void.");
+            throw new InvalidSheetException("The action must be open, settle, void, approve or reject.");
         }
         store.ensure(id);
         Rollup figures = Rollup.of(id, store);
-        change(id, cid, t, user, store, audit);
+        String reason = request.reason() == null ? "" : request.reason().strip();
+        change(id, cid, t, reason, user, store, audit);
         sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 
     /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
     static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("open"), user, store, audit);
+        change(id, cid, ACTIONS.get("open"), "", user, store, audit);
     }
 
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
-    private static void change(String id, long cid, Transition t, String user, SheetStore store, Audit audit)
-            throws InvalidSheetException {
+    private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+            Audit audit) throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -60,17 +67,32 @@ public class ApplyClaimStatus {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         String by = user == null ? null : user.trim();
+        boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
+        if (decision) {
+            if (!"steward".equals(store.role(id, by))) {
+                throw new InvalidSheetException("Only a steward can approve or reject a pending claim.");
+            }
+            if ("OPEN".equals(t.to())) {
+                if (reason.isEmpty()) {
+                    throw new InvalidSheetException("A rejection needs a reason.");
+                }
+                if (reason.length() > 2000) {
+                    throw new InvalidSheetException("A reason must be at most 2000 characters.");
+                }
+            }
+        }
         if ("SETTLED".equals(t.to())) {
             String opener = store.claimOpenedBy(id, cid);
             if (opener != null && opener.equals(by)) {
-                throw new InvalidSheetException("The user who opened a claim cannot settle it.");
+                throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
+                        : "The user who opened a claim cannot settle it.");
             }
             BigDecimal limit = store.clerkLimit(id);
-            if (limit != null && !"steward".equals(store.role(id, by))) {
+            if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
                 String due = store.claimDue(id, cid, store.rates(id));
                 if (due != null && new BigDecimal(due).compareTo(limit) > 0) {
-                    throw new InvalidSheetException("A clerk can settle a claim only when its due is at or below the clerk limit ("
-                            + limit.toPlainString() + ").");
+                    // Above the clerk limit: the claim waits for a steward's approval.
+                    t = PENDING;
                 }
             }
         }
@@ -85,6 +107,8 @@ public class ApplyClaimStatus {
         if ("SETTLED".equals(t.to())) {
             String due = store.claimDue(id, cid, store.rates(id));
             line += " due=" + (due == null ? "n/a" : due);
+        } else if ("CLAIM_REJECTED".equals(t.event())) {
+            line += " reason=" + reason;
         }
         audit.record(line);
     }

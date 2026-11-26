@@ -19,7 +19,15 @@ import org.springframework.stereotype.Repository;
 public class SheetStore {
 
     /** The statuses whose claims count toward claimed and the totals. */
-    private static final Set<String> COUNTED = Set.of("OPEN", "SETTLED");
+    private static final Set<String> COUNTED = Set.of("OPEN", "PENDING", "SETTLED");
+
+    /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a hold. */
+    private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
+
+    /** Whether a statement's binding holds for a claim of this status: a PENDING claim shows its live figure. */
+    private static boolean bound(String status, boolean stated) {
+        return stated && !"PENDING".equals(status);
+    }
 
     private final JdbcTemplate jdbc;
 
@@ -217,13 +225,14 @@ public class SheetStore {
                     String status = rs.getString("status");
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     boolean stated = rs.getBoolean("stated");
+                    boolean binds = bound(status, stated);
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = date.plusDays(terms);
-                    boolean overdue = "OPEN".equals(status) && dueBy.isBefore(today);
+                    boolean overdue = UNSETTLED.contains(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
-                    String due = withCharge(figure(frozen, stated, bound, amount, grade, date, rates, floor, mode),
+                    String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, floor, mode),
                             frozen == null && overdue && amount.signum() >= 0, dueBy, today, latePct, mode);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
@@ -236,7 +245,7 @@ public class SheetStore {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
                         // a claim figured at a grade other than today's keeps its figure too
-                        if (frozen != null || (stated && bound != null) || (due != null
+                        if (frozen != null || (binds && bound != null) || (due != null
                                 && !java.util.Objects.equals(grade, gradeOn(grades.get(pid), today)))) {
                             keepsFigure.put(pid, true);
                         }
@@ -292,7 +301,7 @@ public class SheetStore {
 
     /** Whether a claim of this status counts toward the live totals, given whether its person is held. */
     static boolean counts(String status, boolean held) {
-        return COUNTED.contains(status) && !(held && "OPEN".equals(status));
+        return COUNTED.contains(status) && !(held && UNSETTLED.contains(status));
     }
 
     /** Put a person on hold or take them off it; their hold now, or null when the sheet has no such person. */
@@ -460,7 +469,7 @@ public class SheetStore {
                 to, claimId, id, from) != 1) {
             return false;
         }
-        if ("OPEN".equals(to)) {
+        if ("OPEN".equals(to) && "DRAFT".equals(from)) {
             // The sheet row's update locks it until commit, so concurrent opens number one after another.
             jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", id);
             LocalDate numberingFrom = periodNumberingFrom(id);
@@ -521,12 +530,13 @@ public class SheetStore {
                     LocalDate dueBy = date.plusDays(terms);
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
-                    String fig = figure(frozen, rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
+                    String status = rs.getString("status");
+                    String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
                             amount, gradeOn(grades.get(rs.getLong("person_id")), date), date,
                             rates, floor, mode);
                     // a correction takes no late charge
                     boolean overdue = charged && frozen == null && amount.signum() >= 0
-                            && "OPEN".equals(rs.getString("status"))
+                            && UNSETTLED.contains(status)
                             && dueBy.isBefore(today);
                     return withCharge(fig, overdue, dueBy, today, latePct, mode);
                 },

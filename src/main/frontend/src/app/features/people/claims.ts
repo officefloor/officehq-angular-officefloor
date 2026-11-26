@@ -84,6 +84,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span>
             — corrects
             <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
+            <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+            <input
+              [id]="'claim-reject-reason-' + c.id"
+              data-testid="claim-reject-reason"
+              [value]="rejectReason(c.id)"
+              (input)="setRejectReason(c.id, value($event))"
+            />
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -136,15 +143,30 @@ export class Claims {
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'void', label: 'Void' },
+    { action: 'approve', label: 'Approve' },
+    { action: 'reject', label: 'Reject' },
   ];
+  /** The reason typed for rejecting each pending claim, by claim id. */
+  protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected rejectReason(id: number): string {
+    return this.rejectReasons().get(id) ?? '';
+  }
+
+  protected setRejectReason(id: number, reason: string): void {
+    this.claimError.set(null);
+    this.rejectReasons.update((m) => new Map(m).set(id, reason));
+  }
 
   protected async changeStatus(c: Claim, action: ClaimAction): Promise<void> {
     if (this.busyId() !== null) return;
     this.claimError.set(null);
     this.busyId.set(c.id);
     try {
-      const err = await this.session.changeClaimStatus(c.id, action);
+      const reason = action === 'reject' ? this.rejectReason(c.id) : '';
+      const err = await this.session.changeClaimStatus(c.id, action, reason);
       if (err) this.claimError.set({ id: c.id, message: err });
+      else if (action === 'reject') this.setRejectReason(c.id, '');
     } finally {
       this.busyId.set(null);
     }

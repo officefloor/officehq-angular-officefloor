@@ -120,7 +120,10 @@ export interface Claim {
   note: string;
   /** The amount at the person's grade's rate, two decimals; null when the grade has no rate. */
   due: string | null;
-  /** DRAFT, OPEN, SETTLED or VOID. Only OPEN and SETTLED count toward claimed and the totals. */
+  /**
+   * DRAFT, OPEN, PENDING (settled by a clerk above the clerk limit, awaiting a steward), SETTLED or VOID.
+   * Only OPEN, PENDING and SETTLED count toward claimed and the totals.
+   */
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
   number: string | null;
@@ -132,16 +135,16 @@ export interface Claim {
   period: string | null;
   /** The claim's date plus the sheet's terms (yyyy-mm-dd). */
   dueBy: string;
-  /** Whether the claim is OPEN and its due-by is before the sheet's today. */
+  /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   overdue: boolean;
   /** For a correction (a negative amount), the number of the settled claim it corrects; else null. */
   corrects: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
 /** The fields of the claim form. A blank date takes the sheet's today. */
 export interface ClaimInput {
@@ -583,14 +586,14 @@ export class Session {
   }
 
   /** Change a claim's status on the active sheet. Returns an error, or null once the sheet shows it. */
-  async changeClaimStatus(claimId: number, action: ClaimAction): Promise<string | null> {
+  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     try {
       const updated = await firstValueFrom(
         this.http.put<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
-          { action },
+          { action, reason },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
