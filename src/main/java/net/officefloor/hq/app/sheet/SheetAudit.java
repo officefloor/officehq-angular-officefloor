@@ -96,6 +96,10 @@ public class SheetAudit {
         record("HOLIDAY_ADDED", sheetId, user, "date=" + date);
     }
 
+    public void voidReasonAdded(String sheetId, String user, String reason) {
+        record("VOID_REASON_ADDED", sheetId, user, "reason=" + reason);
+    }
+
     public void periodClosed(String sheetId, String user, String name, String total) {
         record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total);
     }

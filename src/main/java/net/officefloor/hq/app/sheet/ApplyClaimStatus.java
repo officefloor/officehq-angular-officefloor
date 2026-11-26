@@ -120,6 +120,19 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        String voidReason = null; // the reason from the sheet's list a void is made with
+        if (action.kind() == ClaimAction.Kind.VOID) {
+            java.util.List<String> reasons = repository.voidReasons(id);
+            if (!reasons.isEmpty()) {
+                if (action.reason() == null) {
+                    throw new InvalidClaimStatusException("Choose a void reason to void the claim", true);
+                }
+                if (!reasons.contains(action.reason())) {
+                    throw new InvalidClaimStatusException(action.reason() + " is not a void reason", true);
+                }
+                voidReason = action.reason();
+            }
+        }
         String settling = target == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
         if (!repository.moveClaim(id, cid, target, from)) {
             throw new InvalidClaimStatusException(refusal(current, action.kind()), true);
@@ -138,6 +151,9 @@ public class ApplyClaimStatus {
         if (action.kind() == ClaimAction.Kind.REJECT) {
             repository.setRejectReason(id, cid, action.reason());
         }
+        if (voidReason != null) {
+            repository.setVoidReason(id, cid, voidReason);
+        }
         repository.logClaimStatus(id, cid, by);
         String event = switch (action.kind()) {
             case OPEN -> "CLAIM_OPENED";
@@ -150,6 +166,9 @@ public class ApplyClaimStatus {
         String extra = due != null ? " due=" + due
                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason()
                 : reversed != null ? " reversed=" + reversed : "";
+        if (voidReason != null) {
+            extra += " reason=" + voidReason;
+        }
         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
         if (target == ClaimStatus.SETTLED) {
             notifyWatchers(id, cid, user, claim.person(), number, audit, repository);

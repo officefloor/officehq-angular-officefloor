@@ -236,6 +236,10 @@ export interface Sheet {
   settledTotal: string;
   /** Everyone's open-total added up (not trimmed), two decimals. */
   openTotal: string;
+  /** The sheet's void reasons, in the order they were added: while any, a void needs one of them. */
+  voidReasons?: string[];
+  /** Per void reason on the list, the count of VOID claims voided with it. */
+  voidReasonCounts?: Record<string, number>;
   /** The sheet's holidays (yyyy-mm-dd), in date order: business days skip them when a claim's due-by is fixed. */
   holidays: string[];
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure plus the charges before every full 30 days (compounding). */
@@ -654,6 +658,9 @@ export class Session {
   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();
     if (action === 'reject' && !reason.trim()) throw new Error('Enter a reason to reject the claim.');
+    if (action === 'void' && (sheet.voidReasons ?? []).length && !reason.trim()) {
+      throw new Error('Choose a void reason to void the claim.');
+    }
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
         { status: ACTION_STATUS[action], reason: reason.trim() }, this.byUser()),
@@ -773,6 +780,21 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, body, this.byUser()),
       'The period could not be added.',
+    );
+  }
+
+  /**
+   * Add a void reason to the end of the active sheet's list. Rejects with a message and changes nothing when refused
+   * (blank, or already on the list).
+   */
+  async addVoidReason(reason: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { reason: reason.trim() };
+    if (!body.reason) throw new Error('Enter a void reason.');
+    if ((sheet.voidReasons ?? []).includes(body.reason)) throw new Error(`${body.reason} is already a void reason.`);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`, body, this.byUser()),
+      'The void reason could not be added.',
     );
   }
 

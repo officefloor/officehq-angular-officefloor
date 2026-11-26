@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
+import { VoidReasons } from '../void-reasons/void-reasons';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -11,7 +12,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Header, Holidays, People, Periods, Rates, Settings, Summary],
+  imports: [Header, Holidays, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -69,6 +70,7 @@ import { Summary } from '../summary/summary';
           <app-rates />
           <app-periods />
           <app-holidays />
+          <app-void-reasons />
           <app-people />
           <app-summary />
         } @else {

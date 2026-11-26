@@ -28,6 +28,7 @@ public class ValidateClaimStatus {
         if (reason.length() > 200) {
             throw new InvalidClaimStatusException("A reason is at most 200 characters", false);
         }
-        action.set(new ClaimAction(kind, kind == ClaimAction.Kind.REJECT ? reason : null));
+        action.set(new ClaimAction(kind,
+                (kind == ClaimAction.Kind.REJECT || kind == ClaimAction.Kind.VOID) && !reason.isEmpty() ? reason : null));
     }
 }

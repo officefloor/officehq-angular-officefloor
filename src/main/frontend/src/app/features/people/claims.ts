@@ -98,6 +98,16 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
               [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+            @if (sheetVoidReasons().length) {
+              <select data-testid="claim-void-reason" [value]="voidReasons()[c.id] ?? ''"
+                (change)="setVoidReason(c.id, $any($event.target).value)"
+                [attr.aria-label]="'Reason to void claim of ' + c.amount + ' on ' + c.date">
+                <option value="">Void reason…</option>
+                @for (r of sheetVoidReasons(); track r) {
+                  <option [value]="r" [selected]="voidReasons()[c.id] === r">{{ r }}</option>
+                }
+              </select>
+            }
             <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
               [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
@@ -178,6 +188,10 @@ export class Claims implements OnInit {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** The reason typed to reject each claim, by claim id. */
   protected readonly reasons = signal<Record<number, string>>({});
+  /** The void reason chosen for each claim, by claim id. */
+  protected readonly voidReasons = signal<Record<number, string>>({});
+  /** The sheet's void reasons, in the order they were added. */
+  protected readonly sheetVoidReasons = computed(() => this.session.sheet()?.voidReasons ?? []);
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** The new date typed to re-date each claim, by claim id. */
@@ -217,12 +231,23 @@ export class Claims implements OnInit {
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     this.clearRowError(c.id);
     try {
-      await this.session.changeClaimStatus(c.id, action, action === 'reject' ? (this.reasons()[c.id] ?? '') : '');
+      const reason = action === 'reject' ? (this.reasons()[c.id] ?? '')
+        : action === 'void' ? (this.voidReasons()[c.id] ?? '') : '';
+      await this.session.changeClaimStatus(c.id, action, reason);
       if (action === 'reject') this.setReason(c.id, '');
+      if (action === 'void') this.setVoidReason(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
+  }
+
+  protected setVoidReason(id: number, value: string): void {
+    this.clearRowError(id);
+    this.voidReasons.update((r) => {
+      const { [id]: _, ...rest } = r;
+      return value ? { ...rest, [id]: value } : rest;
+    });
   }
 
   protected setTarget(id: number, value: string): void {

@@ -62,6 +62,20 @@ function money(total: number): string {
           }
         </tbody>
       </table>
+      @if (voidReasons().length) {
+        <table>
+          <caption>By void reason</caption>
+          <thead><tr><th scope="col">Void reason</th><th scope="col">Voided claims</th></tr></thead>
+          <tbody>
+            @for (v of voidReasons(); track v.reason) {
+              <tr>
+                <th scope="row">{{ v.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
@@ -79,6 +93,12 @@ export class Summary {
   });
 
   protected readonly periods = computed(() => this.sheet()?.periods ?? []);
+
+  protected readonly voidReasons = computed(() => {
+    const sheet = this.sheet();
+    const counts = sheet?.voidReasonCounts ?? {};
+    return (sheet?.voidReasons ?? []).map((reason) => ({ reason, count: counts[reason] ?? 0 }));
+  });
 
   protected readonly statuses = computed(() => statusCounts(this.sheet()));
 }

@@ -110,7 +110,8 @@ public class SheetRepository {
                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
-                settings.gradeGrace(today), tagTotals(id, people));
+                settings.gradeGrace(today), tagTotals(id, people),
+                voidReasons(id), voidReasonCounts(id));
     }
 
     /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
@@ -491,6 +492,36 @@ public class SheetRepository {
 
     public void addHoliday(String sheetId, LocalDate date) {
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, Date.valueOf(date));
+    }
+
+    /** The void reasons of the sheet, in the order they were added. */
+    public List<String> voidReasons(String sheetId) {
+        return jdbc.queryForList("SELECT reason FROM void_reason WHERE sheet_id = ? ORDER BY id", String.class,
+                sheetId);
+    }
+
+    public void addVoidReason(String sheetId, String reason) {
+        jdbc.update("INSERT INTO void_reason (sheet_id, reason) VALUES (?, ?)", sheetId, reason);
+    }
+
+    public void setVoidReason(String sheetId, long claimId, String reason) {
+        jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, sheetId);
+    }
+
+    /** Per void reason on the sheet's list (list order), the count of its VOID claims voided with it. */
+    private Map<String, Integer> voidReasonCounts(String sheetId) {
+        Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (String r : voidReasons(sheetId)) {
+            counts.put(r, 0);
+        }
+        jdbc.query("SELECT void_reason, COUNT(*) AS n FROM claim WHERE sheet_id = ? AND status = 'VOID'"
+                + " AND void_reason IS NOT NULL GROUP BY void_reason", rs -> {
+                    String r = rs.getString("void_reason");
+                    if (counts.containsKey(r)) {
+                        counts.put(r, rs.getInt("n"));
+                    }
+                }, sheetId);
+        return counts;
     }
 
     public void setToday(String id, LocalDate today) {
