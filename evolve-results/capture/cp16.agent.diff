@@ -1,0 +1,219 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+index 54ada2be..2c758a10 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+@@ -20,12 +20,13 @@ public class AddClaim {
+         BigDecimal amount = Claims.amount(request);
+         String note = Claims.note(request);
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         LocalDate date = Claims.date(request, store.today(id));
+         if (!store.addClaim(id, pid, amount, date, note)) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
+         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
+                 "amount=" + amount.toPlainString(), "date=" + date));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+index 63d93649..d3fb8340 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+@@ -15,8 +15,9 @@ public class AddPerson {
+         String name = People.name(request);
+         String grade = People.grade(request);
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         store.addPerson(id, name, grade);
+         audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 448dd129..5fe6edb5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -20,12 +20,13 @@ public class ApplyClaim {
+         BigDecimal amount = Claims.amount(request);
+         String note = Claims.note(request);
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         LocalDate date = Claims.date(request, store.today(id));
+         if (!store.updateClaim(id, cid, amount, date, note)) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+         }
+         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
+                 "amount=" + amount.toPlainString(), "date=" + date));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index ccc541cf..073680ed 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -36,6 +36,7 @@ public class ApplyClaimStatus {
+             throw new InvalidSheetException("The action must be open, settle or void.");
+         }
+         store.ensure(id);
++        Rollup figures = Rollup.of(id, store);
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -64,6 +65,6 @@ public class ApplyClaimStatus {
+             line += " due=" + (due == null ? "n/a" : due);
+         }
+         audit.record(line);
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(figures, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index b533229d..7217ba2c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -23,10 +23,11 @@ public class ApplyPerson {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         if (!store.updatePerson(id, pid, name, grade, request.version())) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
+         audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+index 84c2dbd5..950649c2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+@@ -18,9 +18,10 @@ public class ApplyRate {
+         BigDecimal rate = Rates.rate(request);
+         LocalDate from = Rates.from(request);
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         store.setRate(id, grade, from, rate);
+         String line = AuditLines.line("RATE_SET", id, user, "grade=" + grade, "rate=" + rate.toPlainString());
+         audit.record(from == null ? line : line + " from=" + from);
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 353f4bb9..12de5f7c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -2,13 +2,16 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. */
++/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Figures it moves are audited. */
+ public class ApplySheetToday {
+-    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request, SheetStore store,
++    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+@@ -19,7 +22,8 @@ public class ApplySheetToday {
+             throw new InvalidSheetException("Today must be a date (yyyy-mm-dd).");
+         }
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         store.setToday(id, today);
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Rollup.java b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+new file mode 100644
+index 00000000..619c1e83
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+@@ -0,0 +1,55 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.Objects;
++import net.officefloor.hq.app.Audit;
++
++/**
++ * The sheet's figures at one moment: each person's claimed and due-total (in the order they were added) and
++ * the sheet's totals. Taken before and after a change, it audits what the change moved: one ROLLUP line per
++ * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed.
++ */
++final class Rollup {
++
++    private record Figures(String name, String claimed, String dueTotal) {
++    }
++
++    private final Map<Long, Figures> people = new LinkedHashMap<>();
++    private final String claimedTotal;
++    private final String dueTotal;
++
++    private Rollup(SheetResponse sheet) {
++        for (PersonResponse p : sheet.people()) {
++            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
++        }
++        this.claimedTotal = sheet.claimedTotal();
++        this.dueTotal = sheet.dueTotal();
++    }
++
++    /** The sheet's figures as the store holds them now. */
++    static Rollup of(String id, SheetStore store) {
++        return new Rollup(SheetResponse.of(id, store));
++    }
++
++    /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
++    static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
++        SheetResponse sheet = SheetResponse.of(id, store);
++        Rollup after = new Rollup(sheet);
++        after.people.forEach((pid, now) -> {
++            Figures was = before.people.get(pid);
++            if (was == null || !Objects.equals(was.claimed(), now.claimed())
++                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
++                audit.record(AuditLines.line("ROLLUP", id, user, "person=" + now.name(),
++                        "claimed=" + now.claimed(),
++                        "due-total=" + (now.dueTotal() == null ? "n/a" : now.dueTotal())));
++            }
++        });
++        if (!Objects.equals(before.claimedTotal, after.claimedTotal)
++                || !Objects.equals(before.dueTotal, after.dueTotal)) {
++            audit.record(AuditLines.line("TOTALS", id, user, "claimed-total=" + after.claimedTotal,
++                    "due-total=" + after.dueTotal));
++        }
++        return sheet;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+index 63cf709b..b1b71485 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+@@ -17,12 +17,13 @@ public class TakeStatement {
+         String id = SheetIds.check(sheetId);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         store.ensure(id);
++        Rollup before = Rollup.of(id, store);
+         SheetStore.Statement s = store.takeStatement(id, pid);
+         if (s == null) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
+         audit.record(AuditLines.line("STATEMENT", id, user, "name=" + s.name(),
+                 "due-total=" + (s.dueTotal() == null ? "n/a" : s.dueTotal()), "claims=" + s.claims()));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
