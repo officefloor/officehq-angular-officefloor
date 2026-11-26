@@ -196,6 +196,26 @@ function csvCell(v: string): string {
         }
       </p>
       <p>
+        @if (voidReasons().length) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select id="bulk-void-reason" data-testid="bulk-void-reason"
+            (change)="bulkVoidReason.set($any($event.target).value); bulkVoidError.set(null)">
+            <option value="" [selected]="!bulkVoidReason()">Void reason…</option>
+            @for (r of voidReasons(); track r) {
+              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" (click)="bulkVoid()">Void selected claims</button>
+        @if (bulkVoidResult(); as r) {
+          <span role="status">Voided <span data-testid="bulk-voided">{{ r.voided }}</span>,
+            refused <span data-testid="bulk-void-refused">{{ r.refused }}</span></span>
+        }
+        @if (bulkVoidError(); as err) {
+          <span role="alert" data-testid="bulk-void-error">{{ err }}</span>
+        }
+      </p>
+      <p>
         <label for="bulk-reassign-to">Move selected claims to</label>
         <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
           (change)="bulkReassignTo.set($any($event.target).value); bulkReassignError.set(null)">
@@ -590,6 +610,28 @@ export class People {
       this.bulkSettleError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkSettleBusy = false;
+    }
+  }
+  /** The bulk void: the sheet's void reasons, the one chosen, what the last one reported (cleared while the next one
+   *  runs) and why it failed. */
+  protected readonly voidReasons = computed(() => this.session.sheet()?.voidReasons ?? []);
+  protected readonly bulkVoidReason = signal('');
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly bulkVoidError = signal<string | null>(null);
+  private bulkVoidBusy = false;
+
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoidBusy) return;
+    this.bulkVoidBusy = true;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set(null);
+    const reason = this.voidReasons().includes(this.bulkVoidReason()) ? this.bulkVoidReason() : '';
+    try {
+      this.bulkVoidResult.set(await this.session.bulkVoid(reason));
+    } catch (e) {
+      this.bulkVoidError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkVoidBusy = false;
     }
   }
   /** The bulk move: the chosen person's id, what the last one reported (cleared while the next one runs) and why

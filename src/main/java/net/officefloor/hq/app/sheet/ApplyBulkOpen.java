@@ -30,6 +30,14 @@ public class ApplyBulkOpen {
      *  first within a person), exactly as applying it to the claim on its own; a claim refused is left as it is. */
     static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction.Kind kind, String user,
             SheetAudit audit, SheetRepository repository) {
+        return run(id, claimIds, new ClaimAction(kind, null), user, audit, repository);
+    }
+
+    /** As {@link #run(String, java.util.List, ClaimAction.Kind, String, SheetAudit, SheetRepository)}, applying the
+     *  given action (with its reason, e.g. a void reason) to each claim. */
+    static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction action, String user,
+            SheetAudit audit, SheetRepository repository) {
+        ClaimAction.Kind kind = action.kind();
         Set<Long> selected = new LinkedHashSet<>();
         if (claimIds != null) {
             claimIds.stream().filter(c -> c != null).forEach(selected::add);
@@ -55,7 +63,7 @@ public class ApplyBulkOpen {
             java.util.List<Long> changed = new java.util.ArrayList<>();
             for (long cid : listed) {
                 try {
-                    ApplyClaimStatus.change(id, cid, new ClaimAction(kind, null), user, audit, repository);
+                    ApplyClaimStatus.change(id, cid, action, user, audit, repository);
                     changed.add(cid);
                     done++;
                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {

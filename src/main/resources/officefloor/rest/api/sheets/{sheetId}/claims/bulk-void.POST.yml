@@ -1,0 +1,11 @@
+# Void the selected claims together, in list order, with the chosen void reason; each that cannot be voided is left
+# as it is.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyBulkVoid
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithBulkVoid
