@@ -3029,7 +3029,7 @@ public class SheetRepository {
     }
 
     /**
-     * Give a just-opened claim of the sheet its number. While period numbering is on (its date set and the sheet's
+     * Give a just-settled (or approved) claim of the sheet its number. While period numbering is on (its date set and the sheet's
      * today on or after it) that is the next number in the claim's period, {@code <period>-<n>}, or {@code X-<n>} in
      * its own sequence for a claim in no period; otherwise the tree's next number in the fiscal year of the claim's
      * due-by, {@code FY<yyyy>-<n>}. A counter is taken and bumped in

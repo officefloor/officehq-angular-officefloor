@@ -61,13 +61,13 @@ public class ApplySplit {
         // the new claim is a late entry when the due-by it is fixed with lies in a soft-closed period
         long nid = repository.addClaim(id, pid, amount, claim.date(), repository.claimNote(id, cid), null);
         repository.moveClaim(id, nid, ClaimStatus.OPEN, java.util.Set.of(ClaimStatus.DRAFT));
-        String number = repository.numberClaim(id, nid);
+        String number = null; // numbered only when it is settled
         repository.setOpenedBy(id, nid, by);
         repository.setSplitFrom(id, nid, claim.number());
         repository.copyClaimTags(id, cid, nid);
         repository.logClaimStatus(id, nid, by);
         audit.claimEvent(id, user, "CLAIM_SPLIT", claim.person(), rest, claim.date(), claim.number(),
-                " into=" + number);
+                " into=" + (number == null ? "" : number));
         audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), amount, claim.date(), number, "");
         return nid;
     }

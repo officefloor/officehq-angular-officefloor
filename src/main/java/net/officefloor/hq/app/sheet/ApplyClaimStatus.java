@@ -228,13 +228,13 @@ public class ApplyClaimStatus {
         if (target == ClaimStatus.SETTLED) {
             due = settling;
             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
+            if (number == null) {
+                number = repository.numberClaim(id, cid); // a claim takes its number when it is settled or approved
+            }
         }
         if (action.kind() == ClaimAction.Kind.OPEN) {
-            if (target == ClaimStatus.OPEN) {
-                number = repository.numberClaim(id, cid);
-            }
             repository.setOpenedBy(id, cid, by);
-        } // a voided claim keeps its number; the number is never given again
+        } // a voided claim keeps its number (if it had one); the number is never given again
         if (action.kind() == ClaimAction.Kind.REJECT) {
             repository.setRejectReason(id, cid, action.reason());
         }
@@ -330,8 +330,8 @@ public class ApplyClaimStatus {
         return after;
     }
 
-    /** Reviews a REVIEW claim (a steward only): it becomes OPEN and takes its number; writes CLAIM_REVIEWED then
-     *  CLAIM_OPENED (with the number). Who opened it stays recorded as it was. */
+    /** Reviews a REVIEW claim (a steward only): it becomes OPEN, still unnumbered; writes CLAIM_REVIEWED then
+     *  CLAIM_OPENED. Who opened it stays recorded as it was. */
     private static Sheet review(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
             SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
         if (current != ClaimStatus.REVIEW) {
@@ -344,11 +344,10 @@ public class ApplyClaimStatus {
         if (!repository.moveClaim(id, cid, ClaimStatus.OPEN, Set.of(ClaimStatus.REVIEW))) {
             throw new InvalidClaimStatusException(refusal(current, ClaimAction.Kind.REVIEW), true);
         }
-        String number = repository.numberClaim(id, cid);
         repository.logClaimStatus(id, cid, by);
         StoredClaim claim = repository.claim(id, cid);
         audit.claimEvent(id, user, "CLAIM_REVIEWED", claim.person(), claim.amount(), claim.date(), null, "");
-        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), number, "");
+        audit.claimEvent(id, user, "CLAIM_OPENED", claim.person(), claim.amount(), claim.date(), claim.number(), "");
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
