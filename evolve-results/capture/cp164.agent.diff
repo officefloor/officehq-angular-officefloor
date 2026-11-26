@@ -1,0 +1,57 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index b250cf0b..887d3478 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -31,6 +31,7 @@ public class ApplyClaim {
+             repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
+             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
+             repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
++            repository.checkCorrectionLimit(id, repository.claimPersonId(id, cid), claim.corrects(), claim.amount(), cid);
+         }
+         BigDecimal lineTotal = current == null ? null : repository.claimLineTotal(id, cid);
+         if (lineTotal != null && lineTotal.compareTo(claim.amount()) != 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+index f634cc2b..328e52d6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+@@ -22,6 +22,7 @@ public class BuildClaim {
+         repository.checkOpenPeriod(id, repository.dueByFor(id, pid, date));
+         repository.checkNotRetired(id, pid, date);
+         repository.checkCorrects(id, pid, claim.corrects());
++        repository.checkCorrectionLimit(id, pid, claim.corrects(), claim.amount(), null);
+         repository.checkRef(id, claim.ref(), null);
+         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects(), claim.ref());
+         repository.setClaimTags(id, cid, claim.tags());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index ad07353a..552f2761 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -2212,6 +2212,28 @@ public class SheetRepository {
+         }
+     }
+ 
++    /** Refuses a correction larger than what remains of the claim it corrects: the target's amount less the
++     *  amounts of the corrections already made against it (VOID or DELETED ones, and the claim being edited, left out). */
++    public void checkCorrectionLimit(String sheetId, long personId, String corrects, BigDecimal amount, Long excludeClaimId)
++            throws InvalidClaimException {
++        if (corrects == null || amount == null) {
++            return;
++        }
++        List<BigDecimal> target = jdbc.queryForList("SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND number = ? AND status = 'SETTLED'", BigDecimal.class, sheetId, personId, corrects);
++        if (target.isEmpty()) {
++            return;
++        }
++        BigDecimal made = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ?"
++                + " AND corrects = ? AND status NOT IN ('VOID', 'DELETED') AND id <> ?", BigDecimal.class,
++                sheetId, corrects, excludeClaimId == null ? -1L : excludeClaimId);
++        BigDecimal remaining = target.get(0).add(made == null ? BigDecimal.ZERO : made).setScale(2, RoundingMode.HALF_UP);
++        if (amount.negate().compareTo(remaining) > 0) {
++            throw new InvalidClaimException("A correction may not exceed what remains of claim " + corrects + " ("
++                    + remaining.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP) + ")");
++        }
++    }
++
+     /** The status of a claim of the sheet, or null when the sheet has no such claim. */
+     public ClaimStatus claimStatus(String sheetId, long claimId) {
+         List<String> s = jdbc.queryForList("SELECT status FROM claim WHERE id = ? AND sheet_id = ?", String.class,
