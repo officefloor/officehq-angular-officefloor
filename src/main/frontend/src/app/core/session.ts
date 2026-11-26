@@ -50,6 +50,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Added while the period its date lies in was soft-closed. */
   lateEntry: boolean;
+  /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
+  reminded: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -673,6 +675,16 @@ export class Session {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/split`,
         { amount: value }, this.byUser()),
       'The claim could not be split.',
+    );
+  }
+
+  /** Remind an OPEN or PENDING claim on the sheet's today (once per day). Rejects with a message and changes nothing
+   *  when refused. */
+  async remindClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/remind`, null, this.byUser()),
+      'The claim could not be reminded.',
     );
   }
 

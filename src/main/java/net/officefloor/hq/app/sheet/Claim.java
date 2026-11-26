@@ -23,9 +23,10 @@ package net.officefloor.hq.app.sheet;
  * splitFrom: for a claim split off another, the number of the claim it was split from; else null.
  * lockedBy: the user whose open editor locks it for other users, else null.
  * lateEntry: added while the period its date lies in was soft-closed.
+ * reminded: the last sheet-today a reminder was written for it (yyyy-MM-dd), else null.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy, boolean lateEntry) {
+        String splitFrom, String lockedBy, boolean lateEntry, String reminded) {
 }

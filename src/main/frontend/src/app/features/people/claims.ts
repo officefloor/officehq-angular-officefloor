@@ -70,6 +70,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+            <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -94,6 +95,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
             <button type="button" data-testid="claim-proof" (click)="addProof(c)"
               [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
+            <button type="button" data-testid="claim-remind" (click)="remind(c)"
+              [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input type="date" [id]="'claim-defer-date-' + c.id" data-testid="claim-defer-date"
               [value]="deferDates()[c.id] ?? ''"
@@ -257,6 +260,16 @@ export class Claims implements OnInit {
     try {
       await this.session.splitClaim(c.id, this.splitAmounts()[c.id] ?? '');
       this.setSplitAmount(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected async remind(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.remindClaim(c.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

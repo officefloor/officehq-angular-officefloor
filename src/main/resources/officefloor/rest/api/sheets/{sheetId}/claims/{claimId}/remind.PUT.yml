@@ -1,0 +1,12 @@
+# Remind an OPEN or PENDING claim: writes REMIND and records the sheet's today as its reminded date. A claim in any
+# other status, or one already reminded on the sheet's today, is refused; a missing claim is a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyRemind
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

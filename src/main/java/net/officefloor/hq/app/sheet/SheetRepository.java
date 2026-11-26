@@ -601,7 +601,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -646,7 +646,8 @@ public class SheetRepository {
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
-                            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry")));
+                            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
+                            rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString()));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -818,6 +819,14 @@ public class SheetRepository {
         Object until = rows.get(0).get("DEFERRED_UNTIL");
         return deferred(ClaimStatus.valueOf((String) rows.get(0).get("STATUS")),
                 until == null ? null : ((Date) until).toLocalDate(), today);
+    }
+
+    /** Remind an OPEN or PENDING claim of the sheet on the sheet's today (checked in the same update); false when it is
+     *  not OPEN or PENDING or was already reminded on that day. */
+    public boolean remindClaim(String sheetId, long claimId) {
+        return jdbc.update("UPDATE claim SET reminded = (SELECT today FROM sheet WHERE id = ?) WHERE id = ? AND sheet_id = ?"
+                + " AND status IN ('OPEN', 'PENDING') AND (reminded IS NULL OR reminded <> (SELECT today FROM sheet WHERE id = ?))",
+                sheetId, claimId, sheetId, sheetId) == 1;
     }
 
     /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
