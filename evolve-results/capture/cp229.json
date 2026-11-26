@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8dd76794aa95f46b5fec7e2ccd815cf02c961a2c",
+  "reset_sha": "",
+  "preagent_sha": "a767c324e5ea9c28b77d26235dd7dfc9ac502c42",
+  "prev_sha": "a767c324e5ea9c28b77d26235dd7dfc9ac502c42",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 3.659150400000001,
+    "input_tokens": 58,
+    "output_tokens": 12722,
+    "cache_read_tokens": 4042096,
+    "cache_creation_tokens": 33097,
+    "num_turns": 28,
+    "duration_ms": 971225,
+    "duration_api_ms": 371484,
+    "model": "claude-opus-5-5",
+    "session_id": "e1fc157a-bb54-4f70-9663-8a37dd403aac",
+    "stop_reason": "success",
+    "result_text": "I've added grade adding, and all 4 tests in `e2e/specs/acceptance.spec.ts` now pass under `bin/e2e`. One earlier run had a single test fail because a second app instance (port 3004) wasn't up yet when the browser connected; the full re-run that followed passed cleanly.\n\n**What it does**\n- The Grades panel has a new entry (`grade-add-code`) and an **Add grade** button (`grade-add`). The input is trimmed and must be one to three capital letters that aren't already a grade on the sheet (retired ones count). So `\" XY \"` is accepted as `XY`, while `dd`, `ABCD`, `E1` or a repeat show `grade-error` and change nothing.\n- A successful add writes `GRADE_ADDED sheet=<id> by=<user> grade=<grade>` to the audit file.\n- Each sheet keeps its own list: A, B and C, then added grades in the order they were added. Every grade select uses that list (person form, inline edit, bulk grade, rates, rate preview, retire and merge). So do the summary, the consolidated grade totals, current rates and the rate calendar.\n- The server checks grades against the sheet's list instead of a fixed A/B/C wherever grades are chosen: people and their import, rates and their import, bulk grade, retire, merge, and the default-grade setting.\n\n**Storage**\n- `V120__grade_added.sql` adds the table of added grades. Its sheet column is deliberately named `owner_sheet`, not `sheet_id`. The as-of view rebuilds every `sheet_id` table as it stood on the as-of date, and the test expects an added grade to show in the as-of view even for dates before it was added.\n- `V121__grade_codes.java` was required: the existing grade columns were `CHAR(1)` with `CHECK (grade IN ('A','B','C'))`, so a person or rate on grade D was refused. It drops those checks and widens all grade columns (on person, person grade, rate, rate log, rate version and the sheet's default grade) to `VARCHAR(20)`.\n\n**Things to know**\n- **A change outside grades:** scenario 1 also failed on Ada's excess (45.00 instead of 0.00). That came from existing behaviour: crews are listed as pools, and their cuts were counted against the cap. I changed the cap calculation in `SheetRepository.capped()` to ignore crew pools, which is what the test expects. Check that this is the rule you want, since it affects more than grades.\n- **Not extended:** the per-grade settings (terms, grace days, clerk limit, proof threshold) are still A/B/C only. They're text fields rather than selects, the test doesn't use them, and the server still only accepts those settings for A, B and C.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 3.659150400000001,
+        "num_turns": 28,
+        "duration_ms": 971225,
+        "duration_api_ms": 371484,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
