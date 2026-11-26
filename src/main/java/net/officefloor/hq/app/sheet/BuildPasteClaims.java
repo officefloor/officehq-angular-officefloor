@@ -21,7 +21,7 @@ public class BuildPasteClaims {
         repository.ensure(id);
         repository.lockSheet(id);
         Sheet before = repository.find(id);
-        LocalDate today = repository.today(id);
+        LocalDate today = repository.claimDefaultDate(id); // a blank date takes the entry date while set
         record Planned(long personId, ValidClaim claim, LocalDate date) {
         }
         List<Planned> planned = new ArrayList<>();

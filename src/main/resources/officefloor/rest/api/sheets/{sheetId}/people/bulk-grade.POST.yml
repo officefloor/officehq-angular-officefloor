@@ -1,8 +1,9 @@
 # Give the selected people a grade together from a date (blank: the sheet's today), in list order, each exactly as
 # the person form would. Validate the body first so a bad grade or date is a 400 that changes nothing.
-# A viewer may change nothing: refuse before anything is read or written.
+# A viewer changes nothing: as with the other bulk actions, no one selected is changed (0). A change from a screen
+# showing the sheet as of a date is refused before anything is read or written.
 authorize:
-  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
   next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateBulkGrade

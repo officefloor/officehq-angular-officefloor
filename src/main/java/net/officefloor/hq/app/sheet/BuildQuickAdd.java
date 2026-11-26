@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import net.officefloor.web.HttpHeaderParameter;
 
 /**
- * Adds a DRAFT claim of the validated amount, dated the sheet's today with an empty note, to the person of the sheet
+ * Adds a DRAFT claim of the validated amount, dated the entry date while set (else the sheet's today) with an empty note, to the person of the sheet
  * with the given name (ignoring case), first adding that person with grade A when the sheet has none. One change:
  * every check is made before anything is stored, and the audit is written only once all of it is stored.
  */
@@ -22,7 +22,7 @@ public class BuildQuickAdd {
         repository.ensure(id);
         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
         Sheet before = repository.find(id);
-        LocalDate today = repository.today(id);
+        LocalDate today = repository.claimDefaultDate(id); // the entry date while set
         repository.checkOpenPeriod(id, today);
         Long pid = repository.personIdByName(id, quickAdd.name());
         Sheet mid = before;

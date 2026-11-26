@@ -103,7 +103,8 @@ public class SheetRepository {
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
-                delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString());
+                delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
+                entryDate(id) == null ? null : entryDate(id).toString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -264,6 +265,27 @@ public class SheetRepository {
     public LocalDate policyDate(String sheetId) {
         List<Date> d = jdbc.queryForList("SELECT policy_date FROM sheet WHERE id = ?", Date.class, sheetId);
         return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** The sheet's entry date, or null when off. */
+    public LocalDate entryDate(String sheetId) {
+        List<Date> d = jdbc.queryForList("SELECT entry_date FROM sheet WHERE id = ?", Date.class, sheetId);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    public void setEntryDate(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?", date == null ? null : Date.valueOf(date), sheetId);
+    }
+
+    /** The default date of a new claim: the entry date while it is set, else the sheet's today (null when the sheet
+     *  has none). */
+    public LocalDate claimDefaultDate(String sheetId) {
+        LocalDate today = today(sheetId);
+        if (today == null) {
+            return null;
+        }
+        LocalDate entry = entryDate(sheetId);
+        return entry != null ? entry : today;
     }
 
     /** The sheet's grace days, or null when off. */

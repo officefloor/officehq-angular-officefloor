@@ -217,6 +217,9 @@ export interface Sheet {
   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
    *  one dated on or after it half to even. */
   policyDate: string | null;
+  /** The entry date (yyyy-mm-dd), null when off: while set, the default date of a new claim instead of the sheet's
+   *  today. */
+  entryDate: string | null;
   /** The date (yyyy-mm-dd) from which claims opened are numbered within their period; null when off. */
   periodNumberingFrom: string | null;
   /** The most a person's due-total is, two decimals; null for no cap. */
@@ -916,6 +919,18 @@ export class Session {
     if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `terms-${grade}`, value: v, from: f },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's entry date (blank: off). Rejects with a message when refused. */
+  async setEntryDate(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('An entry date must be blank or a date (yyyy-mm-dd).');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'entry-date', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

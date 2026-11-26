@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
- * All but the policy date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
+ * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
+ * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
@@ -26,6 +27,7 @@ public class ValidateSetting {
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String GRACE_DAYS = "grace-days";
+    public static final String ENTRY_DATE = "entry-date";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -38,7 +40,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, period numbering from, grace days and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -89,7 +91,7 @@ public class ValidateSetting {
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }
-        if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
+        if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key) || ENTRY_DATE.equals(key)) {
             if (text.isEmpty()) {
                 return new ValidSetting(key, null, null);
             }
@@ -99,7 +101,7 @@ public class ValidateSetting {
                 }
                 return new ValidSetting(key, null, java.time.LocalDate.parse(text));
             } catch (java.time.format.DateTimeParseException e) {
-                throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : "Period numbering from")
+                throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : ENTRY_DATE.equals(key) ? "An entry date" : "Period numbering from")
                         + " must be blank or a date (yyyy-mm-dd)");
             }
         }

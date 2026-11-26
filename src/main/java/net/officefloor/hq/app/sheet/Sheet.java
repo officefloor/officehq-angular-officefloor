@@ -26,7 +26,8 @@ import java.util.List;
  * in the order they started watching (a person no one watches is left out); {@code delegations} are the delegations of
  * the steward role made on the sheet, in the order they were made; {@code archived} is whether a steward
  * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
- * claim cannot be opened with an empty note, two decimals, null for none.
+ * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
+ * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -35,5 +36,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         String periodNumberingFrom, String cap, String proofThreshold,
         java.util.Map<String, String> permissions, Integer graceDays,
         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
-        String noteThreshold) {
+        String noteThreshold, String entryDate) {
 }

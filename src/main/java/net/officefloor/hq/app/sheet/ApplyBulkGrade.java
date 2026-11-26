@@ -13,14 +13,21 @@ import org.springframework.web.bind.annotation.PathVariable;
  * exactly as saving the person form with that grade and from-date would (name and terms unchanged): the person's
  * version moves on, the grade is recorded — nothing when it is the one in force on the sheet's today and the from-date
  * is blank — and the same PERSON_EDITED and rollup records are written. Refused, changing nothing, when a selected
- * person is not on the sheet.
+ * person is not on the sheet, or when the sheet is archived. A viewer changes no one (0 changed, nothing written).
  */
 public class ApplyBulkGrade {
     public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
-            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException {
+            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException, SheetArchivedException {
         String id = SheetIds.valid(sheetId);
         Sheet sheet = repository.find(id);
+        if (sheet != null && repository.isViewer(id, user)) {
+            result.set(new BulkGradeResult(sheet, 0)); // a viewer changes nothing
+            return;
+        }
+        if (sheet != null && sheet.archived()) {
+            throw new SheetArchivedException();
+        }
         Set<Long> selected = new LinkedHashSet<>(request.personIds());
         Set<Long> listed = new LinkedHashSet<>();
         if (sheet != null) {

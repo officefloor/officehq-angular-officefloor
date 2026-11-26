@@ -6,7 +6,7 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 import net.officefloor.web.HttpHeaderParameter;
 
-/** Adds the validated claim to a person of the sheet (a blank date takes the sheet's today) and publishes the sheet. */
+/** Adds the validated claim to a person of the sheet (a blank date takes the entry date while set, else the sheet's today) and publishes the sheet. */
 public class BuildClaim {
     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
@@ -18,7 +18,7 @@ public class BuildClaim {
         if (today == null || pid < 0 || !repository.personExists(id, pid)) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
-        LocalDate date = claim.date() == null ? today : claim.date();
+        LocalDate date = claim.date() == null ? repository.claimDefaultDate(id) : claim.date();
         repository.checkOpenPeriod(id, date);
         repository.checkNotRetired(id, pid, date);
         repository.checkCorrects(id, pid, claim.corrects());

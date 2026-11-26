@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -104,6 +104,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="policyDateDirty = true"
           (input)="policyDateInput.set($any($event.target).value); policyDateDirty = true; settingsError.set(null)"
         />
+        <label for="setting-entry-date">Entry date (blank: off; while set, the default date of a new claim)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          placeholder="yyyy-mm-dd"
+          [value]="entryDateInput()"
+          (focus)="entryDateDirty = true"
+          (input)="entryDateInput.set($any($event.target).value); entryDateDirty = true; settingsError.set(null)"
+        />
         <label for="setting-period-numbering-from">Period numbering from (blank: off; claims opened from then are numbered within their period)</label>
         <input
           id="setting-period-numbering-from"
@@ -199,6 +208,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       }
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
+      <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
@@ -355,6 +365,10 @@ export class Settings {
    *  the value in force), so saving it blank when it already is still records the setting. */
   protected readonly policyDateInput = linkedSignal(() => this.policyDate());
   protected policyDateDirty = false;
+  protected readonly entryDate = computed(() => this.session.sheet()?.entryDate ?? '');
+  /** Starts at the entry date in force, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly entryDateInput = linkedSignal(() => this.entryDate());
+  protected entryDateDirty = false;
   protected readonly periodNumberingFrom = computed(() => this.session.sheet()?.periodNumberingFrom ?? '');
   /** Starts at the date in force, so clearing it is an edit. */
   protected readonly periodNumberingFromInput = linkedSignal(() => this.periodNumberingFrom());
@@ -413,6 +427,7 @@ export class Settings {
       const saveLatePct = this.latePctDirty;
       const savePolicyDate = this.policyDateDirty;
       const savePeriodNumbering = this.periodNumberingFromDirty;
+      const saveEntryDate = this.entryDateDirty;
       const saveCap = this.capDirty;
       const saveGraceDays = this.graceDaysDirty;
       const saveProofThreshold = this.proofThresholdDirty;
@@ -420,7 +435,7 @@ export class Settings {
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
           && saveGradeTerms.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -450,6 +465,10 @@ export class Settings {
       if (savePolicyDate) {
         await this.session.setPolicyDate(this.policyDateInput());
         this.policyDateDirty = false;
+      }
+      if (saveEntryDate) {
+        await this.session.setEntryDate(this.entryDateInput());
+        this.entryDateDirty = false;
       }
       if (savePeriodNumbering) {
         await this.session.setPeriodNumberingFrom(this.periodNumberingFromInput());
