@@ -69,14 +69,15 @@ public class SheetStore {
                 }, id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     String status = rs.getString("status");
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates), status));
+                            rs.getString("note"), Rates.due(amount, grades.get(pid), rates), status,
+                            rs.getObject("number", Long.class)));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
                     }
@@ -110,10 +111,31 @@ public class SheetStore {
         return s.isEmpty() ? null : s.get(0);
     }
 
-    /** Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. */
+    /**
+     * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
+     * a claim gives it the sheet's next number; voiding it clears its number.
+     */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to) {
-        return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
-                to, claimId, id, from) == 1;
+        if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                to, claimId, id, from) != 1) {
+            return false;
+        }
+        if ("OPEN".equals(to)) {
+            // The sheet row's update locks it until commit, so concurrent opens number one after another.
+            jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
+            Long number = jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?", Long.class, id);
+            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
+        } else if ("VOID".equals(to)) {
+            jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, id);
+        }
+        return true;
+    }
+
+    /** A claim's number on the sheet; null when it has none (or there is no such claim). */
+    public Long claimNumber(String id, long claimId) {
+        List<Long> n = jdbc.queryForList("SELECT number FROM claim WHERE id = ? AND sheet_id = ?", Long.class,
+                claimId, id);
+        return n.isEmpty() ? null : n.get(0);
     }
 
     /** What an audit record says of a claim: its person's name, its amount and its date. */

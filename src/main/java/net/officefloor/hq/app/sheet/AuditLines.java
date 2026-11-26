@@ -13,4 +13,10 @@ final class AuditLines {
         }
         return line.toString();
     }
+
+    /** The audit line about a claim: as {@link #line}, ending with number= when the claim has a number. */
+    static String claimLine(Long number, String event, String sheetId, String user, String... fields) {
+        String line = line(event, sheetId, user, fields);
+        return number == null ? line : line + " number=" + number;
+    }
 }

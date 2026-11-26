@@ -45,6 +45,9 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
           <li [attr.data-testid]="'claim-row-' + c.id">
+            No.
+            <span data-testid="claim-number">{{ c.number ?? '' }}</span>
+            —
             <span data-testid="claim-amount">{{ c.amount }}</span>
             —
             <span data-testid="claim-date">{{ c.date }}</span>

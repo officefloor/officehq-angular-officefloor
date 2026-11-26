@@ -24,7 +24,7 @@ public class ApplyClaim {
         if (!store.updateClaim(id, cid, amount, date, note)) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        audit.record(AuditLines.line("CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
+        audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
                 "amount=" + amount.toPlainString(), "date=" + date));
         sheet.set(SheetResponse.of(id, store));
     }

@@ -39,11 +39,14 @@ public class ApplyClaimStatus {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
+        Long before = store.claimNumber(id, cid);
         if (!t.from().contains(status) || !store.setClaimStatus(id, cid, status, t.to())) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
-        audit.record(AuditLines.line(t.event(), id, user, "person=" + facts.person(),
+        // A voided claim's line carries the number it had; otherwise the number it has now.
+        Long number = "VOID".equals(t.to()) ? before : store.claimNumber(id, cid);
+        audit.record(AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
                 "amount=" + facts.amount(), "date=" + facts.date()));
         sheet.set(SheetResponse.of(id, store));
     }
