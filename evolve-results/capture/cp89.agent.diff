@@ -1,0 +1,421 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ae847a1d..f7748319 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -54,6 +54,10 @@ export interface Claim {
+   reminded: string | null;
+   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
+   ref: string | null;
++  /** The claim's tags, sorted (empty for none). */
++  tags: string[];
++  /** Whether its due counts in the live totals. */
++  counting: boolean;
+ }
+ 
+ /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
+@@ -188,6 +192,8 @@ export interface ClaimInput {
+   corrects: string;
+   /** The external reference; blank (or absent) for none. */
+   ref?: string;
++  /** The tags, comma separated; blank (or absent) for none. */
++  tags?: string;
+ }
+ 
+ export interface Sheet {
+@@ -220,6 +226,8 @@ export interface Sheet {
+   gradeTerms: Partial<Record<Grade, number>>;
+   /** The grace days in force for grades on the sheet's today, by grade; a grade left out has none. */
+   gradeGrace?: Partial<Record<Grade, number>>;
++  /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
++  tagTotals?: Record<string, string>;
+   /** Everyone's overdue count added up. */
+   overdueCount: number;
+   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
+@@ -1096,7 +1104,7 @@ function checkClaim(claim: ClaimInput): ClaimInput {
+   if (amount.startsWith('-') && Number(amount) < 0 && !corrects) {
+     throw new Error('A negative amount is a correction: name the number of the SETTLED claim it corrects.');
+   }
+-  return { amount, date, note: claim.note.trim(), corrects, ref: (claim.ref ?? '').trim() };
++  return { amount, date, note: claim.note.trim(), corrects, ref: (claim.ref ?? '').trim(), tags: claim.tags ?? '' };
+ }
+ 
+ function errorMessage(e: unknown, fallback: string): string {
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index ec18a29b..30122532 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -45,6 +45,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+         [value]="ref()"
+         (input)="ref.set($any($event.target).value); error.set(null)"
+       />
++      <label [for]="'claim-tags-' + person().id">Tags (comma separated)</label>
++      <input
++        [id]="'claim-tags-' + person().id"
++        data-testid="claim-form-tags"
++        [value]="tags()"
++        (input)="tags.set($any($event.target).value); error.set(null)"
++      />
+       <button type="submit" data-testid="claim-form-submit">
+         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
+       </button>
+@@ -65,6 +72,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+             <span>Ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
++            <span>Tags <span data-testid="claim-tags">{{ c.tags.join(', ') }}</span></span>
+             <span>Corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
+             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
+             <span>Due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
+@@ -164,6 +172,7 @@ export class Claims implements OnInit {
+   protected readonly note = signal('');
+   protected readonly corrects = signal('');
+   protected readonly ref = signal('');
++  protected readonly tags = signal('');
+   protected readonly error = signal<string | null>(null);
+   /** The error of the last refused status change on each claim, by claim id. */
+   protected readonly rowErrors = signal<Record<number, string>>({});
+@@ -305,6 +314,7 @@ export class Claims implements OnInit {
+         note: c.note,
+         corrects: c.corrects === null ? '' : String(c.corrects),
+         ref: c.ref ?? '',
++        tags: c.tags.join(','),
+       });
+       this.setInlineAmount(c.id, '');
+     } catch (e) {
+@@ -389,6 +399,7 @@ export class Claims implements OnInit {
+     this.note.set(c.note);
+     this.corrects.set(c.corrects === null ? '' : String(c.corrects));
+     this.ref.set(c.ref ?? '');
++    this.tags.set(c.tags.join(', '));
+     this.error.set(null);
+   }
+ 
+@@ -411,6 +422,7 @@ export class Claims implements OnInit {
+     this.note.set('');
+     this.corrects.set('');
+     this.ref.set('');
++    this.tags.set('');
+     this.error.set(null);
+   }
+ 
+@@ -420,7 +432,8 @@ export class Claims implements OnInit {
+     this.busy = true;
+     this.error.set(null);
+     const id = this.editingId();
+-    const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref() };
++    const claim = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref(),
++      tags: this.tags() };
+     try {
+       if (id === null) await this.session.addClaim(this.person().id, claim);
+       else await this.session.updateClaim(id, claim);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4da96748..de8b4759 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -305,6 +305,14 @@ import { Claims } from './claims';
+         open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
++      @if (tagTotals().length) {
++        <h3>Due by tag</h3>
++        <ul aria-label="Due total by tag">
++          @for (t of tagTotals(); track t.tag) {
++            <li>{{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.total }}</strong></li>
++          }
++        </ul>
++      }
+     </section>
+   `,
+ })
+@@ -379,6 +387,10 @@ export class People {
+   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
+   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
+   protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
++  protected readonly tagTotals = computed(() =>
++    Object.entries(this.session.sheet()?.tagTotals ?? {})
++      .map(([tag, total]) => ({ tag, total }))
++      .sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)));
+   protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
+   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
+   /** The person whose editor is open; closed whenever another sheet is loaded. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 71c6abae..b92e2d11 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -38,6 +38,7 @@ public class ApplyClaim {
+                 claim.ref())) {
+             throw new ClaimNotFoundException("No such claim on this sheet");
+         }
++        repository.setClaimTags(id, cid, claim.tags());
+         repository.unlockClaim(id, cid, user == null ? "" : user.trim());
+         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
+                 repository.claim(id, cid).number());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
+index 735d0608..70290f23 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySplit.java
+@@ -54,6 +54,7 @@ public class ApplySplit {
+         String number = repository.numberClaim(id, nid);
+         repository.setOpenedBy(id, nid, by);
+         repository.setSplitFrom(id, nid, claim.number());
++        repository.copyClaimTags(id, cid, nid);
+         repository.logClaimStatus(id, nid, by);
+         audit.claimEvent(id, user, "CLAIM_SPLIT", claim.person(), rest, claim.date(), claim.number(),
+                 " into=" + number);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+index a14fa621..f634cc2b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+@@ -24,8 +24,9 @@ public class BuildClaim {
+         repository.checkCorrects(id, pid, claim.corrects());
+         repository.checkRef(id, claim.ref(), null);
+         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects(), claim.ref());
++        repository.setClaimTags(id, cid, claim.tags());
+         repository.logClaimStatus(id, cid, user);
+-        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date, claim.ref());
++        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date, claim.ref(), claim.tags());
+         if (repository.lateEntry(id, cid)) {
+             audit.lateEntry(id, user, repository.personName(id, pid), claim.amount(), date);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 9a81a034..dd094f74 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -25,9 +25,12 @@ package net.officefloor.hq.app.sheet;
+  * lateEntry: added while the period its date lies in was soft-closed.
+  * reminded: the last sheet-today a reminder was written for it (yyyy-MM-dd), else null.
+  * ref: its external reference (unique on the sheet, ignoring case), else null.
++ * tags: its tags, sorted (empty for none).
++ * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
+         boolean stated, String period, String dueBy, boolean overdue, String figure,
+         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
+-        String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref) {
++        String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
++        java.util.List<String> tags, boolean counting) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimRequest.java
+index 5bba7df4..f3067c74 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /** Body of an add or edit of a claim: amount, date (yyyy-MM-dd; blank for the sheet's today) note and corrects (the
+- * number of the SETTLED claim a negative amount corrects; blank for none) and ref (an external reference; blank for none). */
+-public record ClaimRequest(String amount, String date, String note, String corrects, String ref) {
++ * number of the SETTLED claim a negative amount corrects; blank for none) and ref (an external reference; blank for none) and tags (comma separated; blank for none). */
++public record ClaimRequest(String amount, String date, String note, String corrects, String ref, String tags) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimRules.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimRules.java
+index cb4fe2bd..4cc4dfbf 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimRules.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimRules.java
+@@ -36,6 +36,32 @@ public final class ClaimRules {
+     /** As {@link #check(String, String, String, String)}, with an external reference (trimmed; blank is none). */
+     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef)
+             throws InvalidClaimException {
++        return check(rawAmount, rawDate, rawNote, rawCorrects, rawRef, null);
++    }
++
++    /** A comma separated text of tags: each trimmed and lower-cased, blanks and repeats dropped, sorted. */
++    public static java.util.List<String> tags(String rawTags) throws InvalidClaimException {
++        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
++        for (String t : (rawTags == null ? "" : rawTags).split(",")) {
++            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
++            if (tag.isEmpty()) {
++                continue;
++            }
++            if (tag.length() > 100) {
++                throw new InvalidClaimException("A tag must be at most 100 characters");
++            }
++            tags.add(tag);
++        }
++        if (String.join(",", tags).length() > 2000) {
++            throw new InvalidClaimException("The tags must be at most 2000 characters together");
++        }
++        return java.util.List.copyOf(tags);
++    }
++
++    /** As {@link #check(String, String, String, String, String)}, with tags (comma separated; blank is none). */
++    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef,
++            String rawTags) throws InvalidClaimException {
++        java.util.List<String> tags = tags(rawTags);
+         String ref = rawRef == null ? "" : rawRef.trim();
+         if (ref.length() > 200) {
+             throw new InvalidClaimException("A reference must be at most 200 characters");
+@@ -75,6 +101,6 @@ public final class ClaimRules {
+         if (value.signum() >= 0 && number != null) {
+             throw new InvalidClaimException("Only a negative amount (a correction) can name a claim it corrects");
+         }
+-        return new ValidClaim(value, day, note, number, ref.isEmpty() ? null : ref);
++        return new ValidClaim(value, day, note, number, ref.isEmpty() ? null : ref, tags);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index d25b895d..4a525bba 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -30,7 +30,8 @@ import java.util.List;
+  * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is);
+  * {@code settledTotal} and {@code openTotal} are everyone's settled-total and open-total added up (not trimmed);
+  * {@code holidays} are the sheet's holidays (yyyy-MM-dd) in date order; {@code gradeGrace} are the grace days in force
+- * for grades on the sheet's today, by grade (a grade without any is left out).
++ * for grades on the sheet's today, by grade (a grade without any is left out); {@code tagTotals} is, for every tag ever
++ * used on the sheet (sorted), the due of the counting claims that carry it added up (n/a skipped), two decimals.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -40,5 +41,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         java.util.Map<String, String> permissions, Integer graceDays,
+         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
+         String noteThreshold, String entryDate, String settledTotal, String openTotal, List<String> holidays,
+-        java.util.Map<String, Integer> gradeGrace) {
++        java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index fedd838a..af9821c2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -124,7 +124,15 @@ public class SheetAudit {
+ 
+     /** CLAIM_ADDED, ending with ref=&lt;reference&gt; when the claim was given one. */
+     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date, String ref) {
+-        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date) + (ref == null ? "" : " ref=" + ref));
++        claimAdded(sheetId, user, person, amount, date, ref, java.util.List.of());
++    }
++
++    /** CLAIM_ADDED, ending with ref=&lt;reference&gt; when the claim was given one, then tags=&lt;tags, comma
++     *  separated, sorted&gt; when it was given any. */
++    public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date, String ref,
++            java.util.List<String> tags) {
++        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date) + (ref == null ? "" : " ref=" + ref)
++                + (tags == null || tags.isEmpty() ? "" : " tags=" + String.join(",", tags)));
+     }
+ 
+     public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 36050beb..44c81555 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -110,7 +110,49 @@ public class SheetRepository {
+                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
+                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
+                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
+-                settings.gradeGrace(today));
++                settings.gradeGrace(today), tagTotals(id, people));
++    }
++
++    /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
++    private Map<String, String> tagTotals(String sheetId, List<Person> people) {
++        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
++        for (String tag : jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ?", String.class, sheetId)) {
++            sums.put(tag, BigDecimal.ZERO.setScale(2));
++        }
++        for (Person p : people) {
++            for (Claim c : p.claims()) {
++                if (!c.counting() || NA.equals(c.due())) {
++                    continue;
++                }
++                for (String tag : c.tags()) {
++                    sums.merge(tag, new BigDecimal(c.due()), BigDecimal::add);
++                }
++            }
++        }
++        Map<String, String> totals = new java.util.TreeMap<>();
++        sums.forEach((tag, sum) -> totals.put(tag, sum.setScale(2).toPlainString()));
++        return totals;
++    }
++
++    /** Stored tags (comma joined; null for none) as a list. */
++    private static List<String> storedTags(String stored) {
++        return stored == null || stored.isEmpty() ? List.of() : List.of(stored.split(","));
++    }
++
++    /** Set a claim's tags (empty: none) and remember each as used on the sheet. */
++    public void setClaimTags(String sheetId, long claimId, List<String> tags) {
++        jdbc.update("UPDATE claim SET tags = ? WHERE id = ? AND sheet_id = ?",
++                tags.isEmpty() ? null : String.join(",", tags), claimId, sheetId);
++        for (String tag : tags) {
++            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
++        }
++    }
++
++    /** Give a claim the tags another claim of the sheet carries. */
++    public void copyClaimTags(String sheetId, long fromId, long toId) {
++        String stored = jdbc.queryForObject("SELECT tags FROM claim WHERE id = ? AND sheet_id = ?", String.class,
++                fromId, sheetId);
++        setClaimTags(sheetId, toId, storedTags(stored));
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -622,7 +664,7 @@ public class SheetRepository {
+         Map<Long, List<String>> logs = claimLogs(sheetId);
+         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref FROM claim"
++                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+@@ -671,7 +713,9 @@ public class SheetRepository {
+                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
+                             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
+                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
+-                            rs.getString("ref")));
++                            rs.getString("ref"), storedTags(rs.getString("tags")),
++                            !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
++                                    || retiredOut(retirements.get(pid), status, stated, today))));
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ValidClaim.java
+index bdf6d489..c0f2aae0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidClaim.java
+@@ -5,6 +5,16 @@ import java.time.LocalDate;
+ 
+ /** A validated claim: {@code date} is null when it is to take the sheet's today; {@code corrects} is null unless
+  *  the amount is negative (a correction);
+- *  {@code ref} is the external reference (trimmed), null when none was given. */
+-public record ValidClaim(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
++ *  {@code ref} is the external reference (trimmed), null when none was given;
++ *  {@code tags} are its tags (trimmed, lower-cased, without repeats, sorted), empty when none was given. */
++public record ValidClaim(BigDecimal amount, LocalDate date, String note, String corrects, String ref,
++        java.util.List<String> tags) {
++    public ValidClaim(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
++        this(amount, date, note, corrects, ref, java.util.List.of());
++    }
++
++    /** The tags as stored: joined by commas, null for none. */
++    public String storedTags() {
++        return tags.isEmpty() ? null : String.join(",", tags);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaim.java
+index c01c7227..a812760b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaim.java
+@@ -12,6 +12,6 @@ public class ValidateClaim {
+     public void validate(@RequestBody ClaimRequest request, Out<ValidClaim> claim) throws InvalidClaimException {
+         claim.set(ClaimRules.check(request == null ? null : request.amount(), request == null ? null : request.date(),
+                 request == null ? null : request.note(), request == null ? null : request.corrects(),
+-                request == null ? null : request.ref()));
++                request == null ? null : request.ref(), request == null ? null : request.tags()));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V56__claim_tags.sql b/src/main/resources/db/migration/V56__claim_tags.sql
+new file mode 100644
+index 00000000..ea0fe5f6
+--- /dev/null
++++ b/src/main/resources/db/migration/V56__claim_tags.sql
+@@ -0,0 +1,8 @@
++-- A claim's tags: trimmed, lower-cased, without repeats, sorted and joined by commas; null for none.
++ALTER TABLE claim ADD COLUMN tags VARCHAR(2000);
++-- Every tag ever used on a sheet (a tag stays listed after the last claim carrying it drops it).
++CREATE TABLE sheet_tag (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    tag VARCHAR(200) NOT NULL,
++    CONSTRAINT sheet_tag_unique UNIQUE (sheet_id, tag)
++);
