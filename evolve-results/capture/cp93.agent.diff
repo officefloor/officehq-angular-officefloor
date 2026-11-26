@@ -1,0 +1,260 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1c72cb30..22788cdd 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -655,6 +655,29 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Move the selected claims of the active sheet to a person together, in list order, each by the rules of moving one
++   * claim; each that cannot be moved is left as it is. Resolves with how many were moved and refused, and clears the
++   * selection. Rejects with a message when no person is chosen or the request itself fails.
++   */
++  async bulkReassign(personId: number | null): Promise<{ reassigned: number; refused: number }> {
++    const sheet = this.requireSheet();
++    if (personId === null) throw new Error('Choose the person to move the claims to.');
++    const claimIds = [...this.selectedClaims()];
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet | null; reassigned: number; refused: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-reassign`, { claimIds, personId }, this.byUser()),
++      );
++      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
++      return { reassigned: result.reassigned, refused: result.refused };
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The claims could not be moved.'));
++    }
++  }
++
+   /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
+    *  changes nothing when refused. */
+   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index de8b4759..55a27bb3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -126,6 +126,24 @@ import { Claims } from './claims';
+           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+         }
+       </p>
++      <p>
++        <label for="bulk-reassign-to">Move selected claims to</label>
++        <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
++          (change)="bulkReassignTo.set($any($event.target).value); bulkReassignError.set(null)">
++          <option value="" [selected]="!bulkReassignTo()">Choose a person</option>
++          @for (p of allPeople(); track p.id) {
++            <option [value]="p.id" [selected]="bulkReassignTo() === '' + p.id">{{ p.name }}</option>
++          }
++        </select>
++        <button type="button" data-testid="bulk-reassign" (click)="bulkReassign()">Move selected claims</button>
++        @if (bulkReassignResult(); as r) {
++          <span role="status">Moved <span data-testid="bulk-reassigned">{{ r.reassigned }}</span>,
++            refused <span data-testid="bulk-reassign-refused">{{ r.refused }}</span></span>
++        }
++        @if (bulkReassignError(); as err) {
++          <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
++        }
++      </p>
+       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
+         <label for="bulk-grade">Grade for selected people</label>
+         <select
+@@ -357,6 +375,27 @@ export class People {
+       this.bulkSettleBusy = false;
+     }
+   }
++  /** The bulk move: the chosen person's id, what the last one reported (cleared while the next one runs) and why
++   *  it failed. */
++  protected readonly bulkReassignTo = signal('');
++  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
++  protected readonly bulkReassignError = signal<string | null>(null);
++  private bulkReassignBusy = false;
++
++  protected async bulkReassign(): Promise<void> {
++    if (this.bulkReassignBusy) return;
++    this.bulkReassignBusy = true;
++    this.bulkReassignResult.set(null);
++    this.bulkReassignError.set(null);
++    try {
++      const to = this.bulkReassignTo();
++      this.bulkReassignResult.set(await this.session.bulkReassign(to ? Number(to) : null));
++    } catch (e) {
++      this.bulkReassignError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.bulkReassignBusy = false;
++    }
++  }
+   /** The bulk grade form: the grade, its from-date (blank: the sheet's today), what the last one changed (cleared
+    *  while the next one runs) and why it was refused. */
+   protected readonly bulkGradeValue = signal<string>(GRADES[0]);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkReassign.java
+new file mode 100644
+index 00000000..2713140e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkReassign.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Moves each selected claim of the sheet to the chosen person, in list order (people in their order, newest claim
++ * first within a person), by exactly the rules of moving one claim; each that cannot be moved is left as it is and
++ * counted as refused. Each move writes the same audit records as moving the claim on its own.
++ */
++public class ApplyBulkReassign {
++    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody BulkReassignRequest request,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<BulkReassignResult> result) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        Set<Long> selected = new LinkedHashSet<>();
++        if (request != null && request.claimIds() != null) {
++            request.claimIds().stream().filter(c -> c != null).forEach(selected::add);
++        }
++        Long toId = request == null ? null : request.personId();
++        Sheet sheet = repository.find(id);
++        int done = 0;
++        int refused = 0;
++        if (sheet == null || toId == null || repository.isViewer(id, user) || sheet.archived()) {
++            refused = selected.size(); // no person chosen, a viewer, or an archived sheet: nothing changes
++        } else {
++            Set<Long> listed = new LinkedHashSet<>();
++            for (Person p : sheet.people()) {
++                for (Claim c : p.claims()) {
++                    if (selected.contains(c.id())) {
++                        listed.add(c.id());
++                    }
++                }
++            }
++            refused += selected.size() - listed.size(); // not a claim of this sheet
++            for (long cid : listed) {
++                try {
++                    ApplyReassign.move(id, cid, toId, true, user, audit, repository);
++                    done++;
++                } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
++                    refused++;
++                }
++            }
++            sheet = repository.find(id);
++        }
++        result.set(new BulkReassignResult(sheet, done, refused));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+index 604bd0ba..a108f38b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyReassign.java
+@@ -21,7 +21,17 @@ public class ApplyReassign {
+             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
+             ClosedPeriodException {
+         String id = SheetIds.valid(sheetId);
+-        long cid = Ids.parse(claimId);
++        sheet.set(move(id, Ids.parse(claimId), reassign.personId(), false, user, audit, repository));
++    }
++
++    /**
++     * Moves one claim of the sheet to a person by the rules above, writing CLAIM_REASSIGNED and the moved figures, and
++     * answers the sheet after it. With {@code sameAllowed} a move to the claim's own person goes through as a move
++     * that changes nothing stored (a bulk move of claims some of which are already that person's).
++     */
++    static Sheet move(String id, long cid, long toId, boolean sameAllowed, String user, SheetAudit audit,
++            SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
++            ClosedPeriodException {
+         Long fromId = cid < 0 ? null : repository.claimPersonId(id, cid);
+         if (fromId == null) {
+             throw new ClaimNotFoundException("No such claim on this sheet");
+@@ -35,11 +45,11 @@ public class ApplyReassign {
+         if (!MOVABLE.contains(claim.status())) {
+             throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be moved", true);
+         }
+-        long toId = reassign.personId();
+         if (toId < 0 || !repository.personExists(id, toId)) {
+             throw new InvalidClaimStatusException("No such person on this sheet to move the claim to", true);
+         }
+-        if (toId == fromId) {
++        boolean same = toId == fromId;
++        if (same && !sameAllowed) {
+             throw new InvalidClaimStatusException("The claim is already this person's", true);
+         }
+         if (repository.claimCorrects(id, cid) != null) {
+@@ -52,7 +62,7 @@ public class ApplyReassign {
+             throw new InvalidClaimStatusException(e.getMessage(), true);
+         }
+         Sheet before = repository.find(id);
+-        if (!repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
++        if (!same && !repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
+             throw new InvalidClaimStatusException("The claim could not be moved", true);
+         }
+         String fromName = repository.personName(id, fromId);
+@@ -61,6 +71,6 @@ public class ApplyReassign {
+                 " from=" + fromName + " to=" + toName);
+         Sheet after = repository.find(id);
+         audit.rollup(id, user, before, after);
+-        sheet.set(after);
++        return after;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkReassignRequest.java b/src/main/java/net/officefloor/hq/app/sheet/BulkReassignRequest.java
+new file mode 100644
+index 00000000..134f22df
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkReassignRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** Body of a bulk reassign: the ids of the selected claims (any order) and the person to move them to. */
++public record BulkReassignRequest(List<Long> claimIds, Long personId) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkReassignResult.java b/src/main/java/net/officefloor/hq/app/sheet/BulkReassignResult.java
+new file mode 100644
+index 00000000..e19d9ed8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkReassignResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The answer to a bulk reassign: the sheet after it, how many selected claims were moved and how many refused. */
++public record BulkReassignResult(Sheet sheet, int reassigned, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkReassign.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkReassign.java
+new file mode 100644
+index 00000000..fa8eee01
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkReassign.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the result of a bulk reassign. */
++public class RespondWithBulkReassign {
++    public void respond(@Val BulkReassignResult result, ObjectResponse<BulkReassignResult> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-reassign.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-reassign.POST.yml
+new file mode 100644
+index 00000000..740ea641
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-reassign.POST.yml
+@@ -0,0 +1,10 @@
++# Move the selected claims to a person together, in list order, by the rules of moving one; each refused is left as it is.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyBulkReassign
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithBulkReassign
