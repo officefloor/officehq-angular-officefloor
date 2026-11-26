@@ -117,6 +117,8 @@ export interface Period {
   fy?: string;
   /** The most OPEN or PENDING claims a person may have in it; null for none. */
   cap?: string | null;
+  /** The classic due-total: its claims' dues counted by their status now (OPEN, SETTLED, PENDING), two decimals; once closed, the figure fixed then. */
+  classicDueTotal?: string;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
@@ -339,6 +341,8 @@ export interface Sheet {
   alertThreshold?: string | null;
   /** The rounding mode in force on the sheet's today (half-up or half-even), blank for none (the policy date decides). */
   rounding?: string;
+  /** Everyone's due-total added up (n/a skipped), not trimmed, two decimals. */
+  classicDueTotal?: string;
   /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
   fiscalStartMonth?: number;
   /** The id of the parent sheet (not dated); null when none. */

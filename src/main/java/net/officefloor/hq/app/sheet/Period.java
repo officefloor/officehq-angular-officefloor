@@ -6,7 +6,9 @@ package net.officefloor.hq.app.sheet;
  * closed) and whether it is closed; fy: the fiscal year (FY<yyyy>) its from-date falls in; soft: soft-closed (closed is true, its figures are fixed, but its claims can still
  * be added and changed).
  * cap: the most OPEN or PENDING claims a person may have in it, null for none.
+ * classicDueTotal: the classic due-total: the due shown of its claims counting by their status now (OPEN, SETTLED and
+ * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed.
  */
 public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy,
-        String cap) {
+        String cap, String classicDueTotal) {
 }

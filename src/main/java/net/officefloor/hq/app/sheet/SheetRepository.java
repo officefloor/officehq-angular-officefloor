@@ -208,6 +208,10 @@ public class SheetRepository {
             }
         }
         BigDecimal dueTotal = trimmedSum(dueFigures);
+        BigDecimal classicDueTotal = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : dueFigures) {
+            classicDueTotal = classicDueTotal.add(f); // the classic due-total: everyone's, not trimmed
+        }
         BigDecimal overdueTotal = trimmedSum(overdueFigures);
         int fiscalStartMonth = fiscalStartMonth(id);
         List<Period> periods = new ArrayList<>();
@@ -221,9 +225,11 @@ public class SheetRepository {
                     }
                 }
             }
+            BigDecimal classic = sp.closed() && sp.classicTotal() != null ? sp.classicTotal().setScale(2)
+                    : classicPeriodDue(people, sp.name());
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
                     sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
-                    sp.cap() == null ? null : String.valueOf(sp.cap())));
+                    sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString()));
         }
         int consolidatedPeople = people.size();
         BigDecimal consolidatedDue = dueTotal;
@@ -261,7 +267,7 @@ public class SheetRepository {
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
                 fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
-                settings.roundingText(today));
+                settings.roundingText(today), classicDueTotal.toPlainString());
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -695,7 +701,7 @@ public class SheetRepository {
 
     /** A period as stored. */
     public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
-            boolean soft, Integer cap) {
+            boolean soft, Integer cap, BigDecimal classicTotal) {
         boolean contains(LocalDate date) {
             return !date.isBefore(from) && !date.isAfter(to);
         }
@@ -703,12 +709,12 @@ public class SheetRepository {
 
     /** The periods of the sheet, in from-date order. */
     public List<StoredPeriod> periods(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft, cap FROM period"
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft, cap, classic_total FROM period"
                 + " WHERE sheet_id = ?"
                 + " ORDER BY from_date",
                 (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
                         rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
-                        rs.getBoolean("soft"), rs.getObject("cap", Integer.class)),
+                        rs.getBoolean("soft"), rs.getObject("cap", Integer.class), rs.getBigDecimal("classic_total")),
                 sheetId);
     }
 
@@ -720,14 +726,28 @@ public class SheetRepository {
     /** Close (soft: soft-close) a period of the sheet, fixing its due-total and every person's figure for it as they
      *  are now; a soft-closed period's claims can still be changed. */
     public void closePeriod(String sheetId, String name, BigDecimal total, List<Person> people, boolean soft) {
-        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
-                soft, total, sheetId, name);
+        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
+                + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
         for (Person p : people) {
             String due = p.periodDues().stream().filter(pd -> pd.period().equals(name)).map(PeriodDue::dueTotal)
                     .findFirst().orElse("0.00");
             jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total) VALUES (?, ?, ?, ?)",
                     sheetId, name, p.id(), new BigDecimal(due));
         }
+    }
+
+    /** A period's classic due-total as it is now: the due shown of every claim whose due-by lies in it and that counts
+     *  by its status now (OPEN, SETTLED or PENDING; deferral, holds and retirement as for the live totals), n/a skipped. */
+    static BigDecimal classicPeriodDue(List<Person> people, String period) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (Person p : people) {
+            for (Claim c : p.claims()) {
+                if (c.counting() && period.equals(c.period()) && !NA.equals(c.due())) {
+                    sum = sum.add(new BigDecimal(c.due()));
+                }
+            }
+        }
+        return sum;
     }
 
     /** The figures fixed for the closed periods of the sheet: period name to person id to due-total. */
@@ -743,7 +763,8 @@ public class SheetRepository {
 
     /** Reopen a closed period of the sheet, so its due-total is live again. */
     public void reopenPeriod(String sheetId, String name) {
-        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, classic_total = NULL"
+                + " WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }

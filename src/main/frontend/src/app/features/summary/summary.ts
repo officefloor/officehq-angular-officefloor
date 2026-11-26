@@ -63,6 +63,27 @@ function money(total: number): string {
           }
         </tbody>
       </table>
+      <h3 id="classic-summary-heading">Classic summary</h3>
+      <table aria-labelledby="classic-summary-heading">
+        <caption>By period, each claim counted by its status now</caption>
+        <thead><tr><th scope="col">Period</th><th scope="col">Due-total</th></tr></thead>
+        <tbody>
+          @for (p of classicPeriods(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="2">No periods.</td></tr>
+          }
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Sheet due-total (not trimmed)</th>
+            <td data-testid="classic-due-total">{{ classicDueTotal() }}</td>
+          </tr>
+        </tfoot>
+      </table>
       @if (voidReasons().length) {
         <table>
           <caption>By void reason</caption>
@@ -105,6 +126,14 @@ export class Summary {
     });
     return periods.map((p) => ({ ...p, change: changes.get(p.name) ?? '' }));
   });
+
+  // The classic summary: per period its due-total counting each claim by its status now (fixed once closed), and the
+  // sheet's due-total with no trimming; both worked out by the server.
+  protected readonly classicPeriods = computed(() =>
+    (this.sheet()?.periods ?? []).map((p) => ({ name: p.name, dueTotal: p.classicDueTotal ?? '0.00' })),
+  );
+
+  protected readonly classicDueTotal = computed(() => this.sheet()?.classicDueTotal ?? '0.00');
 
   protected readonly voidReasons = computed(() => {
     const sheet = this.sheet();
