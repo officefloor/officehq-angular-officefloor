@@ -287,6 +287,12 @@ export interface Sheet {
   pot?: string | null;
   /** The id of the parent sheet (not dated); null when none. */
   parent?: string | null;
+  /** People count of the sheet and all its descendants (each sheet as it shows itself). */
+  consolidatedPeopleCount?: number;
+  /** Due-total of the sheet and all its descendants added up, two decimals. */
+  consolidatedDueTotal?: string;
+  /** Overdue-total of the sheet and all its descendants added up, two decimals. */
+  consolidatedOverdueTotal?: string;
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
    *  left out. */
   watchers?: Record<string, string[]>;

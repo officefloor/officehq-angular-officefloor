@@ -156,6 +156,34 @@ public class SheetRepository {
 
     /** Load the sheet as stored, or null when it does not exist. */
     public Sheet find(String id) {
+        return find(id, true);
+    }
+
+    /** The ids of the sheets naming the sheet as their parent, in id order. */
+    public List<String> children(String sheetId) {
+        return jdbc.queryForList("SELECT child_id FROM sheet_parent WHERE parent_id = ? ORDER BY child_id", String.class,
+                sheetId);
+    }
+
+    /** The sheet's descendants (children, their children and so on; each once, never the sheet itself). */
+    public List<String> descendants(String sheetId) {
+        List<String> found = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(sheetId));
+        while (!queue.isEmpty()) {
+            for (String child : children(queue.poll())) {
+                if (seen.add(child)) {
+                    found.add(child);
+                    queue.add(child);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** Load the sheet; with {@code consolidate} its consolidated figures take in its descendants as each shows itself. */
+    private Sheet find(String id, boolean consolidate) {
         LocalDate today = today(id);
         if (today == null) {
             return null;
@@ -195,6 +223,19 @@ public class SheetRepository {
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
                     sp.closed(), sp.soft()));
         }
+        int consolidatedPeople = people.size();
+        BigDecimal consolidatedDue = dueTotal;
+        BigDecimal consolidatedOverdue = overdueTotal;
+        if (consolidate) {
+            for (String d : descendants(id)) {
+                Sheet child = find(d, false);
+                if (child != null) {
+                    consolidatedPeople += child.people().size();
+                    consolidatedDue = consolidatedDue.add(new BigDecimal(child.dueTotal()));
+                    consolidatedOverdue = consolidatedOverdue.add(new BigDecimal(child.overdueTotal()));
+                }
+            }
+        }
         DatedSettings settings = settings(id);
         BigDecimal clerkLimit = settings.clerkLimit(today);
         BigDecimal cap = settings.cap(today);
@@ -215,7 +256,8 @@ public class SheetRepository {
                 settings.gradeGrace(today), tagTotals(id, people),
                 voidReasons(id), voidReasonCounts(id), settings.gradeProofThreshold(today), monthTotals(people),
                 lastBatch(id), templates(id), pools(id, people, pot(id)),
-                pot(id) == null ? null : pot(id).toPlainString(), parent(id));
+                pot(id) == null ? null : pot(id).toPlainString(), parent(id),
+                consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString());
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */

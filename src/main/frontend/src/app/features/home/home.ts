@@ -38,6 +38,12 @@ import { AuditViewer } from '../audit-viewer/audit-viewer';
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong></p>
+          <section aria-label="Consolidated figures">
+            <h2>Consolidated (this sheet and all its descendants)</h2>
+            <p>People: <strong data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount ?? sheet.people.length }}</strong></p>
+            <p>Due total: <strong data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal ?? sheet.dueTotal }}</strong></p>
+            <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal ?? sheet.overdueTotal }}</strong></p>
+          </section>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="saveToday($event)" aria-label="Sheet today">

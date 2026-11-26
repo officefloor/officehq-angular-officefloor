@@ -40,7 +40,10 @@ import java.util.List;
  * {@code lastBatch} is the number of the sheet's last bulk settle batch, null when there has been none;
  * {@code templates} are the sheet's claim templates, by name; {@code pools} are the sheet's pools in the order they
  * were added; {@code pot} is the sheet's pot (not dated), two decimals, null for none; {@code parent} is the id of the parent
- * sheet (not dated), null when none.
+ * sheet (not dated), null when none;
+ * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
+ * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
+ * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -53,5 +56,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, Integer> gradeGrace, java.util.Map<String, String> tagTotals,
         List<String> voidReasons, java.util.Map<String, Integer> voidReasonCounts,
         java.util.Map<String, String> gradeProofThreshold, java.util.Map<String, String> monthTotals,
-        String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent) {
+        String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
+        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
 }
