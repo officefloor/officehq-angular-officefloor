@@ -21,9 +21,12 @@ public class QuickAdd {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null));
-        ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "");
+        ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "");
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
+        if (amount.signum() < 0) {
+            throw new InvalidSheetException("A correction must name the settled claim it corrects.");
+        }
         store.ensure(id);
         LocalDate date = Claims.date(claim, store.today(id));
         store.checkOpenPeriod(id, date);

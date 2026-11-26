@@ -33,6 +33,14 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         [value]="note()"
         (input)="note.set(value($event)); error.set(null)"
       />
+      <label [for]="fieldId('corrects')">Corrects claim no.</label>
+      <input
+        [id]="fieldId('corrects')"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="corrects.set(value($event)); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="saving()">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -67,6 +75,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue
             <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span>
+            — corrects
+            <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -108,6 +118,7 @@ export class Claims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -150,6 +161,7 @@ export class Claims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
   }
 
@@ -158,6 +170,7 @@ export class Claims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 
@@ -168,7 +181,7 @@ export class Claims {
     this.saving.set(true);
     try {
       const id = this.editingId();
-      const input = { amount: this.amount(), date: this.date(), note: this.note() };
+      const input = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
       const err =
         id === null
           ? await this.session.addClaim(this.person().id, input)

@@ -38,7 +38,8 @@ public class ApplyClaim {
         if (pid != null) {
             store.checkNotRetired(id, pid, date);
         }
-        if (!store.updateDraftClaim(id, cid, amount, date, note)) {
+        Long corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
+        if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
             throw new InvalidSheetException("Only a draft claim can be edited.");
         }
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),

@@ -153,7 +153,7 @@ public class SheetStore {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due FROM claim "
+                + "stated, stated_due, corrects FROM claim "
                 + "WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -167,11 +167,12 @@ public class SheetStore {
                     boolean overdue = "OPEN".equals(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     String due = withCharge(figure(frozen, stated, bound, amount, grade, date, rates, floor),
-                            frozen == null && overdue, dueBy, today, latePct);
+                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, latePct);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
-                            rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue));
+                            rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
+                            rs.getObject("corrects", Long.class)));
                     if (counts(status, held.contains(pid))) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -355,17 +356,30 @@ public class SheetStore {
 
     /** Add a claim to a person on the sheet; false when the sheet has no such person. */
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) "
-                + "SELECT ?, id, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
-                id, amount, Date.valueOf(date), note, personId, id) == 1;
+        return addClaim(id, personId, amount, date, note, null);
+    }
+
+    /** Add a claim (a correction of claim number {@code corrects} when not null); false when no such person. */
+    public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
+            Long corrects) {
+        return jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) "
+                + "SELECT ?, id, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
+                id, amount, Date.valueOf(date), note, corrects, personId, id) == 1;
+    }
+
+    /** Whether claim number {@code number} on the sheet is a SETTLED claim of the person. */
+    public boolean isSettledClaimOf(String id, long personId, long number) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND number = ? AND status = 'SETTLED'", Integer.class, id, personId, number);
+        return n != null && n > 0;
     }
 
     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
     public synchronized boolean updateDraftClaim(String id, long claimId, BigDecimal amount, LocalDate date,
-            String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? "
-                + "AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, claimId, id) == 1;
+            String note, Long corrects) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? "
+                + "AND sheet_id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, claimId, id) == 1;
     }
 
     /** A claim's status on the sheet; null when the sheet has no such claim. */
@@ -425,10 +439,13 @@ public class SheetStore {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = date.plusDays(terms);
+                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     String fig = figure(frozen, rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
-                            rs.getBigDecimal("amount").setScale(2), gradeOn(grades.get(rs.getLong("person_id")), date), date,
+                            amount, gradeOn(grades.get(rs.getLong("person_id")), date), date,
                             rates, floor);
-                    boolean overdue = charged && frozen == null && "OPEN".equals(rs.getString("status"))
+                    // a correction takes no late charge
+                    boolean overdue = charged && frozen == null && amount.signum() >= 0
+                            && "OPEN".equals(rs.getString("status"))
                             && dueBy.isBefore(today);
                     return withCharge(fig, overdue, dueBy, today, latePct);
                 },
@@ -458,7 +475,7 @@ public class SheetStore {
     /**
      * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
      * bound it to, else its live due at the rate in force on its date, at least the sheet's floor; null when
-     * there is none (no rate in force: the floor does not apply).
+     * there is none (no rate in force: the floor does not apply). A correction (a negative amount) has no floor.
      */
     private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
             String grade, LocalDate date, RateTable rates, BigDecimal floor) {
@@ -472,7 +489,8 @@ public class SheetStore {
         if (due == null) {
             return null;
         }
-        return new BigDecimal(due).max(floor).setScale(2).toPlainString();
+        BigDecimal live = new BigDecimal(due);
+        return (amount.signum() < 0 ? live : live.max(floor)).setScale(2).toPlainString();
     }
 
     /** What a statement recorded: the person's name, their due-total (null = n/a) and the claims it bound. */

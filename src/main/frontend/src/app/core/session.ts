@@ -128,6 +128,8 @@ export interface Claim {
   dueBy: string;
   /** Whether the claim is OPEN and its due-by is before the sheet's today. */
   overdue: boolean;
+  /** For a correction (a negative amount), the number of the settled claim it corrects; else null. */
+  corrects: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -140,7 +142,12 @@ export interface ClaimInput {
   amount: string;
   date: string;
   note: string;
+  /** For a correction (a negative amount), the number of the settled claim it corrects. */
+  corrects: string;
 }
+
+/** A claim's amount: a number with at most two decimals; a negative one is a correction. */
+export const CLAIM_AMOUNT_PATTERN = /^-?\d{1,12}(\.\d{1,2})?$/;
 
 /** A number of 0.00 or more with at most two decimals. */
 export const AMOUNT_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
@@ -540,13 +547,16 @@ export class Session {
     if (!sheet) return 'Load a sheet first.';
     const amount = c.amount.trim();
     if (!amount) return 'An amount is required.';
-    if (!AMOUNT_PATTERN.test(amount)) return 'The amount must be a number of 0.00 or more with at most two decimals.';
+    if (!CLAIM_AMOUNT_PATTERN.test(amount)) return 'The amount must be a number with at most two decimals.';
+    const corrects = c.corrects.trim();
+    if (amount.startsWith('-') && !corrects) return 'A correction must name, by number, the settled claim it corrects.';
+    if (corrects && !/^\d+$/.test(corrects)) return 'The claim corrected must be given by its number.';
     const date = c.date.trim();
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'The date must be a date (yyyy-mm-dd).';
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { amount, date, note: c.note },
+          body: { amount, date, note: c.note, corrects },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );
