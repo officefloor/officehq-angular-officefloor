@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 97e0ff92..70109cbf 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -237,6 +237,8 @@ export interface Person {
+ export interface PeriodDue {
+   period: string;
+   dueTotal: string;
++  /** Due of their counting claims of earlier periods still OPEN or PENDING at this period's end, two decimals. */
++  carried: string;
+ }
+ 
+ /** A hold of a person: from a date to an optional one (both inclusive, yyyy-MM-dd; `to` null: no end). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ebd8dc7c..22b22394 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -328,7 +328,8 @@ function csvCell(v: string): string {
+                 </td>
+                 <td>
+                   @for (pd of p.periodDues; track pd.period) {
+-                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal | figure }}</span></span>
++                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal | figure }}</span>
++                      (carried <span [attr.data-testid]="'person-period-' + pd.period + '-carried'">{{ pd.carried | figure }}</span>)</span>
+                     @if (!$last) { <span>, </span> }
+                   }
+                 </td>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeriodDue.java b/src/main/java/net/officefloor/hq/app/sheet/PeriodDue.java
+index 4506aa02..c7f8cd12 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PeriodDue.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeriodDue.java
+@@ -4,6 +4,8 @@ package net.officefloor.hq.app.sheet;
+  * A person's due-total for a period of the sheet: the dues shown now of their claims whose due-by falls in it that counted by the
+  * status their log records at the end of the period's last day (none: added after; deferred and held claims left out
+  * as live; n/a skipped, two decimals); once the period is closed, the figure fixed when it was closed (0.00 for a person added later).
++ * {@code carried}: the dues shown now of their counting claims whose period ended before this one starts and that were
++ * still OPEN or PENDING by their status log at the end of this period's last day (two decimals, 0.00 when none).
+  */
+-public record PeriodDue(String period, String dueTotal) {
++public record PeriodDue(String period, String dueTotal, String carried) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index e0cf5800..2af0484d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1282,6 +1282,7 @@ public class SheetRepository {
+         Map<Long, BigDecimal> settledSums = new LinkedHashMap<>();
+         Map<Long, BigDecimal> openSums = new LinkedHashMap<>();
+         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
++        Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
+         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
+         Set<Long> frozen = new HashSet<>();
+         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
+@@ -1367,6 +1368,20 @@ public class SheetRepository {
+                                         .merge(p.name(), new BigDecimal(shown), BigDecimal::add);
+                             }
+                         });
++                        // carried: into each period starting after the claim's period ended, while the claim was
++                        // still OPEN or PENDING (by its log) at the end of that period
++                        periods.stream().filter(p -> p.contains(dueBy)).findFirst().ifPresent(own -> {
++                            for (StoredPeriod later : periods) {
++                                if (own.to().isBefore(later.from())) {
++                                    ClaimStatus atEnd = statusOn(statusLogs.getOrDefault(claimId, List.of()),
++                                            later.to());
++                                    if (atEnd != null && atEnd.live()) {
++                                        carriedSums.computeIfAbsent(pid, k -> new LinkedHashMap<>())
++                                                .merge(later.name(), new BigDecimal(shown), BigDecimal::add);
++                                    }
++                                }
++                            }
++                        });
+                     }
+                     if (!deferred && counts(status, liveHeld)) {
+                         if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
+@@ -1435,7 +1450,9 @@ public class SheetRepository {
+                                         BigDecimal.ZERO.setScale(2))
+                                 : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                                         BigDecimal.ZERO.setScale(2));
+-                        periodDues.add(new PeriodDue(sp.name(), figure.toPlainString()));
++                        BigDecimal carried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
++                                BigDecimal.ZERO.setScale(2));
++                        periodDues.add(new PeriodDue(sp.name(), figure.toPlainString(), carried.toPlainString()));
+                     }
+                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
+                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
