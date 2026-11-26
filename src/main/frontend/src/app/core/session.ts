@@ -508,8 +508,18 @@ export class Session {
     const u = this.user();
     return u ? this.previewByUser()[u] ?? null : null;
   });
+  /** The preview date per user name whose figures are on the screen: set only once the preview view is shown, so
+   *  what is read off the screen (an export) while it shows is already in preview figures. */
+  private readonly shownPreviewByUser = signal<Readonly<Record<string, string>>>({});
+  /** The signed-in user's preview date as the screen's figures show it, or null when none. */
+  readonly shownPreview = computed(() => {
+    const u = this.user();
+    return u ? this.shownPreviewByUser()[u] ?? null : null;
+  });
   /** Counts the sheets set, so only the latest one's preview is shown. */
   private previewSeq = 0;
+  /** Settles once the latest sheet set is shown (its preview view read, when a preview date is on). */
+  private previewShown: Promise<void> = Promise.resolve();
   /** The active sheet's today: use this, never the real clock, for dates and date defaults. */
   readonly today = computed(() => this.sheet()?.today ?? null);
   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
@@ -695,12 +705,13 @@ export class Session {
       const seq = ++this.previewSeq;
       const date = this.preview();
       if (value === null || date === null || this.asOf() !== null) {
+        this.previewShown = Promise.resolve();
         setRaw(value);
         return;
       }
       // a different sheet shows at once; the same one keeps its figures until its preview view is read
       if (inner()?.id !== value.id) setRaw(value);
-      void this.readPreview(value, date).then(
+      this.previewShown = this.readPreview(value, date).then(
         (shown) => {
           if (seq === this.previewSeq) setRaw(shown);
         },
@@ -738,6 +749,8 @@ export class Session {
     }
     this.previewByUser.update((m) => ({ ...m, [user]: trimmed }));
     await this.loadSheet(sheet.id);
+    await this.previewShown;
+    this.shownPreviewByUser.update((m) => ({ ...m, [user]: trimmed }));
   }
 
   /** Clear the signed-in user's preview date: the sheet shows as at its today again. */
@@ -751,6 +764,12 @@ export class Session {
       return next;
     });
     await this.loadSheet(sheet.id);
+    await this.previewShown;
+    this.shownPreviewByUser.update((m) => {
+      const next = { ...m };
+      delete next[user];
+      return next;
+    });
   }
 
   /** Show the active sheet as it is now again. */

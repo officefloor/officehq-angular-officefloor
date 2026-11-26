@@ -150,7 +150,7 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
             />
             <button type="submit" data-testid="preview-set">Set preview</button>
             <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
-            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
+            <p>Preview: <strong data-testid="sheet-preview">{{ session.shownPreview() ?? '' }}</strong></p>
           </form>
           @if (previewError(); as err) {
             <p role="alert" data-testid="preview-error">{{ err }}</p>
