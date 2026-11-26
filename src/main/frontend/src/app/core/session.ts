@@ -921,6 +921,28 @@ export class Session {
   }
 
   /**
+   * Import rates: lines of `grade,rate,from,to` (from and to may be blank or absent), each checked by the rate form's
+   * rules before any is set; then each is set in order as the form would. Resolves with how many were set, or rejects
+   * with a message and changes nothing when any line is refused.
+   */
+  async importRates(text: string): Promise<number> {
+    const sheet = this.requireSheet();
+    if (text.split(/\r?\n|\r/).every((l) => l.trim() === '')) {
+      throw new Error('Paste at least one line of grade,rate,from,to.');
+    }
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; set: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/import-rates`, { text }, this.byUser()),
+      );
+      if (this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.set;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The rates could not be imported.'));
+    }
+  }
+
+  /**
    * Preview a candidate rate for a grade on the active sheet: how many OPEN and PENDING claims of people on that
    * grade would show a different due were it the grade's rate on every date, and the sum of the differences.
    * Nothing is saved. Rejects with a message when the grade or rate is invalid.

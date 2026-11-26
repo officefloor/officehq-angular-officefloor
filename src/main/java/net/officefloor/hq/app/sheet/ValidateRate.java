@@ -20,6 +20,11 @@ public class ValidateRate {
             .withResolverStyle(ResolverStyle.STRICT);
 
     public void validate(@RequestBody RateRequest request, Out<ValidRate> rate) throws InvalidRateException {
+        rate.set(check(request));
+    }
+
+    /** The rate form's rules: the validated rate, or refused. */
+    static ValidRate check(RateRequest request) throws InvalidRateException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         String text = request == null || request.rate() == null ? "" : request.rate().trim();
         if (!GRADES.contains(grade)) {
@@ -56,6 +61,6 @@ public class ValidateRate {
                 throw new InvalidRateException("A to-date cannot be before the from-date");
             }
         }
-        rate.set(new ValidRate(grade, value, from, to));
+        return new ValidRate(grade, value, from, to);
     }
 }

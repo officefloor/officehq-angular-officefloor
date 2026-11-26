@@ -80,6 +80,23 @@ import { GRADES, Session } from '../../core/session';
           </p>
         }
       </form>
+      <form (submit)="importRates($event)" aria-label="Import rates">
+        <label for="import-rates">Import rates (one per line: grade,rate,from,to — from and to optional)</label>
+        <textarea
+          id="import-rates"
+          data-testid="import-rates"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set($any($event.target).value); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-rates-submit">Import rates</button>
+        @if (importSet() !== null) {
+          <span role="status">Set <span data-testid="import-rates-set">{{ importSet() }}</span></span>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+        }
+      </form>
       <table>
         <caption>In force today</caption>
         <thead>
@@ -151,6 +168,28 @@ export class Rates {
       this.previewError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.previewing = false;
+    }
+  }
+
+  protected readonly importText = signal('');
+  /** How many rates the last import set; cleared while the next one runs. */
+  protected readonly importSet = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  private importBusy = false;
+
+  protected async importRates(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.importBusy) return;
+    this.importBusy = true;
+    this.importSet.set(null);
+    this.importError.set(null);
+    try {
+      this.importSet.set(await this.session.importRates(this.importText()));
+      this.importText.set('');
+    } catch (e) {
+      this.importError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.importBusy = false;
     }
   }
 
