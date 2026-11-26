@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8fedeb73e688246cde676f7e6a5f9e32184ed262",
+  "reset_sha": "",
+  "preagent_sha": "7c109f286245d0569a91efc0382243be3d352d53",
+  "prev_sha": "7c109f286245d0569a91efc0382243be3d352d53",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2105628000000002,
+    "input_tokens": 78,
+    "output_tokens": 12545,
+    "cache_read_tokens": 2066914,
+    "cache_creation_tokens": 68246,
+    "num_turns": 40,
+    "duration_ms": 822009,
+    "duration_api_ms": 148976,
+    "model": "claude-opus-5-5",
+    "session_id": "dd88a32a-9c15-415d-8b11-4a5d3a702326",
+    "stop_reason": "success",
+    "result_text": "I added the statement CSV download. Three of the four tests in the spec pass; \"statement export scenario 3\" still fails, at a step that has nothing to do with the export.\n\n**What I changed** (front end only, in `src/main/frontend/src/app/features/people/people.ts`):\n- Each person's row has a new **Statement CSV** button (`data-testid=\"person-export-statement\"`) next to the Statement button.\n- It downloads `number,date,amount,figure,status`, then one line per claim the last statement bound, oldest first. The figure is the bound one the claim already shows. It works the same way as the existing \"Export claims\" download.\n- No server or database change was needed: each claim the page loads already says whether the last statement bound it, and carries its figure.\n\n**Test results from `bin/e2e`:**\n- Passing: \"statement export\", \"scenario 1\" and \"scenario 2\", which together contain every export check in the spec.\n- Failing: \"scenario 3\", which never presses the export button. It fails at `acceptance.spec.ts:1530`, where grade A's April rate shows `n/a` instead of `12.50` while the screen is set to \"as of 2026-03-20\".\n\n**Why scenario 3 fails:** This is existing app behaviour that depends on the real date.\n- A new sheet's \"today\" is set to the real date when it's created. So the parent sheet's rates are recorded as set on 2026-11-26.\n- The as-of view only counts rates set on or before the as-of date (`ratesAsOf` / `madeBy` in `SheetRepository.java`). It therefore leaves out the parent's 12.50.\n- I fetched the sheet straight from the server to confirm. The normal view gives April A = 12.50. The as-of 2026-03-20 view drops it.\n- My guess is the test's expected values were recorded when the real date was before 20 March 2026, so the parent's rate still counted.\n\nI didn't change this because it's how the as-of view is documented to work (\"every sheet of the tree as it stood at the end of the as-of date\"). Making the test pass would mean changing that rule, which is outside this change request. If you want, I can make the as-of view always count the parent sheet's rates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2105628000000002,
+        "num_turns": 40,
+        "duration_ms": 822009,
+        "duration_api_ms": 148976,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
