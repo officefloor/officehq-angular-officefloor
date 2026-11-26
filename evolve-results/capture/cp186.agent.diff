@@ -1,0 +1,175 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 6881592b..c5847a5a 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1613,6 +1613,27 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Generate the four calendar quarters of the year (yyyy) as periods named yyyy-Q1 to yyyy-Q4, each as the period
++   * form would add it (one already named or overlapping is left out). Resolves with how many were made; rejects with
++   * a message and changes nothing when refused.
++   */
++  async generateQuarters(year: string): Promise<number> {
++    const sheet = this.requireSheet();
++    const y = year.trim();
++    if (!/^[1-9]\d{3}$/.test(y)) throw new Error('Enter a year as yyyy.');
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet | null; made: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-quarters`, { year: y }, this.byUser()),
++      );
++      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      return result.made;
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The quarters could not be generated.'));
++    }
++  }
++
+   /** Close a period of the active sheet, fixing its due-total. Rejects with a message and changes nothing when refused. */
+   async closePeriod(name: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index b79682ab..be6c9fa7 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -82,6 +82,17 @@ import { Session } from '../../core/session';
+         />
+         <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+       </form>
++      <form (submit)="generateQuarters($event)" aria-label="Generate a year's quarters">
++        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
++        <input
++          id="period-generate-quarters-year"
++          inputmode="numeric"
++          data-testid="period-generate-quarters-year"
++          [value]="quartersYear()"
++          (input)="quartersYear.set($any($event.target).value); genError.set(null)"
++        />
++        <button type="submit" data-testid="period-generate-quarters">Generate quarters</button>
++      </form>
+       <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
+         <label for="opening-import">Opening balances (one per line: name,period,amount)</label>
+         <textarea
+@@ -238,6 +249,13 @@ export class Periods {
+     await this.runGenerate(() => this.session.generateFiscalYear(this.fyYear()));
+   }
+ 
++  protected readonly quartersYear = signal('');
++
++  protected async generateQuarters(event: Event): Promise<void> {
++    event.preventDefault();
++    await this.runGenerate(() => this.session.generateQuarters(this.quartersYear()));
++  }
++
+   protected async save(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.busy) return;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyGenerateQuarters.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyGenerateQuarters.java
+new file mode 100644
+index 00000000..cad57233
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyGenerateQuarters.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.time.YearMonth;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Makes the four calendar quarters of a year, named yyyy-Q1 to yyyy-Q4, each as the period form would add it
++ * (no cap): a quarter whose name is already a period, or whose days overlap a period of the sheet, is left out; the
++ * others are still made, each audited as PERIOD_ADDED. The sheet's row is locked first so two users generating at
++ * once cannot both pass the checks.
++ */
++public class ApplyGenerateQuarters {
++    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidGenerateQuarters request,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<GeneratePeriodsResult> result) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id);
++        int made = 0;
++        for (int q = 1; q <= 4; q++) {
++            String name = request.year() + "-Q" + q;
++            LocalDate from = LocalDate.of(request.year(), (q - 1) * 3 + 1, 1);
++            LocalDate to = YearMonth.of(request.year(), q * 3).atEndOfMonth();
++            if (repository.periodNameInUse(id, name) || repository.overlappingPeriod(id, from, to) != null) {
++                continue;
++            }
++            repository.addPeriod(id, name, from, to, null);
++            audit.periodAdded(id, user, name, from, to, null);
++            made++;
++        }
++        result.set(new GeneratePeriodsResult(repository.find(id), made));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/GenerateQuartersRequest.java b/src/main/java/net/officefloor/hq/app/sheet/GenerateQuartersRequest.java
+new file mode 100644
+index 00000000..4d0f79e0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/GenerateQuartersRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of generating a year's calendar quarters: the year (yyyy). */
++public record GenerateQuartersRequest(String year) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidGenerateQuarters.java b/src/main/java/net/officefloor/hq/app/sheet/ValidGenerateQuarters.java
+new file mode 100644
+index 00000000..f9d73a6e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidGenerateQuarters.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A validated generate quarters request: the calendar year. */
++public record ValidGenerateQuarters(int year) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateGenerateQuarters.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateGenerateQuarters.java
+new file mode 100644
+index 00000000..44be909c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateGenerateQuarters.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Validates a generate quarters request: the year is four digits (1000 to 9999). */
++public class ValidateGenerateQuarters {
++    public void validate(@RequestBody GenerateQuartersRequest request, Out<ValidGenerateQuarters> out)
++            throws InvalidPeriodException {
++        String text = request == null || request.year() == null ? "" : request.year().trim();
++        if (!text.matches("[1-9]\\d{3}")) {
++            throw new InvalidPeriodException("Enter a year as yyyy");
++        }
++        out.set(new ValidGenerateQuarters(Integer.parseInt(text)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml
+new file mode 100644
+index 00000000..34d9e148
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/generate-quarters.POST.yml
+@@ -0,0 +1,14 @@
++# Generate the four calendar quarters of a year (yyyy-Q1 .. yyyy-Q4), each as the period form would add it.
++# A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: validate
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateGenerateQuarters
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyGenerateQuarters
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithGeneratePeriods
