@@ -44,7 +44,7 @@ public class BuildQuickAdd {
         String name = repository.personName(id, pid);
         Sheet after = repository.find(id);
         if (added) {
-            audit.personAdded(id, user, name, GRADE, null);
+            audit.personAdded(id, user, name, GRADE, null, null);
             audit.rollup(id, user, before, mid);
         }
         audit.claimAdded(id, user, name, quickAdd.amount(), today);

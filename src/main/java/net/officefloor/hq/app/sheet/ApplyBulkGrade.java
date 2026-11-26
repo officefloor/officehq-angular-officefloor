@@ -54,7 +54,7 @@ public class ApplyBulkGrade {
                 repository.setGrade(id, pid, request.grade(), blank ? today : LocalDate.parse(request.from()));
             }
             Sheet after = repository.find(id);
-            audit.personEdited(id, user, repository.personName(id, pid), repository.grades(id).on(pid, today), null);
+            audit.personEdited(id, user, repository.personName(id, pid), repository.grades(id).on(pid, today), null, null);
             audit.rollup(id, user, before, after);
             graded++;
         }

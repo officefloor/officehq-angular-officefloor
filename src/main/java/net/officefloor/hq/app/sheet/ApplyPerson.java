@@ -30,13 +30,19 @@ public class ApplyPerson {
         if (repository.nameInUse(id, person.name(), pid)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
+        String contact = person.contact().isEmpty() ? null : person.contact();
+        if (contact != null && repository.contactInUse(id, contact, pid)) {
+            throw new InvalidPersonException("That contact is already in use on this sheet");
+        }
+        String contactBefore = repository.personContact(id, pid);
         Integer termsBefore = repository.personTerms(id, pid);
         Integer terms = PersonTerms.of(person.terms());
         boolean updated;
         try {
-            updated = repository.updatePerson(id, pid, person.name(), terms, person.version());
+            updated = repository.updatePerson(id, pid, person.name(), terms, contact, person.version());
         } catch (DuplicateKeyException e) {
-            throw new InvalidPersonException("That name is already in use on this sheet");
+            throw new InvalidPersonException(contact != null && repository.contactInUse(id, contact, pid)
+                    ? "That contact is already in use on this sheet" : "That name is already in use on this sheet");
         }
         if (!updated) {
             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
@@ -49,7 +55,8 @@ public class ApplyPerson {
         }
         Sheet after = repository.find(id);
         audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today),
-                java.util.Objects.equals(termsBefore, terms) ? null : terms == null ? "" : terms.toString());
+                java.util.Objects.equals(termsBefore, terms) ? null : terms == null ? "" : terms.toString(),
+                java.util.Objects.equals(contactBefore, contact) ? null : contact == null ? "" : contact);
         audit.rollup(id, user, before, after);
         sheet.set(after);
     }

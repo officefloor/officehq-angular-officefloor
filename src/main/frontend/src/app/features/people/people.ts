@@ -45,6 +45,13 @@ import { Claims } from './claims';
           [value]="terms()"
           (input)="terms.set($any($event.target).value); error.set(null)"
         />
+        <label for="person-form-contact">Contact (blank: none)</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="contact.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -176,7 +183,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -190,6 +197,7 @@ import { Claims } from './claims';
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+                <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
                 <td data-testid="person-claimed">{{ p.claimed }}</td>
                 <td>
                   <span data-testid="person-due-total">{{ p.dueTotal }}</span>
@@ -456,6 +464,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days; blank: none. */
   protected readonly terms = signal('');
+  /** The person's contact; blank: none. */
+  protected readonly contact = signal('');
   protected readonly error = signal<string | null>(null);
   /** The version of the person the open editor loaded. */
   private version = 0;
@@ -667,6 +677,7 @@ export class People {
     this.grade.set(p.grade);
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+    this.contact.set(p.contact ?? '');
     this.error.set(null);
   }
 
@@ -676,6 +687,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 
@@ -686,8 +698,8 @@ export class People {
     this.error.set(null);
     const id = this.editingId();
     try {
-      if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms());
-      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms());
+      if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms(), this.contact());
+      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms(), this.contact());
       this.reset();
     } catch (e) {
       if (e instanceof ConflictError && id !== null) {

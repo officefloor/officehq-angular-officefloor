@@ -5,7 +5,8 @@ package net.officefloor.hq.app.sheet;
  * ({@code gradeFrom}, yyyy-MM-dd; blank: the sheet's today; ignored on an add, whose grade applies from the beginning
  * of time). On an edit, {@code version} is the version of the person the editor loaded (null: not checked); the edit
  * is refused when it has moved on;
- * {@code terms} are the person's own terms in days (blank: none).
+ * {@code terms} are the person's own terms in days (blank: none); {@code contact} the person's contact (stored trimmed
+ * and lower-cased; blank: none).
  */
-public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms) {
+public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms, String contact) {
 }

@@ -39,13 +39,16 @@ public class SheetAudit {
     }
 
     /** {@code terms}: the person's own terms, null when none (then left off the record). */
-    public void personAdded(String sheetId, String user, String name, String grade, Integer terms) {
-        record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms));
+    public void personAdded(String sheetId, String user, String name, String grade, Integer terms, String contact) {
+        record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms)
+                + (contact == null ? "" : " contact=" + contact));
     }
 
-    /** {@code terms}: the person's terms as changed by the edit ("" when cleared), null when unchanged (left off). */
-    public void personEdited(String sheetId, String user, String name, String grade, String terms) {
-        record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms));
+    /** {@code terms}, {@code contact}: the person's terms and contact as changed by the edit ("" when cleared), null when
+     *  unchanged (left off). */
+    public void personEdited(String sheetId, String user, String name, String grade, String terms, String contact) {
+        record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade + (terms == null ? "" : " terms=" + terms)
+                + (contact == null ? "" : " contact=" + contact));
     }
 
     public void personRetired(String sheetId, String user, String name, LocalDate from) {

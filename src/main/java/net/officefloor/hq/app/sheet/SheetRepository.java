@@ -884,7 +884,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, terms FROM person WHERE sheet_id = ? ORDER BY id",
+                + " retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -924,7 +924,8 @@ public class SheetRepository {
                             active.contains(pid), agedFigure(aged, pid, 0), agedFigure(aged, pid, 1),
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
+                            openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                            rs.getString("contact"));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -971,7 +972,7 @@ public class SheetRepository {
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
-                    p.aged61(), p.settledTotal(), p.openTotal()));
+                    p.aged61(), p.settledTotal(), p.openTotal(), p.contact()));
         }
         return result;
     }
@@ -1597,8 +1598,28 @@ public class SheetRepository {
 
     /** Add a person with their own terms (null: none). */
     public void addPerson(String sheetId, String name, String grade, Integer terms) {
-        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms, added_on) VALUES (?, ?, ?, ?,"
-                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, name, grade, terms, sheetId);
+        addPerson(sheetId, name, grade, terms, null);
+    }
+
+    /** Add a person with their own terms (null: none) and contact (null: none). */
+    public void addPerson(String sheetId, String name, String grade, Integer terms, String contact) {
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms, contact, added_on) VALUES (?, ?, ?, ?, ?,"
+                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, name, grade, terms, contact, sheetId);
+    }
+
+    /** Whether a person of the sheet other than {@code exceptId} (null: none excepted) has this contact. */
+    public boolean contactInUse(String sheetId, String contact, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND (? IS NULL OR id <> ?)",
+                Integer.class, sheetId, contact, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
+    /** A person's contact, null when they have none. */
+    public String personContact(String sheetId, long personId) {
+        List<String> c = jdbc.query("SELECT contact FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getString("contact"), personId, sheetId);
+        return c.isEmpty() ? null : c.get(0);
     }
 
     /** A person's own terms, null when they have none. */
@@ -1612,10 +1633,11 @@ public class SheetRepository {
      * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
      * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
      */
-    public boolean updatePerson(String sheetId, long personId, String name, Integer terms, Integer version) {
-        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
+    public boolean updatePerson(String sheetId, long personId, String name, Integer terms, String contact,
+            Integer version) {
+        return jdbc.update("UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
-                name, terms, personId, sheetId, version, version) == 1;
+                name, terms, contact, personId, sheetId, version, version) == 1;
     }
 
     /** Move a person's version on, as a save of the person form does, leaving its values as they are. */

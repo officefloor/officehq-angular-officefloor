@@ -16,12 +16,17 @@ public class BuildPerson {
         if (repository.nameInUse(id, person.name(), null)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
-        try {
-            repository.addPerson(id, person.name(), person.grade(), PersonTerms.of(person.terms()));
-        } catch (DuplicateKeyException e) {
-            throw new InvalidPersonException("That name is already in use on this sheet");
+        String contact = person.contact().isEmpty() ? null : person.contact();
+        if (contact != null && repository.contactInUse(id, contact, null)) {
+            throw new InvalidPersonException("That contact is already in use on this sheet");
         }
-        audit.personAdded(id, user, person.name(), person.grade(), PersonTerms.of(person.terms()));
+        try {
+            repository.addPerson(id, person.name(), person.grade(), PersonTerms.of(person.terms()), contact);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException(repository.contactInUse(id, contact, null)
+                    ? "That contact is already in use on this sheet" : "That name is already in use on this sheet");
+        }
+        audit.personAdded(id, user, person.name(), person.grade(), PersonTerms.of(person.terms()), contact);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

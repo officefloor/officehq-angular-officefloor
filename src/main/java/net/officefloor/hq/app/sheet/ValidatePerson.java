@@ -41,6 +41,10 @@ public class ValidatePerson {
             }
             terms = Integer.toString(Integer.parseInt(terms));
         }
-        person.set(new PersonRequest(name, grade, request.version(), from, terms));
+        String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
+        if (contact.length() > 200) {
+            throw new InvalidPersonException("A contact must be at most 200 characters");
+        }
+        person.set(new PersonRequest(name, grade, request.version(), from, terms, contact));
     }
 }
