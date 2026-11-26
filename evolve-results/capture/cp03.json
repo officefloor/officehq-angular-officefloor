@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "79eb1507d709966af45f847375871bdf248e8349",
+  "reset_sha": "",
+  "preagent_sha": "fe99fe470112ab26f75483745567206615e30c84",
+  "prev_sha": "fe99fe470112ab26f75483745567206615e30c84",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.565427,
+    "input_tokens": 22,
+    "output_tokens": 8735,
+    "cache_read_tokens": 338915,
+    "cache_creation_tokens": 40357,
+    "num_turns": 11,
+    "duration_ms": 146474,
+    "duration_api_ms": 71945,
+    "model": "claude-opus-5-5",
+    "session_id": "b24572d5-15e3-4552-ab64-e826fe92458c",
+    "stop_reason": "success",
+    "result_text": "People can now be kept on a sheet. `bin/e2e` builds the app and the people test passes.\n\n**What it does**\n- A form (name plus a grade of A, B or C) adds a person to the sheet.\n- Below it, everyone is listed in the order they were added, each with their name and grade.\n- Each row has an Edit button. It fills the same form with that person's values and turns its button into \"Save person\"; a Cancel button puts the form back into add mode.\n- A blank name is refused: the form shows an error and nothing is saved. The server checks this too, not just the screen.\n- A name is kept exactly as typed, so \" ada \" keeps its spaces, as the test expects.\n- Loading a different sheet closes any open editor.\n\n**How it's built**\n- **Stored data:** a new `person` table in `V3__person.sql`. People are listed by their id, which is the order they were added.\n- **Server:** two new routes:\n  - `POST /api/sheets/{sheetId}/people` adds a person.\n  - `PUT /api/sheets/{sheetId}/people/{personId}` edits one, and refuses a person who isn't on that sheet.\n  - Both reuse the existing `InvalidSheetException`, which already turns a refusal into a 400.\n  - Every sheet response now includes `people`, so re-loading a sheet shows what's stored.\n- **Front end:** a new `People` component in `features/people/people.ts`, shown on the home screen once a sheet is loaded, plus add and edit calls in `Session`. I also added a small `.visually-hidden` style to `styles.css` for the actions column heading.\n\nAdding or editing a person writes nothing to the audit file. The request and the test don't ask for it, and an audit line in a format I made up could clash with what a later change expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.565427,
+        "num_turns": 11,
+        "duration_ms": 146474,
+        "duration_api_ms": 71945,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
