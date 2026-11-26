@@ -124,6 +124,12 @@ public class SheetAudit {
         record("PERSON_MERGED", sheetId, user, "from=" + from + " into=" + into);
     }
 
+    /** PERSON_MERGE_UNDONE: the last merge into a person was undone; {@code name=} the person restored,
+     *  {@code from=} the person they had been merged into. */
+    public void personMergeUndone(String sheetId, String user, String name, String from) {
+        record("PERSON_MERGE_UNDONE", sheetId, user, "name=" + name + " from=" + from);
+    }
+
     /** PERSON_TRANSFERRED on the sheet a person left: {@code to=} the sheet they went to. */
     public void personTransferredTo(String sheetId, String user, String name, String to) {
         record("PERSON_TRANSFERRED", sheetId, user, "name=" + name + " to=" + to);

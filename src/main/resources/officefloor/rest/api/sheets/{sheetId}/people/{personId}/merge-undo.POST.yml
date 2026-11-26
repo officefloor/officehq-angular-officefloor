@@ -1,0 +1,13 @@
+# Undo the last merge into this person: the person merged into them is back with the claims and aliases that came
+# from them. Refused (400) unless the steward who made the merge does it on the sheet-today it was made, for the last
+# merge into this person not yet undone.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyMergeUndo
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

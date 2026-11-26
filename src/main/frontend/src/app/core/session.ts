@@ -960,6 +960,17 @@ export class Session {
     );
   }
 
+  /** Undo the last merge into a person of the active sheet: the person merged into them is back. Rejects with a
+   *  message when refused (not the steward who merged, a later day, no merge to undo). */
+  async undoMerge(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/merge-undo`, {},
+        this.byUser()),
+      'The merge could not be undone.',
+    );
+  }
+
   /** Transfer a person of the active sheet to another sheet (by id). Rejects with a message when refused. */
   async transferPerson(personId: number, toSheet: string): Promise<void> {
     const sheet = this.requireSheet();

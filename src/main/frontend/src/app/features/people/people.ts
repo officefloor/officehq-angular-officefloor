@@ -522,6 +522,8 @@ function csvCell(v: string): string {
                   </select>
                   <button type="button" data-testid="person-merge" (click)="merge(p)"
                     [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'">Merge</button>
+                  <button type="button" data-testid="person-merge-undo" (click)="undoMerge(p)"
+                    [attr.aria-label]="'Undo the last merge into ' + p.name">Undo merge</button>
                   <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
                   <input
                     [id]="'person-transfer-to-' + p.id"
@@ -1158,6 +1160,16 @@ export class People {
         const { [p.id]: _, ...rest } = t;
         return rest;
       });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async undoMerge(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.undoMerge(p.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

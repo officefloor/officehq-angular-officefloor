@@ -12,12 +12,13 @@ import org.springframework.web.bind.annotation.PathVariable;
  * the other; their patrons are added to the other's and anyone naming them as patron names the other instead (never
  * themselves, no repeats); their pool memberships move to the other (shares added where the other is a member). Their
  * statements are added to the other's count, the other's last statement staying theirs (or, having none, becoming
- * the merged person's). Their holds, watchers and contact are dropped and they leave the sheet.
+ * the merged person's). Their holds, watchers and contact are dropped and they leave the sheet. The merge is recorded so it can be undone
+ * (see {@link ApplyMergeUndo}).
  */
 public class ApplyMerge {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val ValidMerge merge, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
-            SheetRepository repository, Out<Sheet> sheet)
+            SheetRepository repository, PersonMergeRepository merges, Out<Sheet> sheet)
             throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         long pid = Ids.parse(personId);
@@ -42,6 +43,7 @@ public class ApplyMerge {
         Sheet before = repository.find(id);
         String fromName = repository.personName(id, pid);
         String intoName = repository.personName(id, into);
+        merges.record(id, pid, into, by, repository.today(id), fromName, !repository.aliasInUse(id, fromName));
         repository.mergePerson(id, pid, into);
         audit.personMerged(id, user, fromName, intoName);
         Sheet after = repository.find(id);
