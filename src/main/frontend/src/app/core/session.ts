@@ -188,6 +188,7 @@ export interface Person {
   retirements: string[];
   /** Snapshot lines, one per SNAPSHOT written for them (when today moved), oldest first, as "day due-total". */
   snapshots: string[];
+  statements: string[];
   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */

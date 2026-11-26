@@ -1440,6 +1440,7 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
         Map<Long, List<String>> snapshotLines = snapshotLines(sheetId);
+        Map<Long, List<String>> statementLines = statementLines(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
@@ -1492,7 +1493,8 @@ public class SheetRepository {
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
                             List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")),
-                            List.copyOf(snapshotLines.getOrDefault(pid, List.of())));
+                            List.copyOf(snapshotLines.getOrDefault(pid, List.of())),
+                            List.copyOf(statementLines.getOrDefault(pid, List.of())));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1566,7 +1568,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements(), p.tags(), p.snapshots()));
+                    p.retirements(), p.tags(), p.snapshots(), p.statements()));
         }
         return result;
     }
@@ -2709,6 +2711,21 @@ public class SheetRepository {
                 rs -> {
                     lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
                             .add(rs.getDate("snapshot_day").toLocalDate() + " " + rs.getString("due_total"));
+                }, sheetId);
+        return lines;
+    }
+
+    /** The standing statements of each person of the sheet, as "statement-date due-total" lines, oldest first
+     *  (by statement date, then in the order taken). */
+    private Map<Long, List<String>> statementLines(String sheetId) {
+        Map<Long, List<String>> lines = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ?"
+                + " ORDER BY person_id, statement_date, seq",
+                rs -> {
+                    Date date = rs.getDate("statement_date");
+                    String total = rs.getString("due_total");
+                    lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add((date == null ? "" : date.toLocalDate().toString()) + " " + (total == null ? "" : total));
                 }, sheetId);
         return lines;
     }
