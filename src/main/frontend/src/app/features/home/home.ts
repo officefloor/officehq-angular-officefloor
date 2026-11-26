@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, inject, signal } from '@angular/core';
-import { CLAIM_STATUSES, GRADES, LOCALES, Session } from '../../core/session';
+import { CLAIM_STATUSES, LOCALES, Session } from '../../core/session';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
@@ -75,7 +75,7 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
               <caption>Consolidated due-total by grade</caption>
               <thead><tr><th scope="col">Grade</th><th scope="col">Due-total</th></tr></thead>
               <tbody>
-                @for (g of grades; track g) {
+                @for (g of grades(); track g) {
                   <tr>
                     <th scope="row">{{ g }}</th>
                     <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ sheet.consolidatedGradeDueTotals?.[g] ?? '0.00' | figure }}</td>
@@ -197,7 +197,7 @@ import { SheetCompare } from '../sheet-compare/sheet-compare';
 })
 export class Home {
   protected readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = this.session.grades;
   protected readonly claimStatuses = CLAIM_STATUSES;
   protected readonly nameInput = signal('');
   protected readonly signinError = signal<string | null>(null);

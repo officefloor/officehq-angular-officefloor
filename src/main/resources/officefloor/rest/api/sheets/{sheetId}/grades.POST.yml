@@ -1,0 +1,14 @@
+# Add a grade to a sheet. Validate the body first so a bad code is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateGradeAdd
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyGradeAdd
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

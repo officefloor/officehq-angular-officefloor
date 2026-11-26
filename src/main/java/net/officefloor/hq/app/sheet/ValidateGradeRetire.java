@@ -1,18 +1,17 @@
 package net.officefloor.hq.app.sheet;
 
-import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a grade to retire: one of A, B or C. */
+/** Validates a grade to retire: one of the sheet's grades. */
 public class ValidateGradeRetire {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
-    public void validate(@RequestBody GradeRetireRequest request, Out<ValidGradeRetire> retire)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, @RequestBody GradeRetireRequest request,
+            SheetRepository repository, Out<ValidGradeRetire> retire)
             throws InvalidGradeException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidGradeException("Choose a grade of A, B or C");
+        if (!repository.isGrade(sheetId, grade)) {
+            throw new InvalidGradeException("Choose one of the sheet's grades");
         }
         retire.set(new ValidGradeRetire(grade));
     }

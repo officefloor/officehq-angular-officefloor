@@ -1,19 +1,20 @@
 package net.officefloor.hq.app.sheet;
 
-import java.util.Set;
+import java.util.List;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a grade merge: both grades are A, B or C, and they differ. */
+/** Validates a grade merge: both grades are grades of the sheet, and they differ. */
 public class ValidateGradeMerge {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
-    public void validate(@RequestBody GradeMergeRequest request, Out<GradeMergeRequest> body)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, @RequestBody GradeMergeRequest request,
+            SheetRepository repository, Out<GradeMergeRequest> body)
             throws InvalidGradeException {
         String from = request == null || request.from() == null ? "" : request.from().trim();
         String into = request == null || request.into() == null ? "" : request.into().trim();
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new InvalidGradeException("Choose grades of A, B or C");
+        List<String> grades = repository.sheetGrades(sheetId);
+        if (!grades.contains(from) || !grades.contains(into)) {
+            throw new InvalidGradeException("Choose two of the sheet's grades");
         }
         if (from.equals(into)) {
             throw new InvalidGradeException("A grade cannot be merged into itself");

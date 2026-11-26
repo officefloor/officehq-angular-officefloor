@@ -1,12 +1,23 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { GRADES, Session } from '../../core/session';
 
-// The sheet's grades, whether each is retired, and the control that retires one.
+// The sheet's grades, whether each is retired, and the controls that add, retire and merge them.
 @Component({
   selector: 'app-grades',
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form (submit)="add($event)" aria-label="Add grade">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input
+          id="grade-add-code"
+          data-testid="grade-add-code"
+          autocomplete="off"
+          [value]="code()"
+          (input)="code.set($any($event.target).value); error.set(null)"
+        />
+        <button type="submit" data-testid="grade-add">Add grade</button>
+      </form>
       <form (submit)="retire($event)" aria-label="Retire grade">
         <label for="grade-retire-select">Grade</label>
         <select
@@ -15,7 +26,7 @@ import { GRADES, Session } from '../../core/session';
           [value]="grade()"
           (change)="grade.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -32,7 +43,7 @@ import { GRADES, Session } from '../../core/session';
           [value]="mergeFrom()"
           (change)="mergeFrom.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
           }
         </select>
@@ -43,7 +54,7 @@ import { GRADES, Session } from '../../core/session';
           [value]="mergeInto()"
           (change)="mergeInto.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
           }
         </select>
@@ -68,11 +79,13 @@ import { GRADES, Session } from '../../core/session';
 })
 export class Grades {
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = this.session.grades;
   protected readonly rows = computed(() => {
     const retired = this.session.sheet()?.retiredGrades ?? [];
-    return GRADES.map((grade) => ({ grade, retired: retired.includes(grade) }));
+    return this.grades().map((grade) => ({ grade, retired: retired.includes(grade) }));
   });
+  /** The code typed for a new grade. */
+  protected readonly code = signal('');
   protected readonly grade = signal<string>(GRADES[0]);
   protected readonly error = signal<string | null>(null);
   protected readonly mergeFrom = signal<string>(GRADES[0]);
@@ -81,6 +94,21 @@ export class Grades {
   protected readonly merged = signal<string>('');
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
+
+  protected async add(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    try {
+      await this.session.addGrade(this.code());
+      this.code.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
 
   protected async retire(event: Event): Promise<void> {
     event.preventDefault();

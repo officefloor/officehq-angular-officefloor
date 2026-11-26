@@ -2,7 +2,8 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, WritableSignal, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: A, B or C, or one to three capital letters added to the sheet. */
+export type Grade = string;
 
 /** A locale a user may choose. */
 export type Locale = 'en' | 'de';
@@ -19,6 +20,7 @@ export function formatFigure(value: string | number | null | undefined, locale: 
   return `${m[1]}${m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${m[3]}`;
 }
 
+/** The grades every sheet has; a sheet may add more (see {@link Sheet.grades}). */
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 /** The columns of the people list a user may switch off on their screen. */
@@ -470,6 +472,8 @@ export interface Sheet {
   consolidatedOverdueCount?: number;
   /** The grades retired on the sheet: kept by the people on them, chosen for no one else. */
   retiredGrades?: string[];
+  /** The sheet's grades: A, B and C, then those added to it in the order they were added. */
+  grades?: string[];
   /** The sheet's plans, in the order they were added. */
   plans?: Plan[];
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
@@ -500,6 +504,8 @@ export class Session {
   /** The sheet shown. Set it with what the server sent: while a preview date is set on this screen, the sheet is
    *  re-read with that date standing in for its today and that view is shown instead (its today stays the real one). */
   readonly sheet: WritableSignal<Sheet | null> = this.previewing(signal<Sheet | null>(null));
+  /** The active sheet's grades: A, B and C, then those added to it (A, B and C while no sheet is loaded). */
+  readonly grades = computed<readonly Grade[]>(() => this.sheet()?.grades ?? GRADES);
   /** The preview date per user name; belongs to the signed-in user's screen. */
   private readonly previewByUser = signal<Readonly<Record<string, string>>>({});
   /** The signed-in user's preview date (yyyy-MM-dd), or null when none: every figure on the screen is then worked
@@ -827,7 +833,7 @@ export class Session {
   /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
   async addPerson(name: string, grade: string, terms = '', contact = '', tags = ''): Promise<void> {
     const sheet = this.requireSheet();
-    checkPerson(name, grade);
+    checkPerson(name, grade, this.grades());
     terms = checkTerms(terms);
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade, terms, contact, tags }, this.byUser()),
@@ -843,7 +849,7 @@ export class Session {
    */
   async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = '', contact = '', tags = '', termsFrom = ''): Promise<void> {
     const sheet = this.requireSheet();
-    checkPerson(name, grade);
+    checkPerson(name, grade, this.grades());
     terms = checkTerms(terms);
     const from = gradeFrom.trim();
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
@@ -1560,7 +1566,7 @@ export class Session {
     const pct = rate.trim();
     const fromDate = from.trim();
     const toDate = to.trim();
-    if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+    if (!this.grades().includes(grade)) throw new Error("Choose one of the sheet's grades.");
     if (!pct) throw new Error('Enter a rate.');
     if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
       throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
@@ -1628,7 +1634,7 @@ export class Session {
   async previewRate(grade: string, rate: string): Promise<{ count: number; diff: string }> {
     const sheet = this.requireSheet();
     const pct = rate.trim();
-    if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+    if (!this.grades().includes(grade)) throw new Error("Choose one of the sheet's grades.");
     if (!pct) throw new Error('Enter a rate.');
     if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
       throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
@@ -1819,6 +1825,21 @@ export class Session {
     } catch (e) {
       throw new Error(errorMessage(e, 'The grade could not be merged.'));
     }
+  }
+
+  /**
+   * Add a grade to the active sheet: a code of one to three capital letters (trimmed) not yet a grade of it. Rejects
+   * with a message and changes nothing when refused.
+   */
+  async addGrade(code: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const grade = code.trim();
+    if (!/^[A-Z]{1,3}$/.test(grade)) throw new Error('A grade is a code of one to three capital letters.');
+    if (this.grades().includes(grade)) throw new Error(`${grade} is already a grade.`);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/grades`, { grade }, this.byUser()),
+      'The grade could not be added.',
+    );
   }
 
   async retireGrade(grade: string): Promise<void> {
@@ -2313,8 +2334,8 @@ export class Session {
   async setDefaultGrade(value: string): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
-    if (v !== '' && !(GRADES as readonly string[]).includes(v)) {
-      throw new Error('A default grade must be blank (A) or a grade of A, B or C.');
+    if (v !== '' && !this.grades().includes(v)) {
+      throw new Error("A default grade must be blank (A) or one of the sheet's grades.");
     }
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'default-grade', value: v }, this.byUser()),
@@ -2412,9 +2433,9 @@ export class Session {
   }
 }
 
-function checkPerson(name: string, grade: string): void {
+function checkPerson(name: string, grade: string, grades: readonly string[] = GRADES): void {
   if (!name.trim()) throw new Error('Enter a name.');
-  if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+  if (!grades.includes(grade)) throw new Error("Choose one of the sheet's grades.");
 }
 
 /** A person's own terms as entered: blank (none) or a whole number of days, 0 to 9999; returned trimmed. */

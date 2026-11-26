@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, signal } from '@angular/core';
-import { GRADES, Session } from '../../core/session';
+import { Session } from '../../core/session';
 
 // The sheet's rates: each grade's rate in force on the sheet's today, every rate set (by grade and from-date, with its to-date),
 // and the form that sets one.
@@ -18,7 +18,7 @@ import { GRADES, Session } from '../../core/session';
           [value]="grade()"
           (change)="grade.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -59,7 +59,7 @@ import { GRADES, Session } from '../../core/session';
           [value]="previewGrade()"
           (change)="previewGrade.set($any($event.target).value); clearPreview()"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -156,18 +156,18 @@ import { GRADES, Session } from '../../core/session';
 })
 export class Rates {
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = this.session.grades;
   /** Each grade with its rate in force on the sheet's today, or null when none is. */
   protected readonly current = computed(() => {
     const rates = this.session.sheet()?.rates ?? [];
-    return GRADES.map((grade) => ({ grade, rate: rates.find((r) => r.grade === grade)?.rate ?? null }));
+    return this.grades().map((grade) => ({ grade, rate: rates.find((r) => r.grade === grade)?.rate ?? null }));
   });
   /** The months (yyyy-mm) of the sheet's today's calendar year, in order. */
   protected readonly calendarMonths = computed(() => Object.keys(this.session.sheet()?.rateCalendar ?? {}).sort());
   /** Each grade with, for every month of the calendar, its rate in force on that month's first day (null: none). */
   protected readonly calendar = computed(() => {
     const cal = this.session.sheet()?.rateCalendar ?? {};
-    return GRADES.map((grade) => ({
+    return this.grades().map((grade) => ({
       grade,
       months: this.calendarMonths().map((month) => ({ month, rate: cal[month]?.[grade] ?? null })),
     }));

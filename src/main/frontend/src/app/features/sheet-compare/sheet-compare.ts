@@ -40,7 +40,8 @@ export class SheetCompare {
       if (!other) return;
       const mine = gradeDueTotals(this.session.sheet());
       const theirs = gradeDueTotals(other);
-      this.lines.set(GRADES.map((g) => `${g} ${mine[g]} ${theirs[g]}`));
+      const grades = [...new Set([...GRADES, ...Object.keys(mine), ...Object.keys(theirs)])];
+      this.lines.set(grades.map((g) => `${g} ${mine[g] ?? '0.00'} ${theirs[g] ?? '0.00'}`));
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     }

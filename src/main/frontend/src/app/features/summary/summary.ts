@@ -20,7 +20,7 @@ function money(total: number): string {
 export function gradeDueTotals(sheet: Sheet | null): Record<string, string> {
   const people = (sheet?.people ?? []).filter((p) => !p.retired);
   const totals: Record<string, string> = {};
-  for (const grade of GRADES) {
+  for (const grade of sheet?.grades ?? GRADES) {
     totals[grade] = money(people.filter((p) => p.grade === grade).reduce((sum, p) => sum + (cents(p.dueTotal) ?? 0), 0));
   }
   return totals;
@@ -120,7 +120,7 @@ export class Summary {
 
   protected readonly grades = computed(() => {
     const people = (this.sheet()?.people ?? []).filter((p) => !p.retired);
-    return GRADES.map((grade) => {
+    return this.session.grades().map((grade) => {
       const onGrade = people.filter((p) => p.grade === grade);
       const total = onGrade.reduce((sum, p) => sum + (cents(p.dueTotal) ?? 0), 0);
       return { grade, count: onGrade.length, dueTotal: money(total), active: onGrade.filter((p) => p.active).length };

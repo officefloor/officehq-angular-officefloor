@@ -4,19 +4,18 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
-import java.util.Set;
+import java.util.Collection;
 
 /** The person form's rules for a person's fields, shared by the form and the import of people. */
 public final class PersonRules {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
     private PersonRules() {
     }
 
-    /** The person checked and normalised (name, grade trimmed; terms canonical; contact trimmed, lower-cased). */
-    public static PersonRequest check(PersonRequest request) throws InvalidPersonException {
+    /** The person checked against the sheet's grades and normalised (name, grade trimmed; terms canonical; contact trimmed, lower-cased). */
+    public static PersonRequest check(PersonRequest request, Collection<String> grades) throws InvalidPersonException {
         String name = request == null || request.name() == null ? "" : request.name().trim();
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (name.isEmpty()) {
@@ -25,8 +24,8 @@ public final class PersonRules {
         if (name.length() > 200) {
             throw new InvalidPersonException("A name must be at most 200 characters");
         }
-        if (!GRADES.contains(grade)) {
-            throw new InvalidPersonException("Choose a grade of A, B or C");
+        if (!grades.contains(grade)) {
+            throw new InvalidPersonException("Choose one of the sheet's grades");
         }
         String from = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         if (!from.isEmpty()) {

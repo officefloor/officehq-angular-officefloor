@@ -18,6 +18,7 @@ public class ValidateImportPeople {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request,
             SheetRepository repository, Out<ValidImport> people) throws InvalidPersonException {
         String defaultGrade = repository.defaultGradeForNew(sheetId); // a blank grade takes the sheet's default grade (A when it is retired)
+        List<String> grades = repository.sheetGrades(sheetId);
         String text = request == null || request.text() == null ? "" : request.text();
         List<PersonRequest> lines = new ArrayList<>();
         Set<String> names = new HashSet<>();
@@ -33,7 +34,7 @@ public class ValidateImportPeople {
             PersonRequest person;
             try {
                 person = PersonRules.check(new PersonRequest(f[0], f.length > 1 && !f[1].isBlank() ? f[1] : defaultGrade, null, null,
-                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null, null));
+                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null, null), grades);
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException(where + e.getMessage());
             }

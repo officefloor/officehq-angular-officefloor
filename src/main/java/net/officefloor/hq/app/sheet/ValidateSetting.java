@@ -58,12 +58,16 @@ public class ValidateSetting {
     public static final String SCORE_HIGH = "score-high";
     public static final String SCORE_LOG = "score-log";
 
-    public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
+            SheetRepository repository, Out<ValidSetting> setting)
             throws InvalidSettingException {
         String key = request == null || request.key() == null ? "" : request.key().trim();
         String text = request == null || request.value() == null ? "" : request.value().trim();
         String fromText = request == null || request.from() == null ? "" : request.from().trim();
         ValidSetting valid = parse(key, text);
+        if (DEFAULT_GRADE.equals(key) && !text.isEmpty() && !repository.isGrade(sheetId, text)) {
+            throw new InvalidSettingException("A default grade must be blank (A) or one of the sheet's grades");
+        }
         if (fromText.isEmpty()) {
             setting.set(valid);
             return;
@@ -109,8 +113,8 @@ public class ValidateSetting {
             return ValidSetting.scoreLog(v);
         }
         if (DEFAULT_GRADE.equals(key)) {
-            if (!text.isEmpty() && !java.util.Set.of("A", "B", "C").contains(text)) {
-                throw new InvalidSettingException("A default grade must be blank (A) or a grade of A, B or C");
+            if (!text.isEmpty() && !text.matches("[A-Z]{1,3}")) {
+                throw new InvalidSettingException("A default grade must be blank (A) or one of the sheet's grades");
             }
             return ValidSetting.defaultGrade(text);
         }

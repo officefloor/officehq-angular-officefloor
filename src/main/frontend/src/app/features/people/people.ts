@@ -33,7 +33,7 @@ function csvCell(v: string): string {
           [value]="grade()"
           (change)="grade.set($any($event.target).value); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -254,7 +254,7 @@ function csvCell(v: string): string {
           [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set($any($event.target).value); bulkGradeError.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
         </select>
@@ -315,7 +315,7 @@ function csvCell(v: string): string {
                     [value]="inlineGrades()[p.id] ?? p.grade"
                     (change)="setInlineGrade(p.id, $any($event.target).value)"
                   >
-                    @for (g of grades; track g) {
+                    @for (g of grades(); track g) {
                       <option [value]="g" [selected]="g === (inlineGrades()[p.id] ?? p.grade)">{{ g }}</option>
                     }
                   </select>
@@ -588,7 +588,7 @@ function csvCell(v: string): string {
 })
 export class People {
   protected readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = this.session.grades;
   protected readonly columns = PEOPLE_COLUMNS;
   /** Whether the signed-in user's screen shows the given people-list column. */
   protected shows(key: string): boolean {
@@ -1361,13 +1361,19 @@ function dueCents(due: string): number | null {
   return Math.round(Number(due) * 100);
 }
 
+/** A grade's place when sorting: A, B and C first, then added grades by code. */
+function gradeRank(grade: Grade): number {
+  const base = GRADES.indexOf(grade);
+  return base >= 0 ? base : GRADES.length;
+}
+
 type Listed = { name: string; grade: Grade; dueTotal: string };
 const PERSON_COMPARE: Record<Exclude<SortKey, 'added'>, (a: Listed, b: Listed) => number> = {
   name: (a, b) => {
     const x = foldName(a.name), y = foldName(b.name);
     return x < y ? -1 : x > y ? 1 : 0;
   },
-  grade: (a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade),
+  grade: (a, b) => gradeRank(a.grade) - gradeRank(b.grade) || (a.grade < b.grade ? -1 : a.grade > b.grade ? 1 : 0),
   'due-total': (a, b) => {
     const x = dueCents(a.dueTotal), y = dueCents(b.dueTotal);
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;

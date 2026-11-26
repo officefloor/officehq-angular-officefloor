@@ -56,6 +56,7 @@ import java.util.List;
  * today's calendar year, each grade's rate in force on the first day of that month, by grade (a grade with none left out);
  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
  * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
+ * {@code grades} are the sheet's grades: A, B and C, then those added to it in the order they were added;
  * {@code retiredGrades} are the grades retired on the sheet (kept by people on them, chosen for no one else);
  * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
  * {@code gradeClerkLimit} are the grades' own clerk limits in force on the sheet's today, by grade (two decimals; a
@@ -63,7 +64,7 @@ import java.util.List;
  * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user;
  * {@code aged0to30}, {@code aged31to60} and {@code aged61} are the sheet's age buckets: the people's (see {@link Person})
  * added up, not trimmed, two decimals;
- * {@code consolidatedGradeDueTotals} is, per grade (A, B, C), the due-totals of the people on that grade (retired people
+ * {@code consolidatedGradeDueTotals} is, per grade of the sheet, the due-totals of the people on that grade (retired people
  * left out, n/a counted as nothing) added up over the sheet and all its descendants, two decimals;
  * {@code consolidatedStatusCounts} is, per claim status (DELETED left out), the count of claims in that status over the
  * sheet and all its descendants;
@@ -93,5 +94,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         java.util.Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         java.util.Map<String, String> consolidatedGradeDueTotals, java.util.Map<String, Integer> consolidatedStatusCounts,
         Integer scoreMid, Integer scoreHigh, boolean scoreLog, Integer maxOpen, int consolidatedOverdueCount,
-        List<String> retiredGrades) {
+        List<String> retiredGrades, List<String> grades) {
 }

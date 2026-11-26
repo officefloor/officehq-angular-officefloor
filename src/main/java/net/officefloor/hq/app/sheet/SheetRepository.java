@@ -262,7 +262,7 @@ public class SheetRepository {
         // the tree's people: the trim applies once over all of them; matching names or aliases are one person
         List<Person> treePeople = new ArrayList<>(people);
         java.util.Map<String, BigDecimal> gradeDue = new java.util.LinkedHashMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : sheetGrades(id)) {
             gradeDue.put(g, BigDecimal.ZERO.setScale(2));
         }
         java.util.Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
@@ -326,7 +326,8 @@ public class SheetRepository {
                 aged0to30.toPlainString(), aged31to60.toPlainString(), aged61.toPlainString(),
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
-                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id));
+                statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id),
+                sheetGrades(id));
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -1527,6 +1528,24 @@ public class SheetRepository {
         return isGradeRetired(sheetId, g) ? "A" : g;
     }
 
+    /** The sheet's grades: A, B and C, then those added to it in the order they were added. */
+    public List<String> sheetGrades(String sheetId) {
+        List<String> grades = new ArrayList<>(List.of("A", "B", "C"));
+        grades.addAll(jdbc.queryForList("SELECT grade FROM grade_added WHERE owner_sheet = ? ORDER BY id", String.class,
+                sheetId));
+        return grades;
+    }
+
+    /** Whether the grade is one of the sheet's grades. */
+    public boolean isGrade(String sheetId, String grade) {
+        return sheetGrades(sheetId).contains(grade);
+    }
+
+    /** Adds the grade to the sheet's grades. */
+    public void addGrade(String sheetId, String grade) {
+        jdbc.update("INSERT INTO grade_added (owner_sheet, grade) VALUES (?, ?)", sheetId, grade);
+    }
+
     /** The grades retired on the sheet, in grade order. */
     public List<String> retiredGrades(String sheetId) {
         return jdbc.queryForList("SELECT grade FROM grade_retired WHERE sheet_id = ? ORDER BY grade", String.class, sheetId);
@@ -2189,14 +2208,18 @@ public class SheetRepository {
     }
 
     /** The people with the cap applied: it covers a person's due-total plus their cut total (their cuts across the
-     *  sheet's pools as they stand on its today). The due-total is held to the cap less the cut total (not below 0.00)
+     *  sheet's own pools, crews left out, as they stand on its today). The due-total is held to the cap less the cut total (not below 0.00)
      *  and the excess is what the due-total plus the cut total is above the cap. An n/a due-total is not capped. */
     private List<Person> capped(String sheetId, List<Person> people, BigDecimal cap, LocalDate today) {
         if (cap == null) {
             return people;
         }
         Map<Long, BigDecimal> cuts = new HashMap<>();
+        // the sheet's own pools only: a crew, listed as a pool of its name, cuts no one's room under the cap
         for (Pool pool : pools(sheetId, people, pot(sheetId), today, false)) {
+            if (pool.crew()) {
+                continue;
+            }
             for (PoolMember m : pool.members()) {
                 if (m.personId() == null || m.pool() != null || m.cut() == null || m.cut().isEmpty()) {
                     continue;

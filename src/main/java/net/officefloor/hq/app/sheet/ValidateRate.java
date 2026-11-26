@@ -5,30 +5,30 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
-import java.util.Set;
+import java.util.Collection;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Validates a rate: the grade is A, B or C, the rate a percent from 0 to 100 with at most two decimals, and the
+ * Validates a rate: the grade is one of the sheet's grades, the rate a percent from 0 to 100 with at most two decimals, and the
  * from-date, when given, a real date yyyy-MM-dd (blank: the rate applies from the beginning of time), and the
  * to-date, when given, a real date not before the from-date (blank: no end).
  */
 public class ValidateRate {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
-    public void validate(@RequestBody RateRequest request, Out<ValidRate> rate) throws InvalidRateException {
-        rate.set(check(request));
+    public void validate(@org.springframework.web.bind.annotation.PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
+            SheetRepository repository, Out<ValidRate> rate) throws InvalidRateException {
+        rate.set(check(request, repository.sheetGrades(sheetId)));
     }
 
     /** The rate form's rules: the validated rate, or refused. */
-    static ValidRate check(RateRequest request) throws InvalidRateException {
+    static ValidRate check(RateRequest request, Collection<String> grades) throws InvalidRateException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         String text = request == null || request.rate() == null ? "" : request.rate().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidRateException("Choose a grade of A, B or C");
+        if (!grades.contains(grade)) {
+            throw new InvalidRateException("Choose one of the sheet's grades");
         }
         if (text.isEmpty()) {
             throw new InvalidRateException("Enter a rate");
