@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 6487dc6f..43f60036 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1359,6 +1359,7 @@ export class Session {
+     const body = { name: name.trim(), leadId };
+     if (!body.name) throw new Error('Enter a crew name.');
+     if ((sheet.crews ?? []).some((c) => c.name === body.name)) throw new Error(`${body.name} is already a crew.`);
++    if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
+     if (leadId === null) throw new Error('Choose a lead.');
+     await this.putSheet(
+       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/crews`, body, this.byUser()),
+@@ -1391,6 +1392,7 @@ export class Session {
+     const body = { name: name.trim() };
+     if (!body.name) throw new Error('Enter a pool name.');
+     if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
++    if ((sheet.crews ?? []).some((c) => c.name === body.name)) throw new Error(`${body.name} is already a crew.`);
+     await this.putSheet(
+       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools`, body, this.byUser()),
+       'The pool could not be added.',
+@@ -1893,6 +1895,8 @@ export interface Pool {
+   members: PoolMember[];
+   totalShare: string;
+   balanced: boolean;
++  /** Whether it is a crew's pool: its members are the crew's lead and members at equal shares, none added here. */
++  crew?: boolean;
+ }
+ 
+ /** A member of a crew: a person of the sheet. */
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 4b16d68f..ac220f2b 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -28,6 +28,9 @@ function csvCell(v: string): string {
+         </li>
+       }
+     </ul>
++    @if (p.crew) {
++      <p>Crew {{ p.name }}: its lead and members, at equal shares.</p>
++    } @else {
+     <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + p.name">
+       <label [for]="'pool-member-select-' + p.name">Person or pool</label>
+       <select [id]="'pool-member-select-' + p.name" data-testid="pool-member-select"
+@@ -54,13 +57,15 @@ function csvCell(v: string): string {
+         <p role="alert" data-testid="pool-error">{{ err }}</p>
+       }
+     </form>
++    }
+   `,
+ })
+ export class PoolRow {
+   private readonly session = inject(Session);
+   readonly pool = input.required<Pool>();
+   protected readonly people = computed(() => this.session.sheet()?.people ?? []);
+-  protected readonly pools = computed(() => this.session.sheet()?.pools ?? []);
++  /** The pools that can be chosen as a member: a crew's pool cannot. */
++  protected readonly pools = computed(() => (this.session.sheet()?.pools ?? []).filter((p) => !p.crew));
+   /** The chosen member: '' for none, 'person:<id>' or 'pool:<name>'. */
+   protected readonly choice = signal('');
+   protected readonly share = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyCrew.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyCrew.java
+index b9a05717..ee8d8298 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyCrew.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyCrew.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Adds the validated crew to the sheet (creating the sheet when never loaded) and publishes the sheet; refused when
+- * the sheet already has a crew of that name or the lead is not a person of the sheet. The sheet's row is locked first.
++ * the sheet already has a crew or a pool of that name or the lead is not a person of the sheet. The sheet's row is locked first.
+  */
+ public class ApplyCrew {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidCrew crew,
+@@ -19,6 +19,9 @@ public class ApplyCrew {
+         if (repository.crewId(id, crew.name()) != null) {
+             throw new InvalidCrewException(crew.name() + " is already a crew");
+         }
++        if (repository.poolId(id, crew.name()) != null) {
++            throw new InvalidCrewException(crew.name() + " is already a pool");
++        }
+         if (!repository.personExists(id, crew.leadId())) {
+             throw new InvalidCrewException("No such person on this sheet");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java
+index 9c5210cb..b984ed9b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPool.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Adds the validated pool to the sheet (creating the sheet when never loaded) and publishes the sheet; refused when
+- * the sheet already has a pool of that name. The sheet's row is locked first so two users cannot both add it.
++ * the sheet already has a pool or a crew of that name. The sheet's row is locked first so two users cannot both add it.
+  */
+ public class ApplyPool {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidPool pool,
+@@ -19,6 +19,9 @@ public class ApplyPool {
+         if (repository.poolId(id, pool.name()) != null) {
+             throw new InvalidPoolException(pool.name() + " is already a pool");
+         }
++        if (repository.crewId(id, pool.name()) != null) {
++            throw new InvalidPoolException(pool.name() + " is already a crew");
++        }
+         repository.addPool(id, pool.name());
+         audit.poolAdded(id, user, pool.name());
+         sheet.set(repository.find(id));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Pool.java b/src/main/java/net/officefloor/hq/app/sheet/Pool.java
+index b2c2fd4b..207ea4f8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Pool.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Pool.java
+@@ -4,7 +4,11 @@ import java.util.List;
+ 
+ /**
+  * A pool of a sheet: its name, its members in the order they were added, the total of their shares (a retired
+- * member's share counts as 0.00), two decimals, and whether that total is exactly 100.00.
++ * member's share counts as 0.00), two decimals, whether that total is exactly 100.00, and whether it is a crew's pool
++ * (its members the crew's lead and members at equal shares; members cannot be added to it directly).
+  */
+-public record Pool(String name, List<PoolMember> members, String totalShare, boolean balanced) {
++public record Pool(String name, List<PoolMember> members, String totalShare, boolean balanced, boolean crew) {
++    public Pool(String name, List<PoolMember> members, String totalShare, boolean balanced) {
++        this(name, members, totalShare, balanced, false);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index c740b5bf..9813cdf5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -981,9 +981,64 @@ public class SheetRepository {
+             }
+             pools.add(p);
+         }
++        pools.addAll(crewPools(sheetId, byId, pot, onHold));
+         return pools;
+     }
+ 
++    /** Each crew of the sheet as a pool of the same name, after the sheet's own pools, in the order the crews were
++     *  added: its lead and then its members (in the order added) at equal shares of 100.00, split as patrons' shares
++     *  are (the remainder on the lead), with the sheet's pot cut as any pool's is. */
++    private List<Pool> crewPools(String sheetId, Map<Long, Person> byId, BigDecimal pot, java.util.Set<Long> onHold) {
++        Map<Long, String> names = new java.util.LinkedHashMap<>();
++        Map<Long, List<Long>> ids = new HashMap<>();
++        Map<Long, String> personNames = new HashMap<>();
++        java.util.Set<Long> retiredIds = new java.util.HashSet<>();
++        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name, p.retired_from FROM crew c LEFT JOIN person p"
++                + " ON p.id = c.lead_id AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
++                    long crewId = rs.getLong("id");
++                    names.put(crewId, rs.getString("name"));
++                    List<Long> list = ids.computeIfAbsent(crewId, k -> new ArrayList<>());
++                    if (rs.getObject("lead_id") != null && rs.getString("lead_name") != null) {
++                        list.add(rs.getLong("lead_id"));
++                        personNames.put(rs.getLong("lead_id"), rs.getString("lead_name"));
++                        if (rs.getDate("retired_from") != null) {
++                            retiredIds.add(rs.getLong("lead_id"));
++                        }
++                    }
++                }, sheetId);
++        jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m JOIN person p"
++                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
++                    if (rs.getDate("retired_from") != null) {
++                        retiredIds.add(rs.getLong("person_id"));
++                    }
++                    List<Long> list = ids.get(rs.getLong("crew_id"));
++                    long pid = rs.getLong("person_id");
++                    if (list != null && !list.contains(pid)) {
++                        list.add(pid);
++                        personNames.put(pid, rs.getString("name"));
++                    }
++                }, sheetId);
++        List<Pool> out = new ArrayList<>();
++        for (Map.Entry<Long, String> crew : names.entrySet()) {
++            List<Long> list = ids.get(crew.getKey());
++            List<BigDecimal> shares = patronShares(list.size());
++            List<PoolMember> members = new ArrayList<>();
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            for (int i = 0; i < list.size(); i++) {
++                long pid = list.get(i);
++                Person person = byId.get(pid);
++                boolean retired = person != null ? person.retiredFrom() != null : retiredIds.contains(pid);
++                members.add(new PoolMember(pid, null, personNames.get(pid), shares.get(i).toPlainString(), retired,
++                        true));
++                total = total.add(shares.get(i));
++            }
++            boolean balanced = total.compareTo(HUNDRED) == 0;
++            List<PoolMember> shown = balanced && pot != null ? withCuts(members, pot, onHold) : members;
++            out.add(new Pool(crew.getValue(), shown, total.toPlainString(), balanced, true));
++        }
++        return out;
++    }
++
+     /** The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's
+      *  today, is left out of the cuts (0.00) and their share is spread over the others: each other member's cut is
+      *  the pot times their share over the shares of the members with a cut, half-even to two decimals; the remainder
