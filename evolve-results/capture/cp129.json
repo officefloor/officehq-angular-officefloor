@@ -1,0 +1,64 @@
+{
+  "checkpoint": 129,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp129_export-claims",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the claims as a CSV file: a header line person,number,date,amount,due,status,period\nthen one line per claim, people in list order and each person's claims oldest first, retired people\nincluded whether shown or not, with the figures as the screen shows them (an empty number, period or\nn/a as it is). Quoting and line ends as the people export.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the claims as a CSV file: a header line person,number,date,amount,due,status,period\nthen one line per claim, people in list order and each person's claims oldest first, retired people\nincluded whether shown or not, with the figures as the screen shows them (an empty number, period or\nn/a as it is). Quoting and line ends as the people export.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aeb7fdcdb4113030662b53c8ee30a2e9f7444827",
+  "reset_sha": "",
+  "preagent_sha": "f9689b579bac5d1baae672ece238553974506b93",
+  "prev_sha": "f9689b579bac5d1baae672ece238553974506b93",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4156606,
+    "input_tokens": 24,
+    "output_tokens": 4537,
+    "cache_read_tokens": 366883,
+    "cache_creation_tokens": 31431,
+    "num_turns": 13,
+    "duration_ms": 403786,
+    "duration_api_ms": 41767,
+    "model": "claude-opus-5-5",
+    "session_id": "a2703752-50a3-4481-b5cb-71b7dcb20ced",
+    "stop_reason": "success",
+    "result_text": "I added an **Export claims (CSV)** button (`data-testid=\"export-claims\"`) next to the people export. `bin/e2e` passes all 4 tests.\n\nAll the changes are in `src/main/frontend/src/app/features/people/people.ts`:\n\n- **What's in the file:** it starts with the header line `person,number,date,amount,due,status,period`, then has one line per claim. People come in list order, retired people included whether or not \"Show retired\" is on. Each person's claims are oldest first, which is the on-screen list (newest first) reversed.\n- **Values:** each value is what the claim row shows: the number and period are empty when there isn't one, and the due stays `n/a` when that's what's shown.\n- **Quoting and line ends:** I moved the cell-quoting rule into a small `csvCell` helper and the download step into a private `downloadCsv` method. Both exports use them, so the claims file quotes cells and ends lines (`\\n`, with one at the end) exactly as the people export does. The people export's output is unchanged.\n\nNo server or database changes were needed, because each claim already carries these figures in the sheet data the front end has. The file downloads as `claims-<sheet id>.csv`, named like `people-<sheet id>.csv`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4156606,
+        "num_turns": 13,
+        "duration_ms": 403786,
+        "duration_api_ms": 41767,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp129.agent.jsonl",
+  "agent_diff_file": "cp129.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
