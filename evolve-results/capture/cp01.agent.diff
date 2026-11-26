@@ -1,0 +1,279 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+new file mode 100644
+index 00000000..fd4cbc93
+--- /dev/null
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -0,0 +1,43 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++
++/** A sheet as the server returns it. Later features add their collections here. */
++export interface Sheet {
++  id: string;
++}
++
++/** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
++@Injectable({ providedIn: 'root' })
++export class Session {
++  private readonly http = inject(HttpClient);
++
++  readonly user = signal<string | null>(null);
++  readonly sheet = signal<Sheet | null>(null);
++
++  /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
++  signIn(name: string): string | null {
++    const n = name.trim();
++    if (!n) return 'Type a name to sign in.';
++    this.user.set(n);
++    return null;
++  }
++
++  /** Load a sheet by id; one never loaded before starts empty. Returns an error, or null. */
++  async loadSheet(id: string): Promise<string | null> {
++    const s = id.trim();
++    if (!s) return 'Type a sheet id to load.';
++    try {
++      const sheet = await firstValueFrom(
++        this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(s)}`, {
++          headers: { 'X-User': this.user() ?? '' },
++        }),
++      );
++      this.sheet.set(sheet);
++      return null;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The sheet could not be loaded.';
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 5cfa0299..965b2a69 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,9 +1,78 @@
+-import { Component } from '@angular/core';
++import { Component, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
+ 
+-// The base home page (empty). A page is an Angular component like this one, plus one entry in
+-// app.routes.ts.
++// The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  template: `<p data-testid="home-empty">Nothing here yet.</p>`,
++  template: `
++    @if (session.user(); as user) {
++      <section aria-label="Signed in">
++        Signed in as <strong data-testid="current-user">{{ user }}</strong>
++      </section>
++
++      <form aria-label="Load sheet" (submit)="load($event)">
++        <label for="sheet-id-input">Sheet id</label>
++        <input
++          id="sheet-id-input"
++          data-testid="sheet-id-input"
++          [value]="sheetInput()"
++          (input)="sheetInput.set(value($event)); sheetError.set(null)"
++        />
++        <button type="submit" data-testid="sheet-load" [disabled]="loading()">Load</button>
++        @if (sheetError(); as err) {
++          <p role="alert" data-testid="sheet-load-error">{{ err }}</p>
++        }
++      </form>
++
++      @if (session.sheet(); as sheet) {
++        <section aria-label="Active sheet">
++          Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong>
++        </section>
++      } @else {
++        <p data-testid="sheet-none">No sheet loaded.</p>
++      }
++    } @else {
++      <form aria-label="Sign in" (submit)="signIn($event)">
++        <label for="signin-name">Name</label>
++        <input
++          id="signin-name"
++          data-testid="signin-name"
++          [value]="nameInput()"
++          (input)="nameInput.set(value($event)); signinError.set(null)"
++        />
++        <button type="submit" data-testid="signin-submit">Sign in</button>
++        @if (signinError(); as err) {
++          <p role="alert" data-testid="signin-error">{{ err }}</p>
++        }
++      </form>
++    }
++  `,
+ })
+-export class Home {}
++export class Home {
++  protected readonly session = inject(Session);
++  protected readonly nameInput = signal('');
++  protected readonly signinError = signal<string | null>(null);
++  protected readonly sheetInput = signal('');
++  protected readonly sheetError = signal<string | null>(null);
++  protected readonly loading = signal(false);
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected signIn(e: Event): void {
++    e.preventDefault();
++    this.signinError.set(this.session.signIn(this.nameInput()));
++  }
++
++  protected async load(e: Event): Promise<void> {
++    e.preventDefault();
++    this.sheetError.set(null);
++    this.loading.set(true);
++    try {
++      this.sheetError.set(await this.session.loadSheet(this.sheetInput()));
++    } finally {
++      this.loading.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidSheet.java b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidSheet.java
+new file mode 100644
+index 00000000..ed2d9c2b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/HandleInvalidSheet.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleInvalidSheet {
++    public void handle(@Parameter InvalidSheetException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidSheetException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidSheetException.java
+new file mode 100644
+index 00000000..2bc82494
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidSheetException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.sheet;
++
++/** A sheet id that is blank or too long. */
++public class InvalidSheetException extends Exception {
++    private static final long serialVersionUID = 1L;
++
++    public InvalidSheetException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java b/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java
+new file mode 100644
+index 00000000..c0d1e265
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Load a sheet by id, starting it empty when it was never loaded before. */
++public class LoadSheet {
++    public void load(@PathVariable("sheetId") String sheetId, SheetStore store, Out<SheetResponse> sheet)
++            throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || id.length() > 200) {
++            throw new InvalidSheetException("A sheet id must be 1 to 200 characters.");
++        }
++        store.ensure(id);
++        sheet.set(new SheetResponse(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+new file mode 100644
+index 00000000..a410439d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithSheet {
++    public void respond(@Val SheetResponse sheet, ObjectResponse<SheetResponse> response) {
++        response.send(sheet);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+new file mode 100644
+index 00000000..c764cc49
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** What a loaded sheet holds. Later features add their collections here. */
++public record SheetResponse(String id) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+new file mode 100644
+index 00000000..97fee72c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.sheet;
++
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** The store of sheets. A sheet that was never loaded is created empty on first load. */
++@Repository
++public class SheetStore {
++
++    private final JdbcTemplate jdbc;
++
++    public SheetStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** Make sure the sheet exists, creating it empty when it was never loaded before. */
++    public synchronized void ensure(String id) {
++        jdbc.update("MERGE INTO sheet (id) KEY (id) VALUES (?)", id);
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 00000000..d9692a39
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,5 @@
++-- A sheet is the unit everything else is kept under. A sheet row exists once its id was loaded.
++CREATE TABLE sheet (
++    id         VARCHAR(200) PRIMARY KEY,
++    created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidSheetException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidSheetException.yml
+new file mode 100644
+index 00000000..c45942e2
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.InvalidSheetException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.sheet.HandleInvalidSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}.GET.yml
+new file mode 100644
+index 00000000..4b5d63ac
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}.GET.yml
+@@ -0,0 +1,7 @@
++load:
++  class: net.officefloor.hq.app.sheet.LoadSheet
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]

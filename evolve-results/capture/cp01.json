@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "25931bcffa1abf9b73453b2bbf1d16d76b56292b",
+  "reset_sha": "",
+  "preagent_sha": "4a85c94e4b5318b51a3fd3002b947e0e555cb72e",
+  "prev_sha": "4a85c94e4b5318b51a3fd3002b947e0e555cb72e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3787658,
+    "input_tokens": 18,
+    "output_tokens": 5940,
+    "cache_read_tokens": 228109,
+    "cache_creation_tokens": 26784,
+    "num_turns": 9,
+    "duration_ms": 118447,
+    "duration_api_ms": 51068,
+    "model": "claude-opus-5-5",
+    "session_id": "981d774b-41dc-4afd-ae19-97bd30b62c43",
+    "stop_reason": "success",
+    "result_text": "I've added sign-in and sheet loading, and `bin/e2e` passes (1 test passed).\n\n**What it does**\n- At `/`, you sign in by typing a name (no password) and the signed-in name appears on screen.\n- You then type a sheet id and load it. The active sheet id appears on screen.\n- The server stores each sheet id the first time it's loaded. A sheet that was never loaded before comes back empty.\n- A blank name or sheet id shows an error message instead of going through.\n\n**One thing to know:** the sign-in isn't stored on the server. The name is kept only in the browser and sent with each request, so it disappears if the page is reloaded. That's enough for this test. Later changes that record who did what (the `by=<user>` field in audit records) can read it from the request.\n\n**Changes**\n- **Stored data:** a new `sheet` table in `src/main/resources/db/migration/V1__sheet.sql`.\n- **Server:** `GET /api/sheets/{sheetId}`, built as an OfficeFloor endpoint as `DESIGN.md` asks. Its classes are in `src/main/java/net/officefloor/hq/app/sheet/` and its route is `rest/api/sheets/{sheetId}.GET.yml`. A bad sheet id returns a 400 error.\n- **Front end:** a new `core/session.ts` holds the signed-in name and the active sheet. `features/home/home.ts` now shows the sign-in form, the load-sheet form and the current values. The test ids are the ones the spec expects, plus `signin-error`, `sheet-load-error` and `sheet-none` for the error and empty states.\n\nLoading a sheet uses a GET request that also saves the sheet id. That's simple, but it means a read changes data; it could be made a POST later if that matters.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3787658,
+        "num_turns": 9,
+        "duration_ms": 118447,
+        "duration_api_ms": 51068,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
