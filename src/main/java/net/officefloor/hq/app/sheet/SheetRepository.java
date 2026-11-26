@@ -110,7 +110,49 @@ public class SheetRepository {
                 delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate(id) == null ? null : entryDate(id).toString(), settledTotal.toPlainString(),
                 openTotal.toPlainString(), holidays(id).stream().map(LocalDate::toString).toList(),
-                settings.gradeGrace(today));
+                settings.gradeGrace(today), tagTotals(id, people));
+    }
+
+    /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
+    private Map<String, String> tagTotals(String sheetId, List<Person> people) {
+        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
+        for (String tag : jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ?", String.class, sheetId)) {
+            sums.put(tag, BigDecimal.ZERO.setScale(2));
+        }
+        for (Person p : people) {
+            for (Claim c : p.claims()) {
+                if (!c.counting() || NA.equals(c.due())) {
+                    continue;
+                }
+                for (String tag : c.tags()) {
+                    sums.merge(tag, new BigDecimal(c.due()), BigDecimal::add);
+                }
+            }
+        }
+        Map<String, String> totals = new java.util.TreeMap<>();
+        sums.forEach((tag, sum) -> totals.put(tag, sum.setScale(2).toPlainString()));
+        return totals;
+    }
+
+    /** Stored tags (comma joined; null for none) as a list. */
+    private static List<String> storedTags(String stored) {
+        return stored == null || stored.isEmpty() ? List.of() : List.of(stored.split(","));
+    }
+
+    /** Set a claim's tags (empty: none) and remember each as used on the sheet. */
+    public void setClaimTags(String sheetId, long claimId, List<String> tags) {
+        jdbc.update("UPDATE claim SET tags = ? WHERE id = ? AND sheet_id = ?",
+                tags.isEmpty() ? null : String.join(",", tags), claimId, sheetId);
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Give a claim the tags another claim of the sheet carries. */
+    public void copyClaimTags(String sheetId, long fromId, long toId) {
+        String stored = jdbc.queryForObject("SELECT tags FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                fromId, sheetId);
+        setClaimTags(sheetId, toId, storedTags(stored));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -622,7 +664,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -671,7 +713,9 @@ public class SheetRepository {
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
                             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
-                            rs.getString("ref")));
+                            rs.getString("ref"), storedTags(rs.getString("tags")),
+                            !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
+                                    || retiredOut(retirements.get(pid), status, stated, today))));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");

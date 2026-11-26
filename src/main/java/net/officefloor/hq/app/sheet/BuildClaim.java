@@ -24,8 +24,9 @@ public class BuildClaim {
         repository.checkCorrects(id, pid, claim.corrects());
         repository.checkRef(id, claim.ref(), null);
         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects(), claim.ref());
+        repository.setClaimTags(id, cid, claim.tags());
         repository.logClaimStatus(id, cid, user);
-        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date, claim.ref());
+        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date, claim.ref(), claim.tags());
         if (repository.lateEntry(id, cid)) {
             audit.lateEntry(id, user, repository.personName(id, pid), claim.amount(), date);
         }

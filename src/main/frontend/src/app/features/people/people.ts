@@ -305,6 +305,14 @@ import { Claims } from './claims';
         open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+      @if (tagTotals().length) {
+        <h3>Due by tag</h3>
+        <ul aria-label="Due total by tag">
+          @for (t of tagTotals(); track t.tag) {
+            <li>{{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.total }}</strong></li>
+          }
+        </ul>
+      }
     </section>
   `,
 })
@@ -379,6 +387,10 @@ export class People {
   protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
   protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
   protected readonly settledTotal = computed(() => this.session.sheet()?.settledTotal ?? '0.00');
+  protected readonly tagTotals = computed(() =>
+    Object.entries(this.session.sheet()?.tagTotals ?? {})
+      .map(([tag, total]) => ({ tag, total }))
+      .sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)));
   protected readonly openTotal = computed(() => this.session.sheet()?.openTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */

@@ -54,6 +54,10 @@ export interface Claim {
   reminded: string | null;
   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
   ref: string | null;
+  /** The claim's tags, sorted (empty for none). */
+  tags: string[];
+  /** Whether its due counts in the live totals. */
+  counting: boolean;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -188,6 +192,8 @@ export interface ClaimInput {
   corrects: string;
   /** The external reference; blank (or absent) for none. */
   ref?: string;
+  /** The tags, comma separated; blank (or absent) for none. */
+  tags?: string;
 }
 
 export interface Sheet {
@@ -220,6 +226,8 @@ export interface Sheet {
   gradeTerms: Partial<Record<Grade, number>>;
   /** The grace days in force for grades on the sheet's today, by grade; a grade left out has none. */
   gradeGrace?: Partial<Record<Grade, number>>;
+  /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
+  tagTotals?: Record<string, string>;
   /** Everyone's overdue count added up. */
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
@@ -1096,7 +1104,7 @@ function checkClaim(claim: ClaimInput): ClaimInput {
   if (amount.startsWith('-') && Number(amount) < 0 && !corrects) {
     throw new Error('A negative amount is a correction: name the number of the SETTLED claim it corrects.');
   }
-  return { amount, date, note: claim.note.trim(), corrects, ref: (claim.ref ?? '').trim() };
+  return { amount, date, note: claim.note.trim(), corrects, ref: (claim.ref ?? '').trim(), tags: claim.tags ?? '' };
 }
 
 function errorMessage(e: unknown, fallback: string): string {

@@ -36,6 +36,32 @@ public final class ClaimRules {
     /** As {@link #check(String, String, String, String)}, with an external reference (trimmed; blank is none). */
     public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef)
             throws InvalidClaimException {
+        return check(rawAmount, rawDate, rawNote, rawCorrects, rawRef, null);
+    }
+
+    /** A comma separated text of tags: each trimmed and lower-cased, blanks and repeats dropped, sorted. */
+    public static java.util.List<String> tags(String rawTags) throws InvalidClaimException {
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        for (String t : (rawTags == null ? "" : rawTags).split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) {
+                continue;
+            }
+            if (tag.length() > 100) {
+                throw new InvalidClaimException("A tag must be at most 100 characters");
+            }
+            tags.add(tag);
+        }
+        if (String.join(",", tags).length() > 2000) {
+            throw new InvalidClaimException("The tags must be at most 2000 characters together");
+        }
+        return java.util.List.copyOf(tags);
+    }
+
+    /** As {@link #check(String, String, String, String, String)}, with tags (comma separated; blank is none). */
+    public static ValidClaim check(String rawAmount, String rawDate, String rawNote, String rawCorrects, String rawRef,
+            String rawTags) throws InvalidClaimException {
+        java.util.List<String> tags = tags(rawTags);
         String ref = rawRef == null ? "" : rawRef.trim();
         if (ref.length() > 200) {
             throw new InvalidClaimException("A reference must be at most 200 characters");
@@ -75,6 +101,6 @@ public final class ClaimRules {
         if (value.signum() >= 0 && number != null) {
             throw new InvalidClaimException("Only a negative amount (a correction) can name a claim it corrects");
         }
-        return new ValidClaim(value, day, note, number, ref.isEmpty() ? null : ref);
+        return new ValidClaim(value, day, note, number, ref.isEmpty() ? null : ref, tags);
     }
 }

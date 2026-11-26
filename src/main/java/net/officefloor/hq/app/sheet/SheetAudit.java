@@ -124,7 +124,15 @@ public class SheetAudit {
 
     /** CLAIM_ADDED, ending with ref=&lt;reference&gt; when the claim was given one. */
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date, String ref) {
-        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date) + (ref == null ? "" : " ref=" + ref));
+        claimAdded(sheetId, user, person, amount, date, ref, java.util.List.of());
+    }
+
+    /** CLAIM_ADDED, ending with ref=&lt;reference&gt; when the claim was given one, then tags=&lt;tags, comma
+     *  separated, sorted&gt; when it was given any. */
+    public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date, String ref,
+            java.util.List<String> tags) {
+        record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date) + (ref == null ? "" : " ref=" + ref)
+                + (tags == null || tags.isEmpty() ? "" : " tags=" + String.join(",", tags)));
     }
 
     public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,

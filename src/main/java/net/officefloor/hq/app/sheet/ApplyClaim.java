@@ -38,6 +38,7 @@ public class ApplyClaim {
                 claim.ref())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
+        repository.setClaimTags(id, cid, claim.tags());
         repository.unlockClaim(id, cid, user == null ? "" : user.trim());
         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
                 repository.claim(id, cid).number());

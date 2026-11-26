@@ -54,6 +54,7 @@ public class ApplySplit {
         String number = repository.numberClaim(id, nid);
         repository.setOpenedBy(id, nid, by);
         repository.setSplitFrom(id, nid, claim.number());
+        repository.copyClaimTags(id, cid, nid);
         repository.logClaimStatus(id, nid, by);
         audit.claimEvent(id, user, "CLAIM_SPLIT", claim.person(), rest, claim.date(), claim.number(),
                 " into=" + number);

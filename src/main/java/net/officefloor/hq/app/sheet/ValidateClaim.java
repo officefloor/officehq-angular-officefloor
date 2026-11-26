@@ -12,6 +12,6 @@ public class ValidateClaim {
     public void validate(@RequestBody ClaimRequest request, Out<ValidClaim> claim) throws InvalidClaimException {
         claim.set(ClaimRules.check(request == null ? null : request.amount(), request == null ? null : request.date(),
                 request == null ? null : request.note(), request == null ? null : request.corrects(),
-                request == null ? null : request.ref()));
+                request == null ? null : request.ref(), request == null ? null : request.tags()));
     }
 }
