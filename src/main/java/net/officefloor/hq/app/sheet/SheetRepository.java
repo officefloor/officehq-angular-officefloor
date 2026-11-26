@@ -257,7 +257,8 @@ public class SheetRepository {
                     : classicPeriodDue(people, sp.name());
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
                     sp.closed(), sp.soft(), FiscalYear.nameOf(sp.from(), fiscalStartMonth),
-                    sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString(), sp.locked()));
+                    sp.cap() == null ? null : String.valueOf(sp.cap()), classic.toPlainString(), sp.locked(),
+                    periodClaimsCount(people, sp.name())));
         }
         // the tree's people: the trim applies once over all of them; matching names or aliases are one person
         List<Person> treePeople = new ArrayList<>(people);
@@ -1078,6 +1079,19 @@ public class SheetRepository {
 
     /** A period's classic due-total as it is now: the due shown of every claim whose due-by lies in it and that counts
      *  by its status now (OPEN, SETTLED or PENDING; deferral, holds and retirement as for the live totals), n/a skipped. */
+    /** How many claims belong to the period (their due-by falls in it), VOID and DELETED ones left out. */
+    static int periodClaimsCount(List<Person> people, String period) {
+        int count = 0;
+        for (Person p : people) {
+            for (Claim c : p.claims()) {
+                if (period.equals(c.period()) && !"VOID".equals(c.status()) && !"DELETED".equals(c.status())) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     static BigDecimal classicPeriodDue(List<Person> people, String period) {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {

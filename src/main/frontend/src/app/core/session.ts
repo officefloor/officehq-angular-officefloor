@@ -172,6 +172,8 @@ export interface Period {
   classicDueTotal?: string;
   /** Locked by a steward: it cannot be reopened until unlocked. */
   locked?: boolean;
+  /** How many claims belong to it (due-by in it), VOID and DELETED left out. */
+  claimsCount?: number;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */

@@ -9,7 +9,8 @@ package net.officefloor.hq.app.sheet;
  * classicDueTotal: the classic due-total: the due shown of its claims counting by their status now (OPEN, SETTLED and
  * PENDING), n/a skipped, two decimals; once closed, the figure fixed when it was closed.
  * locked: a steward locked it; a locked period cannot be reopened.
+ * claimsCount: how many claims belong to it (their due-by falls in it), VOID and DELETED claims left out.
  */
 public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy,
-        String cap, String classicDueTotal, boolean locked) {
+        String cap, String classicDueTotal, boolean locked, int claimsCount) {
 }

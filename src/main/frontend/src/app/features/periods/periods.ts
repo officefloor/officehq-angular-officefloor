@@ -131,7 +131,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>All periods</caption>
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Actions</th></tr>
+          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Fiscal year</th><th scope="col">Cap</th><th scope="col">Locked</th><th scope="col">Claims</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
@@ -144,6 +144,7 @@ import { Session } from '../../core/session';
               <td data-testid="period-fy">{{ p.fy }}</td>
               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
+              <td data-testid="period-claims-count">{{ p.claimsCount ?? 0 }}</td>
               <td>
                 @if (!p.closed || p.soft) {
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
