@@ -1,0 +1,64 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 02f9daa4..3bb60909 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -64,8 +64,23 @@ public class SheetRepository {
+         return chain;
+     }
+ 
+-    /** Chain the parent sheets' rates (up to three levels up) under the sheet's own. */
++    /** The id of the sheet the sheet was cloned from, null when it is not a clone. */
++    public String source(String sheetId) {
++        List<String> s = jdbc.queryForList("SELECT source_id FROM sheet_source WHERE clone_id = ?", String.class, sheetId);
++        return s.isEmpty() ? null : s.get(0);
++    }
++
++    /** Chain the parent sheets' rates (up to three levels up) under the sheet's own, then (for a clone) the rates
++     *  of the sheet it was cloned from, with that sheet's own parents and source, and so on. */
+     private Rates withParents(String sheetId, Rates own, java.util.function.Function<String, Rates> ratesOf) {
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        seen.add(sheetId);
++        withParents(sheetId, own, ratesOf, seen);
++        return own;
++    }
++
++    private void withParents(String sheetId, Rates own, java.util.function.Function<String, Rates> ratesOf,
++            java.util.Set<String> seen) {
+         Rates child = own;
+         List<String> chain = ancestors(sheetId);
+         for (int i = 0; i < Math.min(PARENT_LEVELS, chain.size()); i++) {
+@@ -73,7 +88,12 @@ public class SheetRepository {
+             child.inherit(up);
+             child = up;
+         }
+-        return own;
++        String source = source(sheetId);
++        if (source != null && seen.add(source)) {
++            Rates up = ratesOf.apply(source);
++            child.inherit(up);
++            withParents(source, up, ratesOf, seen);
++        }
+     }
+ 
+     /** Ensure the sheet exists, creating it empty (today = the real date) when never loaded before. */
+@@ -3654,6 +3674,7 @@ public class SheetRepository {
+         copyRows("sheet_permission", from, to, "action", none);
+         copyRows("sheet_role", from, to, null, none);
+         copyRows("sheet_delegation", from, to, "id", none);
++        jdbc.update("INSERT INTO sheet_source (clone_id, source_id) VALUES (?, ?)", to, from);
+         copyRows("rate", from, to, null, none);
+         copyRows("rate_log", from, to, "id", none);
+         copyRows("rate_version", from, to, "id", none);
+diff --git a/src/main/resources/db/migration/V105__sheet_source.sql b/src/main/resources/db/migration/V105__sheet_source.sql
+new file mode 100644
+index 00000000..90fc25c5
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__sheet_source.sql
+@@ -0,0 +1,7 @@
++-- The sheet a sheet was cloned from (not dated): a grade with no rate in force on a date on the clone nor on its
++-- parents uses the source's rate (with the source's own parents and source, and so on). Kept outside the as-of
++-- history (no sheet_id column).
++CREATE TABLE sheet_source (
++    clone_id VARCHAR(200) PRIMARY KEY,
++    source_id VARCHAR(200) NOT NULL
++);
