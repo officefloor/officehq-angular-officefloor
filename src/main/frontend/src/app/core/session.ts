@@ -348,6 +348,8 @@ export interface PolicyVersion {
   key: string;
   value: string;
   claims: number;
+  /** The due of its claims that count, added up (two decimals). */
+  dueTotal: string;
 }
 
 export interface Sheet {

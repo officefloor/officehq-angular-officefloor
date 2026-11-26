@@ -2,6 +2,11 @@ import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
+/** A CSV cell: quoted when it holds a comma, quote or line break. */
+function csvCell(v: string): string {
+  return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
 // The sheet's settings: the permission matrix (not dated), the clerk limit (and each grade's own clerk limit, dated), the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward, viewer or restricted).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
@@ -409,6 +414,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', '
       <p>Policy version: <strong data-testid="policy-version">{{ policyVersion() }}</strong></p>
       <button type="button" data-testid="policy-show" [attr.aria-expanded]="policyShown()"
         (click)="policyShown.set(true)">Show policy versions</button>
+      <button type="button" data-testid="export-policy" (click)="exportPolicy()">Export policy versions (CSV)</button>
       @if (policyShown()) {
         <ul aria-label="Policy versions (version, from, setting, claims)">
           @for (v of policyVersions(); track v.version) {
@@ -763,6 +769,24 @@ export class Settings {
   protected readonly policyVersion = computed(() => this.session.sheet()?.policyVersion ?? 0);
   protected readonly policyVersions = computed(() => this.session.sheet()?.policyVersions ?? []);
   protected readonly policyShown = signal(false);
+
+  /** Downloads the policy versions as a CSV file, oldest first: each with its claims' count and the due of those
+   *  that count, added up. */
+  protected exportPolicy(): void {
+    const lines = ['version,from,key,value,claims,due-total'];
+    for (const v of this.policyVersions()) {
+      lines.push([String(v.version), v.from, v.key, v.value, String(v.claims), v.dueTotal].map(csvCell).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'policy-' + (this.session.sheet()?.id ?? 'sheet') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   protected readonly rounding = computed(() => this.session.sheet()?.rounding ?? '');
   protected readonly roundingInput = signal('');
   protected roundingDirty = false;

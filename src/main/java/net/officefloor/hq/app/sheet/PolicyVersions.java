@@ -31,15 +31,24 @@ public final class PolicyVersions {
         values.add(value);
     }
 
-    /** The versions, oldest first, each with how many of the given claims' policy version it is. */
+    /** The versions, oldest first, each with how many of the given claims' policy version it is and the due of those
+     *  of them that count, added up. */
     public List<PolicyVersion> list(List<Claim> claims) {
         List<PolicyVersion> out = new ArrayList<>();
         for (int i = 0; i < froms.size(); i++) {
             int version = i + 1;
-            int count = (int) claims.stream().filter(c -> c.policy() == version).count();
+            List<Claim> mine = claims.stream().filter(c -> c.policy() == version).toList();
+            int count = mine.size();
+            java.math.BigDecimal dueTotal = java.math.BigDecimal.ZERO.setScale(2);
+            for (Claim c : mine) {
+                if (c.counting() && c.due() != null && !c.due().isBlank() && !"n/a".equals(c.due())) {
+                    dueTotal = dueTotal.add(new java.math.BigDecimal(c.due()));
+                }
+            }
             LocalDate from = froms.get(i);
             out.add(new PolicyVersion(version, from == null ? "start" : from.toString(), keys.get(i),
-                    values.get(i) == null ? "" : values.get(i), count));
+                    values.get(i) == null ? "" : values.get(i), count,
+                    dueTotal.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString()));
         }
         return out;
     }
