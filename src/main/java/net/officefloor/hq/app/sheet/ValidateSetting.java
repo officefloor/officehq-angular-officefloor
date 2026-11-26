@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
  * Or grace-A, grace-B or grace-C, a grade's grace days (dated; blank: none), 0 to 9999.
  * Or proof-threshold-A, proof-threshold-B or proof-threshold-C, a grade's proof threshold (dated; blank: none, the sheet's applies).
+ * Or pot, blank (none) or 0 or more with at most two decimals (not dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -30,6 +31,7 @@ public class ValidateSetting {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     public static final String GRACE_DAYS = "grace-days";
     public static final String ENTRY_DATE = "entry-date";
+    public static final String POT = "pot";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -42,7 +44,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, pot and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -146,6 +148,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A note threshold must be blank or 0.00 or more with at most two decimals");
+            }
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
+        }
+        if (POT.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A pot must be blank or 0.00 or more with at most two decimals");
             }
             return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }

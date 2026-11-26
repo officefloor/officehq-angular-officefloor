@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { Pool, Session } from '../../core/session';
 
-// One pool: its total share, whether it is balanced, its members with their shares, and the entry adding a member.
+// One pool: its total share, whether it is balanced, its members with their shares and cuts of the pot, and the entry adding a member.
 @Component({
   selector: 'app-pool-row',
   template: `
@@ -16,6 +16,7 @@ import { Pool, Session } from '../../core/session';
         <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
           {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
           @if (m.retired) { (retired) }
+          · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
         </li>
       }
     </ul>

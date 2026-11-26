@@ -21,6 +21,8 @@ public class ApplySetting {
             repository.setPermission(id, Permissions.actionOf(setting.key()), setting.roles());
         } else if (ValidateSetting.GRACE_DAYS.equals(setting.key())) {
             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
+        } else if (ValidateSetting.POT.equals(setting.key())) {
+            repository.setPot(id, setting.value());
         } else if (ValidateSetting.ENTRY_DATE.equals(setting.key())) {
             repository.setEntryDate(id, setting.date());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {

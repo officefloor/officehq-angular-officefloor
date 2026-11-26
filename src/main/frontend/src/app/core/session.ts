@@ -283,6 +283,8 @@ export interface Sheet {
   permissions?: Record<string, string>;
   /** The grace days (not dated); null when off. */
   graceDays?: number | null;
+  /** The pot (not dated), two decimals; null when none. */
+  pot?: string | null;
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
    *  left out. */
   watchers?: Record<string, string[]>;
@@ -1234,6 +1236,17 @@ export class Session {
     );
   }
 
+  /** Set the sheet's pot (not dated; blank: none). Rejects with a message when refused. */
+  async setPot(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,15}(\.\d{1,2})?$/.test(v)) throw new Error('A pot must be blank or 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'pot', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
   async setPeriodNumberingFrom(value: string): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
@@ -1307,6 +1320,8 @@ export interface PoolMember {
   name: string;
   share: string;
   retired: boolean;
+  /** Their cut of the pot, two decimals; null when the pool is unbalanced or there is no pot. */
+  cut?: string | null;
 }
 
 /** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
