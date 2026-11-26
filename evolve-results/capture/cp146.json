@@ -1,0 +1,64 @@
+{
+  "checkpoint": 146,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp146_over-threshold-alert",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has an alert threshold (settings, two decimals, blank means off, not dated;\nSETTING_CHANGED key=alert-threshold value=<amount>). After a change's rollup lines, for each person\nwhose due-total went from at or below the threshold (or no due-total) to above it, one line ALERT\nname=<name> due-total=<due-total> is written, in list order. A person already above it writes no\nfurther ALERT until their due-total has been at or below the threshold and crosses it again. An\nALERT line, like ROLLUP and TOTALS, never ends with for=.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has an alert threshold (settings, two decimals, blank means off, not dated;\nSETTING_CHANGED key=alert-threshold value=<amount>). After a change's rollup lines, for each person\nwhose due-total went from at or below the threshold (or no due-total) to above it, one line ALERT\nname=<name> due-total=<due-total> is written, in list order. A person already above it writes no\nfurther ALERT until their due-total has been at or below the threshold and crosses it again. An\nALERT line, like ROLLUP and TOTALS, never ends with for=.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7fa8482fac65ade4bc90e277a05858aa6be1560",
+  "reset_sha": "",
+  "preagent_sha": "e7a069e815805626cdaec4dae3307ec363be6dfc",
+  "prev_sha": "e7a069e815805626cdaec4dae3307ec363be6dfc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8108160000000001,
+    "input_tokens": 42,
+    "output_tokens": 8804,
+    "cache_read_tokens": 927800,
+    "cache_creation_tokens": 56126,
+    "num_turns": 21,
+    "duration_ms": 342472,
+    "duration_api_ms": 89566,
+    "model": "claude-opus-5-5",
+    "session_id": "f674f050-fe88-4ec6-8489-25dde55733b3",
+    "stop_reason": "success",
+    "result_text": "I've added the alert threshold, and `bin/e2e` now passes all 4 acceptance tests.\n\n**How the ALERT line is decided:** after the ROLLUP and TOTALS lines, the app goes through the people in list order. It writes `ALERT name=<name> due-total=<due-total>` for each person whose due-total was at or below the threshold before the change (or who had no due-total yet) and is above it after. I put this in `SheetAudit.rollup`, which every change already calls, so all changes are covered. A person who stays above the threshold gets no further ALERT until they drop back to or below it. ALERT was already in the list of lines that never end with `for=`.\n\n**One behaviour to know:** this is a before/after comparison using the threshold as it stands after the change. Nothing records who has already been alerted. So lowering the threshold below someone's current due-total does not alert them on its own, because their due-total didn't move. They are alerted the next time their due-total goes from at or below the threshold to above it. The tests set the threshold before any amounts exist, so they don't exercise this.\n\n**Changes:**\n- **Database:** new migration `V82__alert_threshold.sql` adds an `alert_threshold` column to the sheet. It is stored without a date, like the pot.\n- **Server:**\n  - The `alert-threshold` setting accepts a blank value (off) or an amount of 0 or more with at most two decimals. Anything else, such as `x`, is refused.\n  - The setting can't be given a from-date.\n  - It is saved through `ApplySetting`, logged as `SETTING_CHANGED`, and returned on the sheet as `alertThreshold`.\n- **Front end:** the settings form has a new `setting-alert-threshold` input, and `setting-alert-threshold-current` shows the value in force. The session has a `setAlertThreshold` call that checks the value the same way the server does.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8108160000000001,
+        "num_turns": 21,
+        "duration_ms": 342472,
+        "duration_api_ms": 89566,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp146.agent.jsonl",
+  "agent_diff_file": "cp146.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
