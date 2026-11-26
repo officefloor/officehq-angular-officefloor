@@ -293,7 +293,7 @@ public class SheetRepository {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(id), crews(id, people),
                 rateCalendar(rates, today), reviewSla(id),
                 (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::reviewLate).count(),
-                proofKinds(id), notes(id), defaultGradeSetting(id));
+                proofKinds(id), notes(id), defaultGradeSetting(id), settings.gradeClerkLimit(today));
     }
 
     /** For each month of the today's calendar year (yyyy-MM), each grade's rate in force on its first day, by grade; a
@@ -529,6 +529,18 @@ public class SheetRepository {
     public BigDecimal clerkLimit(String sheetId) {
         LocalDate today = today(sheetId);
         return today == null ? null : settings(sheetId).clerkLimit(today);
+    }
+
+    /** The clerk limit in force for a claim on the sheet's today: its person's grade's (grade on today) when set,
+     *  else the sheet's; null for no limit. */
+    public BigDecimal clerkLimitFor(String sheetId, long claimId) {
+        LocalDate today = today(sheetId);
+        if (today == null) {
+            return null;
+        }
+        Long personId = claimPersonId(sheetId, claimId);
+        String grade = personId == null ? null : grades(sheetId).on(personId, today);
+        return settings(sheetId).clerkLimitFor(grade, today);
     }
 
     /**

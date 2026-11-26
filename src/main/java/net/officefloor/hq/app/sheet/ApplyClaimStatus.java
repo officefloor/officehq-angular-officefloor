@@ -100,7 +100,7 @@ public class ApplyClaimStatus {
                     if (!judged) {
                         checkSettleOpen(repository, id, cid, by);
                     }
-                    BigDecimal limit = repository.clerkLimit(id);
+                    BigDecimal limit = repository.clerkLimitFor(id, cid);
                     if (limit != null && !steward) {
                         String due = settleDue(repository, id, cid);
                         if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(limit) > 0) {

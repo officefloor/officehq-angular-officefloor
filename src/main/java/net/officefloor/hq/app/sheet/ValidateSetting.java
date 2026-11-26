@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or review-sla, the review SLA: blank (none) or a whole number of days (0 to 9999), not dated.
  * Or grace-A, grace-B or grace-C, a grade's grace days (dated; blank: none), 0 to 9999.
  * Or proof-threshold-A, proof-threshold-B or proof-threshold-C, a grade's proof threshold (dated; blank: none, the sheet's applies).
+ * Or clerk-limit-A, clerk-limit-B or clerk-limit-C, a grade's clerk limit (dated; blank: none, the sheet's applies).
  * Or parent, blank (none) or the id of the parent sheet (not dated; checked against the store when applied).
  * Or pot, blank (none) or 0 or more with at most two decimals (not dated).
  * Or alert-threshold, blank (off) or 0 or more with at most two decimals (not dated).
@@ -196,6 +197,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A proof threshold must be blank or 0.00 or more with at most two decimals");
+            }
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
+        }
+        if (GradeClerkLimit.gradeOf(key) != null) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d+(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A clerk limit must be blank or 0.00 or more with at most two decimals");
             }
             return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }

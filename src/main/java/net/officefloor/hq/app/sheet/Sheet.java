@@ -56,6 +56,8 @@ import java.util.List;
  * {@code reviewSla} is the review SLA in days (not dated), null for none; {@code reviewLateCount} is how many claims are
  * review-late (see {@link Claim}); {@code proofKinds} is the comma separated proof kinds (not dated), null for none;
  * {@code defaultGrade} is the default grade (not dated), null when unset (A applies);
+ * {@code gradeClerkLimit} are the grades' own clerk limits in force on the sheet's today, by grade (two decimals; a
+ * grade without one is left out: the sheet's clerk limit applies);
  * {@code notes} are the sheet's notes, newest first, each with the sheet's today when it was added and its user.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
@@ -74,5 +76,6 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold,
         Integer escalateAfter, List<Crew> crews,
         java.util.Map<String, java.util.Map<String, String>> rateCalendar, Integer reviewSla, int reviewLateCount,
-        String proofKinds, List<SheetNote> notes, String defaultGrade) {
+        String proofKinds, List<SheetNote> notes, String defaultGrade,
+        java.util.Map<String, String> gradeClerkLimit) {
 }

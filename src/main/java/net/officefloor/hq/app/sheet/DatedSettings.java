@@ -104,6 +104,28 @@ public final class DatedSettings {
         return on(ValidateSetting.CLERK_LIMIT, date);
     }
 
+    /** The clerk limit in force on a date for a claim whose person has {@code grade}: the grade's own when set then,
+     *  else the sheet's (null for none). */
+    public BigDecimal clerkLimitFor(String grade, LocalDate date) {
+        BigDecimal own = grade == null ? null : on(GradeClerkLimit.PREFIX + grade, date);
+        return own != null ? own : clerkLimit(date);
+    }
+
+    /** The grades' own clerk limits in force on a date, by grade (a grade without one is left out). */
+    public Map<String, String> gradeClerkLimit(LocalDate date) {
+        Map<String, String> out = new TreeMap<>();
+        for (String key : new TreeSet<>(byKey.keySet())) {
+            String grade = GradeClerkLimit.gradeOf(key);
+            if (grade != null) {
+                BigDecimal v = on(key, date);
+                if (v != null) {
+                    out.put(grade, v.toPlainString());
+                }
+            }
+        }
+        return out;
+    }
+
     public BigDecimal cap(LocalDate date) {
         return on(ValidateSetting.CAP, date);
     }

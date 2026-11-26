@@ -347,6 +347,9 @@ export interface Sheet {
   /** The grades' own proof thresholds in force on the sheet's today (two decimals), by grade; a grade left out
    *  uses the sheet's. */
   gradeProofThreshold?: Partial<Record<Grade, string>>;
+  /** The grades' own clerk limits in force on the sheet's today (two decimals), by grade; a grade left out
+   *  uses the sheet's. */
+  gradeClerkLimit?: Partial<Record<Grade, string>>;
   /** For every tag ever used on the sheet, the due of the counting claims carrying it (two decimals). */
   tagTotals?: Record<string, string>;
   /** For every month (yyyy-mm) any claim is dated in, the due of the counting claims dated in it (two decimals). */
@@ -1868,6 +1871,22 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `grace-${grade}`, value: v, from: f },
         this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set a grade's clerk limit on the active sheet, dated (blank: none, the sheet's applies). Rejects with a
+   *  message when refused. */
+  async setGradeClerkLimit(grade: Grade, value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v !== '' && !/^\d+(\.\d{1,2})?$/.test(v)) {
+      throw new Error('A clerk limit must be blank or 0.00 or more with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: `clerk-limit-${grade}`, value: v, from: f }, this.byUser()),
       'The setting could not be saved.',
     );
   }

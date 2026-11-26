@@ -2,7 +2,7 @@ import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit (and each grade's own clerk limit, dated), the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the default grade (not dated), the proof kinds (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -31,6 +31,24 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           [value]="fromInput()['clerk-limit'] ?? ''"
           (input)="setFrom('clerk-limit', $any($event.target).value)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank: none; the sheet's applies)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            [value]="gradeClerkLimitInput()[g]"
+            (input)="setGradeClerkLimitInput(g, $any($event.target).value)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit for grade {{ g }} from (yyyy-mm-dd; blank: today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromInput()['clerk-limit-' + g] ?? ''"
+            (input)="setFrom('clerk-limit-' + g, $any($event.target).value)"
+          />
+        }
         <label for="setting-floor">Floor (least live due)</label>
         <input
           id="setting-floor"
@@ -340,6 +358,10 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
         }
       </form>
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() | figure }}</strong></p>
+      @for (g of grades; track g) {
+        <p>Clerk limit for grade {{ g }} in force (blank: the sheet's):
+          <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeClerkLimit()[g] | figure }}</strong></p>
+      }
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() | figure }}</strong></p>
       <p>Rounding mode in force (blank: none): <strong data-testid="setting-rounding-current">{{ rounding() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
@@ -500,6 +522,22 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected readonly gradeClerkLimit = computed(() => {
+    const own = this.session.sheet()?.gradeClerkLimit ?? {};
+    const shown: Record<string, string> = {};
+    for (const g of GRADES) shown[g] = own[g] ?? '';
+    return shown;
+  });
+  protected readonly gradeClerkLimitInput = signal<Record<string, string>>({ A: '', B: '', C: '' });
+  /** The grades whose clerk limit was edited since the last save. */
+  private readonly gradeClerkLimitDirty = new Set<Grade>();
+
+  protected setGradeClerkLimitInput(grade: Grade, value: string): void {
+    this.gradeClerkLimitInput.update((v) => ({ ...v, [grade]: value }));
+    this.gradeClerkLimitDirty.add(grade);
+    this.settingsError.set(null);
+  }
+
   protected readonly gradeProofThreshold = computed(() => {
     const own = this.session.sheet()?.gradeProofThreshold ?? {};
     const shown: Record<string, string> = {};
@@ -533,6 +571,10 @@ export class Settings {
       case 'note-threshold': this.noteThresholdDirty = true; break;
       case 'review-threshold': this.reviewThresholdDirty = true; break;
       default:
+        if (key.startsWith('clerk-limit-')) {
+          this.gradeClerkLimitDirty.add(key.slice('clerk-limit-'.length) as Grade);
+          break;
+        }
         if (key.startsWith('proof-threshold-')) {
           this.gradeProofThresholdDirty.add(key.slice('proof-threshold-'.length) as Grade);
           break;
@@ -685,14 +727,20 @@ export class Settings {
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveGradeGrace = GRADES.filter((g) => this.gradeGraceDirty.has(g));
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
+      const saveGradeClerkLimit = GRADES.filter((g) => this.gradeClerkLimitDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
         || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveEscalateAfter && !saveReviewSla && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveDefaultGrade && !saveProofKinds && !saveCap && !saveProofThreshold && !saveNoteThreshold && !saveReviewThreshold
-          && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
+          && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && saveGradeClerkLimit.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
         this.limitDirty = false;
         this.clearFrom('clerk-limit');
+      }
+      for (const g of saveGradeClerkLimit) {
+        await this.session.setGradeClerkLimit(g, this.gradeClerkLimitInput()[g], this.from('clerk-limit-' + g));
+        this.gradeClerkLimitDirty.delete(g);
+        this.clearFrom('clerk-limit-' + g);
       }
       if (saveFloor) {
         await this.session.setFloor(this.floorInput(), this.from('floor'));
