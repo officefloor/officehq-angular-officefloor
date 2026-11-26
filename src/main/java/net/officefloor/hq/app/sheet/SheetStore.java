@@ -77,7 +77,7 @@ public class SheetStore {
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
         Map<Long, Boolean> keepsFigure = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim "
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim "
                 + "WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -89,7 +89,8 @@ public class SheetStore {
                             : Rates.due(amount, grades.get(pid), date, rates);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
-                            rs.getString("note"), due, status, rs.getObject("number", Long.class)));
+                            rs.getString("note"), due, status, rs.getObject("number", Long.class),
+                            rs.getString("opened_by")));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -135,9 +136,10 @@ public class SheetStore {
 
     /**
      * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
-     * a claim gives it the sheet's next number; voiding it clears its number.
+     * a claim gives it the sheet's next number and records {@code user} as its opener; voiding it clears its
+     * number.
      */
-    public synchronized boolean setClaimStatus(String id, long claimId, String from, String to) {
+    public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
         if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 to, claimId, id, from) != 1) {
             return false;
@@ -146,7 +148,8 @@ public class SheetStore {
             // The sheet row's update locks it until commit, so concurrent opens number one after another.
             jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
             Long number = jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?", Long.class, id);
-            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
+            jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
+                    claimId, id);
         } else if ("SETTLED".equals(to)) {
             // Fix the due it has now (at its person's grade's rate); with no rate it stays live.
             String due = claimDue(id, claimId, rates(id));
@@ -171,6 +174,13 @@ public class SheetStore {
                                     rs.getDate("claim_date").toLocalDate(), rates);
                 }, claimId, id);
         return due.isEmpty() ? null : due.get(0);
+    }
+
+    /** Who opened a claim on the sheet; null when it was never opened (or there is no such claim). */
+    public String claimOpenedBy(String id, long claimId) {
+        List<String> o = jdbc.queryForList("SELECT opened_by FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, claimId, id);
+        return o.isEmpty() ? null : o.get(0);
     }
 
     /** A claim's number on the sheet; null when it has none (or there is no such claim). */

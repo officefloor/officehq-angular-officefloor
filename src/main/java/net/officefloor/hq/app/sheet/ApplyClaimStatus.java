@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or OPEN to VOID).
- * A change the claim's status does not allow is refused and nothing changes.
+ * A change the claim's status does not allow is refused and nothing changes. The user who opened a claim
+ * may not settle it (four eyes).
  */
 public class ApplyClaimStatus {
 
@@ -39,8 +40,18 @@ public class ApplyClaimStatus {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
+        if (!t.from().contains(status)) {
+            throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
+        }
+        String by = user == null ? null : user.trim();
+        if ("SETTLED".equals(t.to())) {
+            String opener = store.claimOpenedBy(id, cid);
+            if (opener != null && opener.equals(by)) {
+                throw new InvalidSheetException("The user who opened a claim cannot settle it.");
+            }
+        }
         Long before = store.claimNumber(id, cid);
-        if (!t.from().contains(status) || !store.setClaimStatus(id, cid, status, t.to())) {
+        if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);

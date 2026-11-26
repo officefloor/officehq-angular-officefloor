@@ -56,6 +56,8 @@ export interface Claim {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; null for a draft or a voided claim. */
   number: number | null;
+  /** Who opened the claim; null when it was never opened. */
+  openedBy: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
