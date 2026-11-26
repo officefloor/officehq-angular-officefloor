@@ -29,7 +29,8 @@ public class ApplyReassign {
     /**
      * Moves one claim of the sheet to a person by the rules above, writing CLAIM_REASSIGNED and the moved figures, and
      * answers the sheet after it. With {@code sameAllowed} a move to the claim's own person goes through as a move
-     * that only unbinds it from any statement (a bulk move of claims some of which are already that person's).
+     * that unbinds it from any statement and, like any move, gives a numbered claim the next number (a bulk move of
+     * claims some of which are already that person's).
      */
     static Sheet move(String id, long cid, long toId, boolean sameAllowed, String user, SheetAudit audit,
             SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
@@ -71,7 +72,7 @@ public class ApplyReassign {
             repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
         }
         String number = claim.number();
-        if (!same && number != null) {
+        if (number != null) {
             number = repository.numberClaim(id, cid); // the next number in its sequence; the old one is never reused
         }
         String fromName = repository.personName(id, fromId);

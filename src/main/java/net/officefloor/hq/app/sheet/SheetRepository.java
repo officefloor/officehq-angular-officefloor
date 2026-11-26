@@ -840,7 +840,8 @@ public class SheetRepository {
     /** The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's
      *  today, is left out of the cuts (0.00) and their share is spread over the others: each other member's cut is
      *  the pot times their share over the shares of the members with a cut, half-even to two decimals; the remainder
-     *  goes to the largest share among them, the earliest added on a tie. When every member is retired, the pool
+     *  goes to the smallest non-zero cut among them, the latest added on a tie (a member with no cut gets none;
+     *  when none has a non-zero cut, it goes to the last member with a share). When every member is retired, the pool
      *  shows no cuts (null for each); when no member is left with a cut otherwise (all held, or held and retired),
      *  each cuts 0.00. A member whose dates do not include the sheet's today is left out: no cut at all (null). */
     private static List<PoolMember> withCuts(List<PoolMember> members, BigDecimal pot, java.util.Set<Long> onHold) {
@@ -860,23 +861,24 @@ public class SheetRepository {
         }
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = zero;
-        int largest = -1;
-        BigDecimal largestShare = null;
+        int smallest = -1;
+        int lastWithShare = -1;
         for (int i = 0; i < members.size(); i++) {
             BigDecimal cut = zero;
             if (cutting[i] && shares.signum() > 0) {
                 BigDecimal share = new BigDecimal(members.get(i).share());
                 cut = pot.multiply(share).divide(shares, 2, java.math.RoundingMode.HALF_EVEN);
-                if (largestShare == null || share.compareTo(largestShare) > 0) {
-                    largest = i;
-                    largestShare = share;
+                lastWithShare = i;
+                if (cut.signum() != 0 && (smallest < 0 || cut.compareTo(cuts.get(smallest)) <= 0)) {
+                    smallest = i;
                 }
             }
             cuts.add(cut);
             sum = sum.add(cut);
         }
-        if (largest >= 0) {
-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        int to = smallest >= 0 ? smallest : lastWithShare;
+        if (to >= 0) {
+            cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
         }
         List<PoolMember> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
