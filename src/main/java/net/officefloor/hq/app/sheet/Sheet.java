@@ -18,7 +18,7 @@ import java.util.List;
  * overdue-total leaving out the single highest and single lowest figure when there are three or more people);
  * {@code latePct} is the late percent, two decimals (0.00 unless changed); {@code policyDate} is the policy date
  * (yyyy-MM-dd), null when blank (the sheet's today); {@code periodNumberingFrom} is the date (yyyy-MM-dd) from which
- * claims opened are numbered within their period, null when off; {@code cap} is the most a person's due-total is,
+ * claims opened are numbered within their period, null when off; {@code cap} is the most a person's due-total plus cut total is,
  * two decimals, null for no cap; {@code proofThreshold} is the due above which a claim needs a proof to be
  * settled or approved, two decimals, null for none; {@code permissions} are the roles (comma separated) set for
  * each action of the permission matrix, by action (an action on its standing rule is left out); {@code graceDays}

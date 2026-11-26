@@ -18,8 +18,9 @@ import java.util.List;
  * the order named, rounded half to even, the remainder to the first-named), sorted by name, and {@code backing} the
  * sum over the patrons of their frozen dues of SETTLED claims dated within the 90 days up to and including the
  * sheet's today (n/a skipped) times their share / 100, rounded half to even; 0.00 with none. With a cap on the sheet the
- * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
- * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
+ * cap covers their due-total plus their cut total (their cuts across the pools): the due-total is at most the cap less
+ * their cut total (not below 0.00) and {@code excess} is what the sum of their dues plus their cut total is above the
+ * cap (0.00 otherwise, and with a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
  * period order (see {@link PeriodDue}). {@code terms} are their own terms in days in force on the sheet's today, null when none (a claim of theirs is
  * then due by their grade's terms, else the sheet's). {@code active} is whether they have an OPEN or PENDING claim that
  * counts (not deferred, not held out) dated within the 30 days up to and including the sheet's today.
@@ -69,6 +70,14 @@ public record Person(long id, String name, String grade, String claimed, String 
                 retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess, periodDues, terms, active,
                 aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, origin, retirements,
                 tags, snapshots, statements, flag, approver, scoreOf(settledTotal, overdueCount));
+    }
+
+    /** This person with another due-total and excess (the cap applied). */
+    public Person withDueTotal(String dueTotal, String excess) {
+        return new Person(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                periodDues, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+                clashing, origin, retirements, tags, snapshots, statements, flag, approver, score);
     }
 
     /** The settled-total / 100 minus 5 per overdue claim, rounded half to even to a whole number. */

@@ -2141,10 +2141,7 @@ public class SheetRepository {
                     String dueTotal;
                     if (rates.on(grade, today) == null && !frozen.contains(pid)) {
                         dueTotal = NA; // n/a is not capped
-                    } else if (cap != null && dueSum.compareTo(cap) > 0) {
-                        excess = dueSum.subtract(cap).setScale(2);
-                        dueTotal = cap.toPlainString();
-                    } else {
+                    } else { // the cap (covering the cuts too) is applied once the pools' cuts are known
                         dueTotal = dueSum.toPlainString();
                     }
                     List<PeriodDue> periodDues = new ArrayList<>();
@@ -2188,7 +2185,40 @@ public class SheetRepository {
                             Person.scoreOf(scoreSettledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2))
                                     .toPlainString(), overdueCounts.getOrDefault(pid, 0)));
                 }, sheetId);
-        return withPatrons(sheetId, people, today);
+        return withPatrons(sheetId, capped(sheetId, people, cap, today), today);
+    }
+
+    /** The people with the cap applied: it covers a person's due-total plus their cut total (their cuts across the
+     *  sheet's pools as they stand on its today). The due-total is held to the cap less the cut total (not below 0.00)
+     *  and the excess is what the due-total plus the cut total is above the cap. An n/a due-total is not capped. */
+    private List<Person> capped(String sheetId, List<Person> people, BigDecimal cap, LocalDate today) {
+        if (cap == null) {
+            return people;
+        }
+        Map<Long, BigDecimal> cuts = new HashMap<>();
+        for (Pool pool : pools(sheetId, people, pot(sheetId), today, false)) {
+            for (PoolMember m : pool.members()) {
+                if (m.personId() == null || m.pool() != null || m.cut() == null || m.cut().isEmpty()) {
+                    continue;
+                }
+                cuts.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+            }
+        }
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        List<Person> result = new ArrayList<>();
+        for (Person p : people) {
+            if (NA.equals(p.dueTotal())) {
+                result.add(p);
+                continue;
+            }
+            BigDecimal due = new BigDecimal(p.dueTotal());
+            BigDecimal cut = cuts.getOrDefault(p.id(), zero);
+            BigDecimal room = cap.subtract(cut).max(zero).setScale(2);
+            BigDecimal excess = due.add(cut).subtract(cap).max(zero).setScale(2);
+            result.add(due.compareTo(room) > 0 ? p.withDueTotal(room.toPlainString(), excess.toPlainString())
+                    : p.withDueTotal(p.dueTotal(), excess.toPlainString()));
+        }
+        return result;
     }
 
     /** A share of a claim held by another person of the sheet. */
