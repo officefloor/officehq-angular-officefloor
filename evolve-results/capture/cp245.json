@@ -1,0 +1,64 @@
+{
+  "checkpoint": 245,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp245_rate-withdraw",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2cfae7e320829d81e957c65d2c37de2805a1954f",
+  "reset_sha": "",
+  "preagent_sha": "52027852d0abd85b86523e59c86e13077e55460d",
+  "prev_sha": "52027852d0abd85b86523e59c86e13077e55460d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.825982,
+    "input_tokens": 36,
+    "output_tokens": 9244,
+    "cache_read_tokens": 798310,
+    "cache_creation_tokens": 60162,
+    "num_turns": 19,
+    "duration_ms": 320741,
+    "duration_api_ms": 82607,
+    "model": "claude-opus-5-5",
+    "session_id": "4bdb3b99-461e-47b2-b79a-e365a17f716f",
+    "stop_reason": "success",
+    "result_text": "Stewards can now withdraw a rate, and `bin/e2e` passes all 4 tests, including the new \"rate withdraw\" one.\n\n**How it works**\n- Each row in the rates table has a **Withdraw** button (`rate-withdraw`).\n- If the rate has an older version, that version applies again and the shown version number goes back down. If it has no older version, the row disappears and claims on that grade show `n/a`.\n- The audit file gets `RATE_WITHDRAWN sheet=<id> by=<user> grade=<g>`, plus ` from=<date>` when the rate has a from-date. The usual rollup and totals lines follow, the same as when a rate is set.\n- If anyone other than a steward tries, or the rate doesn't exist, the error shows in the rate form's existing error spot (`rate-form-error`) and nothing changes. Viewers, archived sheets and screens showing an earlier date are blocked by the same check that guards setting a rate.\n\n**What changed**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/rates/withdraw` (its route file is `rates/withdraw.POST.yml`), run by the new `ApplyRateWithdraw` step. `SheetRepository.withdrawRate` brings back the older version or deletes the rate, and `SheetAudit.rateWithdrawn` writes the audit line.\n- **Front end:** `Session.withdrawRate` and the button in `rates.ts`.\n\n**One thing to know:** besides the rate itself, withdrawing also deletes the rate's latest entry from the rate history log. That log is replayed for the \"as of a date\" view and for claims that keep the rates in force when they were added, so this keeps those in step with what's shown now. The downside is that the \"as of\" view no longer shows the withdrawn version even for dates when it was in force. No database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.825982,
+        "num_turns": 19,
+        "duration_ms": 320741,
+        "duration_api_ms": 82607,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp245.agent.jsonl",
+  "agent_diff_file": "cp245.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
