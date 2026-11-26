@@ -335,6 +335,8 @@ export interface Sheet {
   pot?: string | null;
   /** The alert threshold (not dated), two decimals; null when off. */
   alertThreshold?: string | null;
+  /** The rounding mode in force on the sheet's today (half-up or half-even), blank for none (the policy date decides). */
+  rounding?: string;
   /** The month (1 to 12, not dated) a fiscal year starts in; 1 unless set. */
   fiscalStartMonth?: number;
   /** The id of the parent sheet (not dated); null when none. */
@@ -1443,6 +1445,19 @@ export class Session {
     if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A cap must be blank or 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'cap', value: v, from: f },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's rounding mode (half-up, half-even; blank: none) from a date. Rejects with a message when refused. */
+  async setRounding(value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v !== '' && v !== 'half-up' && v !== 'half-even') throw new Error('A rounding mode must be blank, half-up or half-even.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'rounding', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );

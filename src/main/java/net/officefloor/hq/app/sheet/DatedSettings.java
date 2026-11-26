@@ -135,6 +135,16 @@ public final class DatedSettings {
         return out;
     }
 
+    /** The rounding mode in force on a date, or null for none (the policy date decides). */
+    public java.math.RoundingMode rounding(LocalDate date) {
+        return RoundingSetting.mode(on(ValidateSetting.ROUNDING, date));
+    }
+
+    /** The rounding mode in force on a date as shown (half-up or half-even), blank for none. */
+    public String roundingText(LocalDate date) {
+        return RoundingSetting.text(on(ValidateSetting.ROUNDING, date));
+    }
+
     /** The note threshold in force on a date, or null for none. */
     public BigDecimal noteThreshold(LocalDate date) {
         return on(ValidateSetting.NOTE_THRESHOLD, date);

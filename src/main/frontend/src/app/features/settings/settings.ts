@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the rounding mode, the terms (and each grade's own terms), each grade's grace days (dated), each grade's proof threshold (dated), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the pot (not dated), the alert threshold (not dated), the fiscal year start month (not dated), the parent sheet (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -44,6 +44,22 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           placeholder="yyyy-mm-dd"
           [value]="fromInput()['floor'] ?? ''"
           (input)="setFrom('floor', $any($event.target).value)"
+        />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="roundingInput()"
+          (focus)="roundingDirty = true"
+          (input)="roundingInput.set($any($event.target).value); roundingDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['rounding'] ?? ''"
+          (input)="setFrom('rounding', $any($event.target).value)"
         />
         <label for="setting-terms">Terms (days a claim is due by)</label>
         <input
@@ -272,6 +288,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       </form>
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
+      <p>Rounding mode in force (blank: none): <strong data-testid="setting-rounding-current">{{ rounding() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
       @for (g of grades; track g) {
         <p>Terms for grade {{ g }} (blank: the sheet's terms):
@@ -449,6 +466,7 @@ export class Settings {
     switch (key) {
       case 'clerk-limit': this.limitDirty = true; break;
       case 'floor': this.floorDirty = true; break;
+      case 'rounding': this.roundingDirty = true; break;
       case 'terms': this.termsDirty = true; break;
       case 'late-pct': this.latePctDirty = true; break;
       case 'cap': this.capDirty = true; break;
@@ -545,6 +563,9 @@ export class Settings {
   }
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
+  protected readonly rounding = computed(() => this.session.sheet()?.rounding ?? '');
+  protected readonly roundingInput = signal('');
+  protected roundingDirty = false;
   /** Which settings were edited since the last save: only those are saved. */
   protected limitDirty = false;
   protected floorDirty = false;
@@ -563,6 +584,7 @@ export class Settings {
     try {
       // only the settings edited since the last save are saved; with none edited, the clerk limit is
       const saveFloor = this.floorDirty;
+      const saveRounding = this.roundingDirty;
       const saveTerms = this.termsDirty;
       const saveLatePct = this.latePctDirty;
       const savePolicyDate = this.policyDateDirty;
@@ -581,7 +603,7 @@ export class Settings {
       const saveGradeProofThreshold = GRADES.filter((g) => this.gradeProofThresholdDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold
+        || (!saveFloor && !saveRounding && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !savePot && !saveAlertThreshold && !saveFiscalStartMonth && !saveParent && !saveCap && !saveProofThreshold && !saveNoteThreshold
           && saveGradeTerms.length === 0 && saveGradeGrace.length === 0 && saveGradeProofThreshold.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -592,6 +614,11 @@ export class Settings {
         await this.session.setFloor(this.floorInput(), this.from('floor'));
         this.floorDirty = false;
         this.clearFrom('floor');
+      }
+      if (saveRounding) {
+        await this.session.setRounding(this.roundingInput(), this.from('rounding'));
+        this.roundingDirty = false;
+        this.clearFrom('rounding');
       }
       if (saveTerms) {
         await this.session.setTerms(this.termsInput(), this.from('terms'));

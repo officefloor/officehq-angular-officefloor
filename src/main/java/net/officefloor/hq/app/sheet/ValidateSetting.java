@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Or pot, blank (none) or 0 or more with at most two decimals (not dated).
  * Or alert-threshold, blank (off) or 0 or more with at most two decimals (not dated).
  * Or fiscal-start-month, a whole number 1 to 12 (not dated; never blank).
+ * Or rounding, blank (none: the policy date decides) or half-up or half-even (dated).
  * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
  * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
@@ -28,6 +29,7 @@ public class ValidateSetting {
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
     public static final String FLOOR = "floor";
+    public static final String ROUNDING = "rounding";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
@@ -195,6 +197,16 @@ public class ValidateSetting {
                 throw new InvalidSettingException("A cap must be blank or 0.00 or more with at most two decimals");
             }
             return new ValidSetting(key, new BigDecimal(text).setScale(2));
+        }
+        if (ROUNDING.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            BigDecimal code = RoundingSetting.code(text);
+            if (code == null) {
+                throw new InvalidSettingException("A rounding mode must be blank, half-up or half-even");
+            }
+            return new ValidSetting(key, code);
         }
         if (FLOOR.equals(key)) {
             if (!text.matches("\\d+(\\.\\d{1,2})?")) {

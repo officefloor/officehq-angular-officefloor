@@ -26,13 +26,15 @@ public class ApplyToday {
         if (!today.equals(leaving)) {
             // each person's due-total as it stood on the day being left, before the change takes effect
             audit.snapshot(id, user, before);
-            if (before != null) {
-                repository.addSnapshots(id, leaving, before);
-            }
             // a change of today ends every open editor's lock on the sheet's claims
             repository.unlockClaims(id);
         }
         repository.setToday(id, today);
+        if (!today.equals(leaving) && before != null) {
+            // stored once the new today is set: the snapshot is taken on leaving the day, so the as-of view of the
+            // day left does not show it yet
+            repository.addSnapshots(id, leaving, before);
+        }
         Integer grace = repository.graceDays(id);
         if (grace != null) {
             List<SheetRepository.StoredPeriod> due = repository.periods(id).stream()

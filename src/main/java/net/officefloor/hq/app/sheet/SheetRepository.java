@@ -260,7 +260,8 @@ public class SheetRepository {
                 lastBatch(id), templates(id), pools(id, people, pot(id), today),
                 pot(id) == null ? null : pot(id).toPlainString(), parent(id),
                 consolidatedPeople, consolidatedDue.toPlainString(), consolidatedOverdue.toPlainString(), plans(id),
-                fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString());
+                fiscalStartMonth, alertThreshold(id) == null ? null : alertThreshold(id).toPlainString(),
+                settings.roundingText(today));
     }
 
     /** For every month (yyyy-MM) any claim is dated in (sorted), the due of the counting claims dated in it (n/a skipped). */
@@ -557,6 +558,16 @@ public class SheetRepository {
     /** How a claim's live figures round: half up when its rounding date is before the policy date (blank: the
      *  sheet's today), half to even on or after it. */
     static RoundingMode rounding(LocalDate roundingDate, LocalDate policyDate, LocalDate today) {
+        return rounding(null, roundingDate, policyDate, today);
+    }
+
+    /** How a claim's live figures round: by the sheet's rounding mode in force on its rounding date when one is,
+     *  else by the policy date. */
+    static RoundingMode rounding(DatedSettings settings, LocalDate roundingDate, LocalDate policyDate, LocalDate today) {
+        RoundingMode set = settings == null ? null : settings.rounding(roundingDate);
+        if (set != null) {
+            return set;
+        }
         LocalDate policy = policyDate == null ? today : policyDate;
         return roundingDate.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
@@ -583,7 +594,7 @@ public class SheetRepository {
         List<LocalDate> d = jdbc.query("SELECT claim_date, corrects FROM claim WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), rs.getString("corrects"),
                         byNumber), claimId, sheetId);
-        return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(d.get(0), policyDate(sheetId), today);
+        return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(settings(sheetId), d.get(0), policyDate(sheetId), today);
     }
 
     /** A plan as stored. */
@@ -1165,7 +1176,7 @@ public class SheetRepository {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
-                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
+                    RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
                     String figure = figure(amount, rate, mode);
                     Date storedDueBy = rs.getDate("due_by");
@@ -1257,7 +1268,7 @@ public class SheetRepository {
                     // a PENDING claim is not bound by a statement: it shows its live figure until approved or rejected
                     boolean binding = stated && status != ClaimStatus.PENDING;
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
-                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
+                    RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
                     String figure = bound != null ? bound.toPlainString() : binding ? NA : figure(amount, rate, mode);
                     Date storedDueBy = rs.getDate("due_by");
@@ -2875,7 +2886,7 @@ public class SheetRepository {
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     boolean binding = stated && status != ClaimStatus.PENDING;
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
-                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber), policyDate, asOf);
+                    RoundingMode mode = rounding(settings, roundingDate(date, rs.getString("corrects"), byNumber), policyDate, asOf);
                     String figure = bound != null ? bound.toPlainString() : binding ? NA : figure(amount, rate, mode);
                     Date storedDueBy = rs.getDate("due_by");
                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()

@@ -43,6 +43,9 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
 
     /** The value as audited: blank when cleared. */
     public String text() {
+        if (ValidateSetting.ROUNDING.equals(key)) {
+            return RoundingSetting.text(value);
+        }
         return parent != null ? parent : roles != null ? roles : date != null ? date.toString() : value == null ? "" : value.toPlainString();
     }
 }
