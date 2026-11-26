@@ -90,6 +90,8 @@ export interface Claim {
   lateEntry: boolean;
   /** REVIEW, and the day it went to REVIEW plus the review SLA is before the sheet's today. */
   reviewLate?: boolean;
+  /** PENDING, and the day it last went to PENDING plus the pending SLA is before the sheet's today. */
+  pendingLate?: boolean;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
   /** A steward waived its late charge: it bears none from then on. */
@@ -442,6 +444,10 @@ export interface Sheet {
   maxOpen?: number | null;
   /** How many claims are review-late. */
   reviewLateCount?: number;
+  /** The pending SLA in days (not dated); null for none. */
+  pendingSla?: number | null;
+  /** How many claims are pending-late. */
+  pendingLateCount?: number;
   /** The pot (not dated), two decimals; null when none. */
   pot?: string | null;
   /** The alert threshold (not dated), two decimals; null when off. */
@@ -2281,6 +2287,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
         { key: 'review-sla', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the sheet's pending SLA (not dated; blank: none). Rejects with a message when refused. */
+  async setPendingSla(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('A pending SLA must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'pending-sla', value: v }, this.byUser()),
       'The setting could not be saved.',
     );
   }

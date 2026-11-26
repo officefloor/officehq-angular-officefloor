@@ -76,6 +76,7 @@ export function gradeDueTotals(sheet: Sheet | null): Record<string, string> {
         </tbody>
       </table>
       <p>Review-late claims: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span></p>
+      <p>Pending-late claims: <span data-testid="summary-pending-late-count">{{ pendingLateCount() }}</span></p>
       <h3 id="classic-summary-heading">Classic summary</h3>
       <table aria-labelledby="classic-summary-heading">
         <caption>By period, each claim counted by its status now</caption>
@@ -155,5 +156,6 @@ export class Summary {
   });
 
   protected readonly reviewLateCount = computed(() => this.sheet()?.reviewLateCount ?? 0);
+  protected readonly pendingLateCount = computed(() => this.sheet()?.pendingLateCount ?? 0);
   protected readonly statuses = computed(() => statusCounts(this.sheet()));
 }

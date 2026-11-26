@@ -37,6 +37,7 @@ package net.officefloor.hq.app.sheet;
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
  * shares: the other people holding a share of it, in the order shared, each as {@code <name> <share>}; a holder's
  * part is its due times their share / 100, rounded half to even, counted in their totals and taken off its person's.
+ * pendingLate: PENDING, and the sheet's today after the day it last went to PENDING (the sheet's today then) plus the pending SLA (none: never).
  * reviewAssigned: the user a steward last assigned it to for review (kept once it leaves REVIEW), else null.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
@@ -46,5 +47,5 @@ public record Claim(long id, String amount, String date, String note, String due
         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
         java.util.List<String> lines, boolean reviewLate, boolean waived,
         java.util.Map<String, Integer> proofsByKind, boolean held,
-        java.util.List<String> shares, String reviewAssigned) {
+        java.util.List<String> shares, String reviewAssigned, boolean pendingLate) {
 }

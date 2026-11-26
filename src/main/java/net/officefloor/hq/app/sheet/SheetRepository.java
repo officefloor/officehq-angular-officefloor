@@ -327,7 +327,8 @@ public class SheetRepository {
                 gradeDue.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey,
                         e -> e.getValue().toPlainString(), (a, b) -> a, java.util.LinkedHashMap::new)),
                 statusCounts, scoreMid(id), scoreHigh(id), scoreLog(id), maxOpen(id), treeOverdueCount, retiredGrades(id),
-                sheetGrades(id));
+                sheetGrades(id), pendingSla(id),
+                (int) people.stream().flatMap(p -> p.claims().stream()).filter(Claim::pendingLate).count());
     }
 
     /** How many people there are, counting as one the people whose names or aliases match (as names are compared:
@@ -746,6 +747,16 @@ public class SheetRepository {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
     }
 
+    /** The sheet's pending SLA in days, or null for none. */
+    public Integer pendingSla(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT pending_sla FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setPendingSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET pending_sla = ? WHERE id = ?", days, sheetId);
+    }
+
     /** The sheet's maximum of OPEN or PENDING claims per person, or null for none. */
     public Integer maxOpen(String sheetId) {
         List<Integer> d = jdbc.queryForList("SELECT max_open FROM sheet WHERE id = ?", Integer.class, sheetId);
@@ -767,12 +778,23 @@ public class SheetRepository {
     /** Whether a claim is review-late: REVIEW, a review SLA set, and the day it last went to REVIEW (as its status log
      *  records it) plus the SLA before the sheet's today. */
     private static boolean reviewLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
-        if (status != ClaimStatus.REVIEW || sla == null) {
+        return lateIn(ClaimStatus.REVIEW, status, log, sla, today);
+    }
+
+    /** Whether a claim is pending-late: PENDING, a pending SLA set, and the day it last went to PENDING (as its status
+     *  log records it) plus the SLA before the sheet's today. */
+    private static boolean pendingLate(ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
+        return lateIn(ClaimStatus.PENDING, status, log, sla, today);
+    }
+
+    /** Whether a claim in the given status has stayed in it, since it last went to it, longer than the SLA. */
+    private static boolean lateIn(ClaimStatus in, ClaimStatus status, List<LoggedStatus> log, Integer sla, LocalDate today) {
+        if (status != in || sla == null) {
             return false;
         }
         LocalDate reviewDay = null;
         for (LoggedStatus l : log) {
-            if (l.status() == ClaimStatus.REVIEW) {
+            if (l.status() == in) {
                 reviewDay = l.on();
             }
         }
@@ -1982,6 +2004,7 @@ public class SheetRepository {
         Map<Long, List<String>> lines = claimLines(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
+        Integer pendingSla = pendingSla(sheetId);
         Map<Long, List<StoredShare>> shares = claimShares(sheetId);
         Map<Long, String> names = new HashMap<>();
         jdbc.query("SELECT id, name FROM person WHERE sheet_id = ?", rs -> {
@@ -2052,7 +2075,8 @@ public class SheetRepository {
                             rs.getBoolean("waived"),
                             proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held"),
                             shareLines(shares.getOrDefault(rs.getLong("id"), List.of()), names),
-                            rs.getString("review_assigned")));
+                            rs.getString("review_assigned"),
+                            pendingLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), pendingSla, today)));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");

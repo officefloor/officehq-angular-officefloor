@@ -46,6 +46,7 @@ public class ValidateSetting {
     public static final String GRACE_DAYS = "grace-days";
     public static final String ESCALATE_AFTER = "escalate-after";
     public static final String REVIEW_SLA = "review-sla";
+    public static final String PENDING_SLA = "pending-sla";
     public static final String MAX_OPEN = "max-open";
     public static final String ENTRY_DATE = "entry-date";
     public static final String POT = "pot";
@@ -73,7 +74,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, maximum of open claims, pot, alert threshold, score thresholds, score log, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
+            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days, escalation gap, review SLA, pending SLA, maximum of open claims, pot, alert threshold, score thresholds, score log, parent, proof kinds, default grade, fiscal year start month and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -171,6 +172,15 @@ public class ValidateSetting {
             }
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("A review SLA must be blank or a whole number of days, 0 to 9999");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+        }
+        if (PENDING_SLA.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,4}")) {
+                throw new InvalidSettingException("A pending SLA must be blank or a whole number of days, 0 to 9999");
             }
             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }
