@@ -1,0 +1,169 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c38c69de..6f58c240 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -143,6 +143,8 @@ export interface Person {
+   terms: number | null;
+   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
+   contact: string | null;
++  /** The sheet the person was last transferred from, null when never transferred. */
++  origin?: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a75626d2..990a2607 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -201,7 +201,7 @@ import { Claims } from './claims';
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+@@ -216,6 +216,7 @@ import { Claims } from './claims';
+                 <td data-testid="person-grade">{{ p.grade }}</td>
+                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
++                <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+                 <td>
+                   <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadAuditView.java b/src/main/java/net/officefloor/hq/app/sheet/LoadAuditView.java
+index c6bb6208..09d795ab 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/LoadAuditView.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadAuditView.java
+@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /**
+  * Reads the audit file for the lines of the sheet named by the path, newest first. With a name (?name=) only the lines
+  * about that person are kept: those carrying {@code name=} or {@code person=} that name, compared as names are compared
+- * (case and surrounding spaces ignored). It reads the file; it writes nothing.
++ * (case and surrounding spaces ignored). When that person was transferred here, the lines about them of the sheet they
++ * came from follow, newest first, as that sheet's lines are held. It reads the file; it writes nothing.
+  */
+ public class LoadAuditView {
+ 
+@@ -21,12 +22,26 @@ public class LoadAuditView {
+     private static final Pattern PERSON_FIELD = Pattern.compile("(?:^| )(?:name|person)=(.*?)(?= [A-Za-z][A-Za-z0-9_-]*=|$)");
+ 
+     public void load(@PathVariable("sheetId") String sheetId, @RequestParam(value = "name", required = false) String name,
+-            Audit audit, Out<AuditView> view) throws InvalidSheetIdException {
++            Audit audit, SheetRepository repository, Out<AuditView> view) throws InvalidSheetIdException {
+         String id = SheetIds.valid(sheetId);
+         String key = name == null ? "" : fold(name);
++        List<String> all = audit.lines();
++        List<String> lines = sheetLines(all, id, key);
++        if (!key.isEmpty()) {
++            for (String origin : repository.originsOf(id, key)) {
++                if (!origin.equals(id)) {
++                    lines.addAll(sheetLines(all, origin, key));
++                }
++            }
++        }
++        view.set(new AuditView(lines));
++    }
++
++    /** The lines of a sheet, newest first, only those about the person when a key is given. */
++    private static List<String> sheetLines(List<String> all, String id, String key) {
+         String sheetField = " sheet=" + id + " by=";
+         List<String> lines = new ArrayList<>();
+-        for (String line : audit.lines()) {
++        for (String line : all) {
+             int space = line.indexOf(' ');
+             if (space < 0 || !line.startsWith(sheetField, space)) {
+                 continue;
+@@ -37,7 +52,7 @@ public class LoadAuditView {
+             lines.add(line);
+         }
+         java.util.Collections.reverse(lines);
+-        view.set(new AuditView(lines));
++        return lines;
+     }
+ 
+     private static boolean about(String line, String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index f4ac546a..a94ffa8e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -33,13 +33,14 @@ import java.util.List;
+  * {@code aliases} are the other names they are found by (quick-add, paste), sorted as names are compared.
+  * {@code clashing} is whether their name or an alias of theirs is already used as a name or alias on another sheet of
+  * the sheet's tree (its ancestors and descendants that exist); a clashing person's edits are refused until renamed clear.
++ * {@code origin} is the sheet they were last transferred from, null when never transferred.
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
+         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+         boolean active, String aged0to30, String aged31to60, String aged61,
+-        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing) {
++        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin) {
+ 
+     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
+      *  dated within one of their holds or their retirement date reached on the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index b3e69404..a77eedac 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1186,7 +1186,7 @@ public class SheetRepository {
+                     }
+                 }, sheetId);
+         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+-                + " retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
++                + " retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                 (rs, n) -> {
+                     long pid = rs.getLong("id");
+                     String grade = grades.on(pid, today);
+@@ -1227,7 +1227,7 @@ public class SheetRepository {
+                             agedFigure(aged, pid, 2),
+                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+-                            rs.getString("contact"), List.of(), false);
++                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"));
+                 }, sheetId);
+         return withPatrons(sheetId, people, today);
+     }
+@@ -1300,7 +1300,7 @@ public class SheetRepository {
+                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
+                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                     aliases.getOrDefault(p.id(), List.of()),
+-                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of()))));
++                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin()));
+         }
+         return result;
+     }
+@@ -1435,7 +1435,8 @@ public class SheetRepository {
+             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
+         }
+         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, statement_total = NULL,"
+-                + " statement_date = NULL WHERE id = ? AND sheet_id = ?", toSheet, personId, fromSheet);
++                + " statement_date = NULL, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet, fromSheet,
++                personId, fromSheet);
+         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+                 personId);
+         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
+@@ -2192,6 +2193,13 @@ public class SheetRepository {
+     }
+ 
+     /** A person's contact, null when they have none. */
++    /** The sheets the people of the sheet named {@code name} (compared as names are compared) were transferred from;
++     *  empty when there is no such person or they were never transferred. */
++    public List<String> originsOf(String sheetId, String name) {
++        return jdbc.queryForList("SELECT origin_sheet FROM person WHERE sheet_id = ? AND origin_sheet IS NOT NULL"
++                + " AND LOWER(TRIM(name)) = ?", String.class, sheetId, name.trim().toLowerCase(java.util.Locale.ROOT));
++    }
++
+     public String personContact(String sheetId, long personId) {
+         List<String> c = jdbc.query("SELECT contact FROM person WHERE id = ? AND sheet_id = ?",
+                 (rs, n) -> rs.getString("contact"), personId, sheetId);
+diff --git a/src/main/resources/db/migration/V72__person_origin.sql b/src/main/resources/db/migration/V72__person_origin.sql
+new file mode 100644
+index 00000000..d785e7fd
+--- /dev/null
++++ b/src/main/resources/db/migration/V72__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a person was last transferred from; null for a person who was never transferred.
++ALTER TABLE person ADD COLUMN origin_sheet VARCHAR(255);
