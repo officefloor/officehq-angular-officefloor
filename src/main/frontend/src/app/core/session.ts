@@ -29,6 +29,9 @@ export interface Sheet {
   terms: number;
   /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
   latePct: string;
+  /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
+   *  dated before it rounds half up, one on or after it half to even. */
+  policyDate: string | null;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -262,10 +265,11 @@ export class Session {
     floor?: string;
     terms?: string;
     latePct?: string;
+    policyDate?: string;
   }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
+    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
       if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
@@ -286,11 +290,17 @@ export class Session {
       if (!/^\d{1,5}(\.\d{1,2})?$/.test(p)) return 'The late percent must be a percent of 0.00 or more with at most two decimals.';
       body.latePct = p;
     }
+    if (changes.policyDate !== undefined) {
+      const d = changes.policyDate.trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The policy date must be a date (yyyy-mm-dd), or blank.';
+      body.policyDate = d;
+    }
     if (
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&
-      body.latePct === undefined
+      body.latePct === undefined &&
+      body.policyDate === undefined
     )
       return null;
     return this.putSheet('/settings', body, 'The settings could not be saved.');

@@ -15,12 +15,13 @@ import java.util.Map;
  * by user name; clerkLimit is the clerk limit with two decimals (null = no limit); floor is the floor a
  * claim's live due is at least, with two decimals; terms is the days from a claim's date to its due-by;
  * overdueCount and overdueTotal add up the people's;
- * latePct is the late percent an overdue claim's due gains per full 30 days, with two decimals.
+ * latePct is the late percent an overdue claim's due gains per full 30 days, with two decimals; policyDate is
+ * the policy date as set (null = blank, the sheet's today).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
         List<RoleResponse> roles, String clerkLimit, String floor,
-        int terms, int overdueCount, String overdueTotal, String latePct) {
+        int terms, int overdueCount, String overdueTotal, String latePct, String policyDate) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -39,7 +40,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
                 people.stream().map(p -> new BigDecimal(p.overdueTotal()))
                         .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).toPlainString(),
-                store.latePct(id).toPlainString());
+                store.latePct(id).toPlainString(),
+                store.policyDateSet(id) == null ? null : store.policyDateSet(id).toString());
     }
 
     /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */

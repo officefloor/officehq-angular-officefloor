@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit), the floor
  * (0.00 or more, at most two decimals) and the terms (whole days, 0 or more). Only the settings sent are
  * changed; all are checked before any is saved. A floor or late percent change
- * moves live dues, so its rollup is audited. The late percent is 0.00 or more with at most two decimals.
+ * moves live dues, so its rollup is audited, as does a policy date change (yyyy-mm-dd, blank = the sheet's
+ * today), which decides how live figures round. The late percent is 0.00 or more with at most two decimals.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -24,6 +25,7 @@ public class ApplySettings {
         String floorText = request == null || request.floor() == null ? null : request.floor().trim();
         String termsText = request == null || request.terms() == null ? null : request.terms().trim();
         String lateText = request == null || request.latePct() == null ? null : request.latePct().trim();
+        String policyText = request == null || request.policyDate() == null ? null : request.policyDate().trim();
         BigDecimal limit = null;
         if (limitText != null && !limitText.isEmpty()) {
             if (!limitText.matches(AMOUNT)) {
@@ -54,6 +56,17 @@ public class ApplySettings {
             }
             latePct = new BigDecimal(lateText).setScale(2);
         }
+        java.time.LocalDate policy = null;
+        if (policyText != null && !policyText.isEmpty()) {
+            try {
+                if (!policyText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                    throw new java.time.format.DateTimeParseException("bad", policyText, 0);
+                }
+                policy = java.time.LocalDate.parse(policyText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetException("The policy date must be a date (yyyy-mm-dd), or blank.");
+            }
+        }
         store.ensure(id);
         if (limitText != null) {
             store.setClerkLimit(id, limit);
@@ -75,6 +88,13 @@ public class ApplySettings {
             store.setLatePct(id, latePct);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=late-pct",
                     "value=" + latePct.toPlainString()));
+            Rollup.record(before, id, user, store, audit);
+        }
+        if (policyText != null) {
+            Rollup before = Rollup.of(id, store);
+            store.setPolicyDate(id, policy);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=policy-date",
+                    "value=" + (policy == null ? "" : policy.toString())));
             Rollup.record(before, id, user, store, audit);
         }
         sheet.set(SheetResponse.of(id, store));

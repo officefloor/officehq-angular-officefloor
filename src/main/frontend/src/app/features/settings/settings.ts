@@ -93,6 +93,14 @@ import { Role, Session } from '../../core/session';
           (input)="latePctText.set(value($event)); latePctEdited.set(true); settingsError.set(null)"
           (focus)="latePctEdited.set(true)"
         />
+        <label for="setting-policy-date">Policy date (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          [value]="policyDateText()"
+          (input)="policyDateText.set(value($event)); policyDateEdited.set(true); settingsError.set(null)"
+          (focus)="policyDateEdited.set(true)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -117,6 +125,14 @@ import { Role, Session } from '../../core/session';
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ latePct() }}</span>%
       </p>
+      <p>
+        Policy date in force:
+        <span data-testid="setting-policy-date-current">{{ policyDate() ?? '' }}</span>
+        @if (policyDate() === null) {
+          <span>(the sheet's today)</span>
+        }
+        — a claim dated before it rounds half up, one on or after it half to even.
+      </p>
     </section>
   `,
 })
@@ -128,6 +144,7 @@ export class Settings {
   readonly floor = input.required<string>();
   readonly terms = input.required<number>();
   readonly latePct = input.required<string>();
+  readonly policyDate = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -141,6 +158,8 @@ export class Settings {
   protected readonly termsEdited = signal(false);
   protected readonly latePctText = linkedSignal(() => this.latePct());
   protected readonly latePctEdited = signal(false);
+  protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
+  protected readonly policyDateEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -156,6 +175,7 @@ export class Settings {
         this.floorEdited.set(false);
         this.termsEdited.set(false);
         this.latePctEdited.set(false);
+        this.policyDateEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -191,6 +211,10 @@ export class Settings {
           this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
         latePct:
           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
+        policyDate:
+          this.policyDateEdited() || this.policyDateText().trim() !== (this.policyDate() ?? '')
+            ? this.policyDateText()
+            : undefined,
       });
       this.settingsError.set(error);
       if (error === null) {
@@ -198,6 +222,7 @@ export class Settings {
         this.floorEdited.set(false);
         this.termsEdited.set(false);
         this.latePctEdited.set(false);
+        this.policyDateEdited.set(false);
       }
     } finally {
       this.savingSettings.set(false);
