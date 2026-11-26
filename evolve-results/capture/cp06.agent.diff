@@ -1,0 +1,200 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+index 567e0010..54ada2be 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+@@ -2,14 +2,18 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Add a claim to a person. A bad amount or date, or an unknown person, is refused and nothing changes. */
+ public class AddClaim {
+     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @RequestBody ClaimRequest request, SheetStore store, Out<SheetResponse> sheet)
++            @RequestBody ClaimRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+@@ -20,6 +24,8 @@ public class AddClaim {
+         if (!store.addClaim(id, pid, amount, date, note)) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
++        audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
++                "amount=" + amount.toPlainString(), "date=" + date));
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+index 197c8e33..63d93649 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+@@ -1,18 +1,22 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Add a person to a sheet. A blank name or an unknown grade is refused and nothing changes. */
+ public class AddPerson {
+-    public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request, SheetStore store,
++    public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         String name = People.name(request);
+         String grade = People.grade(request);
+         store.ensure(id);
+         store.addPerson(id, name, grade);
++        audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade));
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index affe80e8..14b5130a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -2,14 +2,18 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Edit a claim's amount, date and note. A bad field or an unknown claim is refused. */
+ public class ApplyClaim {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+-            @RequestBody ClaimRequest request, SheetStore store, Out<SheetResponse> sheet)
++            @RequestBody ClaimRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+@@ -20,6 +24,8 @@ public class ApplyClaim {
+         if (!store.updateClaim(id, cid, amount, date, note)) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+         }
++        audit.record(AuditLines.line("CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
++                "amount=" + amount.toPlainString(), "date=" + date));
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 9619d94a..293abc98 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -1,13 +1,17 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Edit a person on a sheet. A blank name, an unknown grade or an unknown person is refused. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @RequestBody PersonRequest request, SheetStore store, Out<SheetResponse> sheet)
++            @RequestBody PersonRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         String name = People.name(request);
+@@ -22,6 +26,7 @@ public class ApplyPerson {
+         if (!store.updatePerson(id, pid, name, grade)) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
++        audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + grade));
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 37a1396c..353f4bb9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -2,16 +2,13 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+-import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+-import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. */
+ public class ApplySheetToday {
+-    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
+-            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request, SheetStore store,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+@@ -23,7 +20,6 @@ public class ApplySheetToday {
+         }
+         store.ensure(id);
+         store.setToday(id, today);
+-        audit.record("sheet-today sheet=" + id + " by=" + (user == null ? "" : user.trim()) + " date=" + today);
+         sheet.set(SheetResponse.of(id, store));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AuditLines.java b/src/main/java/net/officefloor/hq/app/sheet/AuditLines.java
+new file mode 100644
+index 00000000..beba23f6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/AuditLines.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.sheet;
++
++/** Builds an audit record: the event, then sheet= and by=, then the fields, separated by single spaces. */
++final class AuditLines {
++    private AuditLines() {
++    }
++
++    static String line(String event, String sheetId, String user, String... fields) {
++        StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=")
++                .append(user == null ? "" : user.trim());
++        for (String field : fields) {
++            line.append(' ').append(field);
++        }
++        return line.toString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 3f7270d4..b1b56e0b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -70,6 +70,18 @@ public class SheetStore {
+                 amount, Date.valueOf(date), note, claimId, id) == 1;
+     }
+ 
++    /** The name of a person on the sheet. */
++    public String personName(String id, long personId) {
++        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
++                personId, id);
++    }
++
++    /** The name of the person a claim on the sheet belongs to. */
++    public String claimPersonName(String id, long claimId) {
++        return jdbc.queryForObject("SELECT p.name FROM claim c JOIN person p ON p.id = c.person_id "
++                + "WHERE c.id = ? AND c.sheet_id = ?", String.class, claimId, id);
++    }
++
+     /** Whether another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
+     private boolean nameTaken(String id, String name, long exceptId) {
+         Integer n = jdbc.queryForObject(
