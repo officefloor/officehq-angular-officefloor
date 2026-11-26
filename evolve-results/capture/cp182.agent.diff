@@ -1,0 +1,228 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e2df55c5..859d3d88 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -92,6 +92,8 @@ export interface Claim {
+   reminded: string | null;
+   /** A steward waived its late charge: it bears none from then on. */
+   waived?: boolean;
++  /** Held by its own toggle: while OPEN or PENDING and not bound by a statement it counts in no live total. */
++  held?: boolean;
+   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
+   batch?: string | null;
+   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
+@@ -1221,6 +1223,15 @@ export class Session {
+     );
+   }
+ 
++  /** Hold or release an OPEN or PENDING claim. Rejects with a message when refused. */
++  async holdClaim(claimId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/hold`, null, this.byUser()),
++      'The claim could not be held or released.',
++    );
++  }
++
+   async remindClaim(claimId: number): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.putSheet(
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index f4711e99..0524ed45 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -106,6 +106,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
+             <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
++            <span>Held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
+             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
+             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
+             @if (c.log.length) {
+@@ -191,6 +192,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+             <button type="button" data-testid="claim-waive" (click)="waive(c)"
+               [attr.aria-label]="'Waive the late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
++            <button type="button" data-testid="claim-hold" (click)="toggleHold(c)"
++              [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date">{{ c.held ? 'Release' : 'Hold' }}</button>
+             <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
+               [attr.aria-label]="'Show the timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
+             @if (timelines()[c.id]; as lines) {
+@@ -460,6 +463,16 @@ export class Claims implements OnInit {
+     }
+   }
+ 
++  protected async toggleHold(c: Claim): Promise<void> {
++    this.clearRowError(c.id);
++    try {
++      await this.session.holdClaim(c.id);
++    } catch (e) {
++      const message = e instanceof Error ? e.message : String(e);
++      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
++    }
++  }
++
+   protected async remind(c: Claim): Promise<void> {
+     this.clearRowError(c.id);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimHold.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimHold.java
+new file mode 100644
+index 00000000..49e29cc6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimHold.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Toggles the hold of an OPEN or PENDING claim of the sheet: holds it (CLAIM_HELD) or releases it (CLAIM_RELEASED),
++ * then writes the rollup of any totals that moved and publishes the sheet. A held claim leaves the live totals as a
++ * held person's claims do (a figure bound by a statement stays in). Refused, writing nothing, for any other status.
++ */
++public class ApplyClaimHold {
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<Sheet> sheet)
++            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
++        String id = SheetIds.valid(sheetId);
++        long cid = Ids.parse(claimId);
++        repository.lockSheet(id);
++        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
++        if (current == null) {
++            throw new ClaimNotFoundException("No such claim on this sheet");
++        }
++        StoredClaim claim = repository.claim(id, cid);
++        if (!claim.status().live()) {
++            throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be held or released", true);
++        }
++        Sheet before = repository.find(id);
++        boolean held = repository.toggleClaimHeld(id, cid);
++        audit.claimEvent(id, user, held ? "CLAIM_HELD" : "CLAIM_RELEASED", claim.person(), claim.amount(),
++                claim.date(), claim.number(), "");
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        sheet.set(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index d38c92e9..a709aefd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -33,6 +33,7 @@ package net.officefloor.hq.app.sheet;
+  * times unit amounts added up.
+  * reviewLate: REVIEW, and the sheet's today after the day it went to REVIEW (the sheet's today then) plus the review SLA (none: never).
+  * waived: a steward waived its late charge; it bears none from then on, whatever its overdue state.
++ * held: held by a toggle on the claim; while OPEN or PENDING and not bound by a statement it counts in no live total.
+  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
+@@ -41,5 +42,5 @@ public record Claim(long id, String amount, String date, String note, String due
+         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
+         java.util.List<String> tags, boolean counting, java.util.List<String> comments, String batch,
+         java.util.List<String> lines, boolean reviewLate, boolean waived,
+-        java.util.Map<String, Integer> proofsByKind) {
++        java.util.Map<String, Integer> proofsByKind, boolean held) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index f797dab9..d9f3f090 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -59,6 +59,7 @@ public record Person(long id, String name, String grade, String claimed, String
+     public boolean holdsOut(Claim claim, java.time.LocalDate today) {
+         ClaimStatus status = ClaimStatus.valueOf(claim.status());
+         return SheetRepository.heldOut(holds, status, claim.stated(), java.time.LocalDate.parse(claim.date()))
++                || SheetRepository.claimHeldOut(claim.held(), status, claim.stated())
+                 || SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
+                         status, claim.stated(), today);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 00ae681c..002a2b41 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1545,7 +1545,7 @@ public class SheetRepository {
+         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
+         Integer reviewSla = reviewSla(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+-                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
++                + " stated_due, stated_whole, corrects, due_by, deferred_until, proofs, proofs_photo, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived, held FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+@@ -1601,17 +1601,19 @@ public class SheetRepository {
+                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
+                             rs.getString("ref"), storedTags(rs.getString("tags")),
+                             !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
++                                    || claimHeldOut(rs.getBoolean("held"), status, stated)
+                                     || retiredOut(retirements.get(pid), status, stated, today)),
+                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
+                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
+                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
+                             reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
+                             rs.getBoolean("waived"),
+-                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo"))));
++                            proofsByKind(rs.getInt("proofs"), rs.getInt("proofs_photo")), rs.getBoolean("held")));
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+                     boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
++                            || claimHeldOut(rs.getBoolean("held"), status, stated)
+                             || retiredOut(retirements.get(pid), status, stated, today);
+                     String shown = due;
+                     if (!deferred && !liveHeld && !NA.equals(due)) {
+@@ -2169,6 +2171,14 @@ public class SheetRepository {
+                 + " AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, sheetId) == 1;
+     }
+ 
++    /** Toggle the hold of an OPEN or PENDING claim of the sheet; true when it is now held. */
++    public boolean toggleClaimHeld(String sheetId, long claimId) {
++        jdbc.update("UPDATE claim SET held = NOT held WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')",
++                claimId, sheetId);
++        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT held FROM claim WHERE id = ? AND sheet_id = ?",
++                Boolean.class, claimId, sheetId));
++    }
++
+     /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
+     public boolean deferClaim(String sheetId, long claimId, LocalDate until) {
+         return jdbc.update("UPDATE claim SET deferred_until = ?, deferred_on = (SELECT today FROM sheet WHERE id = ?)"
+@@ -2228,6 +2238,12 @@ public class SheetRepository {
+         return holds.stream().anyMatch(h -> h.covers(date));
+     }
+ 
++    /** Whether a claim is held out of the live totals by its own hold: held, OPEN (or PENDING) and not bound by a
++     *  statement. */
++    public static boolean claimHeldOut(boolean held, ClaimStatus status, boolean stated) {
++        return held && status.live() && !stated;
++    }
++
+     /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
+      *  statement, and the sheet's today on or after the retirement date. */
+     public static boolean retiredOut(LocalDate retiredFrom, ClaimStatus status, boolean stated, LocalDate today) {
+diff --git a/src/main/resources/db/migration/V102__claim_held.sql b/src/main/resources/db/migration/V102__claim_held.sql
+new file mode 100644
+index 00000000..7fc4b2d6
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__claim_held.sql
+@@ -0,0 +1,3 @@
++-- An OPEN or PENDING claim can be held (and released): while held and not bound by a statement, it counts in no
++-- live total, as a held person's claims do.
++ALTER TABLE claim ADD COLUMN held BOOLEAN NOT NULL DEFAULT FALSE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/hold.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/hold.PUT.yml
+new file mode 100644
+index 00000000..ee66df3f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/hold.PUT.yml
+@@ -0,0 +1,11 @@
++# Toggle the hold of an OPEN or PENDING claim: writes CLAIM_HELD or CLAIM_RELEASED naming the claim. A claim in any
++# other status is refused; a missing claim is a 404. A viewer may change nothing: refuse before anything is read or written.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyClaimHold
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet

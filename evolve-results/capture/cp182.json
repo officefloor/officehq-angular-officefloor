@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b4067ebd6e6d42cf5b4e99a9fe022f5c184b9133",
+  "reset_sha": "",
+  "preagent_sha": "749cae0559bd7e9641f1a47e6b46a6b1974f9202",
+  "prev_sha": "749cae0559bd7e9641f1a47e6b46a6b1974f9202",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9820352,
+    "input_tokens": 40,
+    "output_tokens": 8589,
+    "cache_read_tokens": 1099716,
+    "cache_creation_tokens": 73769,
+    "num_turns": 20,
+    "duration_ms": 339530,
+    "duration_api_ms": 86298,
+    "model": "claude-opus-5-5",
+    "session_id": "61787201-71f5-49d7-9369-2144c83cf90c",
+    "stop_reason": "success",
+    "result_text": "Claims that are OPEN or PENDING can now be held and released with a toggle on the claim, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- Each press flips the claim between held and released and writes `CLAIM_HELD` or `CLAIM_RELEASED`, naming the claim.\n- A claim in any other status is refused with the error on the claim, and nothing is written.\n- A held claim is left out of live totals the same way a held person's claims are. A figure bound by a statement stays in.\n- The claim shows \"Held yes/no\", and the button reads Hold or Release.\n- If holding or releasing changes a total, the usual `ROLLUP`/`TOTALS` lines are written after it, as a person hold does. If nothing changes, as in all the test cases, no extra lines appear.\n\n**Where the changes are**\n- **Stored data:** a new migration, `V102__claim_held.sql`, adds a `held` flag to each claim, off by default.\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/claims/{claimId}/hold`, toggles the flag (`ApplyClaimHold.java`). The rule that drops held claims from totals is one new check, `claimHeldOut`, in `SheetRepository.java`. The person's total, period totals, the statement check in `Person.holdsOut` and the claim's `counting` flag all use it.\n- **Front end:** the claim row has the Held display and the button (`claims.ts`), and `holdClaim` was added to `session.ts`.\n\n**Decision for you**\n- **Historical (\"as-of\") view:** this ignores claim holds, because the hold has no date history \u2014 the app only knows whether a claim is held now. So that view shows totals as if no claim were held. Including holds would need dated records of each hold and release; say if you want that.\n\n**Kept on purpose**\n- **Status changes:** the held flag stays on the claim when its status changes, so a held claim that is later settled still shows \"held yes\". The test expects this. It stops affecting totals once the claim is no longer OPEN or PENDING.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9820352,
+        "num_turns": 20,
+        "duration_ms": 339530,
+        "duration_api_ms": 86298,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
