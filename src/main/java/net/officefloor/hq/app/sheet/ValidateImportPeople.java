@@ -31,7 +31,7 @@ public class ValidateImportPeople {
             PersonRequest person;
             try {
                 person = PersonRules.check(new PersonRequest(f[0], f.length > 1 ? f[1] : null, null, null,
-                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+                        f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null, null));
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException(where + e.getMessage());
             }

@@ -145,6 +145,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
   contact: string | null;
+  /** The person's tags, sorted (empty for none); a claim counts for a tag when it or its person carries it. */
+  tags?: string[];
   /** The sheet the person was last transferred from, null when never transferred. */
   origin?: string | null;
   /** Whether the person has any hold. */
@@ -479,12 +481,12 @@ export class Session {
   }
 
   /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
-  async addPerson(name: string, grade: string, terms = '', contact = ''): Promise<void> {
+  async addPerson(name: string, grade: string, terms = '', contact = '', tags = ''): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
     terms = checkTerms(terms);
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade, terms, contact }, this.byUser()),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade, terms, contact, tags }, this.byUser()),
       'The person could not be added.',
     );
   }
@@ -494,7 +496,7 @@ export class Session {
    * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
    */
-  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = '', contact = ''): Promise<void> {
+  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = '', contact = '', tags = ''): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
     terms = checkTerms(terms);
@@ -502,7 +504,7 @@ export class Session {
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
     try {
       const updated = await firstValueFrom(
-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms, contact },
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms, contact, tags },
           this.byUser()),
       );
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);

@@ -47,6 +47,12 @@ public final class PersonRules {
         if (contact.length() > 200) {
             throw new InvalidPersonException("A contact must be at most 200 characters");
         }
-        return new PersonRequest(name, grade, request.version(), from, terms, contact);
+        String tags;
+        try {
+            tags = String.join(",", ClaimRules.tags(request.tags()));
+        } catch (InvalidClaimException e) {
+            throw new InvalidPersonException(e.getMessage());
+        }
+        return new PersonRequest(name, grade, request.version(), from, terms, contact, tags);
     }
 }

@@ -275,7 +275,8 @@ public class SheetRepository {
         return totals;
     }
 
-    /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it (n/a skipped). */
+    /** For every tag ever used on the sheet (sorted), the due of the counting claims carrying it, or whose person
+     *  carries it, once (n/a skipped). */
     private Map<String, String> tagTotals(String sheetId, List<Person> people) {
         Map<String, BigDecimal> sums = new java.util.TreeMap<>();
         for (String tag : jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ?", String.class, sheetId)) {
@@ -286,7 +287,9 @@ public class SheetRepository {
                 if (!c.counting() || NA.equals(c.due())) {
                     continue;
                 }
-                for (String tag : c.tags()) {
+                java.util.Set<String> carried = new java.util.TreeSet<>(c.tags());
+                carried.addAll(p.tags());
+                for (String tag : carried) {
                     sums.merge(tag, new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
@@ -305,6 +308,15 @@ public class SheetRepository {
     public void setClaimTags(String sheetId, long claimId, List<String> tags) {
         jdbc.update("UPDATE claim SET tags = ? WHERE id = ? AND sheet_id = ?",
                 tags.isEmpty() ? null : String.join(",", tags), claimId, sheetId);
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Set a person's tags (empty: none) and remember each as used on the sheet. */
+    public void setPersonTags(String sheetId, long personId, List<String> tags) {
+        jdbc.update("UPDATE person SET tags = ? WHERE id = ? AND sheet_id = ?",
+                tags.isEmpty() ? null : String.join(",", tags), personId, sheetId);
         for (String tag : tags) {
             jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
         }
@@ -1244,7 +1256,7 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
+                + " retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -1286,7 +1298,7 @@ public class SheetRepository {
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
-                            List.copyOf(pastRetired.getOrDefault(pid, List.of())));
+                            List.copyOf(pastRetired.getOrDefault(pid, List.of())), storedTags(rs.getString("tags")));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1360,7 +1372,7 @@ public class SheetRepository {
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
                     clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
-                    p.retirements()));
+                    p.retirements(), p.tags()));
         }
         return result;
     }
@@ -1527,6 +1539,11 @@ public class SheetRepository {
         for (String table : List.of("pool_member", "person_period_due", "person_hold", "person_watch",
                 "person_statement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
+        }
+        String personTags = jdbc.queryForObject("SELECT tags FROM person WHERE id = ? AND sheet_id = ?", String.class,
+                personId, fromSheet);
+        for (String tag : storedTags(personTags)) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
         }
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, statement_total = NULL,"
                 + " statement_date = NULL, origin_sheet = ? WHERE id = ? AND sheet_id = ?", toSheet, fromSheet,

@@ -6,7 +6,9 @@ package net.officefloor.hq.app.sheet;
  * of time). On an edit, {@code version} is the version of the person the editor loaded (null: not checked); the edit
  * is refused when it has moved on;
  * {@code terms} are the person's own terms in days (blank: none); {@code contact} the person's contact (stored trimmed
- * and lower-cased; blank: none).
+ * and lower-cased; blank: none); {@code tags} the person's tags (comma separated; stored trimmed, lower-cased,
+ * without repeats, sorted and comma joined; blank: none).
  */
-public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms, String contact) {
+public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms, String contact,
+        String tags) {
 }

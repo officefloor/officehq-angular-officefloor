@@ -29,9 +29,18 @@ public class BuildPerson {
             throw new InvalidPersonException(repository.contactInUse(id, contact, null)
                     ? "That contact is already in use on this sheet" : "That name is already in use on this sheet");
         }
+        Long added = repository.personIdByName(id, person.name());
+        if (added != null) {
+            repository.setPersonTags(id, added, tagList(person.tags()));
+        }
         audit.personAdded(id, user, person.name(), person.grade(), PersonTerms.of(person.terms()), contact);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);
+    }
+
+    /** The normalised tags (comma joined; blank for none) as a list. */
+    static java.util.List<String> tagList(String tags) {
+        return tags == null || tags.isEmpty() ? java.util.List.of() : java.util.List.of(tags.split(","));
     }
 }

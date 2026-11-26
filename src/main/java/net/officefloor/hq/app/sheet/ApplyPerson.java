@@ -51,6 +51,7 @@ public class ApplyPerson {
         if (!updated) {
             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
         }
+        repository.setPersonTags(id, pid, BuildPerson.tagList(person.tags()));
         LocalDate today = repository.today(id);
         String shown = repository.grades(id).on(pid, today);
         boolean blank = person.gradeFrom().isEmpty();

@@ -59,6 +59,13 @@ function csvCell(v: string): string {
           [value]="contact()"
           (input)="contact.set($any($event.target).value); error.set(null)"
         />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="tags.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -226,7 +233,7 @@ function csvCell(v: string): string {
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">From sheet</th><th scope="col">Clashing</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -241,6 +248,7 @@ function csvCell(v: string): string {
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
                 <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
                 <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
                 <td>
@@ -608,6 +616,8 @@ export class People {
   protected readonly terms = signal('');
   /** The person's contact; blank: none. */
   protected readonly contact = signal('');
+  /** The person's tags, comma separated; blank: none. */
+  protected readonly tags = signal('');
   protected readonly error = signal<string | null>(null);
   /** The version of the person the open editor loaded. */
   private version = 0;
@@ -952,6 +962,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.tags.set((p.tags ?? []).join(', '));
     this.error.set(null);
   }
 
@@ -962,6 +973,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -972,8 +984,8 @@ export class People {
     this.error.set(null);
     const id = this.editingId();
     try {
-      if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms(), this.contact());
-      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms(), this.contact());
+      if (id === null) await this.session.addPerson(this.name(), this.grade(), this.terms(), this.contact(), this.tags());
+      else await this.session.updatePerson(id, this.name(), this.grade(), this.gradeFrom(), this.version, this.terms(), this.contact(), this.tags());
       this.reset();
     } catch (e) {
       if (e instanceof ConflictError && id !== null) {
