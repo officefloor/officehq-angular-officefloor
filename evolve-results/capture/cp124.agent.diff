@@ -1,0 +1,56 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1b2d91aa..b998b8e6 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1472,7 +1472,7 @@ export interface PoolMember {
+   active?: boolean;
+ }
+ 
+-/** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
++/** A pool of a sheet: its members, their total share (a retired member counts its share as given) and whether it is exactly 100.00. */
+ export interface Pool {
+   name: string;
+   members: PoolMember[];
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index d85fa7af..05c1cda0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -693,7 +693,7 @@ public class SheetRepository {
+     }
+ 
+     /** The sheet's pools in the order they were added, each with its members (in the order added) and total share: a
+-     *  member with a retirement date set (whatever the date) counts 0.00 toward the total, and a member whose
++     *  retired member's share counts as given toward the total (it is spread over the others in the cuts), and a member whose
+      *  membership dates do not include the sheet's today is left out entirely (no share in the total, no cut). A pool that is a member of
+      *  none has the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when
+      *  the pool above is unbalanced or has no pot). */
+@@ -752,7 +752,7 @@ public class SheetRepository {
+             List<PoolMember> list = members.getOrDefault(poolId, List.of());
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+             for (PoolMember m : list) {
+-                if (!m.retired() && m.active()) {
++                if (m.active()) {
+                     total = total.add(new BigDecimal(m.share()));
+                 }
+             }
+@@ -783,11 +783,16 @@ public class SheetRepository {
+     }
+ 
+     /** The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's
+-     *  today, gets no cut (0.00); each other member's cut is the pot times their share over the shares of the members
+-     *  with a cut, half-even to two decimals; the remainder goes to the largest share among them, the earliest added
+-     *  on a tie. When no member is left with a cut, each cuts 0.00. A member whose dates do not include the
+-     *  sheet's today is left out: no cut at all (null). */
++     *  today, is left out of the cuts (0.00) and their share is spread over the others: each other member's cut is
++     *  the pot times their share over the shares of the members with a cut, half-even to two decimals; the remainder
++     *  goes to the largest share among them, the earliest added on a tie. When every member is retired, the pool
++     *  shows no cuts (null for each); when no member is left with a cut otherwise (all held, or held and retired),
++     *  each cuts 0.00. A member whose dates do not include the sheet's today is left out: no cut at all (null). */
+     private static List<PoolMember> withCuts(List<PoolMember> members, BigDecimal pot, java.util.Set<Long> onHold) {
++        if (members.stream().filter(PoolMember::active).count() > 0
++                && members.stream().filter(PoolMember::active).allMatch(PoolMember::retired)) {
++            return members;
++        }
+         BigDecimal zero = BigDecimal.ZERO.setScale(2);
+         boolean[] cutting = new boolean[members.size()];
+         BigDecimal shares = zero;
