@@ -48,7 +48,7 @@ public class ApplyPoolMember {
             if (above + repository.poolDepth(inner) > MAX_DEPTH) {
                 throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep");
             }
-            repository.addPoolPoolMember(id, poolId, inner, member.share());
+            repository.addPoolPoolMember(id, poolId, inner, member.share(), member.from(), member.to());
             name = member.memberPool();
         } else {
             if (!repository.personExists(id, member.personId())) {
@@ -57,10 +57,11 @@ public class ApplyPoolMember {
             if (repository.isPoolMember(poolId, member.personId())) {
                 throw new InvalidPoolException("This person is already in the pool");
             }
-            repository.addPoolMember(id, poolId, member.personId(), member.share());
+            repository.addPoolMember(id, poolId, member.personId(), member.share(), member.from(), member.to());
             name = repository.personName(id, member.personId());
         }
-        audit.poolMemberAdded(id, user, member.pool(), name, member.share().toPlainString());
+        audit.poolMemberAdded(id, user, member.pool(), name, member.share().toPlainString(),
+                member.from(), member.to());
         sheet.set(repository.find(id));
     }
 }

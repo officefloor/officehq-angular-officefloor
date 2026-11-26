@@ -16,6 +16,7 @@ import { Pool, PoolMember, PoolMemberChoice, Session } from '../../core/session'
         <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
           @if (m.pool) { Pool {{ m.name }} } @else { {{ m.name }} }: <span data-testid="pool-share">{{ m.share }}</span>%
           @if (m.retired) { (retired) }
+          @if (m.active === false) { (not active today) }
           · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
         </li>
       }
@@ -35,6 +36,12 @@ import { Pool, PoolMember, PoolMemberChoice, Session } from '../../core/session'
       <label [for]="'pool-member-share-' + p.name">Share %</label>
       <input [id]="'pool-member-share-' + p.name" inputmode="decimal" data-testid="pool-member-share"
         [value]="share()" (input)="share.set($any($event.target).value); error.set(null)" />
+      <label [for]="'pool-member-from-' + p.name">From (optional)</label>
+      <input [id]="'pool-member-from-' + p.name" type="text" placeholder="yyyy-mm-dd" data-testid="pool-member-from"
+        [value]="from()" (input)="from.set($any($event.target).value); error.set(null)" />
+      <label [for]="'pool-member-to-' + p.name">To (optional)</label>
+      <input [id]="'pool-member-to-' + p.name" type="text" placeholder="yyyy-mm-dd" data-testid="pool-member-to"
+        [value]="to()" (input)="to.set($any($event.target).value); error.set(null)" />
       <button type="submit" data-testid="pool-member-add">Add member</button>
       @if (error(); as err) {
         <p role="alert" data-testid="pool-error">{{ err }}</p>
@@ -50,6 +57,8 @@ export class PoolRow {
   /** The chosen member: '' for none, 'person:<id>' or 'pool:<name>'. */
   protected readonly choice = signal('');
   protected readonly share = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   /** An add is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
@@ -72,8 +81,10 @@ export class PoolRow {
     this.busy = true;
     this.error.set(null);
     try {
-      await this.session.addPoolMember(this.pool().name, this.chosen(), this.share());
+      await this.session.addPoolMember(this.pool().name, this.chosen(), this.share(), this.from(), this.to());
       this.share.set('');
+      this.from.set('');
+      this.to.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {

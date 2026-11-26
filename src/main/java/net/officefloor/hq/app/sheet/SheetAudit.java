@@ -38,9 +38,12 @@ public class SheetAudit {
         record("POOL_ADDED", sheetId, user, "name=" + name);
     }
 
-    /** POOL_MEMBER_ADDED: a person, or another pool (name is its name), was added to a pool with a share (two decimals). */
-    public void poolMemberAdded(String sheetId, String user, String pool, String name, String share) {
-        record("POOL_MEMBER_ADDED", sheetId, user, "pool=" + pool + " name=" + name + " share=" + share);
+    /** POOL_MEMBER_ADDED: a person, or another pool (name is its name), was added to a pool with a share (two decimals),
+     *  then from=<date> and to=<date> when given. */
+    public void poolMemberAdded(String sheetId, String user, String pool, String name, String share,
+            java.time.LocalDate from, java.time.LocalDate to) {
+        record("POOL_MEMBER_ADDED", sheetId, user, "pool=" + pool + " name=" + name + " share=" + share
+                + (from != null ? " from=" + from : "") + (to != null ? " to=" + to : ""));
     }
 
     /** SHEET_ARCHIVED: a steward archived the sheet. */

@@ -693,7 +693,8 @@ public class SheetRepository {
     }
 
     /** The sheet's pools in the order they were added, each with its members (in the order added) and total share: a
-     *  member with a retirement date set (whatever the date) counts 0.00 toward the total. A pool that is a member of
+     *  member with a retirement date set (whatever the date) counts 0.00 toward the total, and a member whose
+     *  membership dates do not include the sheet's today is left out entirely (no share in the total, no cut). A pool that is a member of
      *  none has the sheet's pot; a pool that is a member of another has its cut in that pool as its pot (none when
      *  the pool above is unbalanced or has no pot). */
     private List<Pool> pools(String sheetId, List<Person> people, BigDecimal pot, LocalDate today) {
@@ -710,23 +711,28 @@ public class SheetRepository {
                 rs -> { names.put(rs.getLong("id"), rs.getString("name")); }, sheetId);
         Map<Long, List<PoolMember>> members = new java.util.HashMap<>();
         Map<Long, Long> parentOf = new java.util.HashMap<>();
-        jdbc.query("SELECT m.pool_id, m.person_id, m.member_pool_id, m.share, p.name, p.retired_from FROM pool_member m"
+        jdbc.query("SELECT m.pool_id, m.person_id, m.member_pool_id, m.share, m.from_date, m.to_date, p.name,"
+                + " p.retired_from FROM pool_member m"
                 + " LEFT JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
                     long poolId = rs.getLong("pool_id");
                     String share = rs.getBigDecimal("share").setScale(2).toPlainString();
+                    java.sql.Date fromDate = rs.getDate("from_date");
+                    java.sql.Date toDate = rs.getDate("to_date");
+                    boolean dated = (fromDate == null || !today.isBefore(fromDate.toLocalDate()))
+                            && (toDate == null || !today.isAfter(toDate.toLocalDate()));
                     long inner = rs.getLong("member_pool_id");
                     if (!rs.wasNull()) {
                         parentOf.put(inner, poolId);
                         String innerName = names.get(inner);
                         members.computeIfAbsent(poolId, k -> new ArrayList<>())
-                                .add(new PoolMember(null, innerName, innerName, share, false));
+                                .add(new PoolMember(null, innerName, innerName, share, false, dated));
                         return;
                     }
                     long pid = rs.getLong("person_id");
                     Person person = byId.get(pid);
                     boolean retired = person != null ? person.retiredFrom() != null : rs.getDate("retired_from") != null;
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(new PoolMember(pid, null,
-                            rs.getString("name"), share, retired));
+                            rs.getString("name"), share, retired, dated));
                 }, sheetId);
         Map<String, Long> idOf = new java.util.HashMap<>();
         names.forEach((poolId, name) -> idOf.put(name, poolId));
@@ -746,7 +752,7 @@ public class SheetRepository {
             List<PoolMember> list = members.getOrDefault(poolId, List.of());
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (PoolMember m : list) {
-                if (!m.retired()) {
+                if (!m.retired() && m.active()) {
                     total = total.add(new BigDecimal(m.share()));
                 }
             }
@@ -779,14 +785,15 @@ public class SheetRepository {
     /** The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's
      *  today, gets no cut (0.00); each other member's cut is the pot times their share over the shares of the members
      *  with a cut, half-even to two decimals; the remainder goes to the largest share among them, the earliest added
-     *  on a tie. When no member is left with a cut, each cuts 0.00. */
+     *  on a tie. When no member is left with a cut, each cuts 0.00. A member whose dates do not include the
+     *  sheet's today is left out: no cut at all (null). */
     private static List<PoolMember> withCuts(List<PoolMember> members, BigDecimal pot, java.util.Set<Long> onHold) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         boolean[] cutting = new boolean[members.size()];
         BigDecimal shares = zero;
         for (int i = 0; i < members.size(); i++) {
             PoolMember m = members.get(i);
-            cutting[i] = !m.retired() && (m.personId() == null || !onHold.contains(m.personId()));
+            cutting[i] = m.active() && !m.retired() && (m.personId() == null || !onHold.contains(m.personId()));
             if (cutting[i]) {
                 shares = shares.add(new BigDecimal(m.share()));
             }
@@ -813,7 +820,7 @@ public class SheetRepository {
         }
         List<PoolMember> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
-            out.add(members.get(i).withCut(cuts.get(i).toPlainString()));
+            out.add(members.get(i).active() ? members.get(i).withCut(cuts.get(i).toPlainString()) : members.get(i));
         }
         return out;
     }
@@ -862,14 +869,16 @@ public class SheetRepository {
         return deepest + 1;
     }
 
-    public void addPoolPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share) VALUES (?, ?, ?, ?)", sheetId,
-                poolId, memberPoolId, share);
+    public void addPoolPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share, LocalDate from,
+            LocalDate to) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, memberPoolId, share, from, to);
     }
 
-    public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId, poolId,
-                personId, share);
+    public void addPoolMember(String sheetId, long poolId, long personId, BigDecimal share, LocalDate from,
+            LocalDate to) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, personId, share, from, to);
     }
 
     /** The void reasons of the sheet, in the order they were added. */

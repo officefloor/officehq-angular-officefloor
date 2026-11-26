@@ -1050,13 +1050,18 @@ export class Session {
    * (nothing chosen, a bad share, a person already in the pool, or a pool the server refuses: itself, one already in a
    * pool, one containing this pool, or a chain of pools more than three deep).
    */
-  async addPoolMember(pool: string, member: PoolMemberChoice | null, share: string): Promise<void> {
+  async addPoolMember(pool: string, member: PoolMemberChoice | null, share: string, from = '', to = ''): Promise<void> {
     const sheet = this.requireSheet();
     if (member === null) throw new Error('Choose a person or a pool.');
     const s = share.trim();
     if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) throw new Error('A share is a percent with at most two decimals.');
     const n = Number(s);
     if (!(n > 0) || n > 100) throw new Error('A share is more than 0.00 and at most 100.00.');
+    const f = from.trim();
+    const t = to.trim();
+    if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) throw new Error('Enter a from-date as yyyy-mm-dd.');
+    if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Error('Enter a to-date as yyyy-mm-dd.');
+    if (f && t && t < f) throw new Error('A to-date cannot be before the from-date.');
     const found = (sheet.pools ?? []).find((p) => p.name === pool);
     if ('personId' in member) {
       if (found?.members.some((m) => m.personId === member.personId)) throw new Error('This person is already in the pool.');
@@ -1064,8 +1069,8 @@ export class Session {
       throw new Error('A pool cannot be a member of itself.');
     }
     const body = 'personId' in member
-      ? { pool, personId: member.personId, share: s }
-      : { pool, memberPool: member.pool, share: s };
+      ? { pool, personId: member.personId, share: s, from: f || null, to: t || null }
+      : { pool, memberPool: member.pool, share: s, from: f || null, to: t || null };
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, body, this.byUser()),
       'The member could not be added.',
@@ -1439,8 +1444,10 @@ export interface PoolMember {
   name: string;
   share: string;
   retired: boolean;
-  /** Their cut of the pool's pot, two decimals; null when the pool is unbalanced or has no pot. */
+  /** Their cut of the pool's pot, two decimals; null when the pool is unbalanced, has no pot, or they are not active. */
   cut?: string | null;
+  /** Whether the membership's dates include the sheet's today; a member not active is left out of the pool. */
+  active?: boolean;
 }
 
 /** A pool of a sheet: its members, their total share (a retired member counts 0.00) and whether it is exactly 100.00. */
