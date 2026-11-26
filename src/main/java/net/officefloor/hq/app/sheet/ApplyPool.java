@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Adds the validated pool to the sheet (creating the sheet when never loaded) and publishes the sheet; refused when
- * the sheet already has a pool of that name. The sheet's row is locked first so two users cannot both add it.
+ * the sheet already has a pool or a crew of that name. The sheet's row is locked first so two users cannot both add it.
  */
 public class ApplyPool {
     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidPool pool,
@@ -18,6 +18,9 @@ public class ApplyPool {
         repository.lockSheet(id);
         if (repository.poolId(id, pool.name()) != null) {
             throw new InvalidPoolException(pool.name() + " is already a pool");
+        }
+        if (repository.crewId(id, pool.name()) != null) {
+            throw new InvalidPoolException(pool.name() + " is already a crew");
         }
         repository.addPool(id, pool.name());
         audit.poolAdded(id, user, pool.name());

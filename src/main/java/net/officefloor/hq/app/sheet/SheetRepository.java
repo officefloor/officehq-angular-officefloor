@@ -981,7 +981,62 @@ public class SheetRepository {
             }
             pools.add(p);
         }
+        pools.addAll(crewPools(sheetId, byId, pot, onHold));
         return pools;
+    }
+
+    /** Each crew of the sheet as a pool of the same name, after the sheet's own pools, in the order the crews were
+     *  added: its lead and then its members (in the order added) at equal shares of 100.00, split as patrons' shares
+     *  are (the remainder on the lead), with the sheet's pot cut as any pool's is. */
+    private List<Pool> crewPools(String sheetId, Map<Long, Person> byId, BigDecimal pot, java.util.Set<Long> onHold) {
+        Map<Long, String> names = new java.util.LinkedHashMap<>();
+        Map<Long, List<Long>> ids = new HashMap<>();
+        Map<Long, String> personNames = new HashMap<>();
+        java.util.Set<Long> retiredIds = new java.util.HashSet<>();
+        jdbc.query("SELECT c.id, c.name, c.lead_id, p.name AS lead_name, p.retired_from FROM crew c LEFT JOIN person p"
+                + " ON p.id = c.lead_id AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                    long crewId = rs.getLong("id");
+                    names.put(crewId, rs.getString("name"));
+                    List<Long> list = ids.computeIfAbsent(crewId, k -> new ArrayList<>());
+                    if (rs.getObject("lead_id") != null && rs.getString("lead_name") != null) {
+                        list.add(rs.getLong("lead_id"));
+                        personNames.put(rs.getLong("lead_id"), rs.getString("lead_name"));
+                        if (rs.getDate("retired_from") != null) {
+                            retiredIds.add(rs.getLong("lead_id"));
+                        }
+                    }
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, m.person_id, p.name, p.retired_from FROM crew_member m JOIN person p"
+                + " ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.id", rs -> {
+                    if (rs.getDate("retired_from") != null) {
+                        retiredIds.add(rs.getLong("person_id"));
+                    }
+                    List<Long> list = ids.get(rs.getLong("crew_id"));
+                    long pid = rs.getLong("person_id");
+                    if (list != null && !list.contains(pid)) {
+                        list.add(pid);
+                        personNames.put(pid, rs.getString("name"));
+                    }
+                }, sheetId);
+        List<Pool> out = new ArrayList<>();
+        for (Map.Entry<Long, String> crew : names.entrySet()) {
+            List<Long> list = ids.get(crew.getKey());
+            List<BigDecimal> shares = patronShares(list.size());
+            List<PoolMember> members = new ArrayList<>();
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (int i = 0; i < list.size(); i++) {
+                long pid = list.get(i);
+                Person person = byId.get(pid);
+                boolean retired = person != null ? person.retiredFrom() != null : retiredIds.contains(pid);
+                members.add(new PoolMember(pid, null, personNames.get(pid), shares.get(i).toPlainString(), retired,
+                        true));
+                total = total.add(shares.get(i));
+            }
+            boolean balanced = total.compareTo(HUNDRED) == 0;
+            List<PoolMember> shown = balanced && pot != null ? withCuts(members, pot, onHold) : members;
+            out.add(new Pool(crew.getValue(), shown, total.toPlainString(), balanced, true));
+        }
+        return out;
     }
 
     /** The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's

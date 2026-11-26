@@ -1359,6 +1359,7 @@ export class Session {
     const body = { name: name.trim(), leadId };
     if (!body.name) throw new Error('Enter a crew name.');
     if ((sheet.crews ?? []).some((c) => c.name === body.name)) throw new Error(`${body.name} is already a crew.`);
+    if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
     if (leadId === null) throw new Error('Choose a lead.');
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/crews`, body, this.byUser()),
@@ -1391,6 +1392,7 @@ export class Session {
     const body = { name: name.trim() };
     if (!body.name) throw new Error('Enter a pool name.');
     if ((sheet.pools ?? []).some((p) => p.name === body.name)) throw new Error(`${body.name} is already a pool.`);
+    if ((sheet.crews ?? []).some((c) => c.name === body.name)) throw new Error(`${body.name} is already a crew.`);
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools`, body, this.byUser()),
       'The pool could not be added.',
@@ -1893,6 +1895,8 @@ export interface Pool {
   members: PoolMember[];
   totalShare: string;
   balanced: boolean;
+  /** Whether it is a crew's pool: its members are the crew's lead and members at equal shares, none added here. */
+  crew?: boolean;
 }
 
 /** A member of a crew: a person of the sheet. */

@@ -28,6 +28,9 @@ function csvCell(v: string): string {
         </li>
       }
     </ul>
+    @if (p.crew) {
+      <p>Crew {{ p.name }}: its lead and members, at equal shares.</p>
+    } @else {
     <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + p.name">
       <label [for]="'pool-member-select-' + p.name">Person or pool</label>
       <select [id]="'pool-member-select-' + p.name" data-testid="pool-member-select"
@@ -54,13 +57,15 @@ function csvCell(v: string): string {
         <p role="alert" data-testid="pool-error">{{ err }}</p>
       }
     </form>
+    }
   `,
 })
 export class PoolRow {
   private readonly session = inject(Session);
   readonly pool = input.required<Pool>();
   protected readonly people = computed(() => this.session.sheet()?.people ?? []);
-  protected readonly pools = computed(() => this.session.sheet()?.pools ?? []);
+  /** The pools that can be chosen as a member: a crew's pool cannot. */
+  protected readonly pools = computed(() => (this.session.sheet()?.pools ?? []).filter((p) => !p.crew));
   /** The chosen member: '' for none, 'person:<id>' or 'pool:<name>'. */
   protected readonly choice = signal('');
   protected readonly share = signal('');
