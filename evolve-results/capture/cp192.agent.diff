@@ -1,0 +1,113 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 52505504..feffb8a0 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -219,7 +219,7 @@ export interface Person {
+   overdueCount: number;
+   /** The dues of those overdue claims added up (n/a skipped), two decimals. */
+   overdueTotal: string;
+-  /** The people they named as patrons, each as "<name> <share>", sorted by name. */
++  /** The people they named as patrons, each as "<name> (<grade>) <share>", sorted by name. */
+   patrons: string[];
+   /** The other names they are found by (quick-add, paste), sorted as names are compared. */
+   aliases: string[];
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 20ddf802..dedb5715 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -305,7 +305,7 @@ function csvCell(v: string): string {
+                     (change)="session.selectPerson(p.id, $any($event.target).checked)"
+                     [attr.aria-label]="'Select ' + p.name" />
+                 </td>
+-                <td data-testid="person-name">{{ p.name }}</td>
++                <td data-testid="person-name">{{ p.name }} ({{ p.grade }})</td>
+                 <td>
+                   <span data-testid="person-grade">{{ p.grade }}</span>
+                   <label [attr.for]="'person-inline-grade-' + p.id" class="visually-hidden">New grade for {{ p.name }}</label>
+diff --git a/src/main/frontend/src/app/features/tree-search/tree-search.ts b/src/main/frontend/src/app/features/tree-search/tree-search.ts
+index 611808b3..e35cadef 100644
+--- a/src/main/frontend/src/app/features/tree-search/tree-search.ts
++++ b/src/main/frontend/src/app/features/tree-search/tree-search.ts
+@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ 
+ // The tree search: every person on this sheet and the other sheets of its tree whose name or an alias contains the
+-// typed text (case ignored), one line each as "sheet name due-total". It reads; it changes nothing.
++// typed text (case ignored), one line each as "sheet name (grade) due-total". It reads; it changes nothing.
+ @Component({
+   selector: 'app-tree-search',
+   template: `
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Crew.java b/src/main/java/net/officefloor/hq/app/sheet/Crew.java
+index d2489b90..b57a4b87 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Crew.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Crew.java
+@@ -3,7 +3,7 @@ package net.officefloor.hq.app.sheet;
+ import java.util.List;
+ 
+ /**
+- * A crew of a sheet: its name, its lead (id and name; both null once the lead has left the sheet), its members in the
++ * A crew of a sheet: its name, its lead (id and name shown as "name (grade in force today)"; both null once the lead has left the sheet), its members in the
+  * order they were added, and its due-total: the lead's and the members' due-totals added up, n/a skipped, two decimals.
+  */
+ public record Crew(String name, Long leadId, String lead, List<CrewMember> members, String dueTotal) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadTreeSearch.java b/src/main/java/net/officefloor/hq/app/sheet/LoadTreeSearch.java
+index aec00079..6e8b233f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/LoadTreeSearch.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadTreeSearch.java
+@@ -40,7 +40,7 @@ public class LoadTreeSearch {
+         }
+         for (Person p : sheet.people()) {
+             if (matches(p, key)) {
+-                lines.add(sheet.id() + " " + p.name() + " " + p.dueTotal());
++                lines.add(sheet.id() + " " + p.name() + " (" + p.grade() + ") " + p.dueTotal());
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 7c990969..a7cf5d0b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -15,7 +15,7 @@ import java.util.List;
+  * but in no due figure (due-total, nor any sheet or period due total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
+  * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
+  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
+- * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name share" (100.00 split equally in
++ * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name (grade) share" (100.00 split equally in
+  * the order named, rounded half to even, the remainder to the first-named), sorted by name, and {@code backing} the
+  * sum over the patrons of their frozen dues of SETTLED claims dated within the 90 days up to and including the
+  * sheet's today (n/a skipped) times their share / 100, rounded half to even; 0.00 with none. With a cap on the sheet the
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 2c42f0ac..ae7d2e63 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1336,6 +1336,9 @@ public class SheetRepository {
+                     long crewId = rs.getLong("id");
+                     Long leadId = rs.getObject("lead_id") == null ? null : rs.getLong("lead_id");
+                     String leadName = leadId == null ? null : rs.getString("lead_name");
++                    if (leadName != null && byId.get(leadId) != null) {
++                        leadName = leadName + " (" + byId.get(leadId).grade() + ")";
++                    }
+                     List<CrewMember> list = members.getOrDefault(crewId, List.of());
+                     List<Long> ids = new ArrayList<>();
+                     if (leadId != null) {
+@@ -1965,7 +1968,7 @@ public class SheetRepository {
+             sortedPatrons.sort((a, b) -> byName.compare(a.name(), b.name()));
+             List<String> names = new ArrayList<>();
+             for (Person patron : sortedPatrons) {
+-                names.add(patron.name() + " " + shareOf.get(patron).toPlainString());
++                names.add(patron.name() + " (" + patron.grade() + ") " + shareOf.get(patron).toPlainString());
+             }
+             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
+                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TreeSearch.java b/src/main/java/net/officefloor/hq/app/sheet/TreeSearch.java
+index 93b68d06..7f6d406b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/TreeSearch.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/TreeSearch.java
+@@ -2,6 +2,6 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.util.List;
+ 
+-/** The people found by a tree search, one line each as "sheet name due-total". */
++/** The people found by a tree search, one line each as "sheet name (grade) due-total". */
+ public record TreeSearch(List<String> lines) {
+ }
