@@ -655,6 +655,29 @@ export class Session {
     }
   }
 
+  /**
+   * Move the selected claims of the active sheet to a person together, in list order, each by the rules of moving one
+   * claim; each that cannot be moved is left as it is. Resolves with how many were moved and refused, and clears the
+   * selection. Rejects with a message when no person is chosen or the request itself fails.
+   */
+  async bulkReassign(personId: number | null): Promise<{ reassigned: number; refused: number }> {
+    const sheet = this.requireSheet();
+    if (personId === null) throw new Error('Choose the person to move the claims to.');
+    const claimIds = [...this.selectedClaims()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; reassigned: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-reassign`, { claimIds, personId }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      this.selectedPeople.set(new Set());
+      return { reassigned: result.reassigned, refused: result.refused };
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The claims could not be moved.'));
+    }
+  }
+
   /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
    *  changes nothing when refused. */
   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {

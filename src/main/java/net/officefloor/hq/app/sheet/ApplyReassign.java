@@ -21,7 +21,17 @@ public class ApplyReassign {
             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
             ClosedPeriodException {
         String id = SheetIds.valid(sheetId);
-        long cid = Ids.parse(claimId);
+        sheet.set(move(id, Ids.parse(claimId), reassign.personId(), false, user, audit, repository));
+    }
+
+    /**
+     * Moves one claim of the sheet to a person by the rules above, writing CLAIM_REASSIGNED and the moved figures, and
+     * answers the sheet after it. With {@code sameAllowed} a move to the claim's own person goes through as a move
+     * that changes nothing stored (a bulk move of claims some of which are already that person's).
+     */
+    static Sheet move(String id, long cid, long toId, boolean sameAllowed, String user, SheetAudit audit,
+            SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
+            ClosedPeriodException {
         Long fromId = cid < 0 ? null : repository.claimPersonId(id, cid);
         if (fromId == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
@@ -35,11 +45,11 @@ public class ApplyReassign {
         if (!MOVABLE.contains(claim.status())) {
             throw new InvalidClaimStatusException("A " + claim.status() + " claim cannot be moved", true);
         }
-        long toId = reassign.personId();
         if (toId < 0 || !repository.personExists(id, toId)) {
             throw new InvalidClaimStatusException("No such person on this sheet to move the claim to", true);
         }
-        if (toId == fromId) {
+        boolean same = toId == fromId;
+        if (same && !sameAllowed) {
             throw new InvalidClaimStatusException("The claim is already this person's", true);
         }
         if (repository.claimCorrects(id, cid) != null) {
@@ -52,7 +62,7 @@ public class ApplyReassign {
             throw new InvalidClaimStatusException(e.getMessage(), true);
         }
         Sheet before = repository.find(id);
-        if (!repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
+        if (!same && !repository.reassignClaim(id, cid, fromId, toId, MOVABLE)) {
             throw new InvalidClaimStatusException("The claim could not be moved", true);
         }
         String fromName = repository.personName(id, fromId);
@@ -61,6 +71,6 @@ public class ApplyReassign {
                 " from=" + fromName + " to=" + toName);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
-        sheet.set(after);
+        return after;
     }
 }

@@ -126,6 +126,24 @@ import { Claims } from './claims';
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
+          (change)="bulkReassignTo.set($any($event.target).value); bulkReassignError.set(null)">
+          <option value="" [selected]="!bulkReassignTo()">Choose a person</option>
+          @for (p of allPeople(); track p.id) {
+            <option [value]="p.id" [selected]="bulkReassignTo() === '' + p.id">{{ p.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" (click)="bulkReassign()">Move selected claims</button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">Moved <span data-testid="bulk-reassigned">{{ r.reassigned }}</span>,
+            refused <span data-testid="bulk-reassign-refused">{{ r.refused }}</span></span>
+        }
+        @if (bulkReassignError(); as err) {
+          <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select
@@ -355,6 +373,27 @@ export class People {
       this.bulkSettleError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkSettleBusy = false;
+    }
+  }
+  /** The bulk move: the chosen person's id, what the last one reported (cleared while the next one runs) and why
+   *  it failed. */
+  protected readonly bulkReassignTo = signal('');
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly bulkReassignError = signal<string | null>(null);
+  private bulkReassignBusy = false;
+
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassignBusy) return;
+    this.bulkReassignBusy = true;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set(null);
+    try {
+      const to = this.bulkReassignTo();
+      this.bulkReassignResult.set(await this.session.bulkReassign(to ? Number(to) : null));
+    } catch (e) {
+      this.bulkReassignError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkReassignBusy = false;
     }
   }
   /** The bulk grade form: the grade, its from-date (blank: the sheet's today), what the last one changed (cleared
