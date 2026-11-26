@@ -1199,6 +1199,7 @@ public class SheetRepository {
                         }
                     }
                 }, sheetId);
+        Map<Long, List<String>> pastRetired = pastRetirements(sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
                 + " retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_position, id), id",
                 (rs, n) -> {
@@ -1241,7 +1242,8 @@ public class SheetRepository {
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"));
+                            rs.getString("contact"), List.of(), false, rs.getString("origin_sheet"),
+                            List.copyOf(pastRetired.getOrDefault(pid, List.of())));
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -1314,7 +1316,8 @@ public class SheetRepository {
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
                     p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
                     aliases.getOrDefault(p.id(), List.of()),
-                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin()));
+                    clashes(tree, p.name(), aliases.getOrDefault(p.id(), List.of())), p.origin(),
+                    p.retirements()));
         }
         return result;
     }
@@ -1411,7 +1414,7 @@ public class SheetRepository {
             }
         }
         for (String table : List.of("pool_member", "person_period_due", "person_alias", "person_grade", "person_hold",
-                "person_watch", "person_statement")) {
+                "person_watch", "person_statement", "person_retirement")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         }
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
@@ -1455,6 +1458,8 @@ public class SheetRepository {
                 personId);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet,
                 personId);
+        jdbc.update("UPDATE person_retirement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet,
+                fromSheet, personId);
         for (Map<String, Object> c : claims) {
             long cid = ((Number) c.get("ID")).longValue();
             jdbc.update("UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, batch = NULL,"
@@ -2275,6 +2280,26 @@ public class SheetRepository {
                 + " WHERE id = ? AND sheet_id = ?", Date.valueOf(from), sheetId, personId, sheetId);
     }
 
+    /** Unretire a person of the sheet on a date: their retirement is kept as a past one, from its date to that day. */
+    public void unretirePerson(String sheetId, long personId, LocalDate on) {
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date, retired_on)"
+                + " SELECT sheet_id, id, retired_from, ?, retired_on FROM person WHERE id = ? AND sheet_id = ?"
+                + " AND retired_from IS NOT NULL", Date.valueOf(on), personId, sheetId);
+        jdbc.update("UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?",
+                personId, sheetId);
+    }
+
+    /** The past retirements of each person of the sheet, as "from to to" lines, oldest first. */
+    private Map<Long, List<String>> pastRetirements(String sheetId) {
+        Map<Long, List<String>> lines = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    lines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
+                }, sheetId);
+        return lines;
+    }
+
     /** The date a person of the sheet is retired from, or null when they are not retired. */
     public LocalDate retiredFrom(String sheetId, long personId) {
         List<Date> d = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?", Date.class,
@@ -2288,6 +2313,14 @@ public class SheetRepository {
         if (from != null && date.isAfter(from)) {
             throw new InvalidClaimException("This person is retired from " + from
                     + "; a claim cannot be dated after that");
+        }
+        List<Map<String, Object>> past = jdbc.queryForList("SELECT from_date, to_date FROM person_retirement"
+                + " WHERE sheet_id = ? AND person_id = ? AND from_date < ? AND to_date > ? ORDER BY id", sheetId,
+                personId, Date.valueOf(date), Date.valueOf(date));
+        if (!past.isEmpty()) {
+            Map<String, Object> r = past.get(0);
+            throw new InvalidClaimException("This person was retired from " + r.get("FROM_DATE") + " to "
+                    + r.get("TO_DATE") + "; a claim cannot be dated between");
         }
     }
 
@@ -2491,6 +2524,14 @@ public class SheetRepository {
                         retiredFrom[0] = from.toLocalDate();
                     }
                 }, pid, sheetId);
+        if (retiredFrom[0] == null) {
+            jdbc.query("SELECT from_date, to_date, retired_on FROM person_retirement WHERE sheet_id = ? AND person_id = ?"
+                    + " ORDER BY id", rs -> {
+                        if (madeBy(rs.getDate("retired_on"), asOf) && rs.getDate("to_date").toLocalDate().isAfter(asOf)) {
+                            retiredFrom[0] = rs.getDate("from_date").toLocalDate();
+                        }
+                    }, sheetId, pid);
+        }
         // the claims' bindings are those of the last statement, when it was taken by the end of the date
         List<Date> lastTaken = jdbc.query("SELECT s.taken_on FROM person_statement s JOIN person p ON p.id = s.person_id"
                 + " WHERE s.person_id = ? AND s.sheet_id = ? AND s.seq = p.statement_count",

@@ -278,6 +278,13 @@ import { Claims } from './claims';
                 <td>
                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
+                  @if (p.retirements.length) {
+                    <ul>
+                      @for (r of p.retirements; track $index) {
+                        <li data-testid="person-retirement-line">{{ r }}</li>
+                      }
+                    </ul>
+                  }
                 </td>
                 <td>
                   <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
@@ -350,6 +357,8 @@ import { Claims } from './claims';
                   />
                   <button type="button" data-testid="person-retire" (click)="retire(p)"
                     [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                  <button type="button" data-testid="person-unretire" (click)="unretire(p)"
+                    [attr.aria-label]="'Unretire ' + p.name">Unretire</button>
                   <label [attr.for]="'person-merge-into-' + p.id">Merge into</label>
                   <select
                     [id]="'person-merge-into-' + p.id"
@@ -825,6 +834,16 @@ export class People {
         const { [p.id]: _, ...rest } = d;
         return rest;
       });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async unretire(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.unretirePerson(p.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

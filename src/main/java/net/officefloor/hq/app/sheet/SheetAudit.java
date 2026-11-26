@@ -68,6 +68,11 @@ public class SheetAudit {
         record("PERSON_RETIRED", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    /** PERSON_UNRETIRED: a retired person was unretired on the sheet's today. */
+    public void personUnretired(String sheetId, String user, String name, LocalDate on) {
+        record("PERSON_UNRETIRED", sheetId, user, "name=" + name + " on=" + on);
+    }
+
     /** PERSON_MERGED: a person was merged into another and left the sheet. */
     public void personMerged(String sheetId, String user, String from, String into) {
         record("PERSON_MERGED", sheetId, user, "from=" + from + " into=" + into);

@@ -34,13 +34,15 @@ import java.util.List;
  * {@code clashing} is whether their name or an alias of theirs is already used as a name or alias on another sheet of
  * the sheet's tree (its ancestors and descendants that exist); a clashing person's edits are refused until renamed clear.
  * {@code origin} is the sheet they were last transferred from, null when never transferred.
+ * {@code retirements} are their past retirements (each ended by unretiring them), oldest first, as "from to to".
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
         boolean active, String aged0to30, String aged31to60, String aged61,
-        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin) {
+        String settledTotal, String openTotal, String contact, List<String> aliases, boolean clashing, String origin,
+        List<String> retirements) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
      *  dated within one of their holds or their retirement date reached on the sheet's today. */

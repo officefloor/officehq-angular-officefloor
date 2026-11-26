@@ -1,0 +1,12 @@
+# Unretire a retired person of a sheet on the sheet's today: their retirement is kept as a past one, from its date to
+# today. Refused for a person not retired.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyUnretire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

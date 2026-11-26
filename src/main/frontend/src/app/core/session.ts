@@ -139,6 +139,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
   retiredFrom: string | null;
+  /** Past retirements (each ended by unretiring), oldest first, as "from to to". */
+  retirements: string[];
   /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
   terms: number | null;
   /** The person's contact (trimmed, lower-cased; unique on the sheet), null when none. */
@@ -508,6 +510,16 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/retire`, { from: date },
         this.byUser()),
       'The person could not be retired.',
+    );
+  }
+
+  /** Unretire a retired person of the active sheet on the sheet's today. Rejects with a message when refused. */
+  async unretirePerson(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/unretire`, {},
+        this.byUser()),
+      'The person could not be unretired.',
     );
   }
 
