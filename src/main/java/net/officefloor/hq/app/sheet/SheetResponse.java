@@ -2,15 +2,19 @@ package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * What a loaded sheet holds. Later features add their collections here. dueTotal adds up the people's
  * dueTotal, skipping those with none. rates holds each grade's rate in force on the sheet's today;
- * rateList holds every rate with its from-date.
+ * rateList holds every rate with its from-date. periods holds the periods in date order, each with its
+ * due-total.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
-        List<RateResponse> rates, String dueTotal, List<RateResponse> rateList) {
+        List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -22,6 +26,24 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal due = people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
-                due.toPlainString(), rates.all());
+                due.toPlainString(), rates.all(), periods(store.periods(id), people));
+    }
+
+    /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */
+    private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people) {
+        Map<String, BigDecimal> sums = new HashMap<>();
+        for (PersonResponse p : people) {
+            for (ClaimResponse c : p.claims()) {
+                if (c.period() != null && c.due() != null && SheetStore.counts(c.status())) {
+                    sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
+                }
+            }
+        }
+        List<PeriodResponse> list = new ArrayList<>();
+        for (Period p : periods) {
+            list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
+                    sums.getOrDefault(p.name(), BigDecimal.ZERO.setScale(2)).setScale(2).toPlainString()));
+        }
+        return list;
     }
 }

@@ -5,8 +5,9 @@ package net.officefloor.hq.app.sheet;
  * amount at its person's grade's rate, or for a settled claim the due fixed when it was settled; null when
  * there is none) and its status (DRAFT, OPEN,
  * SETTLED or VOID), and its number (null when it has none: a draft or a voided claim), and
- * who opened it (null when it was never opened), and whether its person's last statement bound its figure.
+ * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
+ * and the name of the period whose dates contain its date (null when none does).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
-        String status, Long number, String openedBy, boolean stated) {
+        String status, Long number, String openedBy, boolean stated, String period) {
 }

@@ -68,6 +68,7 @@ public class SheetStore {
      * {@code today} and none of those claims keeps a settled due).
      */
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
+        List<Period> periods = periods(id);
         Map<Long, String> grades = new LinkedHashMap<>();
         jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
                 rs -> {
@@ -92,7 +93,7 @@ public class SheetStore {
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
-                            rs.getString("opened_by"), stated));
+                            rs.getString("opened_by"), stated, Period.of(periods, date)));
                     if (COUNTED.contains(status)) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -119,6 +120,40 @@ public class SheetStore {
                     rs.getInt("statement_count"), statedTotal == null ? null : statedTotal.setScale(2).toPlainString(),
                     statementDate == null ? null : statementDate.toLocalDate().toString());
         }, id);
+    }
+
+    /** Whether a claim of this status counts toward claimed and the totals. */
+    static boolean counts(String status) {
+        return COUNTED.contains(status);
+    }
+
+    /** The sheet's periods, in date order. */
+    public List<Period> periods(String id) {
+        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, id",
+                (rs, n) -> new Period(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
+                        rs.getDate("to_date").toLocalDate()),
+                id);
+    }
+
+    /**
+     * Add a period to the sheet; refused when another period on the sheet has the name (ignoring case) or
+     * its dates overlap the new one's.
+     */
+    public synchronized void addPeriod(String id, String name, LocalDate from, LocalDate to)
+            throws InvalidSheetException {
+        Integer named = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND LOWER(name) = LOWER(?)", Integer.class, id, name);
+        if (named != null && named > 0) {
+            throw new InvalidSheetException("The period name is already in use on this sheet.");
+        }
+        Integer overlaps = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?", Integer.class,
+                id, Date.valueOf(to), Date.valueOf(from));
+        if (overlaps != null && overlaps > 0) {
+            throw new InvalidSheetException("The period overlaps another period on this sheet.");
+        }
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", id, name,
+                Date.valueOf(from), Date.valueOf(to));
     }
 
     /** Add a claim to a person on the sheet; false when the sheet has no such person. */

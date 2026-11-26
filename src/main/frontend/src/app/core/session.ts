@@ -17,6 +17,24 @@ export interface Sheet {
   dueTotal: string;
   /** Every rate set, in grade order then from-date order (no from-date first). */
   rateList: Rate[];
+  /** The sheet's periods, in date order. */
+  periods: Period[];
+}
+
+/** A period of the sheet: a unique name and a from and to date (yyyy-mm-dd, inclusive). */
+export interface Period {
+  name: string;
+  from: string;
+  to: string;
+  /** The dues of the counted (OPEN or SETTLED) claims dated in the period, added up, two decimals. */
+  dueTotal: string;
+}
+
+/** The fields of the period form. */
+export interface PeriodInput {
+  name: string;
+  from: string;
+  to: string;
 }
 
 /** A grade's rate: a percent with two decimals, from a date (null = from the beginning of time). */
@@ -68,6 +86,8 @@ export interface Claim {
   openedBy: string | null;
   /** Whether the person's last statement bound the claim's figure (it then shows the bound figure). */
   stated: boolean;
+  /** The name of the period whose dates contain the claim's date; null when none does. */
+  period: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -170,6 +190,33 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The rate could not be set.';
+    }
+  }
+
+  /** Add a period to the active sheet. Returns an error, or null once the sheet shows it. */
+  async addPeriod(p: PeriodInput): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const name = p.name.trim();
+    if (!name) return 'A period name is required.';
+    const from = p.from.trim();
+    const to = p.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return 'The from-date must be a date (yyyy-mm-dd).';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) return 'The to-date must be a date (yyyy-mm-dd).';
+    if (to < from) return 'The to-date must be on or after the from-date.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods`,
+          { name, from, to },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The period could not be added.';
     }
   }
 

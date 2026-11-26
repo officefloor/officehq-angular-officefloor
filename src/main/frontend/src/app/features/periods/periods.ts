@@ -1,0 +1,112 @@
+import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Period, Session } from '../../core/session';
+
+// The sheet's periods, each with its due-total, and the form that adds one.
+@Component({
+  selector: 'app-periods',
+  template: `
+    <section aria-labelledby="periods-heading">
+      <h2 id="periods-heading">Periods</h2>
+
+      <form aria-label="Add period" (submit)="submit($event)">
+        <label for="period-form-name">Name</label>
+        <input
+          id="period-form-name"
+          data-testid="period-form-name"
+          [value]="name()"
+          (input)="name.set(value($event)); error.set(null)"
+        />
+        <label for="period-form-from">From (yyyy-mm-dd)</label>
+        <input
+          id="period-form-from"
+          data-testid="period-form-from"
+          placeholder="yyyy-mm-dd"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set(null)"
+        />
+        <label for="period-form-to">To (yyyy-mm-dd)</label>
+        <input
+          id="period-form-to"
+          data-testid="period-form-to"
+          placeholder="yyyy-mm-dd"
+          [value]="to()"
+          (input)="to.set(value($event)); error.set(null)"
+        />
+        <button type="submit" data-testid="period-form-submit" [disabled]="saving()">Add period</button>
+        @if (error(); as err) {
+          <p role="alert" data-testid="period-form-error">{{ err }}</p>
+        }
+      </form>
+
+      <table>
+        <caption>Periods</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">From</th>
+            <th scope="col">To</th>
+            <th scope="col">Due-total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of periods(); track p.name) {
+            <tr [attr.data-testid]="'period-row-' + p.name">
+              <th scope="row" data-testid="period-name">{{ p.name }}</th>
+              <td data-testid="period-from">{{ p.from }}</td>
+              <td data-testid="period-to">{{ p.to }}</td>
+              <td data-testid="period-due-total">{{ p.dueTotal }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4">No periods.</td></tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class Periods {
+  private readonly session = inject(Session);
+  readonly sheetId = input.required<string>();
+  readonly periods = input.required<Period[]>();
+
+  protected readonly name = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly saving = signal(false);
+
+  constructor() {
+    // a different sheet clears the form
+    effect(() => {
+      this.sheetId();
+      untracked(() => {
+        this.name.set('');
+        this.from.set('');
+        this.to.set('');
+        this.error.set(null);
+      });
+    });
+  }
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.error.set(null);
+    this.saving.set(true);
+    try {
+      const err = await this.session.addPeriod({ name: this.name(), from: this.from(), to: this.to() });
+      if (err) this.error.set(err);
+      else {
+        this.name.set('');
+        this.from.set('');
+        this.to.set('');
+      }
+    } finally {
+      this.saving.set(false);
+    }
+  }
+}

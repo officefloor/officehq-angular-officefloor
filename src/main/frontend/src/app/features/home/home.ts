@@ -1,12 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
+import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates],
+  imports: [People, Periods, Rates],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Signed in">
@@ -51,6 +52,8 @@ import { Rates } from '../rates/rates';
         </form>
 
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
+
+        <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 
         <app-people
           [sheetId]="sheet.id"
