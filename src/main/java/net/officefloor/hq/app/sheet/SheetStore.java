@@ -189,9 +189,11 @@ public class SheetStore {
                 id, amount, Date.valueOf(date), note, personId, id) == 1;
     }
 
-    /** Change a claim on the sheet; false when the sheet has no such claim. */
-    public synchronized boolean updateClaim(String id, long claimId, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+    /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
+    public synchronized boolean updateDraftClaim(String id, long claimId, BigDecimal amount, LocalDate date,
+            String note) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? "
+                + "AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, claimId, id) == 1;
     }
 
@@ -204,8 +206,8 @@ public class SheetStore {
 
     /**
      * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
-     * a claim gives it the sheet's next number and records {@code user} as its opener; voiding it clears its
-     * number.
+     * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
+     * its number (never given out again).
      */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
         if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
@@ -223,8 +225,6 @@ public class SheetStore {
             String due = claimDue(id, claimId, rates(id));
             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
                     due == null ? null : new BigDecimal(due), claimId, id);
-        } else if ("VOID".equals(to)) {
-            jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, id);
         }
         return true;
     }

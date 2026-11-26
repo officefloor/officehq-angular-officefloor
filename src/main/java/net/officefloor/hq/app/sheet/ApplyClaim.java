@@ -8,7 +8,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** Edit a claim's amount, date and note. A bad field or an unknown claim is refused. */
+/**
+ * Edit a draft claim's amount, date and note. A bad field, an unknown claim or a claim that is not a draft
+ * (to change an open claim, void it and add a new one) is refused.
+ */
 public class ApplyClaim {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimRequest request,
@@ -22,10 +25,17 @@ public class ApplyClaim {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
+        String status = store.claimStatus(id, cid);
+        if (status == null) {
+            throw new InvalidSheetException("No such claim on this sheet.");
+        }
+        if (!"DRAFT".equals(status)) {
+            throw new InvalidSheetException("A " + status + " claim cannot be edited; only a draft can.");
+        }
         store.checkOpenPeriod(id, store.claimDate(id, cid));
         store.checkOpenPeriod(id, date);
-        if (!store.updateClaim(id, cid, amount, date, note)) {
-            throw new InvalidSheetException("No such claim on this sheet.");
+        if (!store.updateDraftClaim(id, cid, amount, date, note)) {
+            throw new InvalidSheetException("Only a draft claim can be edited.");
         }
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
                 "amount=" + amount.toPlainString(), "date=" + date));

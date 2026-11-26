@@ -52,13 +52,12 @@ public class ApplyClaimStatus {
                 throw new InvalidSheetException("The user who opened a claim cannot settle it.");
             }
         }
-        Long before = store.claimNumber(id, cid);
         if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
-        // A voided claim's line carries the number it had; otherwise the number it has now.
-        Long number = "VOID".equals(t.to()) ? before : store.claimNumber(id, cid);
+        // A voided claim keeps its number, so every line carries the number the claim has now.
+        Long number = store.claimNumber(id, cid);
         String line = AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),
                 "amount=" + facts.amount(), "date=" + facts.date());
         if ("SETTLED".equals(t.to())) {
