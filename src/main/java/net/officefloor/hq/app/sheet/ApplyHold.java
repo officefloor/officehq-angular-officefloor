@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Adds a hold to a person of the sheet, from the validated date (blank: the sheet's today) to the optional to-date,
- * and publishes the sheet. Refused when the to-date is before the from-date. Their OPEN claims dated within the hold
- * (and not bound by a statement) count in no live total.
+ * and publishes the sheet. Refused when the to-date is before the from-date. While the hold is in force on the sheet's
+ * today they get no cut of a pool (their share is spread over the others); their claims count in every total.
  */
 public class ApplyHold {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,

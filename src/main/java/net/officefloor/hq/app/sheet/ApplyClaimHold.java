@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Toggles the hold of an OPEN or PENDING claim of the sheet: holds it (CLAIM_HELD) or releases it (CLAIM_RELEASED),
- * then writes the rollup of any totals that moved and publishes the sheet. A held claim leaves the live totals as a
- * held person's claims do (a figure bound by a statement stays in). Refused, writing nothing, for any other status.
+ * then writes the rollup of any totals that moved and publishes the sheet. A held claim still counts in every total,
+ * as a held person's claims do. Refused, writing nothing, for any other status.
  */
 public class ApplyClaimHold {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,

@@ -10,9 +10,8 @@ import java.util.List;
  * are listed newest first; {@code version} moves on with every edit of the person; {@code statementCount} is how
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
- * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
- * claims dated within a hold (or held by the claim's own hold) and not bound by a statement still count in claimed
- * but in no due figure (due-total, nor any sheet or period due total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
+ * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): a hold
+ * only takes them out of the pools' cuts (their claims count in every total as before), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
  * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the people they named as patrons, each as "name (grade) share" (100.00 split equally in
@@ -55,13 +54,11 @@ public record Person(long id, String name, String grade, String claimed, String 
         List<String> retirements, List<String> tags, List<String> snapshots,
         List<String> statements, String flag, String approver) {
 
-    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
-     *  dated within one of their holds or their retirement date reached on the sheet's today. */
+    /** Whether a claim of theirs is left out of the live totals: OPEN (or PENDING), not bound by a statement, and
+     *  their retirement date reached on the sheet's today. A hold never leaves a claim out. */
     public boolean holdsOut(Claim claim, java.time.LocalDate today) {
         ClaimStatus status = ClaimStatus.valueOf(claim.status());
-        return SheetRepository.heldOut(holds, status, claim.stated(), java.time.LocalDate.parse(claim.date()))
-                || SheetRepository.claimHeldOut(claim.held(), status, claim.stated())
-                || SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
+        return SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
                         status, claim.stated(), today);
     }
 }

@@ -1761,9 +1761,7 @@ public class SheetRepository {
                             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
                             rs.getDate("reminded") == null ? null : rs.getDate("reminded").toLocalDate().toString(),
                             rs.getString("ref"), storedTags(rs.getString("tags")),
-                            !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
-                                    || claimHeldOut(rs.getBoolean("held"), status, stated)
-                                    || retiredOut(retirements.get(pid), status, stated, today)),
+                            !deferred && counts(status, retiredOut(retirements.get(pid), status, stated, today)),
                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
@@ -1773,9 +1771,8 @@ public class SheetRepository {
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
-                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
-                            || claimHeldOut(rs.getBoolean("held"), status, stated)
-                            || retiredOut(retirements.get(pid), status, stated, today);
+                    // holds (the person's or the claim's) no longer leave a claim out of any total: only retirement does
+                    boolean liveHeld = retiredOut(retirements.get(pid), status, stated, today);
                     String shown = due;
                     if (!deferred && !liveHeld && !NA.equals(due)) {
                         periods.stream().filter(p -> p.contains(dueBy)).findFirst().ifPresent(p -> {
@@ -1800,7 +1797,7 @@ public class SheetRepository {
                             }
                         });
                     }
-                    // a hold (the person's or the claim's) leaves claimed alone: only its due leaves the totals
+                    // a hold (the person's or the claim's) leaves every total alone
                     if (!deferred && counts(status, retiredOut(retirements.get(pid), status, stated, today))) {
                         String correctsNumber = rs.getString("corrects");
                         if (correctsNumber == null || correctsNumber.isBlank()) {
@@ -2404,25 +2401,10 @@ public class SheetRepository {
         return n == null ? 0 : n;
     }
 
-    /** Whether a claim in this status counts in the live totals, given whether a hold of its person leaves it out:
-     *  a held-out claim does not count. */
-    public static boolean counts(ClaimStatus status, boolean heldOut) {
-        return status.counts() && !heldOut;
-    }
-
-    /** Whether a claim is held out of the live totals: OPEN (or PENDING), dated within one of the person's holds,
-     *  and not bound by a statement. */
-    public static boolean heldOut(List<Hold> holds, ClaimStatus status, boolean stated, LocalDate date) {
-        if (!status.live() || stated) {
-            return false;
-        }
-        return holds.stream().anyMatch(h -> h.covers(date));
-    }
-
-    /** Whether a claim is held out of the live totals by its own hold: held, OPEN (or PENDING) and not bound by a
-     *  statement. */
-    public static boolean claimHeldOut(boolean held, ClaimStatus status, boolean stated) {
-        return held && status.live() && !stated;
+    /** Whether a claim in this status counts in the live totals, given whether its person's retirement leaves it
+     *  out: a left-out claim does not count. (A hold, the person's or the claim's, never leaves a claim out.) */
+    public static boolean counts(ClaimStatus status, boolean leftOut) {
+        return status.counts() && !leftOut;
     }
 
     /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
@@ -3540,7 +3522,7 @@ public class SheetRepository {
     /**
      * A person's figures as they stood at the end of {@code asOf}: every change made while the sheet's today was on or
      * before it counts, every later one does not, and the date stands in for the sheet's today in every figure (the
-     * grade and rate in force, the floor, late charges, holds, retirement, deferrals, the cap).
+     * grade and rate in force, the floor, late charges, retirement, deferrals, the cap; a hold changes no figure).
      */
     public AsOf personAsOf(String sheetId, long pid, LocalDate asOf) {
         Rates rates = ratesAsOf(sheetId, asOf);
@@ -3549,15 +3531,6 @@ public class SheetRepository {
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
-        List<Hold> holds = new ArrayList<>();
-        jdbc.query("SELECT from_date, to_date, made_on FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
-                rs -> {
-                    if (madeBy(rs.getDate("made_on"), asOf)) {
-                        Date to = rs.getDate("to_date");
-                        holds.add(new Hold(rs.getDate("from_date").toLocalDate().toString(),
-                                to == null ? null : to.toLocalDate().toString()));
-                    }
-                }, sheetId, pid);
         LocalDate[] retiredFrom = { null };
         jdbc.query("SELECT retired_from, retired_on FROM person WHERE id = ? AND sheet_id = ?",
                 rs -> {
@@ -3619,7 +3592,7 @@ public class SheetRepository {
                                 ? lateCharge(new BigDecimal(floored(figure, amount, settings.floor(date))), settings, lateFrom, asOf, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
-                    boolean held = heldOut(holds, status, stated, date) || retiredOut(retiredFrom[0], status, stated, asOf);
+                    boolean held = retiredOut(retiredFrom[0], status, stated, asOf);
                     if (deferred || !counts(status, held)) {
                         return;
                     }

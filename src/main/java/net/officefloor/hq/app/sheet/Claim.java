@@ -33,7 +33,7 @@ package net.officefloor.hq.app.sheet;
  * times unit amounts added up.
  * reviewLate: REVIEW, and the sheet's today after the day it went to REVIEW (the sheet's today then) plus the review SLA (none: never).
  * waived: a steward waived its late charge; it bears none from then on, whatever its overdue state.
- * held: held by a toggle on the claim; while OPEN or PENDING and not bound by a statement it counts in no live total.
+ * held: held by a toggle on the claim; it still counts in every total.
  * counting: whether its due counts in the live totals (not deferred, its status counts, not left out by a hold or retirement).
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,

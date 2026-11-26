@@ -92,7 +92,7 @@ export interface Claim {
   reminded: string | null;
   /** A steward waived its late charge: it bears none from then on. */
   waived?: boolean;
-  /** Held by its own toggle: while OPEN or PENDING and not bound by a statement it counts in no live total. */
+  /** Held by its own toggle; a held claim still counts in every total. */
   held?: boolean;
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
   batch?: string | null;
@@ -214,8 +214,8 @@ export interface Person {
   origin?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
-  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) still count in
-   *  claimed but in no due total (due-total, the sheet's or a period's); their other claims count in full. */
+  /** Their holds, oldest first: a hold in force only takes them out of the pools' cuts; their claims count in
+   *  every total. */
   holds: Hold[];
   /** How many of the person's counting claims are overdue. */
   overdueCount: number;
