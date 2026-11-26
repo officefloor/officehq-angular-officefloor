@@ -24,6 +24,32 @@ import { GRADES, Session } from '../../core/session';
           <p role="alert" data-testid="grade-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="merge($event)" aria-label="Merge grade">
+        <label for="grade-merge-from">Merge grade</label>
+        <select
+          id="grade-merge-from"
+          data-testid="grade-merge-from"
+          [value]="mergeFrom()"
+          (change)="mergeFrom.set($any($event.target).value); error.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">into</label>
+        <select
+          id="grade-merge-into"
+          data-testid="grade-merge-into"
+          [value]="mergeInto()"
+          (change)="mergeInto.set($any($event.target).value); error.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge">Merge grade</button>
+        <output data-testid="grade-merged" aria-live="polite">{{ merged() }}</output>
+      </form>
       <table aria-label="All grades">
         <thead>
           <tr><th scope="col">Grade</th><th scope="col">Retired</th></tr>
@@ -49,6 +75,10 @@ export class Grades {
   });
   protected readonly grade = signal<string>(GRADES[0]);
   protected readonly error = signal<string | null>(null);
+  protected readonly mergeFrom = signal<string>(GRADES[0]);
+  protected readonly mergeInto = signal<string>(GRADES[1] ?? GRADES[0]);
+  /** The last merge done: its grades and how many people were given the other grade. */
+  protected readonly merged = signal<string>('');
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 
@@ -59,6 +89,24 @@ export class Grades {
     this.error.set(null);
     try {
       await this.session.retireGrade(this.grade());
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  protected async merge(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set(null);
+    this.merged.set('');
+    const from = this.mergeFrom();
+    const into = this.mergeInto();
+    try {
+      const count = await this.session.mergeGrade(from, into);
+      this.merged.set(`${from} into ${into}: ${count}`);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     } finally {

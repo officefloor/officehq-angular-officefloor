@@ -1706,6 +1706,25 @@ export class Session {
   }
 
   /** Retire a grade of the active sheet. Rejects with a message and changes nothing when refused. */
+  /**
+   * Merge a grade into another on the active sheet (a steward only): everyone whose grade in force on the sheet's
+   * today is the merged grade is given the other from today. Resolves with how many people were given it; rejects
+   * with a message, changing nothing, when refused.
+   */
+  async mergeGrade(from: string, into: string): Promise<number> {
+    const sheet = this.requireSheet();
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; merged: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/grades/merge`, { from, into }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.merged;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The grade could not be merged.'));
+    }
+  }
+
   async retireGrade(grade: string): Promise<void> {
     const sheet = this.requireSheet();
     await this.putSheet(

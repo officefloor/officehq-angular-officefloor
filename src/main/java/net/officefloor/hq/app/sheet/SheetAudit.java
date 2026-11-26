@@ -221,6 +221,11 @@ public class SheetAudit {
         record("GRADE_RETIRED", sheetId, user, "grade=" + grade);
     }
 
+    /** GRADE_MERGED: a grade was merged into another. */
+    public void gradeMerged(String sheetId, String user, String from, String into) {
+        record("GRADE_MERGED", sheetId, user, "from=" + from + " into=" + into);
+    }
+
     /** NOTE_ADDED: a note was added to the sheet. */
     public void noteAdded(String sheetId, String user, String text) {
         record("NOTE_ADDED", sheetId, user, "text=" + text);
