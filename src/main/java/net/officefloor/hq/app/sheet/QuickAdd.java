@@ -1,0 +1,48 @@
+package net.officefloor.hq.app.sheet;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * Quick-add a DRAFT claim (the amount, dated the sheet's today, an empty note) for the named person, adding the
+ * person with grade A first when the name is not on the sheet. Every check of the person and claim forms runs
+ * before anything is written, so a refusal leaves no new person behind and writes nothing.
+ */
+public class QuickAdd {
+    private static final String GRADE = "A";
+
+    public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+            Out<SheetResponse> sheet) throws InvalidSheetException {
+        String id = SheetIds.check(sheetId);
+        String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null));
+        ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "");
+        BigDecimal amount = Claims.amount(claim);
+        String note = Claims.note(claim);
+        store.ensure(id);
+        LocalDate date = Claims.date(claim, store.today(id));
+        store.checkOpenPeriod(id, date);
+        synchronized (store) {
+            Long pid = store.personIdByName(id, name);
+            if (pid == null) {
+                Rollup before = Rollup.of(id, store);
+                store.addPerson(id, name, GRADE);
+                pid = store.personIdByName(id, name);
+                audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + GRADE));
+                Rollup.record(before, id, user, store, audit);
+            }
+            Rollup before = Rollup.of(id, store);
+            if (pid == null || !store.addClaim(id, pid, amount, date, note)) {
+                throw new InvalidSheetException("No such person on this sheet.");
+            }
+            audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
+                    "amount=" + amount.toPlainString(), "date=" + date));
+            sheet.set(Rollup.record(before, id, user, store, audit));
+        }
+    }
+}

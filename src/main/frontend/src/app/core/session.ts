@@ -281,6 +281,33 @@ export class Session {
     return this.saveClaim('post', `/people/${personId}/claims`, c, 'The claim could not be added.');
   }
 
+  /**
+   * Quick-add a DRAFT claim of {@code amount}, dated the sheet's today, for the named person, adding them
+   * with grade A first when the name is not on the sheet. Returns an error, or null once the sheet shows it.
+   */
+  async quickAdd(name: string, amount: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!name.trim()) return 'A name is required.';
+    const a = amount.trim();
+    if (!a) return 'An amount is required.';
+    if (!AMOUNT_PATTERN.test(a)) return 'The amount must be a number of 0.00 or more with at most two decimals.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/quick-add`,
+          { name, amount: a },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be added.';
+    }
+  }
+
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');

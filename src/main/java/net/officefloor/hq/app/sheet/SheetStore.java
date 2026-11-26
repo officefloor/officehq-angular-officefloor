@@ -329,6 +329,14 @@ public class SheetStore {
                 + "WHERE c.id = ? AND c.sheet_id = ?", String.class, claimId, id);
     }
 
+    /** The id of the person on the sheet with this name (ignoring case and surrounding spaces); null when none. */
+    public Long personIdByName(String id, String name) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(?) ORDER BY id",
+                Long.class, id, name.strip());
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
     /** Whether another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
     private boolean nameTaken(String id, String name, long exceptId) {
         Integer n = jdbc.queryForObject(
