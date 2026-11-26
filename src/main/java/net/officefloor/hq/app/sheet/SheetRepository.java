@@ -2898,10 +2898,11 @@ public class SheetRepository {
                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
     }
 
-    /** Unbind a claim of the sheet from any statement (a move to its own person). */
+    /** Unbind a claim of the sheet from any statement and list it as its person's newest claim (a move to its own
+     *  person). */
     public void unbindClaim(String sheetId, long claimId) {
-        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE WHERE id = ? AND sheet_id = ?", claimId,
-                sheetId);
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_whole = FALSE, listed = (" + NEXT_LISTED
+                + ") WHERE id = ? AND sheet_id = ?", sheetId, claimId, sheetId);
     }
 
     /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */

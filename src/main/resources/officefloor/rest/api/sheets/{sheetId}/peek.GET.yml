@@ -1,0 +1,4 @@
+# Read a sheet by id without creating it: {"sheet": null} when no sheet has that id. Read only.
+peek:
+  class: net.officefloor.hq.app.sheet.PeekSheet
+  govern: [ readonly-transaction ]

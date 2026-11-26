@@ -1,6 +1,6 @@
 import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject } from '@angular/core';
-import { GRADES, Session, statusCounts } from '../../core/session';
+import { GRADES, Session, Sheet, statusCounts } from '../../core/session';
 
 /** Two-decimal money as whole cents; null for "n/a" or anything else that is not a figure. */
 function cents(value: string | null | undefined): number | null {
@@ -14,6 +14,16 @@ function money(total: number): string {
   const sign = total < 0 ? '-' : '';
   const abs = Math.abs(total);
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** Per grade, the summary's due-total of the sheet: its people on the grade today, retired excluded, added up. */
+export function gradeDueTotals(sheet: Sheet | null): Record<string, string> {
+  const people = (sheet?.people ?? []).filter((p) => !p.retired);
+  const totals: Record<string, string> = {};
+  for (const grade of GRADES) {
+    totals[grade] = money(people.filter((p) => p.grade === grade).reduce((sum, p) => sum + (cents(p.dueTotal) ?? 0), 0));
+  }
+  return totals;
 }
 
 // The sheet's summary: per grade (people on it today, retired excluded) its count, due-totals added up and active people,

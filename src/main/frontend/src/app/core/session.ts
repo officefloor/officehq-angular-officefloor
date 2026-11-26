@@ -589,6 +589,20 @@ export class Session {
     }
   }
 
+  /** Read another sheet by id without loading or creating it; null when no sheet has that id. Rejects with a message. */
+  async peekSheet(id: string): Promise<Sheet | null> {
+    const trimmed = id.trim();
+    if (!trimmed) throw new Error('Enter a sheet id.');
+    try {
+      const r = await firstValueFrom(
+        this.http.get<{ sheet: Sheet | null }>(`/api/sheets/${encodeURIComponent(trimmed)}/peek`),
+      );
+      return r.sheet ?? null;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The sheet could not be read.'));
+    }
+  }
+
   /** Show the active sheet as it stood at the end of a date (yyyy-MM-dd), on this screen only. Rejects with a
    *  message and leaves the screen as it was when the date is not one or the sheet cannot be read. */
   async setAsOf(date: string): Promise<void> {

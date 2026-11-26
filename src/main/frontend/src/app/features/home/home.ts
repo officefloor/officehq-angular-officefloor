@@ -19,11 +19,12 @@ import { Activity } from '../activity/activity';
 import { TreeSearch } from '../tree-search/tree-search';
 import { Duplicates } from '../duplicates/duplicates';
 import { SnapshotCompare } from '../snapshot-compare/snapshot-compare';
+import { SheetCompare } from '../sheet-compare/sheet-compare';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, VoidReasons],
+  imports: [FigurePipe, Activity, AuditViewer, Dashboard, Header, Holidays, Notes, Crews, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, Duplicates, SnapshotCompare, SheetCompare, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
@@ -150,6 +151,7 @@ import { SnapshotCompare } from '../snapshot-compare/snapshot-compare';
           <app-summary />
           <app-duplicates />
           <app-snapshot-compare />
+          <app-sheet-compare />
           <app-tree-search />
           <app-audit-viewer />
           <app-activity />

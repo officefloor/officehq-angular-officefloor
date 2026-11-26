@@ -66,7 +66,7 @@ public class ApplyReassign {
             throw new InvalidClaimStatusException("The claim could not be moved", true);
         }
         if (same) {
-            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound
+            repository.unbindClaim(id, cid); // a move to its own person still loses any figure a statement bound and is listed newest
         }
         String number = claim.number();
         if (number != null) {
