@@ -1,0 +1,141 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyTransfer.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyTransfer.java
+index 1ded1608..c131b1c4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyTransfer.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyTransfer.java
+@@ -9,10 +9,14 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Transfers a person of the sheet to another sheet by id (a steward only; not a retired person, not to this sheet, not
+- * to an archived sheet, and not when their name, an alias of theirs or their contact is already on the other sheet)
+- * and publishes this sheet. The person arrives on the other sheet with their grades, terms, contact, aliases and
+- * claims (see {@link SheetRepository#transferPerson}) and leaves this sheet entirely. Each sheet writes
+- * PERSON_TRANSFERRED followed by its rollup lines.
++ * to an archived sheet, not when their name or an alias is on another sheet of the other sheet's tree, and not when
++ * their contact is already on the other sheet) and publishes this sheet. The person arrives on the other sheet with
++ * their grades, terms, contact, aliases and claims (see {@link SheetRepository#transferPerson}) and leaves this sheet
++ * entirely. When a person of the other sheet already has their name or an alias of theirs (as names are compared; their
++ * name first, then their aliases in order), the arriving person is merged into that person exactly as a merge does
++ * (see {@link SheetRepository#transferAndMergePerson}; refused when that person is retired), and their contact does
++ * not matter. Each sheet writes PERSON_TRANSFERRED followed by its rollup lines; the other sheet writes PERSON_MERGED
++ * after it when the person was merged.
+  */
+ public class ApplyTransfer {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+@@ -46,8 +50,20 @@ public class ApplyTransfer {
+         List<String> names = new ArrayList<>();
+         names.add(name);
+         names.addAll(repository.personAliases(id, pid));
++        Long into = null;
++        if (repository.today(to) != null) {
++            for (String n : names) {
++                into = repository.personIdByName(to, n);
++                if (into != null) {
++                    break;
++                }
++            }
++        }
++        if (into != null && repository.retiredFrom(to, into) != null) {
++            throw new InvalidPersonException("A retired person cannot be merged into");
++        }
+         for (String n : names) {
+-            if (repository.nameOrAliasInUse(to, n)) {
++            if (into == null && repository.nameOrAliasInUse(to, n)) {
+                 throw new InvalidPersonException("The name " + n + " is already on the sheet " + to);
+             }
+             if (repository.nameInTree(to, n, pid)) {
+@@ -55,17 +71,25 @@ public class ApplyTransfer {
+             }
+         }
+         String contact = repository.personContact(id, pid);
+-        if (contact != null && repository.contactInUse(to, contact, null)) {
++        if (into == null && contact != null && repository.contactInUse(to, contact, null)) {
+             throw new InvalidPersonException("The contact " + contact + " is already on the sheet " + to);
+         }
+         Sheet beforeFrom = repository.find(id);
+         Sheet beforeTo = repository.today(to) == null ? null : repository.find(to);
+         repository.ensure(to);
+-        repository.transferPerson(id, pid, to);
++        String intoName = into == null ? null : repository.personName(to, into);
++        if (into == null) {
++            repository.transferPerson(id, pid, to);
++        } else {
++            repository.transferAndMergePerson(id, pid, to, into);
++        }
+         Sheet afterFrom = repository.find(id);
+         audit.personTransferredTo(id, user, name, to);
+         audit.rollup(id, user, beforeFrom, afterFrom);
+         audit.personTransferredFrom(to, user, name, id);
++        if (into != null) {
++            audit.personMerged(to, user, name, intoName);
++        }
+         audit.rollup(to, user, beforeTo, repository.find(to));
+         sheet.set(afterFrom);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 251c6149..c351e688 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1421,6 +1421,36 @@ public class SheetRepository {
+         touchPerson(sheetId, intoId);
+     }
+ 
++    /**
++     * Transfer a person of one sheet to another and merge them there into a person of that sheet (see
++     * {@link ApplyTransfer}): they arrive as {@link #transferPerson} has them arrive, then are merged as
++     * {@link #mergePerson} merges. Their name and aliases join the other's aliases, skipping any the other already has
++     * exactly (or as their name) and any that, ignoring case, another person of that sheet has as a name or alias.
++     */
++    public void transferAndMergePerson(String fromSheet, long personId, String toSheet, long intoId) {
++        String name = personName(fromSheet, personId);
++        List<String> joining = new ArrayList<>();
++        joining.add(name);
++        joining.addAll(personAliases(fromSheet, personId));
++        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", fromSheet, personId);
++        transferPerson(fromSheet, personId, toSheet);
++        mergePerson(toSheet, personId, intoId);
++        String intoName = personName(toSheet, intoId);
++        for (String alias : joining) {
++            if (alias.equals(intoName) || personAliases(toSheet, intoId).contains(alias)) {
++                continue;
++            }
++            Integer others = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id <> ?"
++                    + " AND name_key = LOWER(?)", Integer.class, toSheet, intoId, alias);
++            Integer otherAliases = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ?"
++                    + " AND person_id <> ? AND alias_key = LOWER(?)", Integer.class, toSheet, intoId, alias);
++            if ((others == null || others == 0) && (otherAliases == null || otherAliases == 0)) {
++                addAlias(toSheet, intoId, alias);
++            }
++        }
++        touchPerson(toSheet, intoId);
++    }
++
+     /** Whether anyone on the sheet has this name or alias, ignoring case. */
+     public boolean nameOrAliasInUse(String sheetId, String name) {
+         return nameInUse(sheetId, name, null);
+diff --git a/src/main/resources/db/migration/V75__person_alias_case.sql b/src/main/resources/db/migration/V75__person_alias_case.sql
+new file mode 100644
+index 00000000..59d1a11e
+--- /dev/null
++++ b/src/main/resources/db/migration/V75__person_alias_case.sql
+@@ -0,0 +1,7 @@
++-- A person arriving by transfer may be merged into a person of the other sheet; their name and aliases join that
++-- person's aliases even when one differs from an alias already there only by case (e.g. "addie" beside "Addie").
++-- Aliases alike ignoring case are therefore no longer refused by the store: adding an alias still checks, under the
++-- sheet's lock, that it equals no name or alias on the sheet. Only an exact repeat on the sheet is refused.
++DROP INDEX person_alias_sheet_key;
++CREATE INDEX person_alias_sheet_key ON person_alias (sheet_id, alias_key);
++CREATE UNIQUE INDEX person_alias_sheet_alias ON person_alias (sheet_id, alias);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
+index 218a4a83..fa378df0 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer.POST.yml
+@@ -1,6 +1,7 @@
+ # Transfer this person to another sheet by id. Validate the body first so a bad body is a 400 before a missing
+-# person's 404; a transfer not allowed (not a steward, a retired person, this sheet, a name, alias or contact already
+-# on the other sheet) is a 400.
++# person's 404; a transfer not allowed (not a steward, a retired person, this sheet, a name or alias on another sheet of
++# the other sheet's tree, a contact already on the other sheet) is a 400. A name or alias already on the other sheet
++# merges the arriving person into whoever has it there.
+ # A viewer may change nothing: refuse before anything is read or written.
+ authorize:
+   class: net.officefloor.hq.app.sheet.AuthorizeChange
