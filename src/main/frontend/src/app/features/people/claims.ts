@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, OnInit, computed, effect, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
@@ -6,6 +7,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
 // the sheet's today changes); an editor whose lock the store holds for the signed-in user is reopened on a load.
 @Component({
   selector: 'app-claims',
+  imports: [FigurePipe],
   template: `
     <form (submit)="save($event)" [attr.aria-label]="(editingId() === null ? 'Add claim for ' : 'Edit claim of ') + person().name">
       <label [for]="'claim-amount-' + person().id">Amount</label>
@@ -82,13 +84,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (change)="session.selectClaim(c.id, $any($event.target).checked)"
               [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
             <span>No. <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
-            <span data-testid="claim-amount">{{ c.amount }}</span>
+            <span data-testid="claim-amount">{{ c.amount | figure }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             <span>Ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
             <span>Tags <span data-testid="claim-tags">{{ c.tags.join(', ') }}</span></span>
             <span>Corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span></span>
-            <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
+            <span>Due <span data-testid="claim-due">{{ c.due | figure }}</span></span>
             <span>Due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
             <span>Overdue <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span></span>
             <span>Opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>

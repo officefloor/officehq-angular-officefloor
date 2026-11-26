@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ConflictError, GRADES, Grade, Person, Session } from '../../core/session';
 import { Claims } from './claims';
@@ -12,7 +13,7 @@ function csvCell(v: string): string {
 // person or, once a person's editor is opened, edits them.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Plans, PlanGenerate],
+  imports: [FigurePipe, Claims, Plans, PlanGenerate],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -301,13 +302,13 @@ function csvCell(v: string): string {
                   <button type="button" data-testid="person-alias-add" (click)="addAlias(p)"
                     [attr.aria-label]="'Add alias for ' + p.name">Add alias</button>
                 </td>
-                <td data-testid="person-claimed">{{ p.claimed }}</td>
+                <td data-testid="person-claimed">{{ p.claimed | figure }}</td>
                 <td>
-                  <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+                  <span data-testid="person-due-total">{{ p.dueTotal | figure }}</span>
                   <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
-                  <span> settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span></span>
-                  <span> open <span data-testid="person-open-total">{{ p.openTotal }}</span></span>
-                  <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) }}</span></span>
+                  <span> settled <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span></span>
+                  <span> open <span data-testid="person-open-total">{{ p.openTotal | figure }}</span></span>
+                  <span> cut <span data-testid="person-cut-total">{{ cutTotal(p.id) | figure }}</span></span>
                   @if (p.snapshots.length) {
                     <ul aria-label="Snapshots">
                       @for (line of p.snapshots; track $index) {
@@ -318,13 +319,13 @@ function csvCell(v: string): string {
                 </td>
                 <td>
                   @for (pd of p.periodDues; track pd.period) {
-                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal }}</span></span>
+                    <span>{{ pd.period }}: <span [attr.data-testid]="'person-period-' + pd.period + '-due-total'">{{ pd.dueTotal | figure }}</span></span>
                     @if (!$last) { <span>, </span> }
                   }
                 </td>
                 <td>
                   <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
-                  <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span></span>
+                  <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span></span>
                 </td>
                 <td>
                   <span>0–30 days: <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span></span>,
@@ -333,7 +334,7 @@ function csvCell(v: string): string {
                 </td>
                 <td>
                   <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-                  <span> last: <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span></span>
+                  <span> last: <span data-testid="person-stated-total">{{ p.statedTotal ?? '' | figure }}</span></span>
                   <span> on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span></span>
                 </td>
                 <td>
@@ -475,18 +476,18 @@ function csvCell(v: string): string {
       } @else {
         <p data-testid="people-none">No people yet.</p>
       }
-      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
-      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
-      <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>,
-        open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() | figure }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() | figure }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() | figure }}</strong>,
+        open total: <strong data-testid="rollup-open-total">{{ openTotal() | figure }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
-        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
-      <p>Cut total: <strong data-testid="rollup-cut-total">{{ sheetCutTotal() }}</strong></p>
+        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() | figure }}</strong></p>
+      <p>Cut total: <strong data-testid="rollup-cut-total">{{ sheetCutTotal() | figure }}</strong></p>
       @if (tagTotals().length) {
         <h3>Due by tag</h3>
         <ul aria-label="Due total by tag">
           @for (t of tagTotals(); track t.tag) {
-            <li>{{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.total }}</strong></li>
+            <li>{{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.total | figure }}</strong></li>
           }
         </ul>
       }
@@ -494,7 +495,7 @@ function csvCell(v: string): string {
         <h3>Due by month</h3>
         <ul aria-label="Due total by month">
           @for (m of monthTotals(); track m.month) {
-            <li>{{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.total }}</strong></li>
+            <li>{{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.total | figure }}</strong></li>
           }
         </ul>
       }

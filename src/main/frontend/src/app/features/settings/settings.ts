@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
@@ -9,6 +10,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
 
 @Component({
   selector: 'app-settings',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -303,38 +305,38 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           <p role="alert" data-testid="settings-error">{{ err }}</p>
         }
       </form>
-      <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
-      <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
+      <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() | figure }}</strong></p>
+      <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() | figure }}</strong></p>
       <p>Rounding mode in force (blank: none): <strong data-testid="setting-rounding-current">{{ rounding() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
       @for (g of grades; track g) {
         <p>Terms for grade {{ g }} (blank: the sheet's terms):
-          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] }}</strong></p>
+          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] | figure }}</strong></p>
       }
       @for (g of grades; track g) {
         <p>Grace days for grade {{ g }} in force (blank: none):
-          <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] }}</strong></p>
+          <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] | figure }}</strong></p>
       }
-      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
+      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() | figure }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
       <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
       <p>Parent sheet (blank: none): <strong data-testid="setting-parent-current">{{ parent() }}</strong></p>
       <p>Pot (blank: none): <strong data-testid="setting-pot-current">{{ pot() }}</strong></p>
-      <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() }}</strong></p>
+      <p>Alert threshold (blank: off): <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() | figure }}</strong></p>
       <p>Fiscal year start month: <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong></p>
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
-        <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
+        <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() | figure }}</strong></p>
       @for (g of grades; track g) {
         <p>Proof threshold for grade {{ g }} in force (blank: the sheet's):
-          <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] }}</strong></p>
+          <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] | figure }}</strong></p>
       }
       <p>Note threshold in force (blank: none):
-        <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong></p>
+        <strong data-testid="setting-note-threshold-current">{{ noteThreshold() | figure }}</strong></p>
       <p>Review threshold in force (blank: none):
-        <strong data-testid="setting-review-threshold-current">{{ reviewThreshold() }}</strong></p>
+        <strong data-testid="setting-review-threshold-current">{{ reviewThreshold() | figure }}</strong></p>
       @for (a of actions; track a) {
         <p>May {{ a }} (blank: {{ standing[a] }}):
           <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</strong></p>

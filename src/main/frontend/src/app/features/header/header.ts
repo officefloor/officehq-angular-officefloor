@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject } from '@angular/core';
 import { Session, statusCounts } from '../../core/session';
 
@@ -6,6 +7,7 @@ import { Session, statusCounts } from '../../core/session';
 // person on the sheet has their name or alias). Derived from the loaded sheet only.
 @Component({
   selector: 'app-header',
+  imports: [FigurePipe],
   template: `
     <header aria-label="Sheet counters">
       <dl class="counters">
@@ -13,10 +15,10 @@ import { Session, statusCounts } from '../../core/session';
         @for (s of statuses(); track s.status) {
           <div><dt>{{ s.status }}</dt><dd [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</dd></div>
         }
-        <div><dt>Due total</dt><dd data-testid="header-due-total">{{ dueTotal() }}</dd></div>
-        <div><dt>Overdue total</dt><dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd></div>
-        <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</dd></div>
-        <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</dd></div>
+        <div><dt>Due total</dt><dd data-testid="header-due-total">{{ dueTotal() | figure }}</dd></div>
+        <div><dt>Overdue total</dt><dd data-testid="header-overdue-total">{{ overdueTotal() | figure }}</dd></div>
+        <div><dt>My due total</dt><dd data-testid="my-due-total">{{ me()?.dueTotal ?? '' | figure }}</dd></div>
+        <div><dt>My overdue total</dt><dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' | figure }}</dd></div>
       </dl>
     </header>
   `,

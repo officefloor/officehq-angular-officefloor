@@ -1,0 +1,11 @@
+# Choose the signed-in user's (X-User) locale. Validate the body first so an invalid one is a 400. No audit record.
+validate:
+  class: net.officefloor.hq.app.user.ValidateLocale
+  next: save
+save:
+  class: net.officefloor.hq.app.user.SaveLocale
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.user.RespondWithLocale
+  govern: [ transaction ]

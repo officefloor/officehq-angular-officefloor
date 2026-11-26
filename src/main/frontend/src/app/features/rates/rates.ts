@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, signal } from '@angular/core';
 import { GRADES, Session } from '../../core/session';
 
@@ -5,6 +6,7 @@ import { GRADES, Session } from '../../core/session';
 // and the form that sets one.
 @Component({
   selector: 'app-rates',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -76,7 +78,7 @@ import { GRADES, Session } from '../../core/session';
         @if (previewResult(); as r) {
           <p aria-live="polite">
             Claims changing: <span data-testid="rate-preview-count">{{ r.count }}</span>;
-            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+            difference: <span data-testid="rate-preview-diff">{{ r.diff | figure }}</span>
           </p>
         }
       </form>
@@ -106,7 +108,7 @@ import { GRADES, Session } from '../../core/session';
           @for (r of current(); track r.grade) {
             <tr>
               <th scope="row">{{ r.grade }}</th>
-              <td [attr.data-testid]="'rate-current-' + r.grade">{{ r.rate ?? 'n/a' }}</td>
+              <td [attr.data-testid]="'rate-current-' + r.grade">{{ r.rate ?? 'n/a' | figure }}</td>
             </tr>
           }
         </tbody>
@@ -122,7 +124,7 @@ import { GRADES, Session } from '../../core/session';
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
-              <td data-testid="rate-pct">{{ r.rate }}</td>
+              <td data-testid="rate-pct">{{ r.rate | figure }}</td>
               <td data-testid="rate-version">{{ r.version }}</td>
             </tr>
           }

@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { Pool, PoolMember, PoolMemberChoice, Session } from '../../core/session';
 
@@ -9,11 +10,12 @@ function csvCell(v: string): string {
 // One pool: its total share, its members (people or other pools), whether it is balanced, its members with their shares and cuts of the pot, and the entry adding a member.
 @Component({
   selector: 'app-pool-row',
+  imports: [FigurePipe],
   template: `
     @let p = pool();
     <h3>{{ p.name }}</h3>
     <p>
-      Total share: <span data-testid="pool-total-share">{{ p.totalShare }}</span>
+      Total share: <span data-testid="pool-total-share">{{ p.totalShare | figure }}</span>
       · Balanced: <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
     </p>
     <ul [attr.aria-label]="'Members of ' + p.name">
@@ -22,7 +24,7 @@ function csvCell(v: string): string {
           @if (m.pool) { Pool {{ m.name }} } @else { {{ m.name }} }: <span data-testid="pool-share">{{ m.share }}</span>%
           @if (m.retired) { (retired) }
           @if (m.active === false) { (not active today) }
-          · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
+          · Cut: <span data-testid="pool-cut">{{ m.cut ?? '' | figure }}</span>
         </li>
       }
     </ul>

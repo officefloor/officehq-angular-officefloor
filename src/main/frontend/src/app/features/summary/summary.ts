@@ -1,3 +1,4 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject } from '@angular/core';
 import { GRADES, Session, statusCounts } from '../../core/session';
 
@@ -19,6 +20,7 @@ function money(total: number): string {
 // per period its due-total and its change from the period before it by start date, and per status the count of claims with it. Derived from the loaded sheet only.
 @Component({
   selector: 'app-summary',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="summary-heading">
       <h2 id="summary-heading">Summary</h2>
@@ -30,7 +32,7 @@ function money(total: number): string {
             <tr>
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
-              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal | figure }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
@@ -43,8 +45,8 @@ function money(total: number): string {
           @for (p of periods(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal | figure }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change | figure }}</td>
             </tr>
           } @empty {
             <tr><td colspan="3">No periods.</td></tr>
@@ -71,7 +73,7 @@ function money(total: number): string {
           @for (p of classicPeriods(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
-              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.dueTotal | figure }}</td>
             </tr>
           } @empty {
             <tr><td colspan="2">No periods.</td></tr>
@@ -80,7 +82,7 @@ function money(total: number): string {
         <tfoot>
           <tr>
             <th scope="row">Sheet due-total (not trimmed)</th>
-            <td data-testid="classic-due-total">{{ classicDueTotal() }}</td>
+            <td data-testid="classic-due-total">{{ classicDueTotal() | figure }}</td>
           </tr>
         </tfoot>
       </table>

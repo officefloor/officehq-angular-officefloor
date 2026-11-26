@@ -1,9 +1,11 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
 // The sheet's periods, each with its due-total, and the form that adds one.
 @Component({
   selector: 'app-periods',
+  imports: [FigurePipe],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -91,7 +93,7 @@ import { Session } from '../../core/session';
               <th scope="row" data-testid="period-name">{{ p.name }}</th>
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ p.dueTotal }}</td>
+              <td data-testid="period-due-total">{{ p.dueTotal | figure }}</td>
               <td data-testid="period-closed">{{ p.soft ? 'soft' : p.closed ? 'yes' : 'no' }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>

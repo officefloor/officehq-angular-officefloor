@@ -1,14 +1,16 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { Person, Session } from '../../core/session';
 
 // A person's plans, in the order they were added, each with how many claims it has made, and the form that adds one.
 @Component({
   selector: 'app-plans',
+  imports: [FigurePipe],
   template: `
     <ul aria-label="Plans">
       @for (pl of plans(); track pl.id) {
         <li [attr.data-testid]="'plan-row-' + pl.id">
-          <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
+          <span data-testid="plan-amount-shown">{{ pl.amount | figure }}</span>
           @if (pl.day !== null) {
             monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
           } @else {

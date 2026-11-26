@@ -1,5 +1,6 @@
+import { FigurePipe } from '../../shared/figure.pipe';
 import { Component, inject, signal } from '@angular/core';
-import { Session } from '../../core/session';
+import { LOCALES, Session } from '../../core/session';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Holidays } from '../holidays/holidays';
@@ -16,12 +17,29 @@ import { TreeSearch } from '../tree-search/tree-search';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
+  imports: [FigurePipe, AuditViewer, Header, Holidays, People, Periods, Pools, Rates, Settings, Summary, Templates, TreeSearch, VoidReasons],
   template: `
     <app-header />
     @if (session.user(); as user) {
       <section aria-label="Session">
         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+        <form (submit)="saveLocale($event)" aria-label="Locale">
+          <label for="user-locale">Locale</label>
+          <select
+            id="user-locale"
+            data-testid="user-locale"
+            (change)="localeInput.set($any($event.target).value); localeError.set(null)"
+          >
+            @for (l of locales; track l) {
+              <option [value]="l" [selected]="l === (localeInput() ?? session.locale())">{{ l }}</option>
+            }
+          </select>
+          <button type="submit" data-testid="user-locale-save">Save locale</button>
+          <p>Locale: <strong data-testid="user-locale-current">{{ session.locale() }}</strong></p>
+          @if (localeError(); as err) {
+            <p role="alert" data-testid="user-locale-error">{{ err }}</p>
+          }
+        </form>
         <form (submit)="load($event)">
           <label for="sheet-id">Sheet id</label>
           <input
@@ -42,8 +60,8 @@ import { TreeSearch } from '../tree-search/tree-search';
           <section aria-label="Consolidated figures">
             <h2>Consolidated (this sheet and all its descendants)</h2>
             <p>People: <strong data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount ?? sheet.people.length }}</strong></p>
-            <p>Due total: <strong data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal ?? sheet.dueTotal }}</strong></p>
-            <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal ?? sheet.overdueTotal }}</strong></p>
+            <p>Due total: <strong data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal ?? sheet.dueTotal | figure }}</strong></p>
+            <p>Overdue total: <strong data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal ?? sheet.overdueTotal | figure }}</strong></p>
           </section>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
@@ -132,6 +150,21 @@ export class Home {
   protected readonly cloneInput = signal('');
   protected readonly clonedTo = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly locales = LOCALES;
+  /** The locale chosen in the select and not yet saved; null shows the saved one. */
+  protected readonly localeInput = signal<string | null>(null);
+  protected readonly localeError = signal<string | null>(null);
+
+  protected async saveLocale(event: Event): Promise<void> {
+    event.preventDefault();
+    this.localeError.set(null);
+    try {
+      await this.session.setLocale(this.localeInput() ?? this.session.locale());
+      this.localeInput.set(null);
+    } catch (e) {
+      this.localeError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   protected async setAsOf(event: Event): Promise<void> {
     event.preventDefault();

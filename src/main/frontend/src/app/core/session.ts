@@ -4,6 +4,21 @@ import { Observable, firstValueFrom } from 'rxjs';
 
 export type Grade = 'A' | 'B' | 'C';
 
+/** A locale a user may choose. */
+export type Locale = 'en' | 'de';
+
+export const LOCALES: readonly Locale[] = ['en', 'de'];
+
+/** A figure as the locale shows it: under de a whole two-decimal number reads 1.234,56; anything else is unchanged. */
+export function formatFigure(value: string | number | null | undefined, locale: Locale): string {
+  if (value === null || value === undefined) return '';
+  const text = String(value);
+  if (locale !== 'de') return text;
+  const m = /^([-+]?)(\d+)\.(\d{2})$/.exec(text);
+  if (!m) return text;
+  return `${m[1]}${m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${m[3]}`;
+}
+
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 export interface Claim {
@@ -382,6 +397,8 @@ export class Session {
   private readonly http = inject(HttpClient);
 
   readonly user = signal<string | null>(null);
+  /** The signed-in user's locale, saved per user: under de figures are shown as 1.234,56. */
+  readonly locale = signal<Locale>('en');
   readonly sheet = signal<Sheet | null>(null);
   /** The active sheet's today: use this, never the real clock, for dates and date defaults. */
   readonly today = computed(() => this.sheet()?.today ?? null);
@@ -399,7 +416,31 @@ export class Session {
     const trimmed = name.trim();
     if (!trimmed) return false;
     this.user.set(trimmed);
+    this.locale.set('en');
+    void this.loadLocale();
     return true;
+  }
+
+  /** Re-read the signed-in user's locale from the store (en when never chosen). */
+  async loadLocale(): Promise<void> {
+    const user = this.user();
+    if (user === null) return;
+    try {
+      const r = await firstValueFrom(this.http.get<{ locale: Locale }>('/api/users/locale', this.byUser()));
+      if (this.user() === user) this.locale.set(r.locale === 'de' ? 'de' : 'en');
+    } catch {
+      /* keep the locale shown */
+    }
+  }
+
+  /** Save the signed-in user's locale. Rejects with a message. */
+  async setLocale(locale: string): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.put<{ locale: Locale }>('/api/users/locale', { locale }, this.byUser()));
+      this.locale.set(r.locale === 'de' ? 'de' : 'en');
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The locale could not be saved.'));
+    }
   }
 
   /** Load a sheet by id; a sheet never loaded before starts empty. Rejects with a message. */
@@ -416,6 +457,7 @@ export class Session {
           this.http.get<Sheet>(`/api/sheets/${encodeURIComponent(trimmed)}/as-of`, { params: { date: asOf } }),
         );
       }
+      await this.loadLocale();
       this.sheet.set(sheet);
       this.selectedClaims.set(new Set());
       this.selectedPeople.set(new Set());
