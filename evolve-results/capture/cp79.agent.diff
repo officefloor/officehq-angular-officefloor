@@ -1,0 +1,374 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c8b7f875..07c51c41 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -217,6 +217,9 @@ export interface Sheet {
+   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
+    *  one dated on or after it half to even. */
+   policyDate: string | null;
++  /** The entry date (yyyy-mm-dd), null when off: while set, the default date of a new claim instead of the sheet's
++   *  today. */
++  entryDate: string | null;
+   /** The date (yyyy-mm-dd) from which claims opened are numbered within their period; null when off. */
+   periodNumberingFrom: string | null;
+   /** The most a person's due-total is, two decimals; null for no cap. */
+@@ -921,6 +924,18 @@ export class Session {
+     );
+   }
+ 
++  /** Set the active sheet's entry date (blank: off). Rejects with a message when refused. */
++  async setEntryDate(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('An entry date must be blank or a date (yyyy-mm-dd).');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'entry-date', value: v },
++        this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   /** Set the active sheet's policy date (blank: the sheet's today). Rejects with a message when refused. */
+   async setPolicyDate(value: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 10ab6e5c..e70146fe 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+ import { GRADES, Grade, Session } from '../../core/session';
+ 
+-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
++// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, the entry date (not dated), period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+ // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
+ // today), and the value shown in force is the one in force on the sheet's today.
+ /** The actions of the permission matrix. */
+@@ -104,6 +104,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+           (focus)="policyDateDirty = true"
+           (input)="policyDateInput.set($any($event.target).value); policyDateDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-entry-date">Entry date (blank: off; while set, the default date of a new claim)</label>
++        <input
++          id="setting-entry-date"
++          data-testid="setting-entry-date"
++          placeholder="yyyy-mm-dd"
++          [value]="entryDateInput()"
++          (focus)="entryDateDirty = true"
++          (input)="entryDateInput.set($any($event.target).value); entryDateDirty = true; settingsError.set(null)"
++        />
+         <label for="setting-period-numbering-from">Period numbering from (blank: off; claims opened from then are numbered within their period)</label>
+         <input
+           id="setting-period-numbering-from"
+@@ -199,6 +208,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+       }
+       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
+       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
++      <p>Entry date (blank: off): <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong></p>
+       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
+       <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
+       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
+@@ -355,6 +365,10 @@ export class Settings {
+    *  the value in force), so saving it blank when it already is still records the setting. */
+   protected readonly policyDateInput = linkedSignal(() => this.policyDate());
+   protected policyDateDirty = false;
++  protected readonly entryDate = computed(() => this.session.sheet()?.entryDate ?? '');
++  /** Starts at the entry date in force, so clearing it is an edit; focusing it marks it to be saved. */
++  protected readonly entryDateInput = linkedSignal(() => this.entryDate());
++  protected entryDateDirty = false;
+   protected readonly periodNumberingFrom = computed(() => this.session.sheet()?.periodNumberingFrom ?? '');
+   /** Starts at the date in force, so clearing it is an edit. */
+   protected readonly periodNumberingFromInput = linkedSignal(() => this.periodNumberingFrom());
+@@ -413,6 +427,7 @@ export class Settings {
+       const saveLatePct = this.latePctDirty;
+       const savePolicyDate = this.policyDateDirty;
+       const savePeriodNumbering = this.periodNumberingFromDirty;
++      const saveEntryDate = this.entryDateDirty;
+       const saveCap = this.capDirty;
+       const saveGraceDays = this.graceDaysDirty;
+       const saveProofThreshold = this.proofThresholdDirty;
+@@ -420,7 +435,7 @@ export class Settings {
+       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
+       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
+       const saveLimit = this.limitDirty
+-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
++        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !saveEntryDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold && !saveNoteThreshold
+           && saveGradeTerms.length === 0 && savePerms.length === 0);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
+@@ -451,6 +466,10 @@ export class Settings {
+         await this.session.setPolicyDate(this.policyDateInput());
+         this.policyDateDirty = false;
+       }
++      if (saveEntryDate) {
++        await this.session.setEntryDate(this.entryDateInput());
++        this.entryDateDirty = false;
++      }
+       if (savePeriodNumbering) {
+         await this.session.setPeriodNumberingFrom(this.periodNumberingFromInput());
+         this.periodNumberingFromDirty = false;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java
+index 775c66ff..343ec41e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkGrade.java
+@@ -13,14 +13,21 @@ import org.springframework.web.bind.annotation.PathVariable;
+  * exactly as saving the person form with that grade and from-date would (name and terms unchanged): the person's
+  * version moves on, the grade is recorded — nothing when it is the one in force on the sheet's today and the from-date
+  * is blank — and the same PERSON_EDITED and rollup records are written. Refused, changing nothing, when a selected
+- * person is not on the sheet.
++ * person is not on the sheet, or when the sheet is archived. A viewer changes no one (0 changed, nothing written).
+  */
+ public class ApplyBulkGrade {
+     public void apply(@PathVariable("sheetId") String sheetId, @Val BulkGradeRequest request,
+             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+-            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException {
++            Out<BulkGradeResult> result) throws InvalidSheetIdException, PersonNotFoundException, SheetArchivedException {
+         String id = SheetIds.valid(sheetId);
+         Sheet sheet = repository.find(id);
++        if (sheet != null && repository.isViewer(id, user)) {
++            result.set(new BulkGradeResult(sheet, 0)); // a viewer changes nothing
++            return;
++        }
++        if (sheet != null && sheet.archived()) {
++            throw new SheetArchivedException();
++        }
+         Set<Long> selected = new LinkedHashSet<>(request.personIds());
+         Set<Long> listed = new LinkedHashSet<>();
+         if (sheet != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index 621a958a..a801b651 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -21,6 +21,8 @@ public class ApplySetting {
+             repository.setPermission(id, Permissions.actionOf(setting.key()), setting.roles());
+         } else if (ValidateSetting.GRACE_DAYS.equals(setting.key())) {
+             repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
++        } else if (ValidateSetting.ENTRY_DATE.equals(setting.key())) {
++            repository.setEntryDate(id, setting.date());
+         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
+             repository.setPolicyDate(id, setting.date());
+         } else {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+index 0cd7c396..f94549d6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildClaim.java
+@@ -6,7 +6,7 @@ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import net.officefloor.web.HttpHeaderParameter;
+ 
+-/** Adds the validated claim to a person of the sheet (a blank date takes the sheet's today) and publishes the sheet. */
++/** Adds the validated claim to a person of the sheet (a blank date takes the entry date while set, else the sheet's today) and publishes the sheet. */
+ public class BuildClaim {
+     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
+@@ -18,7 +18,7 @@ public class BuildClaim {
+         if (today == null || pid < 0 || !repository.personExists(id, pid)) {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
+-        LocalDate date = claim.date() == null ? today : claim.date();
++        LocalDate date = claim.date() == null ? repository.claimDefaultDate(id) : claim.date();
+         repository.checkOpenPeriod(id, date);
+         repository.checkNotRetired(id, pid, date);
+         repository.checkCorrects(id, pid, claim.corrects());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
+index a55a0a1e..fd6f68e6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPasteClaims.java
+@@ -21,7 +21,7 @@ public class BuildPasteClaims {
+         repository.ensure(id);
+         repository.lockSheet(id);
+         Sheet before = repository.find(id);
+-        LocalDate today = repository.today(id);
++        LocalDate today = repository.claimDefaultDate(id); // a blank date takes the entry date while set
+         record Planned(long personId, ValidClaim claim, LocalDate date) {
+         }
+         List<Planned> planned = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+index 1bc2865c..0f9ea1b5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import net.officefloor.web.HttpHeaderParameter;
+ 
+ /**
+- * Adds a DRAFT claim of the validated amount, dated the sheet's today with an empty note, to the person of the sheet
++ * Adds a DRAFT claim of the validated amount, dated the entry date while set (else the sheet's today) with an empty note, to the person of the sheet
+  * with the given name (ignoring case), first adding that person with grade A when the sheet has none. One change:
+  * every check is made before anything is stored, and the audit is written only once all of it is stored.
+  */
+@@ -22,7 +22,7 @@ public class BuildQuickAdd {
+         repository.ensure(id);
+         repository.lockSheet(id); // two quick-adds of one new name at once add the person once
+         Sheet before = repository.find(id);
+-        LocalDate today = repository.today(id);
++        LocalDate today = repository.claimDefaultDate(id); // the entry date while set
+         repository.checkOpenPeriod(id, today);
+         Long pid = repository.personIdByName(id, quickAdd.name());
+         Sheet mid = before;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+index 0311a87f..0d99ec58 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** Body of changing a sheet setting: its key (clerk-limit, floor, terms, terms-<grade>, late-pct, policy-date, period-numbering-from, cap, proof-threshold, note-threshold or perm-<action>) and value (blank: no value); {@code from} is the date a dated setting's value applies from (blank or absent: the
+- *  sheet's today), never given for policy-date or period-numbering-from. */
++/** Body of changing a sheet setting: its key (clerk-limit, floor, terms, terms-<grade>, late-pct, policy-date, entry-date, period-numbering-from, cap, proof-threshold, note-threshold or perm-<action>) and value (blank: no value); {@code from} is the date a dated setting's value applies from (blank or absent: the
++ *  sheet's today), never given for policy-date, entry-date or period-numbering-from. */
+ public record SettingRequest(String key, String value, String from) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index b12b5446..c4ca110e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -26,7 +26,8 @@ import java.util.List;
+  * in the order they started watching (a person no one watches is left out); {@code delegations} are the delegations of
+  * the steward role made on the sheet, in the order they were made; {@code archived} is whether a steward
+  * has archived the sheet (then every change to it is refused); {@code noteThreshold} is the due above which a
+- * claim cannot be opened with an empty note, two decimals, null for none.
++ * claim cannot be opened with an empty note, two decimals, null for none; {@code entryDate} is the entry date
++ * (yyyy-MM-dd), the default date of a new claim while set, null when off (the sheet's today is).
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+@@ -35,5 +36,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         String periodNumberingFrom, String cap, String proofThreshold,
+         java.util.Map<String, String> permissions, Integer graceDays,
+         java.util.Map<Long, List<String>> watchers, List<Delegation> delegations, boolean archived,
+-        String noteThreshold) {
++        String noteThreshold, String entryDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 4796215e..2e9a03b1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -103,7 +103,8 @@ public class SheetRepository {
+                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
+                 cap == null ? null : cap.toPlainString(),
+                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
+-                delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString());
++                delegations(id), isArchived(id), noteThreshold == null ? null : noteThreshold.toPlainString(),
++                entryDate(id) == null ? null : entryDate(id).toString());
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -266,6 +267,27 @@ public class SheetRepository {
+         return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+     }
+ 
++    /** The sheet's entry date, or null when off. */
++    public LocalDate entryDate(String sheetId) {
++        List<Date> d = jdbc.queryForList("SELECT entry_date FROM sheet WHERE id = ?", Date.class, sheetId);
++        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
++    }
++
++    public void setEntryDate(String sheetId, LocalDate date) {
++        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?", date == null ? null : Date.valueOf(date), sheetId);
++    }
++
++    /** The default date of a new claim: the entry date while it is set, else the sheet's today (null when the sheet
++     *  has none). */
++    public LocalDate claimDefaultDate(String sheetId) {
++        LocalDate today = today(sheetId);
++        if (today == null) {
++            return null;
++        }
++        LocalDate entry = entryDate(sheetId);
++        return entry != null ? entry : today;
++    }
++
+     /** The sheet's grace days, or null when off. */
+     public Integer graceDays(String sheetId) {
+         List<Integer> d = jdbc.queryForList("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+index 3ba473f2..e5e12be2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidSetting.java
+@@ -24,10 +24,10 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
+         this(key, value, null, null, null);
+     }
+ 
+-    /** Whether the setting is recorded by from-date (all but the policy date and period numbering from). */
++    /** Whether the setting is recorded by from-date (all but the policy date, entry date, period numbering from, grace days and permissions). */
+     public boolean dated() {
+         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
+-                && !ValidateSetting.GRACE_DAYS.equals(key)
++                && !ValidateSetting.GRACE_DAYS.equals(key) && !ValidateSetting.ENTRY_DATE.equals(key)
+                 && Permissions.actionOf(key) == null;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 40c8d4f3..f10a36fa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
+  * separated list of roles (clerk, steward) that may take that action.
+  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+- * All but the policy date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
++ * Or entry-date, blank (off) or a date (yyyy-mm-dd): while set, the default date of a new claim.
++ * All but the policy date, entry date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
+  */
+ public class ValidateSetting {
+     public static final String CLERK_LIMIT = "clerk-limit";
+@@ -26,6 +27,7 @@ public class ValidateSetting {
+     public static final String POLICY_DATE = "policy-date";
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+     public static final String GRACE_DAYS = "grace-days";
++    public static final String ENTRY_DATE = "entry-date";
+ 
+     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
+             throws InvalidSettingException {
+@@ -38,7 +40,7 @@ public class ValidateSetting {
+             return;
+         }
+         if (!valid.dated()) {
+-            throw new InvalidSettingException("The policy date, period numbering from, grace days and permissions are not dated");
++            throw new InvalidSettingException("The policy date, entry date, period numbering from, grace days and permissions are not dated");
+         }
+         try {
+             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+@@ -89,7 +91,7 @@ public class ValidateSetting {
+             }
+             return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
+         }
+-        if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
++        if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key) || ENTRY_DATE.equals(key)) {
+             if (text.isEmpty()) {
+                 return new ValidSetting(key, null, null);
+             }
+@@ -99,7 +101,7 @@ public class ValidateSetting {
+                 }
+                 return new ValidSetting(key, null, java.time.LocalDate.parse(text));
+             } catch (java.time.format.DateTimeParseException e) {
+-                throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : "Period numbering from")
++                throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : ENTRY_DATE.equals(key) ? "An entry date" : "Period numbering from")
+                         + " must be blank or a date (yyyy-mm-dd)");
+             }
+         }
+diff --git a/src/main/resources/db/migration/V51__entry_date.sql b/src/main/resources/db/migration/V51__entry_date.sql
+new file mode 100644
+index 00000000..739fb796
+--- /dev/null
++++ b/src/main/resources/db/migration/V51__entry_date.sql
+@@ -0,0 +1,3 @@
++-- The sheet's entry date: while set, the default date of a new claim (the claim form, the quick-add bar, a pasted
++-- line with a blank date and a correction) instead of the sheet's today. NULL (blank) means off. Not dated.
++ALTER TABLE sheet ADD COLUMN entry_date DATE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+index 2a617390..47f864e2 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+@@ -1,8 +1,9 @@
+ # Give the selected people a grade together from a date (blank: the sheet's today), in list order, each exactly as
+ # the person form would. Validate the body first so a bad grade or date is a 400 that changes nothing.
+-# A viewer may change nothing: refuse before anything is read or written.
++# A viewer changes nothing: as with the other bulk actions, no one selected is changed (0). A change from a screen
++# showing the sheet as of a date is refused before anything is read or written.
+ authorize:
+-  class: net.officefloor.hq.app.sheet.AuthorizeChange
++  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
+   next: validate
+ validate:
+   class: net.officefloor.hq.app.sheet.ValidateBulkGrade
