@@ -1220,12 +1220,13 @@ public class SheetRepository {
             boolean lateEntry) {
         // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
         // on that date, else the sheet's
-        LocalDate dueBy = dueByFor(sheetId, personId, date);
+        int terms = termsFor(sheetId, personId, date);
+        LocalDate dueBy = businessDaysAfter(date, terms, holidaySet(sheetId));
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, listed)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))", new String[] { "ID" });
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, due_terms,"
+                            + " listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))", new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
@@ -1234,7 +1235,8 @@ public class SheetRepository {
             ps.setString(6, corrects);
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setBoolean(8, lateEntry);
-            ps.setString(9, sheetId);
+            ps.setInt(9, terms);
+            ps.setString(10, sheetId);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -1349,9 +1351,50 @@ public class SheetRepository {
      *  day that many after its date of the person's own terms, else the terms of their grade in force on that date,
      *  else the sheet's. */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+        return businessDaysAfter(date, termsFor(sheetId, personId, date), holidaySet(sheetId));
+    }
+
+    /** The terms a claim of a person of the sheet dated {@code date} would be fixed with if added now: the person's
+     *  own terms, else the terms of their grade in force on that date, else the sheet's. */
+    private int termsFor(String sheetId, long personId, LocalDate date) {
         Integer own = personTerms(sheetId, personId);
-        return businessDaysAfter(date, own != null ? own
-                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date), holidaySet(sheetId));
+        return own != null ? own : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date);
+    }
+
+    /**
+     * After {@code holiday} is added to the sheet: works out again the due-by of every claim of the sheet that is not
+     * SETTLED or VOID and is due on or after the holiday, from its date with the terms it was fixed with, over the
+     * holidays now on the sheet. A claim from before its terms were kept takes the business days from its date to its
+     * due-by over the holidays as they were before this one.
+     */
+    public void refixDueBys(String sheetId, LocalDate holiday) {
+        java.util.Set<LocalDate> now = holidaySet(sheetId);
+        java.util.Set<LocalDate> before = new java.util.HashSet<>(now);
+        before.remove(holiday);
+        record Due(long id, LocalDate date, LocalDate dueBy, Integer terms) {
+        }
+        List<Due> dues = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by IS NOT NULL AND due_by >= ?",
+                (rs, n) -> new Due(rs.getLong("id"), rs.getDate("claim_date").toLocalDate(),
+                        rs.getDate("due_by").toLocalDate(), rs.getObject("due_terms", Integer.class)),
+                sheetId, Date.valueOf(holiday));
+        for (Due d : dues) {
+            int terms = d.terms() != null ? d.terms() : businessDaysBetween(d.date(), d.dueBy(), before);
+            LocalDate dueBy = businessDaysAfter(d.date(), terms, now);
+            jdbc.update("UPDATE claim SET due_by = ?, due_terms = ? WHERE id = ? AND sheet_id = ?",
+                    Date.valueOf(dueBy), terms, d.id(), sheetId);
+        }
+    }
+
+    /** The number of business days after {@code from} up to and including {@code to}. */
+    private static int businessDaysBetween(LocalDate from, LocalDate to, java.util.Set<LocalDate> holidays) {
+        int n = 0;
+        for (LocalDate d = from.plusDays(1); !d.isAfter(to); d = d.plusDays(1)) {
+            if (isBusinessDay(d, holidays)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /**
