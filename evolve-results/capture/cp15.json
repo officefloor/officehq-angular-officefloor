@@ -1,0 +1,64 @@
+{
+  "checkpoint": 15,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp15_statements",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row gains a statement button. Taking a statement records the person's due-total at\nthat moment (STATEMENT name=<name> due-total=<due-total> claims=<count of their claims that\ncount>), and binds every claim of theirs that counts at that moment to the figure it has then:\nfrom now on that claim shows and totals that bound figure, whatever later changes to rates or\ngrades would have made it, until the person's next statement rebinds all their counting claims\nto their figures as of that moment. A claim of theirs that does not count at a statement is left\nunbound (live again). A settled claim's frozen figure is unaffected. Show on each claim stated\nyes/no, and on the person their statement count, the last statement's due-total and its date\n(the sheet's today when it was taken).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c45c074baebae7ffabfea42c4b049e28c7dc102b",
+  "reset_sha": "",
+  "preagent_sha": "fdcebd6e3340e8f5a9bc82abc1c8913fb77d909b",
+  "prev_sha": "fdcebd6e3340e8f5a9bc82abc1c8913fb77d909b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8901716,
+    "input_tokens": 32,
+    "output_tokens": 10122,
+    "cache_read_tokens": 805138,
+    "cache_creation_tokens": 65822,
+    "num_turns": 17,
+    "duration_ms": 227940,
+    "duration_api_ms": 90185,
+    "model": "claude-opus-5-5",
+    "session_id": "b74d6afa-367e-46ec-8daa-85d542dd9084",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a Statement button, and all 4 Playwright tests in `bin/e2e` pass.\n\n**What a statement does**\n- It writes `STATEMENT name=<name> due-total=<due-total> claims=<n>` to the audit file. `n` counts the person's OPEN and SETTLED claims, the ones that count.\n- Each counting claim is bound to the figure it shows at that moment, so later rate or grade changes no longer move it. A claim that doesn't count is released and goes back to its live figure.\n- The next statement rebinds from the figures shown then, which for an already-bound claim is the bound figure. In the first test that gives Ada's second statement 1.02 + 2.00 + 6.00 = 9.02.\n- When a figure is chosen, a settled claim's frozen figure comes first, then a bound figure, then the live one. Settling a bound claim freezes the bound figure.\n- Voiding a bound claim leaves it marked stated until the person's next statement.\n\n**What's on screen**\n- Each claim shows stated yes/no.\n- Each person shows their statement count, the last statement's due-total and its date (the sheet's today when it was taken). The last two are blank until the first statement.\n- A refused statement shows an error on that person's row.\n\n**Things the request didn't specify**\n- **No rate at statement time:** if a person's due-total is n/a, the audit line says `due-total=n/a` and the row shows n/a. A claim with no figure stays bound to n/a. No test covers this case.\n- **Edited claims:** editing a bound claim's amount or date doesn't change its bound figure until the next statement. I read \"whatever later changes would have made it\" that way, but the request only names rates and grades. Tell me if edits should update the figure instead.\n\n**Where it lives**\n- **Database:** `V13__statement.sql` adds statement fields to the person and claim tables.\n- **Server:** the work is in `SheetStore.takeStatement`, reached through a new `POST /api/sheets/{sheetId}/people/{personId}/statement` endpoint (`TakeStatement.java`). The claim and person data sent to the screen now include the new fields.\n- **Front end:** `session.ts`, `people.ts` and `claims.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8901716,
+        "num_turns": 17,
+        "duration_ms": 227940,
+        "duration_api_ms": 90185,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp15.agent.jsonl",
+  "agent_diff_file": "cp15.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
