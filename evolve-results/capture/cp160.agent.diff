@@ -1,0 +1,362 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 248345d1..354273b1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -44,7 +44,7 @@ import java.util.List;
+  * {@code consolidatedPeopleCount}, {@code consolidatedDueTotal} and {@code consolidatedOverdueTotal} are the people
+  * count, due-total and overdue-total of the sheet and all its descendants (the sheets naming it as parent, and theirs,
+  * and so on) added up, each sheet's figure as that sheet shows it (its own figures when it has no children); the
+- * as-of view shows them as they stand now; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
++ * as-of view shows every sheet of the tree as it stood at the end of the as-of date, that date as its today; {@code fiscalStartMonth} is the month (1 to 12, not dated) a fiscal year
+  * starts in, 1 unless set; {@code alertThreshold} is the sheet's alert threshold (not dated), two decimals, null when
+  * off; {@code rounding} is the rounding mode in force on the sheet's today (half-up or half-even), blank for none;
+  * {@code classicDueTotal} is everyone's due-total added up, skipping n/a, not trimmed, two decimals;
+@@ -65,19 +65,4 @@ public record Sheet(String id, String today, List<Person> people, String claimed
+         String lastBatch, List<ClaimTemplate> templates, List<Pool> pools, String pot, String parent,
+         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, List<Plan> plans,
+         int fiscalStartMonth, String alertThreshold, String rounding, String classicDueTotal, String reviewThreshold) {
+-
+-    /** This sheet with the consolidated figures of another reading of it (the as-of view shows them as they stand
+-     *  now). */
+-    public Sheet withConsolidated(Sheet from) {
+-        if (from == null) {
+-            return this;
+-        }
+-        return new Sheet(id, today, people, claimedTotal, rates, dueTotal, rateHistory, periods, roles, clerkLimit,
+-                floor, terms, gradeTerms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, cap,
+-                proofThreshold, permissions, graceDays, watchers, delegations, archived, noteThreshold, entryDate,
+-                settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, voidReasonCounts,
+-                gradeProofThreshold, monthTotals, lastBatch, templates, pools, pot, parent,
+-                from.consolidatedPeopleCount(), from.consolidatedDueTotal(), from.consolidatedOverdueTotal(), plans,
+-                fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
+-    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+index d5186c81..80498474 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetHistory.java
+@@ -190,108 +190,41 @@ public class SheetHistory implements InitializingBean {
+         return renumbered;
+     }
+ 
+-    /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today. */
++    /** The sheet as it stood at the end of {@code asOf}, with {@code asOf} standing in for its today; its consolidated
++     *  figures take in every sheet of its tree (its descendants now) as each stood at the end of {@code asOf}, with
++     *  {@code asOf} standing in for each one's today. */
+     public Sheet findAsOf(String id, LocalDate asOf) throws SQLException {
+-        // the consolidated figures are shown as they stand now
+-        Sheet live = new SheetRepository(jdbc).find(id);
+-        Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
+-        jdbc.query("SELECT table_name, row_key, row_image, made_on FROM change_log WHERE sheet_id = ? ORDER BY id",
+-                rs -> {
+-                    Date madeOn = rs.getDate("made_on");
+-                    if (madeOn != null && madeOn.toLocalDate().isAfter(asOf)) {
+-                        return;
+-                    }
+-                    LinkedHashMap<String, Object[]> rows = state.computeIfAbsent(rs.getString("table_name"),
+-                            k -> new LinkedHashMap<>());
+-                    byte[] image = rs.getBytes("row_image");
+-                    if (image == null) {
+-                        rows.remove(rs.getString("row_key"));
+-                    } else {
+-                        rows.put(rs.getString("row_key"), ChangeLogTrigger.deserialize(image));
+-                    }
+-                }, id);
++        List<String> tree = new ArrayList<>();
++        tree.add(id);
++        tree.addAll(new SheetRepository(jdbc).descendants(id));
++        Map<String, Map<String, LinkedHashMap<String, Object[]>>> states = new LinkedHashMap<>();
++        for (String sheetId : tree) {
++            states.put(sheetId, stateAsOf(sheetId, asOf));
++        }
+         try (Connection c = dataSource.getConnection()) {
+             boolean auto = c.getAutoCommit();
+             c.setAutoCommit(false);
+             ChangeLogTrigger.SUPPRESS.set(Boolean.TRUE);
+             try {
+                 List<String> order = tables;
++                // every sheet of the tree is cleared before any is rebuilt, children's rows before their parents'
+                 for (int i = order.size() - 1; i >= 0; i--) {
+                     String table = order.get(i);
+                     String column = metas.get(table).isSheet() ? "ID" : "SHEET_ID";
+                     try (PreparedStatement ps = c.prepareStatement(
+                             "DELETE FROM \"" + table + "\" WHERE \"" + column + "\" = ?")) {
+-                        ps.setString(1, id);
+-                        ps.executeUpdate();
+-                    }
+-                }
+-                boolean sheetRow = false;
+-                // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
+-                // free id, and the rows referring to it follow
+-                Map<String, Map<Object, Long>> moved = new HashMap<>();
+-                for (String table : order) {
+-                    Map<String, Object[]> rows = state.get(table);
+-                    if (rows == null || rows.isEmpty()) {
+-                        continue;
+-                    }
+-                    ChangeLogTrigger.TableMeta meta = metas.get(table);
+-                    sheetRow |= meta.isSheet();
+-                    List<Object[]> images = new ArrayList<>();
+-                    for (Object[] row : rows.values()) {
+-                        images.add(row.clone());
+-                    }
+-                    Map<Object, Long> renumbered = renumberMoved(c, meta, images);
+-                    if (!renumbered.isEmpty()) {
+-                        moved.put(table, renumbered);
+-                    }
+-                    Map<Integer, String> refs = references.getOrDefault(table, Map.of());
+-                    for (Object[] row : images) {
+-                        for (Map.Entry<Integer, String> ref : refs.entrySet()) {
+-                            Map<Object, Long> ids = moved.get(ref.getValue());
+-                            Object value = row[ref.getKey()];
+-                            if (ids != null && value != null && ids.containsKey(key(value))) {
+-                                row[ref.getKey()] = ids.get(key(value));
+-                            }
+-                        }
+-                    }
+-                    List<Integer> stored = new ArrayList<>();
+-                    for (int i = 0; i < meta.columns.size(); i++) {
+-                        if (!meta.generated[i]) {
+-                            stored.add(i);
+-                        }
+-                    }
+-                    StringBuilder sql = new StringBuilder("INSERT INTO \"" + table + "\" (");
+-                    StringBuilder values = new StringBuilder();
+-                    for (int k = 0; k < stored.size(); k++) {
+-                        sql.append(k == 0 ? "" : ", ").append('"').append(meta.columns.get(stored.get(k))).append('"');
+-                        values.append(k == 0 ? "?" : ", ?");
+-                    }
+-                    sql.append(") VALUES (").append(values).append(')');
+-                    try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+-                        for (Object[] row : images) {
+-                            for (int k = 0; k < stored.size(); k++) {
+-                                ps.setObject(k + 1, row[stored.get(k)]);
+-                            }
++                        for (String sheetId : tree) {
++                            ps.setString(1, sheetId);
+                             ps.executeUpdate();
+                         }
+                     }
+                 }
+-                if (!sheetRow) {
+-                    try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet (id, today) VALUES (?, ?)")) {
+-                        ps.setString(1, id);
+-                        ps.setDate(2, Date.valueOf(asOf));
+-                        ps.executeUpdate();
+-                    }
+-                }
+-                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+-                    ps.setDate(1, Date.valueOf(asOf));
+-                    ps.setString(2, id);
+-                    ps.executeUpdate();
++                for (String sheetId : tree) {
++                    rebuild(c, sheetId, states.get(sheetId), asOf);
+                 }
+                 SheetRepository repository = new SheetRepository(
+                         new JdbcTemplate(new SingleConnectionDataSource(c, true)), asOf);
+-                Sheet found = repository.find(id);
+-                return found == null ? null : found.withConsolidated(live);
++                return repository.find(id);
+             } finally {
+                 ChangeLogTrigger.SUPPRESS.remove();
+                 c.rollback();
+@@ -299,4 +232,95 @@ public class SheetHistory implements InitializingBean {
+             }
+         }
+     }
++
++    /** Per table, the rows of the sheet as they stood at the end of {@code asOf} (row key to image). */
++    private Map<String, LinkedHashMap<String, Object[]>> stateAsOf(String id, LocalDate asOf) {
++        Map<String, LinkedHashMap<String, Object[]>> state = new HashMap<>();
++        jdbc.query("SELECT table_name, row_key, row_image, made_on FROM change_log WHERE sheet_id = ? ORDER BY id",
++                rs -> {
++                    Date madeOn = rs.getDate("made_on");
++                    if (madeOn != null && madeOn.toLocalDate().isAfter(asOf)) {
++                        return;
++                    }
++                    LinkedHashMap<String, Object[]> rows = state.computeIfAbsent(rs.getString("table_name"),
++                            k -> new LinkedHashMap<>());
++                    byte[] image = rs.getBytes("row_image");
++                    if (image == null) {
++                        rows.remove(rs.getString("row_key"));
++                    } else {
++                        rows.put(rs.getString("row_key"), ChangeLogTrigger.deserialize(image));
++                    }
++                }, id);
++        return state;
++    }
++
++    /** Writes the sheet's rows (already cleared) back as they stood, with {@code asOf} as its today. Only ever used
++     *  inside the rolled back rebuild. */
++    private void rebuild(Connection c, String id, Map<String, LinkedHashMap<String, Object[]>> state, LocalDate asOf)
++            throws SQLException {
++        List<String> order = tables;
++        boolean sheetRow = false;
++        // a row may since have moved to another sheet keeping its id (a transfer): rebuilt here it takes a
++        // free id, and the rows referring to it follow
++        Map<String, Map<Object, Long>> moved = new HashMap<>();
++        for (String table : order) {
++            Map<String, Object[]> rows = state.get(table);
++            if (rows == null || rows.isEmpty()) {
++                continue;
++            }
++            ChangeLogTrigger.TableMeta meta = metas.get(table);
++            sheetRow |= meta.isSheet();
++            List<Object[]> images = new ArrayList<>();
++            for (Object[] row : rows.values()) {
++                images.add(row.clone());
++            }
++            Map<Object, Long> renumbered = renumberMoved(c, meta, images);
++            if (!renumbered.isEmpty()) {
++                moved.put(table, renumbered);
++            }
++            Map<Integer, String> refs = references.getOrDefault(table, Map.of());
++            for (Object[] row : images) {
++                for (Map.Entry<Integer, String> ref : refs.entrySet()) {
++                    Map<Object, Long> ids = moved.get(ref.getValue());
++                    Object value = row[ref.getKey()];
++                    if (ids != null && value != null && ids.containsKey(key(value))) {
++                        row[ref.getKey()] = ids.get(key(value));
++                    }
++                }
++            }
++            List<Integer> stored = new ArrayList<>();
++            for (int i = 0; i < meta.columns.size(); i++) {
++                if (!meta.generated[i]) {
++                    stored.add(i);
++                }
++            }
++            StringBuilder sql = new StringBuilder("INSERT INTO \"" + table + "\" (");
++            StringBuilder values = new StringBuilder();
++            for (int k = 0; k < stored.size(); k++) {
++                sql.append(k == 0 ? "" : ", ").append('"').append(meta.columns.get(stored.get(k))).append('"');
++                values.append(k == 0 ? "?" : ", ?");
++            }
++            sql.append(") VALUES (").append(values).append(')');
++            try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
++                for (Object[] row : images) {
++                    for (int k = 0; k < stored.size(); k++) {
++                        ps.setObject(k + 1, row[stored.get(k)]);
++                    }
++                    ps.executeUpdate();
++                }
++            }
++        }
++        if (!sheetRow) {
++            try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet (id, today) VALUES (?, ?)")) {
++                ps.setString(1, id);
++                ps.setDate(2, Date.valueOf(asOf));
++                ps.executeUpdate();
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++            ps.setDate(1, Date.valueOf(asOf));
++            ps.setString(2, id);
++            ps.executeUpdate();
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 2af0484d..15e786e7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -182,7 +182,8 @@ public class SheetRepository {
+         return found;
+     }
+ 
+-    /** Load the sheet; with {@code consolidate} its consolidated figures take in its descendants as each shows itself. */
++    /** Load the sheet; with {@code consolidate} its consolidated figures take in its descendants as each shows itself (in the as-of view, each as
++     *  rebuilt as of the date). */
+     private Sheet find(String id, boolean consolidate) {
+         LocalDate today = today(id);
+         if (today == null) {
+@@ -731,10 +732,11 @@ public class SheetRepository {
+         jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, classic_total = ?"
+                 + " WHERE sheet_id = ? AND name = ?", soft, total, classicPeriodDue(people, name), sheetId, name);
+         for (Person p : people) {
+-            String due = p.periodDues().stream().filter(pd -> pd.period().equals(name)).map(PeriodDue::dueTotal)
+-                    .findFirst().orElse("0.00");
+-            jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total) VALUES (?, ?, ?, ?)",
+-                    sheetId, name, p.id(), new BigDecimal(due));
++            PeriodDue pd = p.periodDues().stream().filter(d -> d.period().equals(name)).findFirst().orElse(null);
++            String due = pd == null ? "0.00" : pd.dueTotal();
++            String carried = pd == null || pd.carried() == null ? "0.00" : pd.carried();
++            jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total, carried)"
++                    + " VALUES (?, ?, ?, ?, ?)", sheetId, name, p.id(), new BigDecimal(due), new BigDecimal(carried));
+         }
+     }
+ 
+@@ -752,6 +754,19 @@ public class SheetRepository {
+         return sum;
+     }
+ 
++    /** The carried figures fixed for the closed periods of the sheet: period name to person id to carried (rows fixed
++     *  before carried was kept are left out, so show live). */
++    private Map<String, Map<Long, BigDecimal>> fixedPeriodCarried(String sheetId) {
++        Map<String, Map<Long, BigDecimal>> fixed = new LinkedHashMap<>();
++        jdbc.query("SELECT period_name, person_id, carried FROM person_period_due WHERE sheet_id = ?"
++                + " AND carried IS NOT NULL",
++                rs -> {
++                    fixed.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
++                            .put(rs.getLong("person_id"), rs.getBigDecimal("carried").setScale(2));
++                }, sheetId);
++        return fixed;
++    }
++
+     /** The figures fixed for the closed periods of the sheet: period name to person id to due-total. */
+     private Map<String, Map<Long, BigDecimal>> fixedPeriodDues(String sheetId) {
+         Map<String, Map<Long, BigDecimal>> fixed = new LinkedHashMap<>();
+@@ -1284,6 +1299,7 @@ public class SheetRepository {
+         Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
+         Map<Long, Map<String, BigDecimal>> carriedSums = new LinkedHashMap<>();
+         Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
++        Map<String, Map<Long, BigDecimal>> fixedPeriodCarried = fixedPeriodCarried(sheetId);
+         Set<Long> frozen = new HashSet<>();
+         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
+         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
+@@ -1450,8 +1466,14 @@ public class SheetRepository {
+                                         BigDecimal.ZERO.setScale(2))
+                                 : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                                         BigDecimal.ZERO.setScale(2));
+-                        BigDecimal carried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
++                        BigDecimal liveCarried = carriedSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                                 BigDecimal.ZERO.setScale(2));
++                        // a closed period keeps everyone's carried figure as fixed on closing (none: 0.00)
++                        BigDecimal carried = !sp.closed() ? liveCarried
++                                : fixedPeriodDues.getOrDefault(sp.name(), Map.of()).containsKey(pid)
++                                        ? fixedPeriodCarried.getOrDefault(sp.name(), Map.of()).getOrDefault(pid,
++                                                liveCarried)
++                                        : BigDecimal.ZERO.setScale(2);
+                         periodDues.add(new PeriodDue(sp.name(), figure.toPlainString(), carried.toPlainString()));
+                     }
+                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
+@@ -1635,13 +1657,15 @@ public class SheetRepository {
+                         fromId);
+             }
+         }
+-        List<Object[]> periodDues = jdbc.query("SELECT period_name, due_total FROM person_period_due WHERE sheet_id = ?"
+-                + " AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
+-                        rs.getBigDecimal("due_total") }, sheetId, fromId);
++        List<Object[]> periodDues = jdbc.query("SELECT period_name, due_total, carried FROM person_period_due"
++                + " WHERE sheet_id = ? AND person_id = ?", (rs, n) -> new Object[] { rs.getString("period_name"),
++                        rs.getBigDecimal("due_total"), rs.getBigDecimal("carried") }, sheetId, fromId);
+         for (Object[] pd : periodDues) {
+             String period = (String) pd[0];
+-            int added = jdbc.update("UPDATE person_period_due SET due_total = due_total + ? WHERE sheet_id = ?"
+-                    + " AND period_name = ? AND person_id = ?", pd[1], sheetId, period, intoId);
++            int added = jdbc.update("UPDATE person_period_due SET due_total = due_total + ?,"
++                    + " carried = CASE WHEN carried IS NULL OR CAST(? AS DECIMAL(19, 2)) IS NULL THEN carried ELSE carried + CAST(? AS DECIMAL(19, 2)) END"
++                    + " WHERE sheet_id = ? AND period_name = ? AND person_id = ?", pd[1], pd[2], pd[2], sheetId,
++                    period, intoId);
+             if (added == 0) {
+                 jdbc.update("UPDATE person_period_due SET person_id = ? WHERE sheet_id = ? AND period_name = ?"
+                         + " AND person_id = ?", intoId, sheetId, period, fromId);
+diff --git a/src/main/resources/db/migration/V90__person_period_carried.sql b/src/main/resources/db/migration/V90__person_period_carried.sql
+new file mode 100644
+index 00000000..26e4e23c
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__person_period_carried.sql
+@@ -0,0 +1,3 @@
++-- Each person's carried figure for a period, fixed (with their due-total for it) when the period is closed or
++-- soft-closed; reopening removes the row, so it is live again. Null on rows fixed before this: shown live.
++ALTER TABLE person_period_due ADD COLUMN carried DECIMAL(19, 2);
