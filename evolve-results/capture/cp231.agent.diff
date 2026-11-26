@@ -1,0 +1,31 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d95c8000..d6bb4617 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -173,6 +173,7 @@ function csvCell(v: string): string {
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
++        <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+       </p>
+       <p>
+         <button type="button" data-testid="bulk-open" (click)="bulkOpen()">Open selected claims</button>
+@@ -931,6 +932,18 @@ export class People {
+     this.downloadCsv('claims', lines);
+   }
+ 
++  /** Downloads the period figures as a CSV file: people in list order (retired included), each person's periods
++   *  in the order added, with the due-total and carried figures as the rows show them. */
++  protected exportPeriods(): void {
++    const lines = ['person,period,figure,carried'];
++    for (const p of this.allPeople()) {
++      for (const pd of p.periodDues) {
++        lines.push([p.name, pd.period, pd.dueTotal, pd.carried].map(csvCell).join(','));
++      }
++    }
++    this.downloadCsv('periods', lines);
++  }
++
+   /** Downloads the person's statement as a CSV file: their claims bound by their last statement, oldest first,
+    *  with the bound figure as the claim shows it. */
+   protected exportStatement(p: Person): void {
