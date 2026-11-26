@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d2de1c20..87e6e8fe 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -232,6 +232,8 @@ export interface Plan {
+   end: string;
+   /** How many claims it has made so far. */
+   generated: number;
++  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
++  nextDates: string;
+ }
+ 
+ /** The fields of the plan form, as typed. */
+diff --git a/src/main/frontend/src/app/features/people/plans.ts b/src/main/frontend/src/app/features/people/plans.ts
+index d21143d3..f4ad24a4 100644
+--- a/src/main/frontend/src/app/features/people/plans.ts
++++ b/src/main/frontend/src/app/features/people/plans.ts
+@@ -16,7 +16,8 @@ import { Person, Session } from '../../core/session';
+           }
+           from <span data-testid="plan-start">{{ pl.start }}</span>
+           to <span data-testid="plan-end">{{ pl.end }}</span>;
+-          made <span data-testid="plan-generated">{{ pl.generated }}</span>
++          made <span data-testid="plan-generated">{{ pl.generated }}</span>;
++          next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+         </li>
+       }
+     </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Plan.java b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+index 702740c6..31a6e5df 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+@@ -1,7 +1,8 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /** A person's plan, as sent to the screen: its amount (two decimals), start and end dates (yyyy-MM-dd), every how
+- *  many days or the day of the month it runs on (the other null), and how many claims it has made so far. */
++ *  many days or the day of the month it runs on (the other null), how many claims it has made so far, and its next
++ *  dates: the first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+ public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
+-        int generated) {
++        int generated, String nextDates) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 7ba7029f..12a09b31 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -595,6 +595,32 @@ public class SheetRepository {
+             }
+             return out;
+         }
++
++        /** The first {@code count} plan dates after {@code after} and on or before the end. */
++        public List<LocalDate> nextDates(LocalDate after, int count) {
++            List<LocalDate> out = new ArrayList<>();
++            if (day != null) {
++                for (java.time.YearMonth m = java.time.YearMonth.from(start); out.size() < count
++                        && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
++                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
++                    if (!d.isBefore(start) && d.isAfter(after) && !d.isAfter(end)) {
++                        out.add(d);
++                    }
++                }
++            } else {
++                LocalDate d = start;
++                if (after.isAfter(start)) {
++                    long steps = java.time.temporal.ChronoUnit.DAYS.between(start, after) / every + 1;
++                    d = start.plusDays(steps * every);
++                }
++                for (; out.size() < count && !d.isAfter(end); d = d.plusDays(every)) {
++                    if (d.isAfter(after)) {
++                        out.add(d);
++                    }
++                }
++            }
++            return out;
++        }
+     }
+ 
+     /** The sheet's plans, in the order they were added. */
+@@ -632,10 +658,13 @@ public class SheetRepository {
+         Map<Long, Integer> counts = new HashMap<>();
+         jdbc.query("SELECT plan_id, COUNT(*) AS n FROM plan_made WHERE sheet_id = ? GROUP BY plan_id",
+                 rs -> { counts.put(rs.getLong("plan_id"), rs.getInt("n")); }, sheetId);
++        LocalDate today = today(sheetId);
+         List<Plan> out = new ArrayList<>();
+         for (StoredPlan p : storedPlans(sheetId)) {
++            String next = today == null ? "" : String.join(", ",
++                    p.nextDates(today, 5).stream().map(LocalDate::toString).toList());
+             out.add(new Plan(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
+-                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0)));
++                    p.day(), p.end().toString(), counts.getOrDefault(p.id(), 0), next));
+         }
+         return out;
+     }
