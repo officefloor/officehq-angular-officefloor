@@ -1,0 +1,209 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 79795889..8fea96ee 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1099,6 +1099,29 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Void the selected claims of the active sheet together, in list order, each exactly as voiding one claim with the
++   * given void reason (blank for none); each that cannot be voided is left as it is. Resolves with how many were
++   * voided and refused, and clears the selection. Rejects with a message when the request itself fails.
++   */
++  async bulkVoid(reason: string): Promise<{ voided: number; refused: number }> {
++    const sheet = this.requireSheet();
++    const claimIds = [...this.selectedClaims()];
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet | null; voided: number; refused: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-void`, { claimIds, reason: reason.trim() },
++          this.byUser()),
++      );
++      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
++      this.selectedClaims.set(new Set());
++      this.selectedPeople.set(new Set());
++      return { voided: result.voided, refused: result.refused };
++    } catch (e) {
++      throw new Error(errorMessage(e, 'The claims could not be voided.'));
++    }
++  }
++
+   /**
+    * Move the selected claims of the active sheet to a person together, in list order, each by the rules of moving one
+    * claim; each that cannot be moved is left as it is. Resolves with how many were moved and refused, and clears the
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index adb40d90..20ddf802 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -195,6 +195,26 @@ function csvCell(v: string): string {
+           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+         }
+       </p>
++      <p>
++        @if (voidReasons().length) {
++          <label for="bulk-void-reason">Void reason</label>
++          <select id="bulk-void-reason" data-testid="bulk-void-reason"
++            (change)="bulkVoidReason.set($any($event.target).value); bulkVoidError.set(null)">
++            <option value="" [selected]="!bulkVoidReason()">Void reason…</option>
++            @for (r of voidReasons(); track r) {
++              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
++            }
++          </select>
++        }
++        <button type="button" data-testid="bulk-void" (click)="bulkVoid()">Void selected claims</button>
++        @if (bulkVoidResult(); as r) {
++          <span role="status">Voided <span data-testid="bulk-voided">{{ r.voided }}</span>,
++            refused <span data-testid="bulk-void-refused">{{ r.refused }}</span></span>
++        }
++        @if (bulkVoidError(); as err) {
++          <span role="alert" data-testid="bulk-void-error">{{ err }}</span>
++        }
++      </p>
+       <p>
+         <label for="bulk-reassign-to">Move selected claims to</label>
+         <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
+@@ -592,6 +612,28 @@ export class People {
+       this.bulkSettleBusy = false;
+     }
+   }
++  /** The bulk void: the sheet's void reasons, the one chosen, what the last one reported (cleared while the next one
++   *  runs) and why it failed. */
++  protected readonly voidReasons = computed(() => this.session.sheet()?.voidReasons ?? []);
++  protected readonly bulkVoidReason = signal('');
++  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
++  protected readonly bulkVoidError = signal<string | null>(null);
++  private bulkVoidBusy = false;
++
++  protected async bulkVoid(): Promise<void> {
++    if (this.bulkVoidBusy) return;
++    this.bulkVoidBusy = true;
++    this.bulkVoidResult.set(null);
++    this.bulkVoidError.set(null);
++    const reason = this.voidReasons().includes(this.bulkVoidReason()) ? this.bulkVoidReason() : '';
++    try {
++      this.bulkVoidResult.set(await this.session.bulkVoid(reason));
++    } catch (e) {
++      this.bulkVoidError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.bulkVoidBusy = false;
++    }
++  }
+   /** The bulk move: the chosen person's id, what the last one reported (cleared while the next one runs) and why
+    *  it failed. */
+   protected readonly bulkReassignTo = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+index b9b95967..52fdd2ac 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkOpen.java
+@@ -30,6 +30,14 @@ public class ApplyBulkOpen {
+      *  first within a person), exactly as applying it to the claim on its own; a claim refused is left as it is. */
+     static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction.Kind kind, String user,
+             SheetAudit audit, SheetRepository repository) {
++        return run(id, claimIds, new ClaimAction(kind, null), user, audit, repository);
++    }
++
++    /** As {@link #run(String, java.util.List, ClaimAction.Kind, String, SheetAudit, SheetRepository)}, applying the
++     *  given action (with its reason, e.g. a void reason) to each claim. */
++    static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction action, String user,
++            SheetAudit audit, SheetRepository repository) {
++        ClaimAction.Kind kind = action.kind();
+         Set<Long> selected = new LinkedHashSet<>();
+         if (claimIds != null) {
+             claimIds.stream().filter(c -> c != null).forEach(selected::add);
+@@ -55,7 +63,7 @@ public class ApplyBulkOpen {
+             java.util.List<Long> changed = new java.util.ArrayList<>();
+             for (long cid : listed) {
+                 try {
+-                    ApplyClaimStatus.change(id, cid, new ClaimAction(kind, null), user, audit, repository);
++                    ApplyClaimStatus.change(id, cid, action, user, audit, repository);
+                     changed.add(cid);
+                     done++;
+                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkVoid.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkVoid.java
+new file mode 100644
+index 00000000..f01dbfa5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyBulkVoid.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Voids each selected claim of the sheet that can be voided, in list order (people in their order, newest claim
++ * first within a person), with the chosen void reason, exactly as voiding the claim on its own (its CLAIM_VOIDED and
++ * rollup records); each that cannot be voided is left as it is and counted as refused.
++ */
++public class ApplyBulkVoid {
++    public void apply(@PathVariable("sheetId") String sheetId, @RequestBody BulkVoidRequest request,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
++            SheetRepository repository, Out<BulkVoidResult> result) throws InvalidSheetIdException {
++        String id = SheetIds.valid(sheetId);
++        String reason = request == null || request.reason() == null ? "" : request.reason().trim();
++        ApplyBulkOpen.BulkOutcome outcome = ApplyBulkOpen.run(id, request == null ? null : request.claimIds(),
++                new ClaimAction(ClaimAction.Kind.VOID, reason.isEmpty() ? null : reason), user, audit, repository);
++        result.set(new BulkVoidResult(outcome.sheet(), outcome.done(), outcome.refused()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkVoidRequest.java b/src/main/java/net/officefloor/hq/app/sheet/BulkVoidRequest.java
+new file mode 100644
+index 00000000..dc7fd4ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkVoidRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** Body of a bulk void: the ids of the selected claims (any order) and the void reason chosen (blank for none). */
++public record BulkVoidRequest(List<Long> claimIds, String reason) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkVoidResult.java b/src/main/java/net/officefloor/hq/app/sheet/BulkVoidResult.java
+new file mode 100644
+index 00000000..f332ba8c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkVoidResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The answer to a bulk void: the sheet after it, how many selected claims were voided and how many refused. */
++public record BulkVoidResult(Sheet sheet, int voided, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkVoid.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkVoid.java
+new file mode 100644
+index 00000000..5ba7d0a8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithBulkVoid.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Sends the result of a bulk void. */
++public class RespondWithBulkVoid {
++    public void respond(@Val BulkVoidResult result, ObjectResponse<BulkVoidResult> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-void.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-void.POST.yml
+new file mode 100644
+index 00000000..04bea2f8
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-void.POST.yml
+@@ -0,0 +1,11 @@
++# Void the selected claims together, in list order, with the chosen void reason; each that cannot be voided is left
++# as it is.
++authorize:
++  class: net.officefloor.hq.app.sheet.AuthorizeNotAsOf
++  next: apply
++apply:
++  class: net.officefloor.hq.app.sheet.ApplyBulkVoid
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithBulkVoid
