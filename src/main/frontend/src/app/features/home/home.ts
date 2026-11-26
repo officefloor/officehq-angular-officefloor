@@ -27,7 +27,25 @@ import { Session } from '../../core/session';
       @if (session.sheet(); as sheet) {
         <section aria-label="Active sheet">
           Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong>
+          — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
         </section>
+
+        <form aria-label="Sheet today" (submit)="saveToday($event)">
+          <label for="sheet-today-input">Today</label>
+          <input
+            id="sheet-today-input"
+            type="date"
+            data-testid="sheet-today-input"
+            [value]="todayInput()"
+            (input)="todayInput.set(value($event)); sheetErr.set(null)"
+          />
+          <button type="submit" data-testid="sheet-today-save" [disabled]="savingToday()">
+            Set today
+          </button>
+          @if (sheetErr(); as err) {
+            <p role="alert" data-testid="sheet-error">{{ err }}</p>
+          }
+        </form>
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }
@@ -55,6 +73,9 @@ export class Home {
   protected readonly sheetInput = signal('');
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
+  protected readonly todayInput = signal('');
+  protected readonly sheetErr = signal<string | null>(null);
+  protected readonly savingToday = signal(false);
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -71,8 +92,20 @@ export class Home {
     this.loading.set(true);
     try {
       this.sheetError.set(await this.session.loadSheet(this.sheetInput()));
+      this.sheetErr.set(null);
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  protected async saveToday(e: Event): Promise<void> {
+    e.preventDefault();
+    this.sheetErr.set(null);
+    this.savingToday.set(true);
+    try {
+      this.sheetErr.set(await this.session.setToday(this.todayInput()));
+    } finally {
+      this.savingToday.set(false);
     }
   }
 }

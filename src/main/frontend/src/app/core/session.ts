@@ -5,6 +5,8 @@ import { firstValueFrom } from 'rxjs';
 /** A sheet as the server returns it. Later features add their collections here. */
 export interface Sheet {
   id: string;
+  /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
+  today: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -38,6 +40,28 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The sheet could not be loaded.';
+    }
+  }
+
+  /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
+  async setToday(date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'Type a date (yyyy-mm-dd).';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/today`,
+          { date: d },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'Today could not be changed.';
     }
   }
 }
