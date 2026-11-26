@@ -83,6 +83,23 @@ import { Claims } from './claims';
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="importPeople($event)" aria-label="Import people">
+        <label for="import-people">Import people (one per line: name,grade,terms,contact — terms and contact optional)</label>
+        <textarea
+          id="import-people"
+          data-testid="import-people"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set($any($event.target).value); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-submit">Import people</button>
+        @if (importAdded() !== null) {
+          <span role="status">Added <span data-testid="import-added">{{ importAdded() }}</span></span>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-error">{{ err }}</p>
+        }
+      </form>
       <form (submit)="pasteClaims($event)" aria-label="Paste claims">
         <label for="paste-claims">Paste claims (one per line: name,amount,date,note — end the note with " #reference" to give one)</label>
         <textarea
@@ -534,6 +551,28 @@ export class People {
       this.pasteError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.pasteBusy = false;
+    }
+  }
+
+  protected readonly importText = signal('');
+  /** How many people the last import added; cleared while the next one runs. */
+  protected readonly importAdded = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  private importBusy = false;
+
+  protected async importPeople(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.importBusy) return;
+    this.importBusy = true;
+    this.importAdded.set(null);
+    this.importError.set(null);
+    try {
+      this.importAdded.set(await this.session.importPeople(this.importText()));
+      this.importText.set('');
+    } catch (e) {
+      this.importError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.importBusy = false;
     }
   }
 

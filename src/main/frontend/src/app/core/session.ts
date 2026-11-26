@@ -620,6 +620,28 @@ export class Session {
     return lines;
   }
 
+  /**
+   * Import people: lines of `name,grade,terms,contact` (terms and contact may be blank or absent), each checked by the
+   * person form's rules, then every person added in order. One change: resolves with how many were added, or rejects
+   * with a message and adds nothing when any line is refused.
+   */
+  async importPeople(text: string): Promise<number> {
+    const sheet = this.requireSheet();
+    if (text.split(/\r?\n|\r/).every((l) => l.trim() === '')) {
+      throw new Error('Paste at least one line of name,grade,terms,contact.');
+    }
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; added: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/import-people`, { text }, this.byUser()),
+      );
+      if (this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      return result.added;
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The people could not be imported.'));
+    }
+  }
+
   /** Change a claim of the active sheet. Rejects with a message and changes nothing when refused. */
   async updateClaim(claimId: number, claim: ClaimInput): Promise<void> {
     const sheet = this.requireSheet();
