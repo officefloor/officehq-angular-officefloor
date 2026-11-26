@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "92219d2dfce25e4eb5c040ce9985e97121041841",
+  "reset_sha": "",
+  "preagent_sha": "1d07d169e5b25a283e7b315fba8d71626cfc5da4",
+  "prev_sha": "1d07d169e5b25a283e7b315fba8d71626cfc5da4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6401494,
+    "input_tokens": 6,
+    "output_tokens": 681,
+    "cache_read_tokens": 114115,
+    "cache_creation_tokens": 1359,
+    "num_turns": 2,
+    "duration_ms": 7683,
+    "duration_api_ms": 68386,
+    "model": "claude-opus-5-5",
+    "session_id": "8d4f5f77-f6fa-492e-97d6-a5cb02c6d40b",
+    "stop_reason": "success",
+    "result_text": "I've added the audit viewer to the screen, and all 4 tests in the spec pass when run with `bin/e2e`.\n\n**What it does:** below the summary there's now an \"Audit\" section with a filter box (`audit-filter`), a show button (`audit-show`) and a list of lines (`audit-line`).\n- **Filter blank:** it lists every line in the audit file for the current sheet, word for word, newest first.\n- **Name in the filter:** it keeps only lines carrying `name=` or `person=` that name. Case and surrounding spaces are ignored, so ` ada ` finds Ada's lines.\n- **Not a second record:** it only reads the audit file and writes nothing to the database or the file.\n\n**How it's built:**\n- **Server:** `Audit` has a new `lines()` method that reads the file. A new endpoint, `GET /api/sheets/{sheetId}/audit?name=`, uses it (`audit.GET.yml`, `LoadAuditView`, `RespondWithAuditView`, `AuditView`).\n- **Front end:** a new `AuditViewer` component, a `Session.auditLines()` method, and the viewer added to the home screen.\n\n**Things to know:**\n- A name value can contain spaces. It runs from `name=` or `person=` up to the next ` key=` field or the end of the line, so filtering on \"Ada\" won't match a person called \"Ada Lovelace\".\n- If the read fails, an `audit-error` message appears. The spec doesn't check for it.\n- Each press clears the old list first, and only the latest press's answer is shown.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6401494,
+        "num_turns": 2,
+        "duration_ms": 7683,
+        "duration_api_ms": 68386,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
