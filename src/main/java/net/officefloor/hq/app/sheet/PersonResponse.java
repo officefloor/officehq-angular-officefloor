@@ -8,9 +8,11 @@ import java.util.List;
  * settled claim keeps a due), and their statements: how many were taken, the last one's due-total (null
  * when none was taken or it was n/a) and its date (null when none was taken), and whether they are retired
  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
- * on hold (while held, their OPEN claims count in no live total).
+ * on hold (while held, their OPEN claims count in no live total), and how many of their counted claims are
+ * overdue and the sum of those claims' dues (two decimals).
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
-        int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held) {
+        int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+        int overdueCount, String overdueTotal) {
 }

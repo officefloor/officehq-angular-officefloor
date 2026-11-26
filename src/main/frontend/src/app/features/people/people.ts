@@ -63,6 +63,7 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
             <th scope="col">On hold</th>
+            <th scope="col">Overdue</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -89,6 +90,11 @@ import { QuickAdd } from './quick-add';
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
               </td>
               <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td>
+                <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
+                totalling
+                <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+              </td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button
@@ -148,7 +154,13 @@ import { QuickAdd } from './quick-add';
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
-            <td colspan="5"></td>
+            <td colspan="3"></td>
+            <td>
+              <span data-testid="rollup-overdue-count">{{ overdueCount() }}</span>
+              totalling
+              <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
+            </td>
+            <td colspan="2"></td>
           </tr>
         </tfoot>
       </table>
@@ -161,6 +173,8 @@ export class People {
   readonly people = input.required<Person[]>();
   readonly claimedTotal = input.required<string>();
   readonly dueTotal = input.required<string>();
+  readonly overdueCount = input.required<number>();
+  readonly overdueTotal = input.required<string>();
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');

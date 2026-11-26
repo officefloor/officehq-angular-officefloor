@@ -8,9 +8,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit) and the floor
- * (0.00 or more, at most two decimals). Only the settings sent are changed; both are checked before either is
- * saved. A floor change moves live dues, so its rollup is audited.
+ * Save a sheet's settings: the clerk limit (0.00 or more, at most two decimals; blank = no limit), the floor
+ * (0.00 or more, at most two decimals) and the terms (whole days, 0 or more). Only the settings sent are
+ * changed; all are checked before any is saved. A floor change moves live dues, so its rollup is audited.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -21,6 +21,7 @@ public class ApplySettings {
         String id = SheetIds.check(sheetId);
         String limitText = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
         String floorText = request == null || request.floor() == null ? null : request.floor().trim();
+        String termsText = request == null || request.terms() == null ? null : request.terms().trim();
         BigDecimal limit = null;
         if (limitText != null && !limitText.isEmpty()) {
             if (!limitText.matches(AMOUNT)) {
@@ -36,6 +37,13 @@ public class ApplySettings {
             }
             floor = new BigDecimal(floorText).setScale(2);
         }
+        Integer terms = null;
+        if (termsText != null) {
+            if (!termsText.matches("\\d{1,4}")) {
+                throw new InvalidSheetException("The terms must be a whole number of days, 0 or more.");
+            }
+            terms = Integer.parseInt(termsText);
+        }
         store.ensure(id);
         if (limitText != null) {
             store.setClerkLimit(id, limit);
@@ -47,6 +55,10 @@ public class ApplySettings {
             store.setFloor(id, floor);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=floor", "value=" + floor.toPlainString()));
             Rollup.record(before, id, user, store, audit);
+        }
+        if (terms != null) {
+            store.setTerms(id, terms);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms", "value=" + terms));
         }
         sheet.set(SheetResponse.of(id, store));
     }

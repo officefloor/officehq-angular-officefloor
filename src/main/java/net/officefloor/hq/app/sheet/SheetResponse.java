@@ -13,11 +13,13 @@ import java.util.Map;
  * rateList holds every rate with its from-date. periods holds the periods in date order, each with its
  * due-total (a closed period's fixed when it was closed) and whether it is closed. roles holds the roles set
  * by user name; clerkLimit is the clerk limit with two decimals (null = no limit); floor is the floor a
- * claim's live due is at least, with two decimals.
+ * claim's live due is at least, with two decimals; terms is the days from a claim's date to its due-by;
+ * overdueCount and overdueTotal add up the people's.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
-        List<RoleResponse> roles, String clerkLimit, String floor) {
+        List<RoleResponse> roles, String clerkLimit, String floor,
+        int terms, int overdueCount, String overdueTotal) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -32,7 +34,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
                 due.toPlainString(), rates.all(), periods(store.periods(id), people),
                 store.roles(id), limit == null ? null : limit.toPlainString(),
-                store.floor(id).toPlainString());
+                store.floor(id).toPlainString(), store.terms(id),
+                people.stream().mapToInt(PersonResponse::overdueCount).sum(),
+                people.stream().map(p -> new BigDecimal(p.overdueTotal()))
+                        .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).toPlainString());
     }
 
     /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */

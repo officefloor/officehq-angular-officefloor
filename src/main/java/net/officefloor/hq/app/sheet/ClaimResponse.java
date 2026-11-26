@@ -6,8 +6,10 @@ package net.officefloor.hq.app.sheet;
  * there is none) and its status (DRAFT, OPEN,
  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
- * and the name of the period whose dates contain its date (null when none does).
+ * and the name of the period whose dates contain its date (null when none does), and its due-by (its date
+ * plus the sheet's terms) and whether it is overdue (OPEN with its due-by before the sheet's today).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
-        String status, Long number, String openedBy, boolean stated, String period) {
+        String status, Long number, String openedBy, boolean stated, String period,
+        String dueBy, boolean overdue) {
 }

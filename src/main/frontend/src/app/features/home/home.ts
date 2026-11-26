@@ -54,7 +54,7 @@ import { Settings } from '../settings/settings';
 
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
 
-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" />
+        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" />
 
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 
@@ -63,6 +63,8 @@ import { Settings } from '../settings/settings';
           [people]="sheet.people"
           [claimedTotal]="sheet.claimedTotal"
           [dueTotal]="sheet.dueTotal"
+          [overdueCount]="sheet.overdueCount"
+          [overdueTotal]="sheet.overdueTotal"
         />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>

@@ -2,7 +2,7 @@ import { Component, effect, inject, input, linkedSignal, signal, untracked } fro
 import { Role, Session } from '../../core/session';
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor. The fields start at the values in force; saving changes only the settings whose field was edited or
+// floor and the terms (days from a claim's date to its due-by). The fields start at the values in force; saving changes only the settings whose field was edited or
 // differs from the value in force.
 @Component({
   selector: 'app-settings',
@@ -73,6 +73,14 @@ import { Role, Session } from '../../core/session';
           [value]="floorText()"
           (input)="floorText.set(value($event)); floorEdited.set(true); settingsError.set(null)"
         />
+        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="termsText()"
+          (input)="termsText.set(value($event)); termsEdited.set(true); settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -89,6 +97,10 @@ import { Role, Session } from '../../core/session';
         Floor in force:
         <span data-testid="setting-floor-current">{{ floor() }}</span>
       </p>
+      <p>
+        Terms in force:
+        <span data-testid="setting-terms-current">{{ terms() }}</span> days
+      </p>
     </section>
   `,
 })
@@ -98,6 +110,7 @@ export class Settings {
   readonly roles = input.required<Role[]>();
   readonly clerkLimit = input.required<string | null>();
   readonly floor = input.required<string>();
+  readonly terms = input.required<number>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -107,6 +120,8 @@ export class Settings {
   protected readonly limitEdited = signal(false);
   protected readonly floorText = linkedSignal(() => this.floor());
   protected readonly floorEdited = signal(false);
+  protected readonly termsText = linkedSignal(() => String(this.terms()));
+  protected readonly termsEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -120,6 +135,7 @@ export class Settings {
         this.roleError.set(null);
         this.limitEdited.set(false);
         this.floorEdited.set(false);
+        this.termsEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -151,11 +167,14 @@ export class Settings {
         clerkLimit:
           this.limitEdited() || this.limit().trim() !== (this.clerkLimit() ?? '') ? this.limit() : undefined,
         floor: this.floorEdited() || this.floorText().trim() !== this.floor() ? this.floorText() : undefined,
+        terms:
+          this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
       });
       this.settingsError.set(error);
       if (error === null) {
         this.limitEdited.set(false);
         this.floorEdited.set(false);
+        this.termsEdited.set(false);
       }
     } finally {
       this.savingSettings.set(false);

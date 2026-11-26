@@ -25,6 +25,12 @@ export interface Sheet {
   clerkLimit: string | null;
   /** The floor a claim's live due is at least, two decimals. */
   floor: string;
+  /** The sheet's terms: a claim's due-by is its date plus this many days. */
+  terms: number;
+  /** How many counted claims are overdue across the sheet. */
+  overdueCount: number;
+  /** The dues of the sheet's counted overdue claims added up, two decimals. */
+  overdueTotal: string;
 }
 
 /** A role assigned to a user name on a sheet. */
@@ -87,6 +93,10 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
   held: boolean;
+  /** How many of the person's counted claims are overdue. */
+  overdueCount: number;
+  /** The dues of the person's counted overdue claims added up, two decimals. */
+  overdueTotal: string;
 }
 
 export interface Claim {
@@ -108,6 +118,10 @@ export interface Claim {
   stated: boolean;
   /** The name of the period whose dates contain the claim's date; null when none does. */
   period: string | null;
+  /** The claim's date plus the sheet's terms (yyyy-mm-dd). */
+  dueBy: string;
+  /** Whether the claim is OPEN and its due-by is before the sheet's today. */
+  overdue: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -228,10 +242,10 @@ export class Session {
 
   /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */
   /** Save the settings given; a setting left undefined is not changed. */
-  async saveSettings(changes: { clerkLimit?: string; floor?: string }): Promise<string | null> {
+  async saveSettings(changes: { clerkLimit?: string; floor?: string; terms?: string }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    const body: { clerkLimit?: string; floor?: string } = {};
+    const body: { clerkLimit?: string; floor?: string; terms?: string } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
       if (l && !AMOUNT_PATTERN.test(l)) return 'The clerk limit must be a number of 0.00 or more with at most two decimals, or blank.';
@@ -242,7 +256,12 @@ export class Session {
       if (!AMOUNT_PATTERN.test(f)) return 'The floor must be a number of 0.00 or more with at most two decimals.';
       body.floor = f;
     }
-    if (body.clerkLimit === undefined && body.floor === undefined) return null;
+    if (changes.terms !== undefined) {
+      const t = changes.terms.trim();
+      if (!/^\d{1,4}$/.test(t)) return 'The terms must be a whole number of days, 0 or more.';
+      body.terms = t;
+    }
+    if (body.clerkLimit === undefined && body.floor === undefined && body.terms === undefined) return null;
     return this.putSheet('/settings', body, 'The settings could not be saved.');
   }
 

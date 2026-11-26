@@ -63,6 +63,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
             — period
             <span data-testid="claim-period">{{ c.period ?? '' }}</span>
+            — due by
+            <span data-testid="claim-due-by">{{ c.dueBy }}</span>
+            — overdue
+            <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span>
             @for (a of actions; track a.action) {
               <button
                 type="button"

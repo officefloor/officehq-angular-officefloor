@@ -78,6 +78,16 @@ public class SheetStore {
         return jdbc.queryForObject("SELECT due_floor FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
     }
 
+    /** The sheet's terms: a claim's due-by is its date plus this many days. */
+    public int terms(String id) {
+        return jdbc.queryForObject("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, id);
+    }
+
+    /** Change the sheet's terms. */
+    public synchronized void setTerms(String id, int days) {
+        jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, id);
+    }
+
     /** Change the sheet's floor. */
     public synchronized void setFloor(String id, BigDecimal floor) {
         jdbc.update("UPDATE sheet SET due_floor = ? WHERE id = ?", floor, id);
@@ -113,6 +123,7 @@ public class SheetStore {
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         List<Period> periods = periods(id);
         BigDecimal floor = floor(id);
+        int terms = terms(id);
         Map<Long, String> grades = new LinkedHashMap<>();
         Set<Long> held = new java.util.HashSet<>();
         jdbc.query("SELECT id, grade, held FROM person WHERE sheet_id = ?",
@@ -126,6 +137,8 @@ public class SheetStore {
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
         Map<Long, Boolean> keepsFigure = new LinkedHashMap<>();
+        Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
+        Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
                 + "stated, stated_due FROM claim "
                 + "WHERE sheet_id = ? ORDER BY id DESC",
@@ -138,10 +151,12 @@ public class SheetStore {
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     String due = figure(frozen, stated, bound, amount, grades.get(pid), date, rates, floor);
+                    LocalDate dueBy = date.plusDays(terms);
+                    boolean overdue = "OPEN".equals(status) && dueBy.isBefore(today);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getObject("number", Long.class),
-                            rs.getString("opened_by"), stated, Period.of(periods, date)));
+                            rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue));
                     if (counts(status, held.contains(pid))) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -149,6 +164,12 @@ public class SheetStore {
                         }
                         if (frozen != null || (stated && bound != null)) {
                             keepsFigure.put(pid, true);
+                        }
+                        if (overdue) {
+                            overdueCounts.merge(pid, 1, Integer::sum);
+                            if (due != null) {
+                                overdueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            }
                         }
                     }
                 }, id);
@@ -169,7 +190,8 @@ public class SheetStore {
                     rs.getInt("statement_count"), statedTotal == null ? null : statedTotal.setScale(2).toPlainString(),
                     statementDate == null ? null : statementDate.toLocalDate().toString(),
                     retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
-                    rs.getBoolean("held"));
+                    rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
+                    overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
         }, id);
     }
 
