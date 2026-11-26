@@ -88,6 +88,8 @@ export interface Claim {
   reviewLate?: boolean;
   /** The last sheet-today a reminder was written for the claim (yyyy-MM-dd); null when never reminded. */
   reminded: string | null;
+  /** A steward waived its late charge: it bears none from then on. */
+  waived?: boolean;
   /** The number of the bulk settle batch that settled the claim; null when settled one at a time or never. */
   batch?: string | null;
   /** The claim's external reference (unique on the sheet, ignoring case); null when it has none. */
@@ -1170,6 +1172,15 @@ export class Session {
     } catch (e) {
       throw new Error(errorMessage(e, 'The claim timeline could not be read.'));
     }
+  }
+
+  /** Waive the late charge of an OPEN or PENDING claim (a steward only). Rejects with a message when refused. */
+  async waiveClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/waive`, null, this.byUser()),
+      'The late charge could not be waived.',
+    );
   }
 
   async remindClaim(claimId: number): Promise<void> {

@@ -1435,7 +1435,7 @@ public class SheetRepository {
         DatedSettings settings = settings(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
-        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by, rate_seq FROM claim"
+        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by, rate_seq, waived FROM claim"
                 + " WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
@@ -1451,6 +1451,7 @@ public class SheetRepository {
                     // a grade's grace in force on the claim's date pushes back when it goes overdue
                     LocalDate lateFrom = dueBy.plusDays(settings.graceFor(grades.on(rs.getLong("person_id"), date), date));
                     BigDecimal late = lateFrom.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0
+                            && !rs.getBoolean("waived")
                             ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
                     return liveDue(figure, amount, settings.floor(date), late);
                 }, claimId, sheetId);
@@ -1520,7 +1521,7 @@ public class SheetRepository {
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         Integer reviewSla = reviewSla(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch, rate_seq, waived FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -1555,7 +1556,9 @@ public class SheetRepository {
                         // the late charge is worked out on the figure alone (rate figure or the one a statement
                         // bound) and is never bound: it follows the sheet's today until settling freezes it in;
                         // the floor in force on the claim's date is applied last; a correction takes neither
+                        // a waived claim bears no late charge, whatever its overdue state
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
+                                && !rs.getBoolean("waived")
                                 ? lateCharge(new BigDecimal(figure), settings, lateFrom, today, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }
@@ -1575,7 +1578,8 @@ public class SheetRepository {
                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
                             rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
                             List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of())),
-                            reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today)));
+                            reviewLate(status, statusLogs.getOrDefault(rs.getLong("id"), List.of()), reviewSla, today),
+                            rs.getBoolean("waived")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -2091,6 +2095,13 @@ public class SheetRepository {
         return jdbc.update("UPDATE claim SET reminded = (SELECT today FROM sheet WHERE id = ?) WHERE id = ? AND sheet_id = ?"
                 + " AND status IN ('OPEN', 'PENDING') AND (reminded IS NULL OR reminded <> (SELECT today FROM sheet WHERE id = ?))",
                 sheetId, claimId, sheetId, sheetId) == 1;
+    }
+
+    /** Waive the late charge of an OPEN or PENDING claim of the sheet (checked in the same update); false when it is
+     *  in another status or already waived. */
+    public boolean waiveClaim(String sheetId, long claimId) {
+        return jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ?"
+                + " AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, sheetId) == 1;
     }
 
     /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
@@ -3286,7 +3297,7 @@ public class SheetRepository {
         BigDecimal[] dueSum = { BigDecimal.ZERO.setScale(2) };
         boolean[] frozen = { false };
         jdbc.query("SELECT id, amount, claim_date, settled_due, stated, stated_due, corrects, due_by, deferred_until,"
-                + " deferred_on, rate_seq FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                + " deferred_on, rate_seq, waived FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long cid = rs.getLong("id");
                     ClaimStatus status = statusOn(statusLogs.getOrDefault(cid, List.of()), asOf);
@@ -3316,6 +3327,7 @@ public class SheetRepository {
                     String due = figure;
                     if (fixed == null) {
                         BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
+                                && !rs.getBoolean("waived")
                                 ? lateCharge(new BigDecimal(figure), settings, lateFrom, asOf, mode) : null;
                         due = liveDue(figure, amount, settings.floor(date), late);
                     }

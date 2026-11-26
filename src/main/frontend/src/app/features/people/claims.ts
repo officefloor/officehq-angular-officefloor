@@ -103,6 +103,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
             <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             <span>Review late <span data-testid="claim-review-late">{{ c.reviewLate ? 'yes' : 'no' }}</span></span>
+            <span>Waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
             <span>Reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span></span>
             <span>Batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
             @if (c.log.length) {
@@ -179,6 +180,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
             <button type="button" data-testid="claim-remind" (click)="remind(c)"
               [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
+            <button type="button" data-testid="claim-waive" (click)="waive(c)"
+              [attr.aria-label]="'Waive the late charge of claim of ' + c.amount + ' on ' + c.date">Waive late charge</button>
             <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
               [attr.aria-label]="'Show the timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
             @if (timelines()[c.id]; as lines) {
@@ -435,6 +438,16 @@ export class Claims implements OnInit {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (mine === this.timelineRequest) this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected async waive(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.waiveClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
     }
   }
 
