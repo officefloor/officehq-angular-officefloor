@@ -17,8 +17,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyToday {
     public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
-            Out<Sheet> sheet) throws InvalidSheetIdException {
+            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidTodayException {
         String id = SheetIds.valid(sheetId);
+        if (!repository.allowed(id, "today", user)) {
+            throw new InvalidTodayException("Your role may not change the sheet's today");
+        }
         Sheet before = repository.find(id);
         repository.ensure(id);
         repository.lockSheet(id);

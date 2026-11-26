@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
  * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, proof-threshold, note-threshold or review-threshold, blank (none) or 0 or more with at most two decimals.
- * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
+ * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close, perm-reopen or perm-today: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
  * Or grace-days, blank (off) or a whole number of days (0 to 9999).
  * Or escalate-after, the escalation gap: blank (off) or a whole number of days (0 to 9999), not dated.

@@ -6,7 +6,7 @@ import { GRADES, Grade, Session } from '../../core/session';
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 @Component({
   selector: 'app-settings',
@@ -736,7 +736,7 @@ export class Settings {
   protected readonly actions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
-    reassign: 'steward', reopen: 'steward',
+    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
   };
   protected readonly permissions = computed(() => this.session.sheet()?.permissions ?? {});
   protected readonly permInput = signal<Record<string, string>>({});
