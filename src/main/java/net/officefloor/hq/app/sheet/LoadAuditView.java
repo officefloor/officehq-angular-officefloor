@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * Reads the audit file for the lines of the sheet named by the path, newest first. With a name (?name=) only the lines
  * about that person are kept: those carrying {@code name=} or {@code person=} that name, compared as names are compared
- * (case and surrounding spaces ignored). When that person was transferred here, the lines about them of the sheet they
- * came from follow, newest first, as that sheet's lines are held. It reads the file; it writes nothing.
+ * (case and surrounding spaces ignored). The lines about them of the sheet's descendants follow, each sheet's newest
+ * first, the sheets in id order. When that person was transferred here, the lines about them of the sheet they
+ * came from follow those, newest first, as that sheet's lines are held. It reads the file; it writes nothing.
  */
 public class LoadAuditView {
 
@@ -28,8 +29,17 @@ public class LoadAuditView {
         List<String> all = audit.lines();
         List<String> lines = sheetLines(all, id, key);
         if (!key.isEmpty()) {
+            java.util.Set<String> shown = new java.util.HashSet<>();
+            shown.add(id);
+            List<String> descendants = new ArrayList<>(repository.descendants(id));
+            java.util.Collections.sort(descendants);
+            for (String d : descendants) {
+                if (shown.add(d)) {
+                    lines.addAll(sheetLines(all, d, key));
+                }
+            }
             for (String origin : repository.originsOf(id, key)) {
-                if (!origin.equals(id)) {
+                if (shown.add(origin)) {
                     lines.addAll(sheetLines(all, origin, key));
                 }
             }
