@@ -183,7 +183,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Select</th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Aliases</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Due by age</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -198,6 +198,18 @@ import { Claims } from './claims';
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+                <td>
+                  <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+                  <label [attr.for]="'person-alias-input-' + p.id" class="visually-hidden">Alias for {{ p.name }}</label>
+                  <input
+                    [id]="'person-alias-input-' + p.id"
+                    data-testid="person-alias-input"
+                    [value]="aliasInputs()[p.id] ?? ''"
+                    (input)="setAliasInput(p.id, $any($event.target).value)"
+                  />
+                  <button type="button" data-testid="person-alias-add" (click)="addAlias(p)"
+                    [attr.aria-label]="'Add alias for ' + p.name">Add alias</button>
+                </td>
                 <td data-testid="person-claimed">{{ p.claimed }}</td>
                 <td>
                   <span data-testid="person-due-total">{{ p.dueTotal }}</span>
@@ -594,6 +606,30 @@ export class People {
       const { [id]: _, ...rest } = errs;
       return rest;
     });
+  }
+
+  /** The alias typed on each person's row, by person id. */
+  protected readonly aliasInputs = signal<Record<number, string>>({});
+
+  protected setAliasInput(id: number, value: string): void {
+    this.aliasInputs.update((a) => ({ ...a, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected async addAlias(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      const alias = (this.aliasInputs()[p.id] ?? '').trim();
+      if (!alias) throw new Error('Enter an alias.');
+      await this.session.addAlias(p.id, alias);
+      this.aliasInputs.update((a) => {
+        const { [p.id]: _, ...rest } = a;
+        return rest;
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
   }
 
   protected async retire(p: Person): Promise<void> {

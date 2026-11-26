@@ -925,7 +925,7 @@ public class SheetRepository {
                             agedFigure(aged, pid, 2),
                             settledSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             openSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            rs.getString("contact"));
+                            rs.getString("contact"), List.of());
                 }, sheetId);
         return withPatrons(sheetId, people, today);
     }
@@ -947,6 +947,12 @@ public class SheetRepository {
                 rs -> {
                     patrons.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getLong("patron_id"));
                 }, sheetId);
+        Map<Long, List<String>> aliases = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?",
+                rs -> {
+                    aliases.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getString("alias"));
+                }, sheetId);
+        aliases.values().forEach(a -> a.sort(NAME_ORDER));
         List<Person> result = new ArrayList<>();
         for (Person p : people) {
             List<String> names = new ArrayList<>();
@@ -972,7 +978,8 @@ public class SheetRepository {
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
                     p.excess(), p.periodDues(), p.terms(), p.active(), p.aged0to30(), p.aged31to60(),
-                    p.aged61(), p.settledTotal(), p.openTotal(), p.contact()));
+                    p.aged61(), p.settledTotal(), p.openTotal(), p.contact(),
+                    aliases.getOrDefault(p.id(), List.of())));
         }
         return result;
     }
@@ -1581,18 +1588,40 @@ public class SheetRepository {
                 amount, Date.valueOf(date), note, corrects, ref, claimId, sheetId) == 1;
     }
 
-    /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */
+    /** How names (and aliases) are sorted: ignoring case, then by case. */
+    static final java.util.Comparator<String> NAME_ORDER =
+            String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder());
+
+    /** Whether another person of the sheet (not {@code exceptId}) already has this name, or anyone has it as an
+     *  alias, ignoring case. */
     public boolean nameInUse(String sheetId, String name, Long exceptId) {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND (? IS NULL OR id <> ?)",
                 Integer.class, sheetId, name, exceptId, exceptId);
+        return (n != null && n > 0) || aliasInUse(sheetId, name);
+    }
+
+    /** Whether anyone on the sheet has this alias, ignoring case. */
+    public boolean aliasInUse(String sheetId, String alias) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)",
+                Integer.class, sheetId, alias);
         return n != null && n > 0;
     }
 
-    /** The id of the person of the sheet with this name, ignoring case; null when none has it. */
+    /** Give a person of the sheet an alias. */
+    public void addAlias(String sheetId, long personId, String alias) {
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId, alias);
+    }
+
+    /** The id of the person of the sheet with this name, or else this alias, ignoring case; null when none has it. */
     public Long personIdByName(String sheetId, String name) {
         List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 Long.class, sheetId, name);
+        if (ids.isEmpty()) {
+            ids = jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)",
+                    Long.class, sheetId, name);
+        }
         return ids.isEmpty() ? null : ids.get(0);
     }
 

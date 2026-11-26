@@ -152,6 +152,8 @@ export interface Person {
   overdueTotal: string;
   /** The names of the people they named as patrons, sorted. */
   patrons: string[];
+  /** The other names they are found by (quick-add, paste), sorted as names are compared. */
+  aliases: string[];
   /** Their patrons' due-totals added up (n/a skipped), two decimals; 0.00 with no patrons. */
   backing: string;
   /** How far the sum of their dues is above the sheet's cap, two decimals; 0.00 when not above it (or n/a). */
@@ -515,6 +517,16 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/watch`, {}, this.byUser()),
       'The watch could not be changed.',
+    );
+  }
+
+  /** Give a person of the active sheet an alias. Rejects with a message when refused. */
+  async addAlias(personId: number, alias: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/aliases`, { alias },
+        this.byUser()),
+      'The alias could not be added.',
     );
   }
 

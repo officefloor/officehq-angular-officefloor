@@ -59,6 +59,10 @@ public class SheetAudit {
         record("PATRON_ADDED", sheetId, user, "name=" + name + " patron=" + patron);
     }
 
+    public void personAliasAdded(String sheetId, String user, String name, String alias) {
+        record("PERSON_ALIAS_ADDED", sheetId, user, "name=" + name + " alias=" + alias);
+    }
+
     public void personHeld(String sheetId, String user, String name, LocalDate from) {
         record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
     }
