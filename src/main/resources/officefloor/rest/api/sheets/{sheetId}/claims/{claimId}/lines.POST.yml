@@ -1,0 +1,16 @@
+# Add a line to a DRAFT claim (an edit of it): its amount becomes its lines' quantities times unit amounts added up.
+# Writes CLAIM_LINE_ADDED (a claim line ending label=<label> qty=<qty> unit=<unit>). A bad line is a 400; a claim
+# that is not a DRAFT, lies in a closed period or is locked by another user is refused; a missing claim is a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClaimLine
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyClaimLine
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

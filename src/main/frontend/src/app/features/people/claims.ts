@@ -116,6 +116,25 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 }
               </ol>
             }
+            @if (c.lines.length) {
+              <ol data-testid="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.lines; track $index) {
+                  <li data-testid="claim-lines-line">{{ line }}</li>
+                }
+              </ol>
+            }
+            <div role="group" [attr.aria-label]="'Add a line to claim of ' + c.amount + ' on ' + c.date">
+              <label [for]="'claim-line-label-' + c.id">Line</label>
+              <input type="text" [id]="'claim-line-label-' + c.id" data-testid="claim-line-label"
+                [value]="lineField(c.id, 'label')" (input)="setLineField(c.id, 'label', $any($event.target).value)" />
+              <label [for]="'claim-line-qty-' + c.id">Qty</label>
+              <input type="text" inputmode="numeric" [id]="'claim-line-qty-' + c.id" data-testid="claim-line-qty"
+                [value]="lineField(c.id, 'qty')" (input)="setLineField(c.id, 'qty', $any($event.target).value)" />
+              <label [for]="'claim-line-unit-' + c.id">Unit</label>
+              <input type="text" inputmode="decimal" [id]="'claim-line-unit-' + c.id" data-testid="claim-line-unit"
+                [value]="lineField(c.id, 'unit')" (input)="setLineField(c.id, 'unit', $any($event.target).value)" />
+              <button type="button" data-testid="claim-line-add" (click)="addLine(c)">Add line</button>
+            </div>
             <label [for]="'claim-comment-text-' + c.id">Comment</label>
             <input type="text" [id]="'claim-comment-text-' + c.id" data-testid="claim-comment-text"
               [value]="commentTexts()[c.id] ?? ''"
@@ -228,6 +247,8 @@ export class Claims implements OnInit {
   protected readonly voidReasons = signal<Record<number, string>>({});
   /** The sheet's void reasons, in the order they were added. */
   protected readonly sheetVoidReasons = computed(() => this.session.sheet()?.voidReasons ?? []);
+  /** The line typed for each claim (label, quantity, unit amount), by claim id. */
+  protected readonly lineFields = signal<Record<number, { label: string; qty: string; unit: string }>>({});
   /** The comment typed for each claim, by claim id. */
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** The date typed to defer each claim until, by claim id. */
@@ -390,6 +411,27 @@ export class Claims implements OnInit {
     this.clearRowError(c.id);
     try {
       await this.session.remindClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected lineField(id: number, key: 'label' | 'qty' | 'unit'): string {
+    return this.lineFields()[id]?.[key] ?? '';
+  }
+
+  protected setLineField(id: number, key: 'label' | 'qty' | 'unit', value: string): void {
+    this.clearRowError(id);
+    this.lineFields.update((f) => ({ ...f, [id]: { ...(f[id] ?? { label: '', qty: '', unit: '' }), [key]: value } }));
+  }
+
+  protected async addLine(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    const f = this.lineFields()[c.id] ?? { label: '', qty: '', unit: '' };
+    try {
+      await this.session.addClaimLine(c.id, f.label, f.qty, f.unit);
+      this.lineFields.update((all) => ({ ...all, [c.id]: { label: '', qty: '', unit: '' } }));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));

@@ -1147,6 +1147,7 @@ public class SheetRepository {
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<String>> comments = claimComments(sheetId);
+        Map<Long, List<String>> lines = claimLines(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded, ref, tags, batch FROM claim"
@@ -1202,7 +1203,8 @@ public class SheetRepository {
                             !deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
                                     || retiredOut(retirements.get(pid), status, stated, today)),
                             List.copyOf(comments.getOrDefault(rs.getLong("id"), List.of())),
-                            rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch"))));
+                            rs.getObject("batch") == null ? null : String.valueOf(rs.getInt("batch")),
+                            List.copyOf(lines.getOrDefault(rs.getLong("id"), List.of()))));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -1603,6 +1605,8 @@ public class SheetRepository {
                     cid);
             jdbc.update("UPDATE claim_comment SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet,
                     fromSheet, cid);
+            jdbc.update("UPDATE claim_line SET sheet_id = ? WHERE sheet_id = ? AND claim_id = ?", toSheet,
+                    fromSheet, cid);
             List<String> tags = storedTags((String) c.get("TAGS"));
             for (String tag : tags) {
                 jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
@@ -1814,6 +1818,40 @@ public class SheetRepository {
                                     + rs.getString("text"));
                 }, sheetId);
         return comments;
+    }
+
+    /** The lines of the claims of the sheet, by claim id: each {@code <label> <qty> x <unit>}, in the order added. */
+    private Map<Long, List<String>> claimLines(String sheetId) {
+        Map<Long, List<String>> lines = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    lines.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(rs.getString("label")
+                            + " " + rs.getInt("qty") + " x " + rs.getBigDecimal("unit").setScale(2).toPlainString());
+                }, sheetId);
+        return lines;
+    }
+
+    /** The quantities times the unit amounts of a claim's lines added up, or null when it has no lines. */
+    public BigDecimal claimLineTotal(String sheetId, long claimId) {
+        BigDecimal total = jdbc.queryForObject(
+                "SELECT SUM(qty * unit) FROM claim_line WHERE sheet_id = ? AND claim_id = ?", BigDecimal.class,
+                sheetId, claimId);
+        return total == null ? null : total.setScale(2, java.math.RoundingMode.HALF_EVEN);
+    }
+
+    /** Add a line to a DRAFT claim of the sheet and set its amount to its lines' total: the new amount, or null (and
+     *  nothing written) when that total would be too large an amount. */
+    public BigDecimal addClaimLine(String sheetId, long claimId, String label, int qty, BigDecimal unit) {
+        BigDecimal was = claimLineTotal(sheetId, claimId);
+        BigDecimal total = (was == null ? BigDecimal.ZERO : was).add(unit.multiply(BigDecimal.valueOf(qty)))
+                .setScale(2);
+        if (total.compareTo(new BigDecimal("1000000000000")) >= 0) {
+            return null;
+        }
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)", sheetId,
+                claimId, label, qty, unit);
+        jdbc.update("UPDATE claim SET amount = ? WHERE id = ? AND sheet_id = ?", total, claimId, sheetId);
+        return total;
     }
 
     /** Add a comment to a claim of the sheet, by a user, on the sheet's today. */
@@ -2926,6 +2964,7 @@ public class SheetRepository {
         Map<String, Map<Long, Long>> byClaim = Map.of("CLAIM_ID", claims);
         copyMappedRows("claim_log", from, to, "id", byClaim, none);
         copyMappedRows("claim_comment", from, to, "id", byClaim, none);
+        copyMappedRows("claim_line", from, to, "id", byClaim, none);
 
         // number afresh, in the order opened
         Map<Long, LocalDate> openedOn = new HashMap<>();

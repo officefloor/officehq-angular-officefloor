@@ -62,6 +62,8 @@ export interface Claim {
   counting: boolean;
   /** The claim's comments, oldest first: `<user> on <date>: <text>`. */
   comments: string[];
+  /** The claim's lines, in the order added: `<label> <qty> x <unit>`; with lines, its amount is their total. */
+  lines: string[];
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -983,6 +985,19 @@ export class Session {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/comments`,
         { text: value }, this.byUser()),
       'The comment could not be added.',
+    );
+  }
+
+  /** Add a line (label, quantity, unit amount) to a DRAFT claim: its amount becomes its lines' total. Rejects with a
+   *  message and changes nothing when refused. */
+  async addClaimLine(claimId: number, label: string, qty: string, unit: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const value = label.trim();
+    if (!value) throw new Error('Enter a label for the line.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/lines`,
+        { label: value, qty: qty.trim(), unit: unit.trim() }, this.byUser()),
+      'The line could not be added.',
     );
   }
 

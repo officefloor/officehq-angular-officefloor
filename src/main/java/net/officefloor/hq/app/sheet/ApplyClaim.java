@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -30,6 +31,11 @@ public class ApplyClaim {
             repository.checkOpenPeriod(id, repository.claim(id, cid).dueBy());
             repository.checkNotRetired(id, repository.claimPersonId(id, cid), date);
             repository.checkCorrects(id, repository.claimPersonId(id, cid), claim.corrects());
+        }
+        BigDecimal lineTotal = current == null ? null : repository.claimLineTotal(id, cid);
+        if (lineTotal != null && lineTotal.compareTo(claim.amount()) != 0) {
+            throw new InvalidClaimException("This claim's amount is the total of its lines (" + lineTotal
+                    + "); it cannot be typed");
         }
         if (current != null) {
             repository.checkRef(id, claim.ref(), cid);
