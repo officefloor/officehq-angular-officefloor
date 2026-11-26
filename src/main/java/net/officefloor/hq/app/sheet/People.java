@@ -9,10 +9,10 @@ final class People {
     private People() {
     }
 
-    /** The name as typed; refused when blank. */
+    /** The name without surrounding spaces; refused when blank. */
     static String name(PersonRequest request) throws InvalidSheetException {
-        String name = request == null || request.name() == null ? "" : request.name();
-        if (name.isBlank()) {
+        String name = request == null || request.name() == null ? "" : request.name().strip();
+        if (name.isEmpty()) {
             throw new InvalidSheetException("A name is required.");
         }
         if (name.length() > 500) {
