@@ -1611,6 +1611,27 @@ export class Session {
    * Generate the twelve monthly periods of a fiscal year (yyyy, as in FY<yyyy>) the way the period generator does.
    * Returns how many were made, or an error.
    */
+  async generateQuarters(year: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const y = year.trim();
+    if (!/^\d{4}$/.test(y) || Number(y) < 1) return 'The year must be a year (yyyy).';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-quarters`,
+          { year: y },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The quarters could not be generated.';
+    }
+  }
+
   async generateFiscalYear(year: string): Promise<number | string> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';

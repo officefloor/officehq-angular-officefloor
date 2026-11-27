@@ -87,6 +87,18 @@ import { ImportOpenings } from './import-openings';
         <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
       </form>
 
+      <form aria-label="Generate a year's quarterly periods" (submit)="generateQuarters($event)">
+        <label for="period-generate-quarters-year">Calendar year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          inputmode="numeric"
+          [value]="qYear()"
+          (input)="qYear.set(value($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
+      </form>
+
       <table>
         <caption>Periods</caption>
         <thead>
@@ -193,6 +205,7 @@ export class Periods {
   protected readonly generated = signal<number | null>(null);
   protected readonly generating = signal(false);
   protected readonly fyYear = signal('');
+  protected readonly qYear = signal('');
 
   constructor() {
     // a different sheet clears the form
@@ -207,6 +220,7 @@ export class Periods {
         this.genFrom.set('');
         this.genTo.set('');
         this.fyYear.set('');
+        this.qYear.set('');
         this.genError.set(null);
         this.generated.set(null);
       });
@@ -287,6 +301,21 @@ export class Periods {
     this.generating.set(true);
     try {
       const result = await this.session.generateFiscalYear(this.fyYear());
+      if (typeof result === 'string') this.genError.set(result);
+      else this.generated.set(result);
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  protected async generateQuarters(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    this.generating.set(true);
+    try {
+      const result = await this.session.generateQuarters(this.qYear());
       if (typeof result === 'string') this.genError.set(result);
       else this.generated.set(result);
     } finally {

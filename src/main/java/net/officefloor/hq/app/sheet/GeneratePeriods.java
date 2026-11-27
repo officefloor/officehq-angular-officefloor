@@ -38,20 +38,28 @@ public class GeneratePeriods {
     static int make(String id, String user, SheetStore store, Audit audit, YearMonth first, YearMonth last) {
         int made = 0;
         for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
-            String name = m.toString();
-            LocalDate start = m.atDay(1);
-            LocalDate end = m.atEndOfMonth();
-            Rollup before = Rollup.of(id, store);
-            try {
-                store.addPeriod(id, name, start, end);
-            } catch (InvalidSheetException taken) {
-                continue;
+            if (makeOne(id, user, store, audit, m.toString(), m.atDay(1), m.atEndOfMonth())) {
+                made++;
             }
-            made++;
-            audit.record(AuditLines.line("PERIOD_ADDED", id, user, "period=" + name, "from=" + start, "to=" + end));
-            Rollup.record(before, id, user, store, audit);
         }
         return made;
+    }
+
+    /**
+     * Make one period as the period form adds it (no cap), audited as PERIOD_ADDED; a name that is taken or days
+     * that overlap a period leave it out. Returns whether it was made.
+     */
+    static boolean makeOne(String id, String user, SheetStore store, Audit audit, String name, LocalDate start,
+            LocalDate end) {
+        Rollup before = Rollup.of(id, store);
+        try {
+            store.addPeriod(id, name, start, end);
+        } catch (InvalidSheetException taken) {
+            return false;
+        }
+        audit.record(AuditLines.line("PERIOD_ADDED", id, user, "period=" + name, "from=" + start, "to=" + end));
+        Rollup.record(before, id, user, store, audit);
+        return true;
     }
 
     private static LocalDate dateOrToday(String value, String what, String id, SheetStore store)
