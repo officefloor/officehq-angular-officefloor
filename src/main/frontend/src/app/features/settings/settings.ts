@@ -367,7 +367,7 @@ const STANDING: Record<string, string> = {
         Period numbering from:
         <span data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() ?? '' }}</span>
         @if (periodNumberingFrom() === null) {
-          <span>(off: claims take sheet-wide numbers)</span>
+          <span>(off: claims take sheet-wide numbers, restarting each fiscal year)</span>
         }
       </p>
       <p>

@@ -1835,8 +1835,9 @@ public class SheetStore {
 
     /**
      * Give out the next number for a claim on the sheet: the next in its period ({@code <period>-<n>}, or
-     * {@code X-<n>} when its due-by is in no period) while period numbering is on, else the next sheet-wide one,
-     * shared by every sheet of the sheet's tree (the next after the last number given anywhere in the tree).
+     * {@code X-<n>} when its due-by is in no period) while period numbering is on, else the next sheet-wide one
+     * within the fiscal year of its due-by ({@code <FY>-<n>}), shared by every sheet of the sheet's tree (the next
+     * after the last number given for that fiscal year anywhere in the tree).
      */
     private String nextNumber(String id, long claimId) {
         // The sheet row's update locks it until commit, so concurrent opens number one after another.
@@ -1855,21 +1856,31 @@ public class SheetStore {
                     + "AND seq_key = ?", Long.class, id, key);
             number = (period == null ? "X" : period) + "-" + n;
         } else {
-            // The sheets of a tree share one sequence: the next after the last number given anywhere in it.
+            // Sheet-wide numbering restarts each fiscal year (that of the claim's due-by, by the sheet's fiscal
+            // year start month): <FY>-<n>. The sheets of a tree share each year's sequence: the next after the
+            // last number given for that year anywhere in it. Numbers given before (plain digits) stay.
+            LocalDate dueBy = claimDueBy(id, claimId);
+            String fy = FiscalYears.name(dueBy == null ? today(id) : dueBy, fiscalStartMonth(id));
+            String key = "FY:" + fy;
             List<String> tree = tree(id);
             for (String s : tree) {
                 jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", s);
             }
             long last = 0;
             for (String s : tree) {
-                List<Long> l = jdbc.queryForList("SELECT last_number FROM sheet WHERE id = ?", Long.class, s);
+                List<Long> l = jdbc.queryForList("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? "
+                        + "AND seq_key = ?", Long.class, s, key);
                 if (!l.isEmpty() && l.get(0) != null) {
                     last = Math.max(last, l.get(0));
                 }
             }
             long n = last + 1;
-            jdbc.update("UPDATE sheet SET last_number = ? WHERE id = ?", n, id);
-            number = String.valueOf(n);
+            if (jdbc.update("UPDATE claim_number_seq SET last_number = ? WHERE sheet_id = ? AND seq_key = ?",
+                    n, id, key) == 0) {
+                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, ?)",
+                        id, key, n);
+            }
+            number = fy + "-" + n;
         }
         return number;
     }
@@ -1910,7 +1921,7 @@ public class SheetStore {
      * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
      * its number (never given out again). While period numbering is on (its from-date set and the sheet's
      * today on or after it), the number is the next in the claim's period, {@code <period>-<n>}, or
-     * {@code X-<n>} for a claim whose due-by is in no period; otherwise the next sheet-wide number.
+     * {@code X-<n>} for a claim whose due-by is in no period; otherwise the next sheet-wide number within the fiscal year of its due-by, {@code <FY>-<n>}.
      */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
         // A settled claim keeps the due it has while still open, its late charge frozen in.
