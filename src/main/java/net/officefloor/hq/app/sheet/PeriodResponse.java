@@ -9,8 +9,9 @@ package net.officefloor.hq.app.sheet;
  * by their status now (OPEN, PENDING or SETTLED), two decimals; for a closed or soft-closed period, the figure fixed when it was closed.
  * locked is whether a steward locked it (a locked period cannot be reopened).
  * added is its place (0 first) in the order the sheet's periods were added.
+ * claimsCount is how many claims belong to it (their due-by falls in it), VOID and DELETED claims left out.
  * fy is the fiscal year (FY<yyyy>) its from-date falls in. cap is its cap on OPEN or PENDING claims per person (null when none).
  */
 public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy, Integer cap,
-        String classicDueTotal, boolean locked, int added) {
+        String classicDueTotal, boolean locked, int added, int claimsCount) {
 }

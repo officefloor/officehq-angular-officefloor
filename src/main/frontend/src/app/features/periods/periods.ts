@@ -132,6 +132,7 @@ import { ImportOpenings } from './import-openings';
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
             <th scope="col">Locked</th>
+            <th scope="col">Claims</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -146,6 +147,7 @@ import { ImportOpenings } from './import-openings';
               <td data-testid="period-fy">{{ p.fy | figure }}</td>
               <td data-testid="period-cap">{{ (p.cap ?? '') | figure }}</td>
               <td data-testid="period-locked">{{ (p.locked ? 'yes' : 'no') | figure }}</td>
+              <td data-testid="period-claims-count">{{ p.claimsCount | figure }}</td>
               <td>
                 <button
                   type="button"

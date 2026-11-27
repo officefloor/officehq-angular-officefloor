@@ -596,11 +596,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             int fiscalStartMonth, List<String> added) {
         Map<String, BigDecimal> sums = new HashMap<>();
         Map<String, BigDecimal> classic = new HashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
         for (PersonResponse p : people) {
             for (PersonPeriodResponse f : p.periods()) {
                 sums.merge(f.name(), new BigDecimal(f.dueTotal()), BigDecimal::add);
             }
             for (ClaimResponse c : p.claims()) {
+                if (c.period() != null && !"VOID".equals(c.status()) && !"DELETED".equals(c.status())) {
+                    counts.merge(c.period(), 1, Integer::sum);
+                }
                 if (c.period() != null && c.due() != null && c.counted()) {
                     classic.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
@@ -614,7 +618,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
                     ((p.closed() || p.soft()) && p.closedTotal() != null ? p.closedTotal()
                             : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked(),
-                    added.indexOf(p.name())));
+                    added.indexOf(p.name()), counts.getOrDefault(p.name(), 0)));
         }
         return list;
     }

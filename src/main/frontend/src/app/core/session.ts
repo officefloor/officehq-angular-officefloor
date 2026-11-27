@@ -316,6 +316,8 @@ export interface Period {
   locked: boolean;
   /** Its place (0 first) in the order the sheet's periods were added. */
   added: number;
+  /** How many claims belong to it (their due-by falls in it), VOID and DELETED claims left out. */
+  claimsCount: number;
 }
 
 /** The fields of the period form. */
