@@ -58,8 +58,20 @@ public class ChangeClaimStatus {
         if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        // Numbered only once the status change went through, so a refused open uses no number.
+        Long number = claim.number();
+        Long auditNumber = number;
+        if (action.equals("open")) {
+            number = claims.nextNumber(id);
+            auditNumber = number;
+            claims.setNumber(id, cid, number);
+        } else if (action.equals("void") && number != null) {
+            number = null;
+            claims.setNumber(id, cid, null);
+        }
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
-                + " amount=" + claim.amount() + " date=" + claim.date());
-        response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to));
+                + " amount=" + claim.amount() + " date=" + claim.date()
+                + (auditNumber == null ? "" : " number=" + auditNumber));
+        response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number));
     }
 }

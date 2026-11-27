@@ -13,6 +13,8 @@ export interface Claim {
   note: string;
   /** DRAFT, OPEN, SETTLED or VOID. */
   status: ClaimStatus;
+  /** Given when opened; null for a draft or a voided claim. */
+  number: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -87,6 +89,7 @@ export function dueText(d: number | null): string {
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          No. <span data-testid="claim-number">{{ c.number ?? '' }}</span> —
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>

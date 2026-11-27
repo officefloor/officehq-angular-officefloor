@@ -23,18 +23,18 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 ROW, sheetId);
     }
 
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
             rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
-            rs.getString(5), rs.getString(6));
+            rs.getString(5), rs.getString(6), (Long) rs.getObject(7, Long.class));
 
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -49,6 +49,20 @@ public class ClaimRepository {
         for (int i = 0; i < from.size(); i++) args[3 + i] = from.get(i);
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
                 args) > 0;
+    }
+
+    /** Take the sheet's next claim number; atomic, so two openings at once never share one. */
+    public long nextNumber(String sheetId) {
+        Long n = jdbc.queryForObject(
+                "SELECT claim_seq FROM FINAL TABLE (UPDATE sheet SET claim_seq = claim_seq + 1 WHERE id = ?)",
+                Long.class, sheetId);
+        if (n == null) throw new IllegalStateException("No such sheet.");
+        return n;
+    }
+
+    /** Set (or, with null, clear) a claim's number. */
+    public void setNumber(String sheetId, long id, Long number) {
+        jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
     }
 
     /** Whether the person is on the sheet. */
