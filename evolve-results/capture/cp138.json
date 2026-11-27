@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e542dcb643dbae8852ed484eb215595b1601af77",
+  "reset_sha": "",
+  "preagent_sha": "594c85d7ad002f596a09c63bf212252d974543d1",
+  "prev_sha": "594c85d7ad002f596a09c63bf212252d974543d1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6489756000000001,
+    "input_tokens": 30,
+    "output_tokens": 5057,
+    "cache_read_tokens": 595258,
+    "cache_creation_tokens": 53583,
+    "num_turns": 15,
+    "duration_ms": 256632,
+    "duration_api_ms": 53236,
+    "model": "claude-opus-5-5",
+    "session_id": "fcbe0b4c-7b49-4e40-81ea-694455b06f63",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select (`person-inline-grade`) and a save button (`person-inline-grade-save`). `bin/e2e` passes all 4 tests in the spec.\n\n**How it works:** the row save sends the same request as the person form's save. It goes to the same endpoint, with the person's current name, terms and contact, the chosen grade, a blank from-date (so the sheet's today) and the version the row shows. That means it follows exactly the same rules as the form:\n- It writes `PERSON_EDITED` and the rollup lines the same way.\n- Viewers can't use it, and neither can anyone on an archived sheet.\n- It refuses a save based on an out-of-date view of the person (another user saved them since), and the same check applies the other way: a person editor left open goes out of date once someone saves that person's grade from the row.\n- A refused save shows the row's existing `person-error`. Changing the select or pressing save again clears it.\n\nThere was no need to change the server or the stored data. The only file changed is `src/main/frontend/src/app/features/people/people.ts`.\n\nAfter each save the select goes back to showing the person's current grade.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6489756000000001,
+        "num_turns": 15,
+        "duration_ms": 256632,
+        "duration_api_ms": 53236,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
