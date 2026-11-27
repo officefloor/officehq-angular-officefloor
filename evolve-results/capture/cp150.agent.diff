@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index fa934d10..cfbf0978 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -736,6 +736,27 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Search the active sheet's tree (this sheet and its ancestors and descendants) for the people whose name or an
++   * alias contains the text, case ignored: lines `<sheet id> <name> <due-total>`. Returns the lines, or an error.
++   */
++  async searchTree(text: string): Promise<string[] | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/search`, {
++          params: { text: text.trim() },
++          headers: { 'X-User': this.user() ?? '' },
++        }),
++      );
++      return res.lines;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The search could not be run.';
++    }
++  }
++
+   /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
+   async setToday(date: string): Promise<string | null> {
+     const sheet = this.sheet();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 86a2a541..c083ee5e 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -12,12 +12,13 @@ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { Summary } from '../summary/summary';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { TreeSearch } from '../search/tree-search';
+ import { PlanGenerate } from '../plans/plan-generate';
+ 
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools, PlanGenerate],
++  imports: [AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools, PlanGenerate],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -146,6 +147,8 @@ import { PlanGenerate } from '../plans/plan-generate';
+           [monthDues]="sheet.monthDues ?? []"
+         />
+ 
++        <app-tree-search [sheetId]="sheet.id" />
++
+         <app-audit-viewer [sheetId]="sheet.id" />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+new file mode 100644
+index 00000000..02c2cb10
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -0,0 +1,77 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The tree search: over this sheet and every other sheet of its tree, every person whose name or an alias contains
++// the typed text (case ignored), one line per person as `<sheet id> <name> <due-total>` — this sheet's people first
++// in list order, then the other sheets' by sheet id. It reads the store each time Search is pressed.
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <section aria-labelledby="search-heading">
++      <h2 id="search-heading">Search the tree</h2>
++      <form aria-label="Search the tree" (submit)="search($event)">
++        <label for="search-name">Name or alias contains</label>
++        <input id="search-name" data-testid="search-name" [value]="text()"
++          (input)="text.set(value($event)); error.set(null)" />
++        <button type="submit" data-testid="search" [disabled]="loading()">Search</button>
++        @if (count() !== null) {
++          <p>Found <span data-testid="search-count">{{ count() }}</span></p>
++        }
++        @if (error(); as err) {
++          <p role="alert" data-testid="search-error">{{ err }}</p>
++        }
++      </form>
++      <ol aria-label="Search results">
++        @for (line of lines(); track $index) {
++          <li data-testid="search-line">{{ line }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class TreeSearch {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly count = signal<number | null>(null);
++  protected readonly error = signal<string | null>(null);
++  protected readonly loading = signal(false);
++
++  constructor() {
++    // a different sheet clears the search
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.text.set('');
++        this.lines.set([]);
++        this.count.set(null);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async search(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.loading()) return;
++    this.error.set(null);
++    this.lines.set([]);
++    this.count.set(null);
++    this.loading.set(true);
++    try {
++      const res = await this.session.searchTree(this.text());
++      if (typeof res === 'string') this.error.set(res);
++      else {
++        this.lines.set(res);
++        this.count.set(res.length);
++      }
++    } finally {
++      this.loading.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SearchResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SearchResponse.java
+new file mode 100644
+index 00000000..5b942bb2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SearchResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The tree search's lines, each {@code <sheet id> <name> <due-total>}. */
++public record SearchResponse(List<String> lines) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+new file mode 100644
+index 00000000..3d48fb2e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.TreeSet;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * The tree search: over the sheet and every other sheet of its tree (its ancestors and descendants), every person
++ * (retired included) whose name or one of whose aliases contains the text (case and surrounding spaces ignored; blank
++ * matches everyone), one line per person as {@code <sheet id> <name> <due-total>} (n/a when they have none). The
++ * sheet's people come first in list order, then the other sheets' (sheets by id, each in list order). Read as the
++ * sheets stand now; nothing is saved and nothing is audited.
++ */
++public class SearchTree {
++
++    public void search(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "text", required = false) String text, SheetStore store,
++            ObjectResponse<SearchResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        String want = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
++        List<String> lines = new ArrayList<>();
++        if (store.exists(id)) {
++            add(lines, id, store, want);
++        }
++        for (String other : new TreeSet<>(store.treeSheets(id))) {
++            add(lines, other, store, want);
++        }
++        response.send(new SearchResponse(lines));
++    }
++
++    private static void add(List<String> lines, String id, SheetStore store, String want) {
++        for (PersonResponse p : store.people(id, store.rates(id), store.today(id))) {
++            if (matches(p, want)) {
++                lines.add(id + " " + p.name() + " " + (p.dueTotal() == null ? "n/a" : p.dueTotal()));
++            }
++        }
++    }
++
++    private static boolean matches(PersonResponse p, String want) {
++        if (want.isEmpty() || p.name().toLowerCase(Locale.ROOT).contains(want)) {
++            return true;
++        }
++        return p.aliases() != null && p.aliases().stream().anyMatch(a -> a.toLowerCase(Locale.ROOT).contains(want));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 00000000..3bf12878
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,3 @@
++search:
++  class: net.officefloor.hq.app.sheet.SearchTree
++  govern: [ readonly-transaction ]
