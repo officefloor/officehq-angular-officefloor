@@ -107,6 +107,8 @@ export interface Sheet {
   plans?: PersonPlan[];
   /** The fiscal year start month (1 to 12; 1 unless set). Not dated. */
   fiscalStartMonth: number;
+  /** The alert threshold (two decimals); null when off. Not dated. */
+  alertThreshold: string | null;
 }
 
 /** A person's plan: a claim of the amount every N days from the start to the end, and how many it has made. */
@@ -1059,6 +1061,7 @@ export class Session {
     graceDays?: string;
     entryDate?: string;
     pot?: string;
+    alertThreshold?: string;
     parent?: string;
     /** The fiscal year start month (1 to 12). */
     fiscalStartMonth?: string;
@@ -1085,6 +1088,7 @@ export class Session {
       graceDays?: string;
       entryDate?: string;
       pot?: string;
+      alertThreshold?: string;
       parent?: string;
       fiscalStartMonth?: string;
       permissions?: Record<string, string>;
@@ -1171,6 +1175,12 @@ export class Session {
       if (p && !AMOUNT_PATTERN.test(p)) return 'The pot must be a number of 0.00 or more with at most two decimals, or blank.';
       body.pot = p;
     }
+    if (changes.alertThreshold !== undefined) {
+      const t = changes.alertThreshold.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return 'The alert threshold must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.alertThreshold = t;
+    }
     if (changes.parent !== undefined) {
       body.parent = changes.parent.trim();
     }
@@ -1199,6 +1209,7 @@ export class Session {
       body.graceDays === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
+      body.alertThreshold === undefined &&
       body.parent === undefined &&
       body.fiscalStartMonth === undefined &&
       body.permissions === undefined &&

@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -8,7 +9,9 @@ import net.officefloor.hq.app.Audit;
 /**
  * The sheet's figures at one moment: each person's claimed, due-total and overdue-total (in list order: by their positions) and
  * the sheet's totals. Taken before and after a change, it audits what the change moved: one ROLLUP line per
- * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed.
+ * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed, then,
+ * when the sheet has an alert threshold, an ALERT line for each person (in list order) whose due-total went from at or
+ * below it (or none) to above it.
  */
 final class Rollup {
 
@@ -50,6 +53,11 @@ final class Rollup {
                 "due-total=" + now.dueTotal, "overdue-total=" + now.overdueTotal));
     }
 
+    /** Whether a due-total (null = none) is above the threshold. */
+    private static boolean above(String dueTotal, BigDecimal threshold) {
+        return dueTotal != null && new BigDecimal(dueTotal).compareTo(threshold) > 0;
+    }
+
     /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
     static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
         SheetResponse sheet = SheetResponse.of(id, store);
@@ -70,6 +78,16 @@ final class Rollup {
                 || !Objects.equals(before.overdueTotal, after.overdueTotal)) {
             audit.record(AuditLines.line("TOTALS", id, user, "claimed-total=" + after.claimedTotal,
                     "due-total=" + after.dueTotal, "overdue-total=" + after.overdueTotal));
+        }
+        BigDecimal threshold = store.alertThreshold(id);
+        if (threshold != null) {
+            after.people.forEach((pid, now) -> {
+                Figures was = before.people.get(pid);
+                if (above(now.dueTotal(), threshold) && (was == null || !above(was.dueTotal(), threshold))) {
+                    audit.record(AuditLines.line("ALERT", id, user, "name=" + now.name(),
+                            "due-total=" + now.dueTotal()));
+                }
+            });
         }
         return sheet;
     }

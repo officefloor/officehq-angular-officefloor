@@ -1752,6 +1752,17 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, id);
     }
 
+    /** The sheet's alert threshold; null when off. */
+    public BigDecimal alertThreshold(String id) {
+        List<BigDecimal> d = jdbc.queryForList("SELECT alert_threshold FROM sheet WHERE id = ?", BigDecimal.class, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).setScale(2);
+    }
+
+    /** Change the sheet's alert threshold (null = off). */
+    public synchronized void setAlertThreshold(String id, BigDecimal threshold) {
+        jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", threshold, id);
+    }
+
     /** Change the sheet's pot (null = none). */
     public synchronized void setPot(String id, BigDecimal pot) {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, id);

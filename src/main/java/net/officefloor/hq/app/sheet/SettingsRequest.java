@@ -22,6 +22,7 @@ package net.officefloor.hq.app.sheet;
  * the standing rule) that may take it; an action left out is not changed. Not dated.
  * parent is the parent sheet's id (blank = none; not dated): its rates stand in for a grade with no rate.
  * fiscalStartMonth is the fiscal year start month (1 to 12; not dated).
+ * alertThreshold is the alert threshold (two decimals; blank = off; not dated).
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -29,5 +30,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
-        String fiscalStartMonth) {
+        String fiscalStartMonth, String alertThreshold) {
 }

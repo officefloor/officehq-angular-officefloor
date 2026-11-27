@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
  * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
  * fiscal year (see {@link FiscalYears}).
+ * The alert threshold (0.00 or more, at most two decimals; blank = off; not dated): see {@link Rollup}.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -212,6 +213,16 @@ public class ApplySettings {
             }
             pot = new BigDecimal(potText).setScale(2);
         }
+        String alertText = request == null || request.alertThreshold() == null ? null
+                : request.alertThreshold().trim();
+        BigDecimal alert = null;
+        if (alertText != null && !alertText.isEmpty()) {
+            if (!alertText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The alert threshold must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            alert = new BigDecimal(alertText).setScale(2);
+        }
         String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
         Integer grace = null;
         if (graceText != null && !graceText.isEmpty()) {
@@ -343,6 +354,11 @@ public class ApplySettings {
             store.setPot(id, pot);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
                     "value=" + (pot == null ? "" : pot.toPlainString())));
+        }
+        if (alertText != null) {
+            store.setAlertThreshold(id, alert);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=alert-threshold",
+                    "value=" + (alert == null ? "" : alert.toPlainString())));
         }
         if (parentText != null) {
             Rollup before = Rollup.of(id, store);

@@ -284,6 +284,15 @@ const STANDING: Record<string, string> = {
           (input)="potText.set(value($event)); potEdited.set(true); settingsError.set(null)"
           (focus)="potEdited.set(true)"
         />
+        <label for="setting-alert-threshold">Alert threshold (a person's due-total above it is alerted; blank = off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          [value]="alertText()"
+          (input)="alertText.set(value($event)); alertEdited.set(true); settingsError.set(null)"
+          (focus)="alertEdited.set(true)"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -422,6 +431,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Alert threshold:
+        <span data-testid="setting-alert-threshold-current">{{ alertThreshold() ?? '' }}</span>
+        @if (alertThreshold() === null) {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Fiscal year start month:
         <span data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</span>
       </p>
@@ -464,6 +480,7 @@ export class Settings {
   readonly graceDays = input.required<number | null>();
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
+  readonly alertThreshold = input.required<string | null>();
   readonly parent = input.required<string | null>();
   readonly fiscalStartMonth = input.required<number>();
 
@@ -505,6 +522,8 @@ export class Settings {
   protected readonly entryEdited = signal(false);
   protected readonly potText = linkedSignal(() => this.pot() ?? '');
   protected readonly potEdited = signal(false);
+  protected readonly alertText = linkedSignal(() => this.alertThreshold() ?? '');
+  protected readonly alertEdited = signal(false);
   protected readonly parentText = linkedSignal(() => this.parent() ?? '');
   protected readonly parentEdited = signal(false);
   protected readonly fiscalText = linkedSignal(() => String(this.fiscalStartMonth()));
@@ -541,6 +560,7 @@ export class Settings {
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
+        this.alertEdited.set(false);
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
         this.permEdited.set(new Set());
@@ -710,6 +730,10 @@ export class Settings {
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
+        alertThreshold:
+          this.alertEdited() || this.alertText().trim() !== (this.alertThreshold() ?? '')
+            ? this.alertText()
+            : undefined,
         parent:
           this.parentEdited() || this.parentText().trim() !== (this.parent() ?? '') ? this.parentText() : undefined,
         fiscalStartMonth:
@@ -736,6 +760,7 @@ export class Settings {
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
+        this.alertEdited.set(false);
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
         this.permEdited.set(new Set());
@@ -758,6 +783,7 @@ export class Settings {
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
+        this.alertText.set(this.alertThreshold() ?? '');
         this.parentText.set(this.parent() ?? '');
         this.fiscalText.set(String(this.fiscalStartMonth()));
         this.permText.set(this.permissionTexts());
