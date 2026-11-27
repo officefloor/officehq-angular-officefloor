@@ -1,0 +1,64 @@
+{
+  "checkpoint": 95,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp95_rate-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "197395f91aefe13f2dc175fd2f01600c2dbf251b",
+  "reset_sha": "",
+  "preagent_sha": "dec603b55b42aab9b2d6c89cede53f98c58ea06c",
+  "prev_sha": "dec603b55b42aab9b2d6c89cede53f98c58ea06c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.888299,
+    "input_tokens": 6,
+    "output_tokens": 802,
+    "cache_read_tokens": 144925,
+    "cache_creation_tokens": 1360,
+    "num_turns": 2,
+    "duration_ms": 8712,
+    "duration_api_ms": 88584,
+    "model": "claude-opus-5-5",
+    "session_id": "49f9538d-8906-4e6d-bf8c-9fc88bd60276",
+    "stop_reason": "success",
+    "result_text": "The rate preview is in place, and all 4 Playwright tests pass with `bin/e2e`.\n\n**What it does:** In the Rates panel you pick a grade, type a candidate rate and press Preview. It shows how many OPEN and PENDING claims would get a different due, and the sum of new due minus current due (two decimals, negative when lower).\n- A claim counts towards a grade if its person was on that grade on the claim's date.\n- The current due is worked out exactly as the claim row shows it today. The new due is worked out the same way, but with the candidate rate replacing all of that grade's rates on every date.\n- Claims bound by a statement and settled claims are skipped.\n- Nothing is saved and nothing goes to the audit file.\n\n**One choice I made:** a claim can have no due at all (no rate in force) before or after the change. In that case it's counted as changed, and the missing due is treated as 0 in the sum. The request doesn't cover this and the tests don't hit it.\n\n**Behaviour on screen:**\n- A bad grade or rate shows `rate-preview-error`.\n- The old result disappears when you change either field, press Preview again or load another sheet. That way two presses with the same answer can still be told apart.\n- Anyone who can load the sheet can run the preview. Viewers and archived sheets are not refused, because nothing is written.\n\n**Changes:**\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/rate-preview`: `rate-preview.POST.yml`, plus new `PreviewRate.java` and `RatePreviewResponse.java`.\n  - `SheetStore.ratePreview(...)` does the calculation.\n  - `RateTable.withFlat(...)` makes a copy of the rates with one grade set to a single rate.\n  - No database changes.\n- **Front end:** `Session.previewRate(...)` in `session.ts`, and the preview form in `features/rates/rates.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.888299,
+        "num_turns": 2,
+        "duration_ms": 8712,
+        "duration_api_ms": 88584,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp95.agent.jsonl",
+  "agent_diff_file": "cp95.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
