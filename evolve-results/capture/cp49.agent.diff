@@ -1,0 +1,258 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 0ef441e5..25db08a9 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -688,6 +688,30 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Paste lines of name,amount,date,note, adding a DRAFT claim per line for the named person. Every line is
++   * checked first; if any fails nothing is added. Returns how many were added, or an error.
++   */
++  async pasteClaims(text: string): Promise<number | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    if (!text.trim()) return 'Paste at least one line of name,amount,date,note.';
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet; added: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/paste`,
++          { text },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(result.sheet);
++      return result.added;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The claims could not be added.';
++    }
++  }
++
+   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
+   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
+     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
+diff --git a/src/main/frontend/src/app/features/people/paste-claims.ts b/src/main/frontend/src/app/features/people/paste-claims.ts
+new file mode 100644
+index 00000000..7aa92ef3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/paste-claims.ts
+@@ -0,0 +1,71 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The paste box: lines of name,amount,date,note each add a DRAFT claim for the named person on the sheet.
++// Every line is checked first; if any fails, nothing is added.
++@Component({
++  selector: 'app-paste-claims',
++  template: `
++    <form aria-label="Paste claims" (submit)="submit($event)">
++      <label for="paste-claims">Paste claims (name,amount,date,note per line)</label>
++      <textarea
++        id="paste-claims"
++        data-testid="paste-claims"
++        rows="4"
++        [value]="text()"
++        (input)="text.set(value($event)); error.set(null)"
++      ></textarea>
++      <button type="submit" data-testid="paste-submit" [disabled]="saving()">Add claims</button>
++      @if (added(); as a) {
++        <span aria-live="polite">Added <span data-testid="paste-added">{{ a.count }}</span></span>
++      }
++      @if (error(); as err) {
++        <p role="alert" data-testid="paste-error">{{ err }}</p>
++      }
++    </form>
++  `,
++})
++export class PasteClaims {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++
++  protected readonly text = signal('');
++  /** How many the last paste added; cleared while the next one runs. */
++  protected readonly added = signal<{ count: number } | null>(null);
++  protected readonly error = signal<string | null>(null);
++  protected readonly saving = signal(false);
++
++  constructor() {
++    // a different sheet clears the box
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.text.set('');
++        this.added.set(null);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLTextAreaElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.saving()) return;
++    this.error.set(null);
++    this.added.set(null);
++    this.saving.set(true);
++    try {
++      const result = await this.session.pasteClaims(this.text());
++      if (typeof result === 'string') this.error.set(result);
++      else {
++        this.added.set({ count: result });
++        this.text.set('');
++      }
++    } finally {
++      this.saving.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index dc280308..9d02f240 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,16 +2,18 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
+ import { Person, Session } from '../../core/session';
+ import { Claims } from './claims';
+ import { QuickAdd } from './quick-add';
++import { PasteClaims } from './paste-claims';
+ 
+ // The sheet's people: one form adds a person, or saves the person whose editor is open.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims, QuickAdd],
++  imports: [Claims, QuickAdd, PasteClaims],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+ 
+       <app-quick-add [sheetId]="sheetId()" />
++      <app-paste-claims [sheetId]="sheetId()" />
+ 
+       <form [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'" (submit)="submit($event)">
+         <label for="person-form-name">Name</label>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+new file mode 100644
+index 00000000..bf3c0929
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+@@ -0,0 +1,85 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Paste lines of name,amount,date,note, adding a DRAFT claim per line, in order, for the named person (who must
++ * be on the sheet, matched as names are compared). The date may be blank (the sheet's today); the note may be
++ * absent and may hold commas. Every line is checked first with the claim form's rules: if any fails, the paste
++ * is refused and nothing is added. Responds with the sheet and how many claims were added.
++ */
++public class PasteClaims {
++    private record Line(long personId, BigDecimal amount, LocalDate date, String note) {
++    }
++
++    public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            ObjectResponse<PasteClaimsResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        String text = request == null || request.text() == null ? "" : request.text();
++        store.ensure(id);
++        synchronized (store) {
++            LocalDate today = store.today(id);
++            List<Line> lines = new ArrayList<>();
++            int n = 0;
++            for (String raw : text.split("\\r?\\n", -1)) {
++                n++;
++                if (raw.isBlank()) {
++                    continue;
++                }
++                try {
++                    lines.add(check(id, raw, today, store));
++                } catch (InvalidSheetException e) {
++                    throw new InvalidSheetException("Line " + n + ": " + e.getMessage());
++                }
++            }
++            if (lines.isEmpty()) {
++                throw new InvalidSheetException("Paste at least one line of name,amount,date,note.");
++            }
++            String by = user == null ? null : user.trim();
++            for (Line l : lines) {
++                Rollup before = Rollup.of(id, store);
++                if (!store.addClaim(id, l.personId(), l.amount(), l.date(), l.note(), null, by)) {
++                    throw new InvalidSheetException("No such person on this sheet.");
++                }
++                audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, l.personId()),
++                        "amount=" + l.amount().toPlainString(), "date=" + l.date()));
++                Rollup.record(before, id, user, store, audit);
++            }
++            response.send(new PasteClaimsResponse(SheetResponse.of(id, store), lines.size()));
++        }
++    }
++
++    private static Line check(String id, String raw, LocalDate today, SheetStore store)
++            throws InvalidSheetException {
++        String[] parts = raw.split(",", 4);
++        if (parts.length < 2) {
++            throw new InvalidSheetException("A line must be name,amount,date,note.");
++        }
++        String name = parts[0].strip();
++        if (name.isEmpty()) {
++            throw new InvalidSheetException("A name is required.");
++        }
++        ClaimRequest claim = new ClaimRequest(parts[1], parts.length > 2 ? parts[2] : "",
++                parts.length > 3 ? parts[3] : "", "");
++        BigDecimal amount = Claims.amount(claim);
++        String note = Claims.note(claim);
++        Long pid = store.personIdByName(id, name);
++        if (pid == null) {
++            throw new InvalidSheetException(name + " is not on this sheet.");
++        }
++        LocalDate date = Claims.date(claim, today);
++        store.checkOpenPeriod(id, date);
++        store.checkNotRetired(id, pid, date);
++        Claims.corrects(claim, amount, id, pid, store);
++        return new Line(pid, amount, date, note);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsRequest.java b/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsRequest.java
+new file mode 100644
+index 00000000..4c438ceb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of a paste of claims: lines of name,amount,date,note (date may be blank, note may hold commas). */
++public record PasteClaimsRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsResponse.java
+new file mode 100644
+index 00000000..ba5cfb54
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PasteClaimsResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The sheet after a paste of claims, with how many claims were added. */
++public record PasteClaimsResponse(SheetResponse sheet, int added) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+new file mode 100644
+index 00000000..a189938f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/paste.POST.yml
+@@ -0,0 +1,3 @@
++paste:
++  class: net.officefloor.hq.app.sheet.PasteClaims
++  govern: [ transaction ]
