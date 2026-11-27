@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 14402813..aa8c996a 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -118,6 +118,8 @@ export interface PersonPlan {
+   generated: number;
+   /** The day of the month a monthly plan runs on (1 to 31); null for an every-N-days plan. */
+   day?: number | null;
++  /** The first five plan dates after the sheet's today and on or before the end. */
++  nextDates?: string[];
+ }
+ 
+ /** The plan form's fields, as typed. */
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index c8e3a510..627de466 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -18,6 +18,7 @@ import { Person, Session } from '../../core/session';
+             }
+             to <span data-testid="plan-end">{{ pl.end }}</span>
+             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
++            — next <span data-testid="plan-next-dates">{{ (pl.nextDates ?? []).join(', ') }}</span>
+           </li>
+         }
+       </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PlanResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PlanResponse.java
+index a197cb27..14ba38c8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PlanResponse.java
+@@ -1,14 +1,19 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
++import java.util.List;
++
+ /**
+- * A plan on the sheet: its person, amount (two decimals), start date, every N days (or day of the month, null otherwise), end date and how many claims it
+- * has generated so far.
++ * A plan on the sheet: its person, amount (two decimals), start date, every N days (or day of the month, null otherwise), end date, how many claims it
++ * has generated so far, and its next dates: the first five plan dates after the sheet's today and on or before the end.
+  */
+ public record PlanResponse(long id, long personId, String amount, String start, int every, String end,
+-        int generated, Integer day) {
++        int generated, Integer day, List<String> nextDates) {
+ 
+-    static PlanResponse of(SheetStore.Plan p) {
++    static PlanResponse of(SheetStore.Plan p, LocalDate today) {
++        List<String> next = p.dates(p.end()).stream().filter(d -> d.isAfter(today)).limit(5)
++                .map(LocalDate::toString).toList();
+         return new PlanResponse(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
+-                p.end().toString(), p.made().size(), p.day());
++                p.end().toString(), p.made().size(), p.day(), next);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index cc882b64..1b083ab3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -43,7 +43,7 @@ import java.util.Map;
+  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
+  * the claims dated in it that count (a plain sum, two decimals).
+  * cutTotal adds up the people's cut totals (a plain sum, two decimals).
+- * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far.
++ * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
+@@ -153,7 +153,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
+                 store.parent(id), 0, null, null,
+                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
+-                store.plans(id).stream().map(PlanResponse::of).toList());
++                store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList());
+     }
+ 
+     /**
