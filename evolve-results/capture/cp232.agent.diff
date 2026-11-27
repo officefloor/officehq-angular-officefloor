@@ -1,0 +1,58 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/MergeGrade.java b/src/main/java/net/officefloor/hq/app/sheet/MergeGrade.java
+index 3e68bd45..8594c8e6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/MergeGrade.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/MergeGrade.java
+@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * Merge a grade into another (steward only): every person whose grade in force on the sheet's today is the merged
+  * grade is given the other from the sheet's today, in list order, each exactly as the person form would (name, terms
+  * and contact kept), with the same PERSON_EDITED and rollup lines. Writes GRADE_MERGED from= into= first, and
+- * after the people the rollup lines for all that the merge moved. The same grade twice, an unknown grade, or anyone
++ * then, retroactively, every grade record of each moved person on the merged grade becomes the other grade (so all
++ * their claims, whatever their date, use the other grade's rates, terms and thresholds; frozen and statement-bound
++ * figures are kept), and after the people the rollup lines for all that the merge moved. The same grade twice, an unknown grade, or anyone
+  * but a steward is refused, writing nothing. Responds with the sheet and how many people were moved.
+  */
+ public class MergeGrade {
+@@ -45,6 +47,7 @@ public class MergeGrade {
+         Rollup start = Rollup.of(id, store);
+         audit.record(AuditLines.line("GRADE_MERGED", id, user, "from=" + from, "into=" + into));
+         int merged = 0;
++        List<PersonResponse> moved = new ArrayList<>();
+         for (PersonResponse p : moving) {
+             Rollup before = Rollup.of(id, store);
+             Integer terms = store.personTerms(id, p.id());
+@@ -53,9 +56,14 @@ public class MergeGrade {
+                 continue;
+             }
+             merged++;
++            moved.add(p);
+             audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + p.name(), "grade=" + gradeToday));
+             Rollup.record(before, id, user, store, audit);
+         }
++        // retroactive: every grade record of a moved person on the merged grade becomes the other grade
++        for (PersonResponse p : moved) {
++            store.regradeRecords(id, p.id(), from, into);
++        }
+         SheetResponse sheet = Rollup.record(start, id, user, store, audit);
+         response.send(new GradeMergeResponse(sheet, merged));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 6da46bbb..0e3d2783 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -3611,6 +3611,15 @@ public class SheetStore {
+         return gradeOn(id, personId, today);
+     }
+ 
++    /**
++     * Make every grade record of the person on {@code from} the grade {@code into} (whatever its from-date), so
++     * all their claims use {@code into} from then on; records of other grades are kept.
++     */
++    public synchronized void regradeRecords(String id, long personId, String from, String into) {
++        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?", into, id,
++                personId, from);
++    }
++
+     /** Whether a person on the sheet has a retirement date set. */
+     public boolean isRetired(String id, long personId) {
+         Integer n = jdbc.queryForObject(
