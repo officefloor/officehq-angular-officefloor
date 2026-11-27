@@ -1,0 +1,100 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 59ae801c..29062614 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -406,6 +406,10 @@ export interface Person {
+   approver: string | null;
+   /** Settled figures / 100, minus 5 per overdue counted claim, rounded half to even to a whole number. */
+   score: number;
++  /** How many of the person's claims are OPEN. */
++  openCount: number;
++  /** How many of the person's claims are SETTLED. */
++  settledCount: number;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** The person's holds, in the order they were added: their claims still count in every total; a hold
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 73dcf554..b267b49a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -288,6 +288,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+             @if (shown('claimed')) { <th scope="col">Claimed</th> }
+             @if (shown('due-total')) { <th scope="col">Due total</th> }
+             <th scope="col">Settled / open</th>
++            <th scope="col">Claims (open / settled)</th>
+             <th scope="col">Score</th>
+             <th scope="col">Band</th>
+             @if (shown('excess')) { <th scope="col">Excess</th> }
+@@ -384,6 +385,10 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                 /
+                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
+               </td>
++              <td>
++                Open <span data-testid="person-claims-OPEN-count">{{ p.openCount }}</span>,
++                settled <span data-testid="person-claims-SETTLED-count">{{ p.settledCount }}</span>
++              </td>
+               <td data-testid="person-score">{{ p.score }}</td>
+               <td data-testid="person-band">{{ band(p.score) }}</td>
+               @if (shown('excess')) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 408ceedb..68cf1634 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -41,6 +41,7 @@ import java.util.List;
+  * timeline is one line per dated thing about the person, in date order and on one date grade changes, then claims,
+  * then holds, then retirements, then unretirements (lines of one kind sorted as text): "<date> grade <grade>",
+  * "<date> claim <amount> <status>", "<date> hold[ to <date>]", "<date> retired", "<date> unretired".
++ * openCount and settledCount are how many of their claims are OPEN and SETTLED (by status alone).
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+@@ -51,7 +52,7 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
+         List<String> snapshots, List<String> statementLines, String flag, String approver, long score,
+-        List<String> timeline) {
++        List<String> timeline, int openCount, int settledCount) {
+ 
+     /** A person's score: settled figures / 100, minus 5 per overdue counted claim, rounded half to even. */
+     static long score(java.math.BigDecimal settledTotal, int overdueCount) {
+@@ -59,11 +60,16 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+                 .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+     }
+ 
++    /** How many of the claims have the status. */
++    static int countStatus(List<ClaimResponse> claims, String status) {
++        return (int) claims.stream().filter(c -> status.equals(c.status())).count();
++    }
++
+     /** This person with their per-period due-totals. */
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline);
++                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline, openCount, settledCount);
+     }
+ 
+     /** This person with their cut total. */
+@@ -76,6 +82,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+-                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline);
++                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline, openCount, settledCount);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index e3515883..93c27126 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1142,7 +1142,9 @@ public class SheetStore {
+                     flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
+                     PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)),
+                     timeline(grades.get(pid), claims.getOrDefault(pid, List.of()), holds.getOrDefault(pid, List.of()),
+-                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()));
++                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()),
++                    PersonResponse.countStatus(claims.getOrDefault(pid, List.of()), "OPEN"),
++                    PersonResponse.countStatus(claims.getOrDefault(pid, List.of()), "SETTLED"));
+         }, id);
+     }
+ 
