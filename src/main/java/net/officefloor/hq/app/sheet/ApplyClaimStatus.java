@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
  * it (four eyes), and neither may the user who last edited it. A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
- * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
+ * steward, or the user set as the person's approver, may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
  * date cannot be settled or approved while its proofs count is 0, nor, while the sheet's proof kinds are set, without a proof of each listed kind (checked before the clerk limit). A DRAFT claim whose due is above the note
  * threshold in force on its date cannot be opened while its note is empty. Open, settle and
  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
@@ -278,8 +278,9 @@ public class ApplyClaimStatus {
         }
         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
         if (decision) {
-            if (!"steward".equals(store.role(id, by))) {
-                throw new InvalidSheetException("Only a steward can approve or reject a pending claim.");
+            if (!"steward".equals(store.role(id, by))
+                    && (by == null || by.isEmpty() || !by.equals(store.claimPersonApprover(id, cid)))) {
+                throw new InvalidSheetException("Only a steward or the person's approver can approve or reject a pending claim.");
             }
             if ("OPEN".equals(t.to())) {
                 if (reason.isEmpty()) {

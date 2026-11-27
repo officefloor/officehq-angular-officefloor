@@ -888,7 +888,7 @@ public class SheetStore {
         java.util.Set<String> tree = treeNames(id);
         Map<Long, NavigableMap<LocalDate, Integer>> datedTerms = datedTerms(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days, contact, origin, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
+                + "terms_days, contact, origin, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
             boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
                     || aliases.getOrDefault(pid, List.of()).stream()
@@ -919,7 +919,7 @@ public class SheetStore {
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
-                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today));
+                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"));
         }, id);
     }
 
@@ -1150,6 +1150,18 @@ public class SheetStore {
     public synchronized boolean setFlag(String id, long personId, String reason, LocalDate until) {
         return jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?",
                 reason, Date.valueOf(until), personId, id) == 1;
+    }
+
+    /** Set a person's approver (null = none); false when the sheet has no such person. */
+    public synchronized boolean setApprover(String id, long personId, String approver) {
+        return jdbc.update("UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?", approver, personId, id) == 1;
+    }
+
+    /** The approver of the person a claim belongs to; null when none. */
+    public String claimPersonApprover(String id, long claimId) {
+        List<String> r = jdbc.queryForList("SELECT p.approver FROM claim c JOIN person p ON p.id = c.person_id "
+                + "WHERE c.id = ? AND c.sheet_id = ?", String.class, claimId, id);
+        return r.isEmpty() ? null : r.get(0);
     }
 
     /** The reason a person is flagged while the flag is in force on {@code today} (on or before its until date); else null. */

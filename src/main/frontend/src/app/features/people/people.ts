@@ -684,6 +684,24 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   Flag
                 </button>
+                <span data-testid="person-approver">{{ p.approver ?? '' }}</span>
+                <label [for]="'person-approver-input-' + p.id">Approver</label>
+                <input
+                  [id]="'person-approver-input-' + p.id"
+                  type="text"
+                  data-testid="person-approver-input"
+                  [value]="approverInputs()[p.id] ?? ''"
+                  (input)="setApproverInput(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-approver-save"
+                  [attr.aria-label]="'Set approver of ' + p.name"
+                  [disabled]="approverSavingId() === p.id"
+                  (click)="saveApprover(p)"
+                >
+                  Set approver
+                </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
                     <p role="alert" data-testid="person-error">{{ pe.message | figure }}</p>
@@ -818,6 +836,10 @@ export class People {
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** The patron chosen on each row (a person id; blank = none). */
   protected readonly patronChoices = signal<Record<number, string>>({});
+  /** The row whose approver is being sent; null when none. */
+  protected readonly approverSavingId = signal<number | null>(null);
+  /** The approver typed on each row. */
+  protected readonly approverInputs = signal<Record<number, string>>({});
   /** The row whose flag is being sent; null when none. */
   protected readonly flaggingId = signal<number | null>(null);
   /** The flag reason typed on each row. */
@@ -1134,6 +1156,27 @@ export class People {
       if (err) this.personError.set({ id: p.id, message: err });
     } finally {
       this.retiringId.set(null);
+    }
+  }
+
+  protected setApproverInput(id: number, user: string): void {
+    this.approverInputs.update((a) => ({ ...a, [id]: user }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async saveApprover(p: Person): Promise<void> {
+    if (this.approverSavingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.patronError.set(null);
+    this.approverSavingId.set(p.id);
+    try {
+      const err = await this.session.setApprover(p.id, this.approverInputs()[p.id] ?? '');
+      if (err) this.personError.set({ id: p.id, message: err });
+      else this.approverInputs.update((a) => ({ ...a, [p.id]: '' }));
+    } finally {
+      this.approverSavingId.set(null);
     }
   }
 

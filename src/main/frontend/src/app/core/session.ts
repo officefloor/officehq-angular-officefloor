@@ -356,6 +356,8 @@ export interface Person {
   /** The reason the person is flagged while the flag is in force (the sheet's today on or before its until
    *  date; only a steward may then open their claims); null otherwise. */
   flag: string | null;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; null when none. */
+  approver: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
@@ -1857,6 +1859,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be flagged.';
+    }
+  }
+
+  /** Set a person's approver (blank clears it). Returns an error, or null once the sheet shows it. */
+  async setApprover(personId: number, user: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/approver`,
+          { user: user.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The approver could not be set.';
     }
   }
 
