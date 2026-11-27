@@ -64,7 +64,7 @@ public class ApplyClaimStatus {
             return;
         }
         String reason = request.reason() == null ? "" : request.reason().strip();
-        change(id, cid, t, reason, user, store, audit);
+        change(id, cid, t, reason, user, store, audit, false);
         if ("settle".equals(action)) {
             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
         }
@@ -73,7 +73,7 @@ public class ApplyClaimStatus {
 
     /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
     static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("open"), "", user, store, audit);
+        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false);
     }
 
     /**
@@ -81,7 +81,16 @@ public class ApplyClaimStatus {
      * PENDING): refused (nothing written) as a single settle would be.
      */
     static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit);
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false);
+    }
+
+    /**
+     * Check, without writing anything, that {@code user} may settle one claim of the sheet: throws the refusal a
+     * single settle would give (going to PENDING is not a refusal).
+     */
+    static void checkSettle(String id, long cid, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true);
     }
 
     /**
@@ -116,7 +125,7 @@ public class ApplyClaimStatus {
 
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
-            Audit audit) throws InvalidSheetException {
+            Audit audit, boolean checkOnly) throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -215,6 +224,9 @@ public class ApplyClaimStatus {
                     t = PENDING;
                 }
             }
+        }
+        if (checkOnly) {
+            return;
         }
         if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
