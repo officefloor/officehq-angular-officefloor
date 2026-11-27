@@ -791,6 +791,45 @@ public class SheetStore {
                 personId, nextListKey(), claimId, id, status) == 1;
     }
 
+    /**
+     * Re-date a claim still in {@code status} to {@code date}: its due-by and any figure a statement bound it to
+     * stay as they were. While period numbering is on and the claim's period changes, a numbered claim takes the
+     * next number of its new period's sequence (its old number is never given out again). False when it is no
+     * longer in {@code status}.
+     */
+    public synchronized boolean redateClaim(String id, long claimId, String status, LocalDate date) {
+        // The sheet row's update locks it until commit, so a renumbering follows concurrent opens in turn.
+        jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", id);
+        if (!status.equals(claimStatus(id, claimId))) {
+            return false;
+        }
+        LocalDate old = claimDate(id, claimId);
+        String number = claimNumber(id, claimId);
+        if (jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(date), claimId, id, status) != 1) {
+            return false;
+        }
+        LocalDate numberingFrom = periodNumberingFrom(id);
+        if (number != null && numberingFrom != null && !today(id).isBefore(numberingFrom)) {
+            List<Period> periods = periods(id);
+            String was = Period.of(periods, old);
+            String period = Period.of(periods, date);
+            if (!java.util.Objects.equals(was, period)) {
+                String key = period == null ? "X" : "P:" + period;
+                if (jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 "
+                        + "WHERE sheet_id = ? AND seq_key = ?", id, key) == 0) {
+                    jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)",
+                            id, key);
+                }
+                long n = jdbc.queryForObject("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? "
+                        + "AND seq_key = ?", Long.class, id, key);
+                jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?",
+                        (period == null ? "X" : period) + "-" + n, claimId, id);
+            }
+        }
+        return true;
+    }
+
     /** Whether claim number {@code number} on the sheet is a SETTLED claim of the person. */
     public boolean isSettledClaimOf(String id, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "

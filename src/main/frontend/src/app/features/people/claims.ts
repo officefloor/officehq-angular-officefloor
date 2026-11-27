@@ -141,6 +141,23 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             >
               Defer
             </button>
+            <label [for]="'claim-date-new-' + c.id">New date</label>
+            <input
+              [id]="'claim-date-new-' + c.id"
+              type="date"
+              data-testid="claim-date-new"
+              [value]="redateDate(c.id)"
+              (input)="setRedateDate(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-redate"
+              [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="redate(c)"
+            >
+              Re-date
+            </button>
             <label [for]="'claim-split-amount-' + c.id">Split off</label>
             <input
               [id]="'claim-split-amount-' + c.id"
@@ -282,6 +299,30 @@ export class Claims {
     this.busyId.set(c.id);
     try {
       const err = await this.session.deferClaim(c.id, this.deferDate(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The new date typed for each claim, by claim id. */
+  protected readonly redateDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected redateDate(id: number): string {
+    return this.redateDates().get(id) ?? '';
+  }
+
+  protected setRedateDate(id: number, date: string): void {
+    this.claimError.set(null);
+    this.redateDates.update((m) => new Map(m).set(id, date));
+  }
+
+  protected async redate(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.redateClaim(c.id, this.redateDate(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);
