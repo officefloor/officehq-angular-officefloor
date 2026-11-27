@@ -329,6 +329,24 @@ const STANDING: Record<string, string> = {
           (input)="escalateText.set(value($event)); escalateEdited.set(true); settingsError.set(null)"
           (focus)="escalateEdited.set(true)"
         />
+        <label for="setting-score-mid">Mid score threshold (whole number; a score at or above it is MID; blank = no bands)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          [value]="scoreMidText()"
+          (input)="scoreMidText.set(value($event)); scoreMidEdited.set(true); settingsError.set(null)"
+          (focus)="scoreMidEdited.set(true)"
+        />
+        <label for="setting-score-high">High score threshold (whole number; a score at or above it is HIGH; blank = no bands)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          [value]="scoreHighText()"
+          (input)="scoreHighText.set(value($event)); scoreHighEdited.set(true); settingsError.set(null)"
+          (focus)="scoreHighEdited.set(true)"
+        />
         <label for="setting-review-sla">Review SLA (days; a claim in review longer than this after its review day is late; blank = none)</label>
         <input
           id="setting-review-sla"
@@ -534,6 +552,15 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Score thresholds: mid
+        <span data-testid="setting-score-mid-current">{{ scoreMid() ?? '' }}</span>,
+        high
+        <span data-testid="setting-score-high-current">{{ scoreHigh() ?? '' }}</span>
+        @if (scoreMid() === null || scoreHigh() === null) {
+          <span>(no bands while either is blank)</span>
+        }
+      </p>
+      <p>
         Review SLA:
         <span data-testid="setting-review-sla-current">{{ (reviewSla() ?? '') | figure }}</span>
         @if (reviewSla() === null) {
@@ -621,6 +648,8 @@ export class Settings {
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
   readonly escalateAfter = input<number | null>(null);
+  readonly scoreMid = input<number | null>(null);
+  readonly scoreHigh = input<number | null>(null);
   /** The review SLA (whole days); null when none. */
   readonly reviewSla = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
@@ -676,6 +705,10 @@ export class Settings {
     this.escalateAfter() === null ? '' : String(this.escalateAfter()),
   );
   protected readonly escalateEdited = signal(false);
+  protected readonly scoreMidText = linkedSignal(() => (this.scoreMid() === null ? '' : String(this.scoreMid())));
+  protected readonly scoreMidEdited = signal(false);
+  protected readonly scoreHighText = linkedSignal(() => (this.scoreHigh() === null ? '' : String(this.scoreHigh())));
+  protected readonly scoreHighEdited = signal(false);
   protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
   protected readonly slaEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
@@ -726,6 +759,8 @@ export class Settings {
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.escalateEdited.set(false);
+        this.scoreMidEdited.set(false);
+        this.scoreHighEdited.set(false);
         this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -937,6 +972,16 @@ export class Settings {
           this.escalateText().trim() !== (this.escalateAfter() === null ? '' : String(this.escalateAfter()))
             ? this.escalateText()
             : undefined,
+        scoreMid:
+          this.scoreMidEdited() ||
+          this.scoreMidText().trim() !== (this.scoreMid() === null ? '' : String(this.scoreMid()))
+            ? this.scoreMidText()
+            : undefined,
+        scoreHigh:
+          this.scoreHighEdited() ||
+          this.scoreHighText().trim() !== (this.scoreHigh() === null ? '' : String(this.scoreHigh()))
+            ? this.scoreHighText()
+            : undefined,
         reviewSla:
           this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
             ? this.slaText()
@@ -984,6 +1029,8 @@ export class Settings {
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.escalateEdited.set(false);
+        this.scoreMidEdited.set(false);
+        this.scoreHighEdited.set(false);
         this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -1014,6 +1061,8 @@ export class Settings {
         this.reviewText.set(this.reviewThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.escalateText.set(this.escalateAfter() === null ? '' : String(this.escalateAfter()));
+        this.scoreMidText.set(this.scoreMid() === null ? '' : String(this.scoreMid()));
+        this.scoreHighText.set(this.scoreHigh() === null ? '' : String(this.scoreHigh()));
         this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');

@@ -285,6 +285,22 @@ public class ApplySettings {
             }
             escalate = Integer.parseInt(escalateText);
         }
+        String scoreMidText = request == null || request.scoreMid() == null ? null : request.scoreMid().trim();
+        Integer scoreMid = null;
+        if (scoreMidText != null && !scoreMidText.isEmpty()) {
+            if (!scoreMidText.matches("-?\\d{1,9}")) {
+                throw new InvalidSheetException("The mid score threshold must be a whole number, or blank.");
+            }
+            scoreMid = Integer.parseInt(scoreMidText);
+        }
+        String scoreHighText = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
+        Integer scoreHigh = null;
+        if (scoreHighText != null && !scoreHighText.isEmpty()) {
+            if (!scoreHighText.matches("-?\\d{1,9}")) {
+                throw new InvalidSheetException("The high score threshold must be a whole number, or blank.");
+            }
+            scoreHigh = Integer.parseInt(scoreHighText);
+        }
         String slaText = request == null || request.reviewSla() == null ? null : request.reviewSla().trim();
         Integer sla = null;
         if (slaText != null && !slaText.isEmpty()) {
@@ -451,6 +467,16 @@ public class ApplySettings {
             store.setEscalateAfter(id, escalate);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=escalate-after",
                     "value=" + (escalate == null ? "" : escalate.toString())));
+        }
+        if (scoreMidText != null) {
+            store.setScoreMid(id, scoreMid);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-mid",
+                    "value=" + (scoreMid == null ? "" : scoreMid.toString())));
+        }
+        if (scoreHighText != null) {
+            store.setScoreHigh(id, scoreHigh);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-high",
+                    "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
         }
         if (slaText != null) {
             store.setReviewSla(id, sla);

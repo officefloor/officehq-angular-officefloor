@@ -447,6 +447,28 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, id);
     }
 
+    /** The sheet's mid score threshold; null when blank. */
+    public Integer scoreMid(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT score_mid FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** The sheet's high score threshold; null when blank. */
+    public Integer scoreHigh(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT score_high FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** Change the sheet's mid score threshold (null = blank). */
+    public synchronized void setScoreMid(String id, Integer value) {
+        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, id);
+    }
+
+    /** Change the sheet's high score threshold (null = blank). */
+    public synchronized void setScoreHigh(String id, Integer value) {
+        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, id);
+    }
+
     /** Change the sheet's escalation gap (null = off). */
     public synchronized void setEscalateAfter(String id, Integer days) {
         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, id);

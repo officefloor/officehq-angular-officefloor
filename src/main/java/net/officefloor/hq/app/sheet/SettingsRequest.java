@@ -34,6 +34,7 @@ package net.officefloor.hq.app.sheet;
  * import line with a blank grade get.
  * gradeClerkLimit holds the clerk limit (two decimals; blank = none, the grade uses the sheet's) to set per grade;
  * dated like the floor (from key clerk-limit-A/B/C).
+ * scoreMid and scoreHigh are the score thresholds (whole numbers; blank = off; not dated).
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -42,5 +43,6 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
-        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit) {
+        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit,
+        String scoreMid, String scoreHigh) {
 }

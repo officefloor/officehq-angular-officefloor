@@ -270,6 +270,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             @if (shown('due-total')) { <th scope="col">Due total</th> }
             <th scope="col">Settled / open</th>
             <th scope="col">Score</th>
+            <th scope="col">Band</th>
             @if (shown('excess')) { <th scope="col">Excess</th> }
             <th scope="col">Cut total</th>
             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
@@ -365,6 +366,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
               </td>
               <td data-testid="person-score">{{ p.score }}</td>
+              <td data-testid="person-band">{{ band(p.score) }}</td>
               @if (shown('excess')) {
                 <td data-testid="person-excess">{{ p.excess | figure }}</td>
               }
@@ -781,6 +783,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 })
 export class People {
   protected readonly session = inject(Session);
+
+  /** A score's band: HIGH at or above the high threshold, MID at or above the mid one, else LOW; '' while either is blank. */
+  protected band(score: number): string {
+    const sheet = this.session.sheet();
+    const mid = sheet?.scoreMid ?? null;
+    const high = sheet?.scoreHigh ?? null;
+    if (mid === null || high === null) return '';
+    return score >= high ? 'HIGH' : score >= mid ? 'MID' : 'LOW';
+  }
   readonly sheetId = input.required<string>();
   readonly people = input.required<Person[]>();
   readonly claimedTotal = input.required<string>();

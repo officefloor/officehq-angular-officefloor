@@ -77,6 +77,9 @@ export interface Sheet {
   /** The escalation gap (whole days); null when off. Reminding a claim whose previous reminder was at least this
    *  many days before the sheet's today escalates it, once per claim ever. */
   escalateAfter?: number | null;
+  /** The score thresholds (whole numbers; null = blank; not dated): while both are set each person shows a band. */
+  scoreMid?: number | null;
+  scoreHigh?: number | null;
   /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
    *  today is late for review. */
   reviewSla?: number | null;
@@ -1398,6 +1401,8 @@ export class Session {
     reviewThreshold?: string;
     graceDays?: string;
     escalateAfter?: string;
+    scoreMid?: string;
+    scoreHigh?: string;
     reviewSla?: string;
     entryDate?: string;
     pot?: string;
@@ -1434,6 +1439,8 @@ export class Session {
       reviewThreshold?: string;
       graceDays?: string;
       escalateAfter?: string;
+      scoreMid?: string;
+      scoreHigh?: string;
       reviewSla?: string;
       entryDate?: string;
       pot?: string;
@@ -1539,6 +1546,16 @@ export class Session {
         return 'The escalation gap must be a whole number of days, 0 or more, or blank.';
       body.escalateAfter = g;
     }
+    if (changes.scoreMid !== undefined) {
+      const g = changes.scoreMid.trim();
+      if (g && !/^-?\d{1,9}$/.test(g)) return 'The mid score threshold must be a whole number, or blank.';
+      body.scoreMid = g;
+    }
+    if (changes.scoreHigh !== undefined) {
+      const g = changes.scoreHigh.trim();
+      if (g && !/^-?\d{1,9}$/.test(g)) return 'The high score threshold must be a whole number, or blank.';
+      body.scoreHigh = g;
+    }
     if (changes.reviewSla !== undefined) {
       const g = changes.reviewSla.trim();
       if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
@@ -1600,6 +1617,8 @@ export class Session {
       body.reviewThreshold === undefined &&
       body.graceDays === undefined &&
       body.escalateAfter === undefined &&
+      body.scoreMid === undefined &&
+      body.scoreHigh === undefined &&
       body.reviewSla === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
