@@ -142,6 +142,20 @@ export interface Claim {
   overdue: boolean;
   /** For a correction (a negative amount), the number of the settled claim it corrects; else null. */
   corrects: string | null;
+  /** The claim's status log: one line per status it has had, oldest first. */
+  log: ClaimLogLine[];
+}
+
+/** A line of a claim's status log. */
+export interface ClaimLogLine {
+  /** The status the claim was given. */
+  status: ClaimStatus;
+  /** Who gave it; null when unnamed. */
+  by: string | null;
+  /** The sheet's today when it was given (yyyy-mm-dd). */
+  on: string;
+  /** The claim's due as computed then, two decimals; null when it had none. */
+  due: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';

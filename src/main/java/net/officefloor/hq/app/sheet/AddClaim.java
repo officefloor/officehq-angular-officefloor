@@ -25,7 +25,7 @@ public class AddClaim {
         store.checkOpenPeriod(id, date);
         store.checkNotRetired(id, pid, date);
         String corrects = Claims.corrects(request, amount, id, pid, store);
-        if (!store.addClaim(id, pid, amount, date, note, corrects)) {
+        if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),

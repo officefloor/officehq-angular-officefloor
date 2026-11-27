@@ -43,7 +43,7 @@ public class QuickAdd {
                 store.checkNotRetired(id, pid, date);
             }
             Rollup before = Rollup.of(id, store);
-            if (pid == null || !store.addClaim(id, pid, amount, date, note)) {
+            if (pid == null || !store.addClaim(id, pid, amount, date, note, null, user == null ? null : user.trim())) {
                 throw new InvalidSheetException("No such person on this sheet.");
             }
             audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),

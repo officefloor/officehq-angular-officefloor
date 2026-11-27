@@ -226,6 +226,7 @@ public class SheetStore {
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+        Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
         Set<Long> held = new java.util.HashSet<>();
         jdbc.query("SELECT id, held FROM person WHERE sheet_id = ?",
                 rs -> {
@@ -262,7 +263,7 @@ public class SheetStore {
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getString("number"),
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
-                            rs.getString("corrects")));
+                            rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of())));
                     if (counts(status, held.contains(pid))) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -445,19 +446,54 @@ public class SheetStore {
     }
 
     /** Add a claim to a person on the sheet; false when the sheet has no such person. */
+    public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
+            String corrects) {
+        return addClaim(id, personId, amount, date, note, corrects, null);
+    }
+
+    /** Add a claim as {@code user}, writing its DRAFT line to its status log; false when no such person. */
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note) {
-        return addClaim(id, personId, amount, date, note, null);
+        return addClaim(id, personId, amount, date, note, null, null);
     }
 
     /** Add a claim (a correction of claim number {@code corrects} when not null); false when no such person. */
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
-            String corrects) {
+            String corrects, String user) {
         // the due-by is fixed now: the claim's date plus the terms of its person's grade in force on that date
         LocalDate dueBy = date.plusDays(termsFor(id, gradeOn(id, personId, date)));
-        return jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
+        long listKey = nextListKey();
+        if (jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
                 + "due_by) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
-                id, amount, Date.valueOf(date), note, corrects, nextListKey(), Date.valueOf(dueBy), personId,
-                id) == 1;
+                id, amount, Date.valueOf(date), note, corrects, listKey, Date.valueOf(dueBy), personId,
+                id) != 1) {
+            return false;
+        }
+        long claimId = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ? AND list_key = ?",
+                Long.class, id, listKey);
+        logStatus(id, claimId, "DRAFT", user);
+        return true;
+    }
+
+    /** Write a line to a claim's status log: its status now, by whom, the sheet's today and its due now. */
+    private void logStatus(String id, long claimId, String status, String user) {
+        String due = claimDue(id, claimId, rates(id));
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, user_name, log_date, due) "
+                + "VALUES (?, ?, ?, ?, ?, ?)", id, claimId, status, user, Date.valueOf(today(id)),
+                due == null ? null : new BigDecimal(due));
+    }
+
+    /** Each claim's status log on the sheet, oldest first, by claim id. */
+    private Map<Long, List<ClaimLogLine>> claimLogs(String id) {
+        Map<Long, List<ClaimLogLine>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, user_name, log_date, due FROM claim_log WHERE sheet_id = ? "
+                + "ORDER BY id", rs -> {
+                    BigDecimal due = rs.getBigDecimal("due");
+                    logs.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(new ClaimLogLine(
+                            rs.getString("status"), rs.getString("user_name"),
+                            rs.getDate("log_date").toLocalDate().toString(),
+                            due == null ? null : due.setScale(2).toPlainString()));
+                }, id);
+        return logs;
     }
 
     /** The next key in the claims' list order: above every claim's key, so the claim lists newest. */
@@ -557,6 +593,7 @@ public class SheetStore {
             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
                     settledDue == null ? null : new BigDecimal(settledDue), claimId, id);
         }
+        logStatus(id, claimId, to, user);
         return true;
     }
 

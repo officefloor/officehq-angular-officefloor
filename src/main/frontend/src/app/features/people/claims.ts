@@ -84,6 +84,11 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span>
             — corrects
             <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
+            <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+              @for (l of c.log; track $index) {
+                <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
+              }
+            </ol>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
               [id]="'claim-reject-reason-' + c.id"
