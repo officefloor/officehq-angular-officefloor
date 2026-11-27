@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.period.ListPeriods
+  govern: [ readonly-transaction ]

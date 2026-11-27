@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Period, periodOf } from '../periods/periods';
 import { Rate, rateAt } from '../rates/rates';
 
 export interface Claim {
@@ -120,6 +121,7 @@ export function dueText(d: number | null): string {
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — period <span data-testid="claim-period">{{ periodName(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
@@ -155,6 +157,8 @@ export class Claims {
   readonly grade = input.required<string>();
   /** The sheet's rates; a claim uses its grade's rate in force on the claim's date. */
   readonly rates = input<Rate[]>([]);
+  /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
+  readonly periods = input<Period[]>([]);
   /** A claim was added or saved. */
   readonly saved = output<Claim>();
 
@@ -171,6 +175,10 @@ export class Claims {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected periodName(c: Claim): string {
+    return periodOf(this.periods(), c.date)?.name ?? '';
   }
 
   protected due(c: Claim): string {

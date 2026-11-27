@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, money } from '../claims/claims';
+import { Period, Periods } from '../periods/periods';
 import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
 
 interface Person {
@@ -22,9 +23,10 @@ interface Person {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Rates],
+  imports: [Claims, Periods, Rates],
   template: `
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -93,6 +95,7 @@ interface Person {
               [personName]="p.name"
               [grade]="p.grade"
               [rates]="rates()"
+              [periods]="periods()"
               [claims]="claimsByPerson().get(p.id) ?? []"
               (saved)="claimSaved($event)"
             />
@@ -129,6 +132,27 @@ export class People {
   protected readonly dueTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
   );
+  /** The sheet's periods, earliest first. */
+  protected readonly periods = signal<Period[]>([]);
+  /**
+   * Each period's due-total: the figures of the claims that count whose date falls in it (each
+   * already rounded; a claim with no figure adds nothing).
+   */
+  protected readonly periodDueTotals = computed(() => {
+    const grades = new Map(this.people().map((p) => [p.id, p.grade]));
+    const totals = new Map<string, string>();
+    for (const period of this.periods()) {
+      let sum = 0;
+      for (const c of this.claims()) {
+        if (!counts(c) || c.date < period.from || c.date > period.to) continue;
+        const grade = grades.get(c.personId);
+        if (grade === undefined) continue;
+        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date)) ?? 0;
+      }
+      totals.set(period.name, money(sum));
+    }
+    return totals;
+  });
   protected readonly dueText = dueText;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
@@ -152,6 +176,7 @@ export class People {
         this.people.set([]);
         this.claims.set([]);
         this.rates.set([]);
+        this.periods.set([]);
         this.rowError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
@@ -191,6 +216,12 @@ export class People {
 
   protected rateSaved(r: Rate): void {
     this.rates.update((list) => [...list.filter((x) => x.grade !== r.grade || x.from !== r.from), r]);
+  }
+
+  protected periodSaved(p: Period): void {
+    this.periods.update((list) =>
+      [...list.filter((x) => x.name !== p.name), p].sort((a, b) => a.from.localeCompare(b.from)),
+    );
   }
 
   protected claimSaved(c: Claim): void {
@@ -258,14 +289,16 @@ export class People {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const [list, claims, rates] = await Promise.all([
+      const [list, claims, rates, periods] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
+        firstValueFrom(this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`)),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.claims.set(claims);
         this.rates.set(rates);
+        this.periods.set(periods);
         this.people.set(list);
       }
     } catch {
