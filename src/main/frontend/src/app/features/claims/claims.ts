@@ -24,6 +24,20 @@ export function money(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
 
+/**
+ * What is due on an amount of `c` cents at a percent rate ("12.50"), rounded half up to two
+ * decimals; "n/a" when there is no rate. Whole-number math (cents × basis points), so it never drifts.
+ */
+export function dueCents(c: number, pct: string | null): number | null {
+  if (pct === null) return null;
+  return Math.floor((c * cents(pct) + 5000) / 10000);
+}
+
+/** Due cents shown with two decimals, or "n/a" when there is no rate. */
+export function dueText(d: number | null): string {
+  return d === null ? 'n/a' : money(d);
+}
+
 // One person's claims: a form to add (or edit) a claim, and the claims listed newest first.
 @Component({
   selector: 'app-claims',
@@ -64,6 +78,7 @@ export function money(c: number): string {
         <li [attr.data-testid]="'claim-row-' + c.id">
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
+          — due <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
             Edit
@@ -83,6 +98,8 @@ export class Claims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
+  /** The rate for this person's grade ("12.50"), or null when the grade has none. */
+  readonly rate = input<string | null>(null);
   /** A claim was added or saved. */
   readonly saved = output<Claim>();
 
@@ -95,6 +112,10 @@ export class Claims {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected due(c: Claim): string {
+    return dueText(dueCents(cents(c.amount), this.rate()));
   }
 
   protected edit(c: Claim): void {

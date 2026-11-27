@@ -2,7 +2,8 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, money } from '../claims/claims';
+import { Claim, Claims, cents, dueCents, dueText, money } from '../claims/claims';
+import { GRADES, Rate, Rates } from '../rates/rates';
 
 interface Person {
   id: number;
@@ -10,13 +11,12 @@ interface Person {
   grade: string;
 }
 
-const GRADES = ['A', 'B', 'C'] as const;
-
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims],
+  imports: [Claims, Rates],
   template: `
+    <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -49,6 +49,7 @@ const GRADES = ['A', 'B', 'C'] as const;
         }
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <ul data-testid="people-list">
         @for (p of people(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -63,9 +64,11 @@ const GRADES = ['A', 'B', 'C'] as const;
               Edit
             </button>
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
+            — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
             <app-claims
               [personId]="p.id"
               [personName]="p.name"
+              [rate]="rateOf(p.grade)"
               [claims]="claimsByPerson().get(p.id) ?? []"
               (saved)="claimSaved($event)"
             />
@@ -95,6 +98,14 @@ export class People {
   protected readonly claimedTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.claimedCents().get(p.id) ?? 0), 0)),
   );
+  /** The sheet's rate per grade; a grade missing here has no rate. */
+  protected readonly rates = signal<Rate[]>([]);
+  private readonly rateByGrade = computed(() => new Map(this.rates().map((r) => [r.grade, r.pct])));
+  /** Everyone's due-total added up, skipping those whose grade has no rate. */
+  protected readonly dueTotal = computed(() =>
+    money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
+  );
+  protected readonly dueText = dueText;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
@@ -110,6 +121,7 @@ export class People {
       untracked(() => {
         this.people.set([]);
         this.claims.set([]);
+        this.rates.set([]);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -122,6 +134,19 @@ export class People {
 
   protected claimedOf(personId: number): string {
     return money(this.claimedCents().get(personId) ?? 0);
+  }
+
+  protected rateOf(grade: string): string | null {
+    return this.rateByGrade().get(grade) ?? null;
+  }
+
+  /** A person's due-total in cents: their claimed times their grade's rate; null when no rate. */
+  protected dueOf(p: Person): number | null {
+    return dueCents(this.claimedCents().get(p.id) ?? 0, this.rateOf(p.grade));
+  }
+
+  protected rateSaved(r: Rate): void {
+    this.rates.update((list) => [...list.filter((x) => x.grade !== r.grade), r]);
   }
 
   protected claimSaved(c: Claim): void {
@@ -155,12 +180,14 @@ export class People {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const [list, claims] = await Promise.all([
+      const [list, claims, rates] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
+        firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.claims.set(claims);
+        this.rates.set(rates);
         this.people.set(list);
       }
     } catch {
