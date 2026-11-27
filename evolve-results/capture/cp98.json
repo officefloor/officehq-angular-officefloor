@@ -1,0 +1,64 @@
+{
+  "checkpoint": 98,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp98_settle-batches",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0d06e9784c938a8a112ff5c27aa79d51d9337806",
+  "reset_sha": "",
+  "preagent_sha": "26520dbf7b844e0205b085e31e736250e125d5d2",
+  "prev_sha": "26520dbf7b844e0205b085e31e736250e125d5d2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8386954,
+    "input_tokens": 38,
+    "output_tokens": 7326,
+    "cache_read_tokens": 920197,
+    "cache_creation_tokens": 63498,
+    "num_turns": 19,
+    "duration_ms": 274790,
+    "duration_api_ms": 72794,
+    "model": "claude-opus-5-5",
+    "session_id": "08d6851d-5c4b-4d59-8442-c2e24e6465a8",
+    "stop_reason": "success",
+    "result_text": "Settle batches are in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it behaves**\n- A bulk settle that settles at least one claim gets the sheet's next batch number (1, 2, \u2026). A claim that goes to PENDING counts as settled.\n- A bulk settle where every claim is refused doesn't use up a number.\n- Each claim settled by a batch shows that batch number in the new `claim-batch` field. Claims not settled by a batch show nothing.\n- The new `bulk-settle-batch` field next to the \"Settle selected claims\" button shows the last batch number, or nothing if there hasn't been a batch yet.\n\n**What changed**\n- **Stored data:** a new migration, `V59__settle_batch.sql`, adds a last-batch counter to each sheet and a batch number to each claim. It adds them to the as-of copies too, so viewing a sheet at an earlier date still works.\n- **Server:** `BulkSettleClaims` starts a new batch the first time a claim in the request goes through, and tags each settled claim with it. The batch numbers are sent to the screen with the rest of the sheet.\n- **Front end:** the two new fields are on the claim rows and beside the bulk settle button.\n\n**Two behaviours you might not expect:**\n- If a claim from a batch is later rejected back to OPEN and then settled on its own, its batch number is cleared. This follows \"a claim settled one at a time shows nothing\".\n- If a claim from a batch is later voided or approved, it keeps its batch number.\n\nThe tests don't cover either case, so say if you want them handled differently.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8386954,
+        "num_turns": 19,
+        "duration_ms": 274790,
+        "duration_api_ms": 72794,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp98.agent.jsonl",
+  "agent_diff_file": "cp98.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
