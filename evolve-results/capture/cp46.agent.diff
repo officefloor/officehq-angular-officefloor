@@ -1,0 +1,169 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 0605d92c..b171e369 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -180,7 +180,7 @@ export interface ClaimLogLine {
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
+ /** A change of a claim's status. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ 
+ /** The fields of the claim form. A blank date takes the sheet's today. */
+ export interface ClaimInput {
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index fbbbd52e..0788fa4e 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -170,6 +170,7 @@ export class Claims {
+     { action: 'void', label: 'Void' },
+     { action: 'approve', label: 'Approve' },
+     { action: 'reject', label: 'Reject' },
++    { action: 'resettle', label: 'Re-settle' },
+   ];
+   /** The reason typed for rejecting each pending claim, by claim id. */
+   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 54d358be..0a78da8d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED), void (DRAFT, OPEN or PENDING to
+- * VOID), approve (PENDING to SETTLED) or reject with a reason (PENDING back to OPEN). A change the claim's
++ * VOID), approve (PENDING to SETTLED), reject with a reason (PENDING back to OPEN) or resettle (a steward freezes
++ * a SETTLED claim again at its figure today). A change the claim's
+  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
+  * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
+  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
+@@ -40,11 +41,16 @@ public class ApplyClaimStatus {
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         String action = request == null || request.action() == null ? "" : request.action().trim();
+         Transition t = ACTIONS.get(action);
+-        if (t == null) {
+-            throw new InvalidSheetException("The action must be open, settle, void, approve or reject.");
++        if (t == null && !"resettle".equals(action)) {
++            throw new InvalidSheetException("The action must be open, settle, void, approve, reject or resettle.");
+         }
+         store.ensure(id);
+         Rollup figures = Rollup.of(id, store);
++        if (t == null) {
++            resettle(id, cid, user, store, audit);
++            sheet.set(Rollup.record(figures, id, user, store, audit));
++            return;
++        }
+         String reason = request.reason() == null ? "" : request.reason().strip();
+         change(id, cid, t, reason, user, store, audit);
+         sheet.set(Rollup.record(figures, id, user, store, audit));
+@@ -63,6 +69,35 @@ public class ApplyClaimStatus {
+         change(id, cid, ACTIONS.get("settle"), "", user, store, audit);
+     }
+ 
++    /**
++     * Re-settle a SETTLED claim (a steward's action, refused in a closed period): freeze it again at the
++     * figure it would have today as an open claim bound by no statement, and audit CLAIM_RESETTLED.
++     */
++    private static void resettle(String id, long cid, String user, SheetStore store, Audit audit)
++            throws InvalidSheetException {
++        String status = store.claimStatus(id, cid);
++        if (status == null) {
++            throw new InvalidSheetException("No such claim on this sheet.");
++        }
++        store.checkOpenPeriod(id, store.claimDate(id, cid));
++        if (!"SETTLED".equals(status)) {
++            throw new InvalidSheetException("Only a SETTLED claim can be re-settled; this one is " + status + ".");
++        }
++        String by = user == null ? null : user.trim();
++        if (!"steward".equals(store.role(id, by))) {
++            throw new InvalidSheetException("Only a steward can re-settle a claim.");
++        }
++        SheetStore.Resettled r = store.resettleClaim(id, cid, by);
++        if (r == null) {
++            throw new InvalidSheetException("Only a SETTLED claim can be re-settled.");
++        }
++        SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
++        String line = AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_RESETTLED", id, user,
++                "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date());
++        audit.record(line + " old=" + (r.old() == null ? "n/a" : r.old()) + " new="
++                + (r.now() == null ? "n/a" : r.now()));
++    }
++
+     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
+     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+             Audit audit) throws InvalidSheetException {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+index 86a2466d..3c669610 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+@@ -1,7 +1,7 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ /**
+- * The body of a claim status change: the action, one of open, settle, void, approve or reject, and for a
++ * The body of a claim status change: the action, one of open, settle, void, approve, reject or resettle, and for a
+  * reject the reason.
+  */
+ public record ClaimStatusRequest(String action, String reason) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index ce93d999..0fd1bdd5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -696,6 +696,57 @@ public class SheetStore {
+         return due.isEmpty() ? null : due.get(0);
+     }
+ 
++    /**
++     * The figure a claim would have today as an open claim bound by no statement: today's rates, grades and
++     * floor, with the late charge it would bear today; null when there is none.
++     */
++    private String liveOpenDue(String id, long claimId) {
++        RateTable rates = rates(id);
++        BigDecimal floor = floor(id);
++        int terms = terms(id);
++        LocalDate today = today(id);
++        BigDecimal latePct = latePct(id);
++        LocalDate policy = policyDate(id);
++        Map<String, LocalDate> numberDates = numberDates(id);
++        Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
++        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by "
++                + "FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
++                (rs, n) -> {
++                    LocalDate date = rs.getDate("claim_date").toLocalDate();
++                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, terms);
++                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
++                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
++                    String fig = figure(null, false, null, amount,
++                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, floor, mode);
++                    boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
++                    return withCharge(fig, overdue, dueBy, today, latePct, mode);
++                },
++                claimId, id);
++        return due.isEmpty() ? null : due.get(0);
++    }
++
++    /** A claim's figure before and after re-settling (null = none). */
++    public record Resettled(String old, String now) {
++    }
++
++    /**
++     * Re-settle a SETTLED claim: freeze it again at the figure it would have today as an open claim bound by no
++     * statement, and log a SETTLED line by {@code user}; null when it is not (or no longer) SETTLED.
++     */
++    public synchronized Resettled resettleClaim(String id, long claimId, String user) {
++        if (!"SETTLED".equals(claimStatus(id, claimId))) {
++            return null;
++        }
++        String old = claimDue(id, claimId, rates(id));
++        String now = liveOpenDue(id, claimId);
++        if (jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'",
++                now == null ? null : new BigDecimal(now), claimId, id) != 1) {
++            return null;
++        }
++        logStatus(id, claimId, "SETTLED", user);
++        return new Resettled(old, now);
++    }
++
+     /** A claim's fixed due-by; one without (none recorded) falls back to its date plus the sheet's terms. */
+     private static LocalDate dueBy(Date fixed, LocalDate date, int terms) {
+         return fixed != null ? fixed.toLocalDate() : date.plusDays(terms);

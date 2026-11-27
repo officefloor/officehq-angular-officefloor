@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4576ef4fd79c77b59fc4d6cf8a85e1ccdac157de",
+  "reset_sha": "",
+  "preagent_sha": "8873d8ee631b668b1106d233fdbde58b6a82fc22",
+  "prev_sha": "8873d8ee631b668b1106d233fdbde58b6a82fc22",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6205076,
+    "input_tokens": 28,
+    "output_tokens": 6355,
+    "cache_read_tokens": 520238,
+    "cache_creation_tokens": 48656,
+    "num_turns": 14,
+    "duration_ms": 235875,
+    "duration_api_ms": 60780,
+    "model": "claude-opus-5-5",
+    "session_id": "7fa085e2-a1bf-4aa7-8e63-365d2bb648b6",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-settle a SETTLED claim, and all 4 Playwright tests pass in `bin/e2e`.\n\n**How it works**\n- Re-settling freezes the claim again at the figure it would have today as an open claim with no statement: today's rates, grade and floor, plus the late charge it would carry today. The claim keeps its \"stated: yes\" flag.\n- The claim's status log gets a new SETTLED line showing the new figure.\n- The audit file gets a `CLAIM_RESETTLED` line in the usual claim form, ending in `old=<previous> new=<new>` (written as `n/a` when there's no figure, matching the existing `due=` field). The usual ROLLUP/TOTALS lines follow it.\n- It's refused with the claim's error message, and nothing written, when the claim isn't SETTLED, the user isn't a steward, or the claim's date is in a closed period.\n\n**What changed**\n- **Server:** I added `resettle` as another action on the existing claim status endpoint rather than a new endpoint. The checks and the audit line are in `ApplyClaimStatus.java`. A new `SheetStore.resettleClaim` stores the new figure and adds the log line.\n- **Front end:** a \"Re-settle\" button (`claim-resettle`) on every claim row, next to the other status buttons. It shows on claims in any status, so pressing it on a non-SETTLED claim shows the error rather than hiding the button.\n- **Stored data:** no schema change. It overwrites the claim's existing settled figure.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6205076,
+        "num_turns": 14,
+        "duration_ms": 235875,
+        "duration_api_ms": 60780,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
