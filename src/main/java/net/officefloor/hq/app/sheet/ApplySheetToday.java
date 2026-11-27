@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Figures it moves are audited. */
+/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Periods past their to-date plus the grace days are then closed
+ * (PERIOD_CLOSED auto=yes); figures it moves are audited after. */
 public class ApplySheetToday {
     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
@@ -25,6 +26,7 @@ public class ApplySheetToday {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         store.setToday(id, today);
+        ClosePeriod.autoClose(id, user, store, audit);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

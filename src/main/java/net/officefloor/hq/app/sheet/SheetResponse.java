@@ -20,14 +20,14 @@ import java.util.Map;
  * from-date (null = off); gradeTerms holds each grade's own terms (a grade without its own uses terms); cap is the
  * cap a person's due-total is at most, with two decimals (null = no cap); proofThreshold is the proof threshold in
  * force on the sheet's today, with two decimals (null = none); permissions holds each action's roles in the
- * permission matrix (blank = the standing rule).
+ * permission matrix (blank = the standing rule); graceDays is the grace days (null = off).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
         List<RoleResponse> roles, String clerkLimit, String floor,
         int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold,
-        Map<String, String> permissions) {
+        Map<String, String> permissions, Integer graceDays) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -53,7 +53,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.periodNumberingFrom(id) == null ? null : store.periodNumberingFrom(id).toString(),
                 store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString(),
                 store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString(),
-                Permissions.of(id, store));
+                Permissions.of(id, store), store.graceDays(id));
     }
 
     /**

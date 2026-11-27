@@ -10,10 +10,12 @@ package net.officefloor.hq.app.sheet;
  * none).
  * from holds, by setting key (clerk-limit, floor, terms, terms-A/B/C, late-pct, cap), the from-date (yyyy-mm-dd) a
  * dated setting's value is recorded from; a key absent or blank is recorded from the sheet's today.
+ * graceDays is the grace days (whole days; blank = off; not dated).
  * permissions holds, by action (open, settle, void, reassign, close, reopen), the roles (comma separated; blank =
  * the standing rule) that may take it; an action left out is not changed. Not dated.
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
-        java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions) {
+        java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
+        String graceDays) {
 }

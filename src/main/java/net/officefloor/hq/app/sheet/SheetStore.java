@@ -176,6 +176,16 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET policy_date = ? WHERE id = ?", date == null ? null : Date.valueOf(date), id);
     }
 
+    /** The sheet's grace days; null when off. */
+    public Integer graceDays(String id) {
+        return jdbc.queryForObject("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, id);
+    }
+
+    /** Change the sheet's grace days (null = off). */
+    public synchronized void setGraceDays(String id, Integer days) {
+        jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, id);
+    }
+
     /** The sheet's period numbering from-date; null when off. */
     public LocalDate periodNumberingFrom(String id) {
         Date d = jdbc.queryForObject("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
  * keeping the others. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
- * close or reopen; blank = the standing rule) is not dated; a role other than clerk or steward is refused.
+ * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off); a role other than clerk or steward is refused.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -140,6 +140,14 @@ public class ApplySettings {
                 }
             }
         }
+        String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
+        Integer grace = null;
+        if (graceText != null && !graceText.isEmpty()) {
+            if (!graceText.matches("\\d{1,4}")) {
+                throw new InvalidSheetException("The grace days must be a whole number of days, 0 or more, or blank.");
+            }
+            grace = Integer.parseInt(graceText);
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (request != null && request.permissions() != null) {
             for (String action : Permissions.ACTIONS) {
@@ -204,6 +212,11 @@ public class ApplySettings {
             store.setDated(id, "proof-threshold", from.getOrDefault("proof-threshold", today),
                     proof == null ? null : proof.toPlainString());
             audit.record(changed(id, user, "proof-threshold", proof == null ? "" : proof.toPlainString(), from));
+        }
+        if (graceText != null) {
+            store.setGraceDays(id, grace);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=grace-days",
+                    "value=" + (grace == null ? "" : grace.toString())));
         }
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
             store.setPermission(id, e.getKey(), e.getValue());
