@@ -53,7 +53,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, BigDecimal> sums = new HashMap<>();
         for (PersonResponse p : people) {
             for (ClaimResponse c : p.claims()) {
-                if (c.period() != null && c.due() != null && SheetStore.counts(c.status(), p.held())) {
+                if (c.period() != null && c.due() != null && c.counted()) {
                     sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }

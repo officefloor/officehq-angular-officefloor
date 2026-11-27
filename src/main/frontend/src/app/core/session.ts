@@ -101,8 +101,11 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
+   *  statement bound them, count in no live total. */
+  holds: Hold[];
   /** How many of the person's counted claims are overdue. */
   overdueCount: number;
   /** The dues of the person's counted overdue claims added up, two decimals. */
@@ -111,6 +114,12 @@ export interface Person {
   patrons: string[];
   /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
   backing: string;
+}
+
+/** A hold on a person: from a date to an optional to-date (yyyy-mm-dd; null = open-ended), both inclusive. */
+export interface Hold {
+  from: string;
+  to: string | null;
 }
 
 export interface Claim {
@@ -144,6 +153,9 @@ export interface Claim {
   corrects: string | null;
   /** The claim's status log: one line per status it has had, oldest first. */
   log: ClaimLogLine[];
+  /** Whether the claim counts toward the live totals (an OPEN claim dated within a hold, unless a statement
+   *  bound it, does not). */
+  counted: boolean;
 }
 
 /** A line of a claim's status log. */
@@ -493,15 +505,22 @@ export class Session {
     }
   }
 
-  /** Put a person on hold, or take them off it. Returns an error, or null once the sheet shows it. */
-  async toggleHold(personId: number): Promise<string | null> {
+  /**
+   * Put a person on hold from a date (blank = the sheet's today) to an optional to-date (blank = none).
+   * Returns an error, or null once the sheet shows it.
+   */
+  async addHold(personId: number, from: string, to: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
+    const f = from.trim();
+    const t = to.trim();
+    if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) return "The hold's from-date must be a date (yyyy-mm-dd).";
+    if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) return "The hold's to-date must be a date (yyyy-mm-dd).";
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`,
-          {},
+          { from: f, to: t },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
@@ -509,7 +528,7 @@ export class Session {
       return null;
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
-      return msg || 'The hold could not be changed.';
+      return msg || 'The person could not be held.';
     }
   }
 

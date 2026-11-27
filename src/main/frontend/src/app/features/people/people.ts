@@ -115,7 +115,16 @@ import { QuickAdd } from './quick-add';
                 from
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
               </td>
-              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td>
+                <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                @if (p.holds.length > 0) {
+                  <ul>
+                    @for (h of p.holds; track $index) {
+                      <li data-testid="person-hold-line">from {{ h.from }}{{ h.to ? ' to ' + h.to : '' }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td>
                 <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
                 totalling
@@ -186,14 +195,30 @@ import { QuickAdd } from './quick-add';
                 >
                   Retire
                 </button>
+                <label [for]="'person-hold-from-' + p.id">Hold from</label>
+                <input
+                  [id]="'person-hold-from-' + p.id"
+                  type="date"
+                  data-testid="person-hold-from"
+                  [value]="holdFroms()[p.id] ?? ''"
+                  (input)="setHoldFrom(p.id, value($event))"
+                />
+                <label [for]="'person-hold-to-' + p.id">to</label>
+                <input
+                  [id]="'person-hold-to-' + p.id"
+                  type="date"
+                  data-testid="person-hold-to"
+                  [value]="holdTos()[p.id] ?? ''"
+                  (input)="setHoldTo(p.id, value($event))"
+                />
                 <button
                   type="button"
                   data-testid="person-hold-toggle"
-                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [attr.aria-label]="'Hold ' + p.name"
                   [disabled]="holdingId() === p.id"
-                  (click)="toggleHold(p)"
+                  (click)="hold(p)"
                 >
-                  {{ p.held ? 'Release' : 'Hold' }}
+                  Hold
                 </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
@@ -251,6 +276,10 @@ export class People {
   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
   /** The patron chosen on each row (a person id; blank = none). */
   protected readonly patronChoices = signal<Record<number, string>>({});
+  /** The hold from-date typed on each row (blank = the sheet's today). */
+  protected readonly holdFroms = signal<Record<number, string>>({});
+  /** The hold to-date typed on each row (blank = none). */
+  protected readonly holdTos = signal<Record<number, string>>({});
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
@@ -338,14 +367,29 @@ export class People {
     }
   }
 
-  protected async toggleHold(p: Person): Promise<void> {
+  protected setHoldFrom(id: number, from: string): void {
+    this.holdFroms.update((d) => ({ ...d, [id]: from }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected setHoldTo(id: number, to: string): void {
+    this.holdTos.update((d) => ({ ...d, [id]: to }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async hold(p: Person): Promise<void> {
     if (this.holdingId() !== null) return;
     this.personError.set(null);
     this.patronError.set(null);
     this.holdingId.set(p.id);
     try {
-      const err = await this.session.toggleHold(p.id);
-      if (err) this.personError.set({ id: p.id, message: err });
+      const err = await this.session.addHold(p.id, this.holdFroms()[p.id] ?? '', this.holdTos()[p.id] ?? '');
+      if (err) {
+        this.personError.set({ id: p.id, message: err });
+      } else {
+        this.holdFroms.update((d) => ({ ...d, [p.id]: '' }));
+        this.holdTos.update((d) => ({ ...d, [p.id]: '' }));
+      }
     } finally {
       this.holdingId.set(null);
     }
