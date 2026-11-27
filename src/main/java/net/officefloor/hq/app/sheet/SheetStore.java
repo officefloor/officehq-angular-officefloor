@@ -1374,6 +1374,80 @@ public class SheetStore {
         }
     }
 
+    /** A rollover logged on a sheet: who made it, on which sheet-today, the periods it made and the openings it set. */
+    public record RolloverLog(long logId, String by, LocalDate on, String fy, List<String> periods,
+            String openingPeriod, Map<Long, BigDecimal> openings, boolean undone) {
+    }
+
+    /** Log a rollover made on the sheet's today by {@code by}: the periods it generated and the openings it set. */
+    public synchronized void logRollover(String id, String by, String fy, List<String> periods, String openingPeriod,
+            Map<Long, BigDecimal> openings) {
+        StringBuilder o = new StringBuilder();
+        openings.forEach((pid, amount) -> o.append(o.isEmpty() ? "" : ";").append(pid).append(':')
+                .append(amount.toPlainString()));
+        jdbc.update("INSERT INTO rollover_log (sheet_id, made_by, made_on, fy, periods, opening_period, openings) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)", id, by, Date.valueOf(today(id)), fy, String.join(",", periods),
+                openingPeriod, o.toString());
+    }
+
+    /** The last rollover made on the sheet (undone or not); null when none was. */
+    public RolloverLog lastRollover(String id) {
+        List<RolloverLog> r = jdbc.query("SELECT id, made_by, made_on, fy, periods, opening_period, openings, undone "
+                + "FROM rollover_log WHERE sheet_id = ? ORDER BY id DESC LIMIT 1", (rs, n) -> {
+                    String ps = rs.getString("periods");
+                    List<String> periods = ps == null || ps.isEmpty() ? List.of() : List.of(ps.split(","));
+                    Map<Long, BigDecimal> openings = new LinkedHashMap<>();
+                    String os = rs.getString("openings");
+                    if (os != null && !os.isEmpty()) {
+                        for (String e : os.split(";")) {
+                            int c = e.indexOf(':');
+                            openings.put(Long.parseLong(e.substring(0, c)), new BigDecimal(e.substring(c + 1)));
+                        }
+                    }
+                    return new RolloverLog(rs.getLong("id"), rs.getString("made_by"),
+                            rs.getDate("made_on").toLocalDate(), rs.getString("fy"), periods,
+                            rs.getString("opening_period"), openings, rs.getBoolean("undone"));
+                }, id);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
+    /** Whether any claim on the sheet (of any status) belongs to one of the periods: its date or due-by is in it. */
+    public boolean claimInPeriods(String id, List<Period> periods) {
+        if (periods.isEmpty()) {
+            return false;
+        }
+        List<LocalDate[]> claims = jdbc.query("SELECT claim_date, due_by FROM claim WHERE sheet_id = ?", (rs, n) -> {
+            LocalDate date = rs.getDate("claim_date").toLocalDate();
+            return new LocalDate[] { date, dueBy(rs.getDate("due_by"), date, dated(id).termsOn(date)) };
+        }, id);
+        for (LocalDate[] c : claims) {
+            for (Period p : periods) {
+                if (p.contains(c[0]) || (c[1] != null && p.contains(c[1]))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Take a logged rollover back: remove the periods it made and the opening balances it set, and mark it undone. */
+    public synchronized void undoRollover(String id, RolloverLog log) {
+        for (String name : log.periods()) {
+            jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
+            jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", id, name);
+            jdbc.update("DELETE FROM period WHERE sheet_id = ? AND name = ?", id, name);
+        }
+        if (log.openingPeriod() != null) {
+            log.openings().forEach((pid, amount) -> {
+                jdbc.update("UPDATE person_opening SET amount = amount - ? WHERE sheet_id = ? AND person_id = ? "
+                        + "AND period_name = ?", amount, id, pid, log.openingPeriod());
+                jdbc.update("DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ? AND period_name = ? "
+                        + "AND amount = 0", id, pid, log.openingPeriod());
+            });
+        }
+        jdbc.update("UPDATE rollover_log SET undone = TRUE WHERE id = ?", log.logId());
+    }
+
     /** The opening balances of the sheet: period name to person id to amount. */
     public Map<String, Map<Long, BigDecimal>> openings(String id) {
         Map<String, Map<Long, BigDecimal>> map = new HashMap<>();

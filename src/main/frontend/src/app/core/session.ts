@@ -1839,6 +1839,29 @@ export class Session {
     }
   }
 
+  /**
+   * Undo the last rollover (a steward's action, the same sheet-today it was made): its periods are removed and
+   * the opening balances it set taken back. Returns an error, or null once the sheet shows it undone.
+   */
+  async undoRollover(): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/rollover-undo`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The rollover could not be undone.';
+    }
+  }
+
   /** Add a person to the active sheet. Returns an error, or null once the sheet shows them. */
   addPerson(p: PersonInput): Promise<string | null> {
     return this.savePerson('post', '/people', p, 'The person could not be added.');

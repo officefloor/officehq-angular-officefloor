@@ -97,6 +97,9 @@ import { ImportOpenings } from './import-openings';
           (input)="rollYear.set(value($event)); rollError.set(null)"
         />
         <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        <button type="button" data-testid="rollover-undo" [disabled]="rolling()" (click)="undoRollover()">
+          Undo last rollover
+        </button>
         @if (rolled() !== null) {
           <p role="status">Periods made: <span data-testid="rollover-made">{{ rolled() | figure }}</span></p>
         }
@@ -343,6 +346,19 @@ export class Periods {
       const result = await this.session.rollover(this.rollYear());
       if (typeof result === 'string') this.rollError.set(result);
       else this.rolled.set(result);
+    } finally {
+      this.rolling.set(false);
+    }
+  }
+
+  protected async undoRollover(): Promise<void> {
+    if (this.rolling()) return;
+    this.rollError.set(null);
+    this.rolled.set(null);
+    this.rolling.set(true);
+    try {
+      const err = await this.session.undoRollover();
+      if (err) this.rollError.set(err);
     } finally {
       this.rolling.set(false);
     }

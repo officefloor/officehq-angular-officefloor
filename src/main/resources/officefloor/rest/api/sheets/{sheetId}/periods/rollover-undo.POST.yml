@@ -1,0 +1,3 @@
+undo:
+  class: net.officefloor.hq.app.sheet.UndoRollover
+  govern: [ transaction ]

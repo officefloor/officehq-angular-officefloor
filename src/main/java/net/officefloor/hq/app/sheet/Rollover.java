@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * fiscal year generator does, then each person's open figure at the end of the old year's last period (the dues of
  * their claims that count, belonging to a period of the old year, OPEN or PENDING at that period's end) is added to
  * their carried figure for the new year's first period (OPENING_SET), and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt;
- * is written. A year that is not four digits, a year with no periods, or anyone but a steward is refused and nothing
+ * is written. The rollover is logged so its steward can undo it the same sheet-today (see {@link UndoRollover}). A year that is not four digits, a year with no periods, or anyone but a steward is refused and nothing
  * changes. Responds with the sheet and how many periods were made.
  */
 public class Rollover {
@@ -51,22 +51,29 @@ public class Rollover {
             Map<Long, BigDecimal> open = SheetResponse.openAtEnd(id, store, names, last.to());
 
             YearMonth first = FiscalYears.first(year + 1, startMonth);
+            Set<String> had = store.periods(id).stream().map(Period::name).collect(Collectors.toSet());
             int made = GeneratePeriods.make(id, user, store, audit, first, first.plusMonths(11));
 
             String next = "FY" + (year + 1);
             Period opening = store.periods(id).stream()
                     .filter(p -> next.equals(FiscalYears.name(p.from(), startMonth)))
                     .min(Comparator.comparing(Period::from)).orElse(null);
-            if (opening != null) {
+            List<String> generated = store.periods(id).stream().map(Period::name).filter(n -> !had.contains(n))
+                    .toList();
+            Map<Long, BigDecimal> set = new java.util.LinkedHashMap<>();
+            // openings go only into a first period this rollover made: one made before already carries them
+            if (opening != null && generated.contains(opening.name())) {
                 for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
                     if (e.getValue().signum() <= 0) {
                         continue;
                     }
                     store.addOpening(id, e.getKey(), opening.name(), e.getValue());
+                    set.put(e.getKey(), e.getValue());
                     audit.record(AuditLines.line("OPENING_SET", id, user, "name=" + store.personName(id, e.getKey()),
                             "period=" + opening.name(), "amount=" + e.getValue().toPlainString()));
                 }
             }
+            store.logRollover(id, by, fy, generated, opening == null ? null : opening.name(), set);
             audit.record(AuditLines.line("ROLLOVER", id, user, "fy=" + fy, "periods=" + made));
             response.send(new GeneratePeriodsResponse(SheetResponse.of(id, store), made));
         }

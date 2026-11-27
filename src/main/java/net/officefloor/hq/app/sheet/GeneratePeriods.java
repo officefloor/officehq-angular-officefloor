@@ -19,7 +19,11 @@ public class GeneratePeriods {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             ObjectResponse<GeneratePeriodsResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
-        Viewers.refuse(id, user, store);
+        if (Viewers.is(id, user, store)) {
+            // a viewer's generate goes through as a bulk action does: nothing made, nothing written
+            response.send(new GeneratePeriodsResponse(SheetResponse.of(id, store), 0));
+            return;
+        }
         Archives.refuse(id, store);
         store.ensure(id);
         LocalDate from = dateOrToday(request == null ? null : request.from(), "from", id, store);
