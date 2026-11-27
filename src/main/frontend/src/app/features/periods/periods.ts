@@ -83,7 +83,7 @@ import { Period, Session } from '../../core/session';
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
-              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td>
                 <button
                   type="button"
@@ -93,6 +93,15 @@ import { Period, Session } from '../../core/session';
                   (click)="close(p.name)"
                 >
                   Close
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-soft-close"
+                  [disabled]="busy() === p.name"
+                  [attr.aria-label]="'Soft-close period ' + p.name"
+                  (click)="softClose(p.name)"
+                >
+                  Soft-close
                 </button>
                 <button
                   type="button"
@@ -158,6 +167,10 @@ export class Periods {
 
   protected close(name: string): Promise<void> {
     return this.act(name, () => this.session.closePeriod(name));
+  }
+
+  protected softClose(name: string): Promise<void> {
+    return this.act(name, () => this.session.softClosePeriod(name));
   }
 
   protected reopen(name: string): Promise<void> {

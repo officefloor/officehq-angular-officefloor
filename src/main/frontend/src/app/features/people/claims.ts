@@ -78,6 +78,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
             — period
             <span data-testid="claim-period">{{ c.period ?? '' }}</span>
+            — late entry
+            <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
             — due by
             <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue

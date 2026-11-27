@@ -32,6 +32,7 @@ public class AddClaim {
         }
         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
                 "amount=" + amount.toPlainString(), "date=" + date));
+        Claims.lateEntry(id, user, store, audit, store.personName(id, pid), amount, date);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

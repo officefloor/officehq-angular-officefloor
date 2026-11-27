@@ -347,7 +347,7 @@ public class SheetStore {
         Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -382,7 +382,8 @@ public class SheetStore {
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
-                            rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by")));
+                            rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
+                            rs.getBoolean("late_entry")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -579,25 +580,58 @@ public class SheetStore {
 
     /** The sheet's periods, in date order. */
     public List<Period> periods(String id) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? "
                 + "ORDER BY from_date, id",
                 (rs, n) -> new Period(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
-                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total")),
+                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
+                        rs.getBoolean("soft_closed")),
                 id);
     }
 
-    /** Close a period of the sheet, keeping {@code total} as its due-total; false when it is missing or closed. */
+    /**
+     * Close a period of the sheet (open or soft-closed), keeping {@code total} as its due-total; false when it is
+     * missing or closed.
+     */
     public synchronized boolean closePeriod(String id, String name, BigDecimal total,
             Map<Long, BigDecimal> personTotals) {
-        if (jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? "
+        if (jdbc.update("UPDATE period SET closed = TRUE, soft_closed = FALSE, closed_total = ? "
                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) != 1) {
             return false;
         }
+        fixPersonTotals(id, name, personTotals);
+        return true;
+    }
+
+    /**
+     * Soft-close an open period of the sheet, keeping {@code total} as its due-total and each person's figure;
+     * false when it is missing, closed or already soft-closed.
+     */
+    public synchronized boolean softClosePeriod(String id, String name, BigDecimal total,
+            Map<Long, BigDecimal> personTotals) {
+        if (jdbc.update("UPDATE period SET soft_closed = TRUE, closed_total = ? "
+                + "WHERE sheet_id = ? AND name = ? AND closed = FALSE AND soft_closed = FALSE", total, id, name) != 1) {
+            return false;
+        }
+        fixPersonTotals(id, name, personTotals);
+        return true;
+    }
+
+    /** Whether a soft-closed period of the sheet contains {@code date}. */
+    public boolean softClosedAt(String id, LocalDate date) {
+        return periods(id).stream().anyMatch(p -> p.soft() && p.contains(date));
+    }
+
+    /** Mark the sheet's newest added claim as a late entry. */
+    public synchronized void markLatestLateEntry(String id) {
+        jdbc.update("UPDATE claim SET late_entry = TRUE WHERE id = (SELECT MAX(id) FROM claim WHERE sheet_id = ?)",
+                id);
+    }
+
+    private void fixPersonTotals(String id, String name, Map<Long, BigDecimal> personTotals) {
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
         personTotals.forEach((pid, t) -> jdbc.update(
                 "INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
                 id, name, pid, t));
-        return true;
     }
 
     /** The fixed per-person due-totals of the sheet's closed periods: period name to person id to total. */
@@ -612,8 +646,8 @@ public class SheetStore {
 
     /** Reopen a closed period of the sheet, so its due-total is live again; false when it is missing or open. */
     public synchronized boolean reopenPeriod(String id, String name) {
-        if (jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL "
-                + "WHERE sheet_id = ? AND name = ? AND closed = TRUE", id, name) != 1) {
+        if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL "
+                + "WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft_closed = TRUE)", id, name) != 1) {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);

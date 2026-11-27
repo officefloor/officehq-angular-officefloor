@@ -82,6 +82,8 @@ export interface Period {
   dueTotal: string;
   /** Whether the period is closed: its due-total is then fixed and its claims cannot change. */
   closed: boolean;
+  /** Whether the period is soft-closed: its figures are fixed but its claims can still change. */
+  soft: boolean;
 }
 
 /** The fields of the period form. */
@@ -211,6 +213,8 @@ export interface Claim {
   splitFrom: string | null;
   /** The user whose open editor locks the claim; null when it is not locked. */
   lockedBy: string | null;
+  /** Whether the claim was added while its period was soft-closed. */
+  lateEntry: boolean;
 }
 
 /** A line of a claim's status log. */
@@ -802,6 +806,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The period could not be closed.';
+    }
+  }
+
+  /** Soft-close a period of the active sheet. Returns an error, or null once the sheet shows it soft-closed. */
+  async softClosePeriod(name: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/soft-close`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The period could not be soft-closed.';
     }
   }
 

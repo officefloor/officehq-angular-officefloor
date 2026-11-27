@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Close a period of a sheet, fixing its due-total as it is now. An unknown or already closed period is
+ * Close a period of a sheet (open or soft-closed), fixing its due-total as it is now. An unknown or already closed period is
  * refused and nothing changes, as is a user whose role the permission matrix does not allow to close.
  */
 public class ClosePeriod {
@@ -44,6 +44,12 @@ public class ClosePeriod {
     static boolean closeAt(SheetResponse sheet, PeriodResponse period, String user, SheetStore store, Audit audit,
             boolean auto) {
         String id = sheet.id();
+        if (period.soft()) {
+            // a soft-closed period's figures are fixed afresh: work them out live
+            String name = period.name();
+            sheet = SheetResponse.of(id, store, name);
+            period = sheet.periods().stream().filter(p -> p.name().equals(name)).findFirst().orElseThrow();
+        }
         if (!store.closePeriod(id, period.name(), new BigDecimal(period.dueTotal()), figures(sheet, period.name()))) {
             return false;
         }
@@ -76,7 +82,7 @@ public class ClosePeriod {
     }
 
     /** Each person's due-total for the period, by person id. */
-    private static Map<Long, BigDecimal> figures(SheetResponse sheet, String period) {
+    static Map<Long, BigDecimal> figures(SheetResponse sheet, String period) {
         Map<Long, BigDecimal> map = new HashMap<>();
         for (PersonResponse p : sheet.people()) {
             for (PersonPeriodResponse f : p.periods()) {

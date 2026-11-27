@@ -54,6 +54,7 @@ public class PasteClaims {
                 }
                 audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, l.personId()),
                         "amount=" + l.amount().toPlainString(), "date=" + l.date()));
+                Claims.lateEntry(id, user, store, audit, store.personName(id, l.personId()), l.amount(), l.date());
                 Rollup.record(before, id, user, store, audit);
             }
             response.send(new PasteClaimsResponse(SheetResponse.of(id, store), lines.size()));

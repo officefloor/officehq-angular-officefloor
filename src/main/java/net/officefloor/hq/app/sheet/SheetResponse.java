@@ -34,10 +34,16 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
+        return of(id, store, null);
+    }
+
+    /** The sheet as the store holds it now, with the figures of the period named {@code live} worked out live. */
+    static SheetResponse of(String id, SheetStore store, String live) {
         RateTable rates = store.rates(id);
         LocalDate today = store.today(id);
         BigDecimal limit = store.clerkLimit(id);
-        List<Period> periodList = store.periods(id);
+        List<Period> periodList = store.periods(id).stream()
+                .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PersonResponse> people = withPeriods(store.people(id, rates, today), periodList,
                 store.closedPersonTotals(id));
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
@@ -93,7 +99,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             }
             List<PersonPeriodResponse> figures = new ArrayList<>();
             for (Period period : periods) {
-                BigDecimal total = period.closed()
+                BigDecimal total = period.fixed()
                         ? fixed.getOrDefault(period.name(), Map.of()).getOrDefault(p.id(), BigDecimal.ZERO)
                         : sums.getOrDefault(period.name(), BigDecimal.ZERO);
                 figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString()));
@@ -141,7 +147,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         for (Period p : periods) {
             BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
-                    total.setScale(2).toPlainString(), p.closed()));
+                    total.setScale(2).toPlainString(), p.closed(), p.soft()));
         }
         return list;
     }
