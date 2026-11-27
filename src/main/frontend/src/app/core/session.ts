@@ -432,6 +432,8 @@ export interface Claim {
   /** Whether the claim is late for review: REVIEW, with the day it went to REVIEW plus the review SLA before the
    *  sheet's today. */
   reviewLate?: boolean;
+  /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
+  waived?: boolean;
   /** The claim's external reference; null when it has none. */
   ref: string | null;
   /** The claim's tags (trimmed, lower-cased, no repeats), sorted. */
@@ -2160,6 +2162,28 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be deferred.';
+    }
+  }
+
+  /**
+   * Waive an OPEN or PENDING claim's late charge (a steward only). Returns an error, or null once the sheet shows it.
+   */
+  async waiveClaim(claimId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/waive`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || "The claim's late charge could not be waived.";
     }
   }
 

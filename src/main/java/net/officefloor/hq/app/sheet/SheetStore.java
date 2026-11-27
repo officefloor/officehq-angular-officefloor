@@ -617,7 +617,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -637,8 +637,9 @@ public class SheetStore {
                     boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     RateTable claimRates = rates.forClaim(rs.getObject("added_seq", Long.class));
+                    boolean waived = rs.getBoolean("waived");
                     String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, claimRates, mode),
-                            frozen == null && overdue && amount.signum() >= 0, lateFrom, today, dated, mode),
+                            frozen == null && overdue && !waived && amount.signum() >= 0, lateFrom, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds,
                             retiredNow.contains(pid) || held(holds.get(pid), date));
@@ -662,7 +663,7 @@ public class SheetStore {
                             comments.getOrDefault(rs.getLong("id"), List.of()),
                             (Integer) rs.getObject("settle_batch"),
                             lines.getOrDefault(rs.getLong("id"), List.of()),
-                            reviewLate(status, rs.getDate("review_day"), reviewSla, today)));
+                            reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived));
                     if (counted) {
                         if (rs.getString("corrects") == null) { // a correction does not count toward claimed
                             sums.merge(pid, amount, BigDecimal::add);
@@ -941,6 +942,19 @@ public class SheetStore {
     public synchronized boolean escalateClaim(String id, long claimId) {
         return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE",
                 claimId, id) == 1;
+    }
+
+    /** Waive an OPEN or PENDING claim's late charge; false when it is no longer OPEN or PENDING, or already waived. */
+    public synchronized boolean waiveClaim(String id, long claimId) {
+        return jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? "
+                + "AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, id) == 1;
+    }
+
+    /** Whether a claim on the sheet has its late charge waived (false when there is no such claim). */
+    public boolean isWaived(String id, long claimId) {
+        List<Boolean> w = jdbc.queryForList("SELECT waived FROM claim WHERE id = ? AND sheet_id = ?", Boolean.class,
+                claimId, id);
+        return !w.isEmpty() && Boolean.TRUE.equals(w.get(0));
     }
 
     /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */
@@ -2307,7 +2321,7 @@ public class SheetStore {
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
-                + "c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                + "c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq, c.waived FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
@@ -2324,7 +2338,7 @@ public class SheetStore {
                         return fig; // the figure alone: no late charge, no floor
                     }
                     // a correction takes no late charge
-                    boolean overdue = frozen == null && amount.signum() >= 0
+                    boolean overdue = frozen == null && amount.signum() >= 0 && !rs.getBoolean("waived")
                             && UNSETTLED.contains(status)
                             && lateFrom.isBefore(today);
                     return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), frozen, amount,
@@ -2345,7 +2359,7 @@ public class SheetStore {
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
-        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq "
+        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq, c.waived "
                 + "FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
@@ -2356,7 +2370,7 @@ public class SheetStore {
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
                     String fig = figure(null, false, null, amount, grade, date,
                             rates.forClaim(rs.getObject("added_seq", Long.class)), mode);
-                    boolean overdue = amount.signum() >= 0 && lateFrom.isBefore(today);
+                    boolean overdue = amount.signum() >= 0 && !rs.getBoolean("waived") && lateFrom.isBefore(today);
                     return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), null, amount,
                             dated.floorOn(date));
                 },

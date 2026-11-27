@@ -121,6 +121,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-due-by">{{ c.dueBy | figure }}</span>
             — overdue
             <span data-testid="claim-overdue">{{ (c.overdue ? 'yes' : 'no') | figure }}</span>
+            — waived
+            <span data-testid="claim-waived">{{ (c.waived ? 'yes' : 'no') | figure }}</span>
             — corrects
             <span data-testid="claim-corrects">{{ (c.corrects ?? '') | figure }}</span>
             — deferred
@@ -261,6 +263,15 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (click)="remind(c)"
             >
               Remind
+            </button>
+            <button
+              type="button"
+              data-testid="claim-waive"
+              [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="waive(c)"
+            >
+              Waive late charge
             </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
@@ -578,6 +589,18 @@ export class Claims implements OnInit {
     this.busyId.set(c.id);
     try {
       const err = await this.session.remindClaim(c.id);
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected async waive(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.waiveClaim(c.id);
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);
