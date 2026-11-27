@@ -269,6 +269,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             @if (shown('claimed')) { <th scope="col">Claimed</th> }
             @if (shown('due-total')) { <th scope="col">Due total</th> }
             <th scope="col">Settled / open</th>
+            <th scope="col">Score</th>
             @if (shown('excess')) { <th scope="col">Excess</th> }
             <th scope="col">Cut total</th>
             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
@@ -363,6 +364,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 /
                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
               </td>
+              <td data-testid="person-score">{{ p.score }}</td>
               @if (shown('excess')) {
                 <td data-testid="person-excess">{{ p.excess | figure }}</td>
               }
@@ -905,7 +907,8 @@ export class People {
   /**
    * For a restricted user, the ids of the people they may see on the list: the person with the user's name (or
    * alias; trimmed, ignoring case) and the leads and members of every crew that person leads or belongs to. None
-   * when no person has the user's name. Null for any other role: everyone is listed.
+   * when no person has the user's name. The people the user quick-added since the sheet was loaded are listed too,
+   * until it is loaded again. Null for any other role: everyone is listed.
    */
   private readonly visibleIds = computed<Set<number> | null>(() => {
     const sheet = this.session.sheet();
@@ -914,7 +917,7 @@ export class People {
     const key = (user ?? '').trim().toLowerCase();
     const same = (n: string) => n.trim().toLowerCase() === key;
     const me = this.people().find((p) => same(p.name) || (p.aliases ?? []).some(same));
-    const ids = new Set<number>();
+    const ids = new Set<number>(this.session.addedHere());
     if (!me) return ids;
     ids.add(me.id);
     for (const c of sheet.crews ?? []) {

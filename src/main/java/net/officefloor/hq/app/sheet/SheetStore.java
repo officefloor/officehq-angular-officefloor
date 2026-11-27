@@ -918,7 +918,8 @@ public class SheetStore {
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
-                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"));
+                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
+                    PersonResponse.score(settledDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
         }, id);
     }
 

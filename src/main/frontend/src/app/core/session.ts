@@ -366,6 +366,8 @@ export interface Person {
   flag: string | null;
   /** The user who may approve or reject the person's PENDING claims as a steward may; null when none. */
   approver: string | null;
+  /** Settled figures / 100, minus 5 per overdue counted claim, rounded half to even to a whole number. */
+  score: number;
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their claims still count in every total; a hold
@@ -591,6 +593,9 @@ export class Session {
   /** The signed-in user's locale (en unless chosen); saved per user. Only how figures are shown changes. */
   readonly locale = signal<Locale>('en');
   readonly sheet = signal<Sheet | null>(null);
+  /** Ids of the people this screen's user added by quick add since the sheet was last loaded; a restricted
+   *  user's list keeps showing them until the sheet is loaded again. */
+  readonly addedHere = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
   /** How the people list is sorted on screen; belongs to the signed-in user's screen, so loading a sheet leaves it
@@ -901,6 +906,7 @@ export class Session {
         this.selectedClaims.set(new Set());
         this.selectedPeople.set(new Set());
       }
+      this.addedHere.set(new Set());
       this.sheet.set(sheet);
       return null;
     } catch (e) {
@@ -2283,6 +2289,9 @@ export class Session {
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
+      const known = new Set(sheet.people.map((p) => p.id));
+      const added = updated.people.filter((p) => !known.has(p.id)).map((p) => p.id);
+      if (added.length) this.addedHere.update((ids) => new Set([...ids, ...added]));
       this.sheet.set(updated);
       return null;
     } catch (e) {

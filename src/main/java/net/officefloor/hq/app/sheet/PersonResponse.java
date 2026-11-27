@@ -35,7 +35,8 @@ import java.util.List;
  * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
  * brought over among them. flag is the reason the person is flagged while the flag is in force (the sheet's today on
  * or before its until date); null otherwise. approver is the user who may approve or reject the person's PENDING
- * claims as a steward may; null when none.
+ * claims as a steward may; null when none. score is their settled figures (settledTotal) divided by 100, minus 5 for
+ * every overdue claim of theirs that counts (overdueCount), rounded half to even to a whole number.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
@@ -45,13 +46,19 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
-        List<String> snapshots, List<String> statementLines, String flag, String approver) {
+        List<String> snapshots, List<String> statementLines, String flag, String approver, long score) {
+
+    /** A person's score: settled figures / 100, minus 5 per overdue counted claim, rounded half to even. */
+    static long score(java.math.BigDecimal settledTotal, int overdueCount) {
+        return settledTotal.movePointLeft(2).subtract(java.math.BigDecimal.valueOf(5L * overdueCount))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+    }
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver);
+                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
     }
 
     /** This person with their cut total. */
@@ -59,6 +66,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
-                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver);
+                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
     }
 }
