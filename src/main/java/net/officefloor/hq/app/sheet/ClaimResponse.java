@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * A claim on a person: its amount with two decimals, its date (yyyy-mm-dd), its note, and its due (the
  * amount at its person's grade's rate, or for a settled claim the due fixed when it was settled; null when
- * there is none; an overdue claim's due adds the sheet's late percent of its figure per full 30 days overdue)
+ * there is none; an overdue claim's due adds, per full 30 days overdue, the late percent in force on that boundary date of its figure)
  * and its status (DRAFT, OPEN, PENDING,
  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,

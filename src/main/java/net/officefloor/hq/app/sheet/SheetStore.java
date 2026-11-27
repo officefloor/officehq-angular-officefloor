@@ -291,7 +291,7 @@ public class SheetStore {
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, dated.floorOn(date), mode),
-                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated.latePctOn(date), mode);
+                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode);
                     boolean counted = !deferred && counts(status, binds, held(holds.get(pid), date));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
@@ -774,7 +774,7 @@ public class SheetStore {
                     boolean overdue = charged && frozen == null && amount.signum() >= 0
                             && UNSETTLED.contains(status)
                             && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, dated.latePctOn(date), mode);
+                    return withCharge(fig, overdue, dueBy, today, dated, mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -801,7 +801,7 @@ public class SheetStore {
                     String fig = figure(null, false, null, amount,
                             gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, dated.floorOn(date), mode);
                     boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, dated.latePctOn(date), mode);
+                    return withCharge(fig, overdue, dueBy, today, dated, mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -835,21 +835,24 @@ public class SheetStore {
     }
 
     /**
-     * A figure with its late charge added when it is overdue: the late percent of the figure for every full 30
-     * days from its due-by to {@code today}, rounded to two decimals by the claim's rounding; null stays null.
+     * A figure with its late charge added when it is overdue: for every full 30 days from its due-by to
+     * {@code today}, the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the
+     * figure, rounded to two decimals by the claim's rounding, the charges added up; null stays null.
      */
     private static String withCharge(String figure, boolean overdue, LocalDate dueBy, LocalDate today,
-            BigDecimal latePct, RoundingMode mode) {
+            DatedSettings dated, RoundingMode mode) {
         if (figure == null || !overdue) {
             return figure;
         }
         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
-        if (periods <= 0 || latePct.signum() == 0) {
-            return figure;
-        }
         BigDecimal base = new BigDecimal(figure);
-        BigDecimal charge = base.multiply(latePct).multiply(BigDecimal.valueOf(periods))
-                .divide(new BigDecimal(100)).setScale(2, mode);
+        BigDecimal charge = BigDecimal.ZERO.setScale(2);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal latePct = dated.latePctOn(dueBy.plusDays(30 * k));
+            if (latePct.signum() != 0) {
+                charge = charge.add(base.multiply(latePct).divide(new BigDecimal(100)).setScale(2, mode));
+            }
+        }
         return base.add(charge).setScale(2).toPlainString();
     }
 
