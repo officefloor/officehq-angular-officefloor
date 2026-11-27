@@ -1,0 +1,64 @@
+{
+  "checkpoint": 189,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp189_default-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7d9f91a3cce2917a66ba97c4274e75b67222ee58",
+  "reset_sha": "",
+  "preagent_sha": "bc31257ddfaf06368eecae16b71da47a5eb37b76",
+  "prev_sha": "bc31257ddfaf06368eecae16b71da47a5eb37b76",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8603186000000002,
+    "input_tokens": 44,
+    "output_tokens": 9330,
+    "cache_read_tokens": 971273,
+    "cache_creation_tokens": 59911,
+    "num_turns": 23,
+    "duration_ms": 313809,
+    "duration_api_ms": 91266,
+    "model": "claude-opus-5-5",
+    "session_id": "3a6031ed-81f3-4136-b147-ee226175ee67",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a default grade setting, and all 4 Playwright tests pass in `bin/e2e`.\n\n**What it does**\n- **Settings:** there is a new \"Default grade\" field (`setting-default-grade`), and the value in force shows in `setting-default-grade-current`. It accepts A, B, C or blank, and blank means A. It isn't dated. Any other value, such as `D`, is refused with `settings-error` and nothing is saved or audited.\n- **Audit:** a successful save writes `SETTING_CHANGED sheet=<id> by=<user> key=default-grade value=<grade>`, with an empty value when cleared.\n- **Quick-add:** a new person gets the sheet's default grade instead of always A.\n- **Import people:** a line with a blank grade (`Ben,`) gets the default grade, and a line that names a grade keeps it.\n- **No knock-on changes:** changing the default doesn't touch anyone already on the sheet.\n\n**Where the changes are**\n- **Stored data:** migration `V101__default_grade.sql` adds a `default_grade` column to `sheet` and to `ASOF.sheet`. Cloning a sheet copies its columns generically, so a clone keeps the setting.\n- **Server:** `SheetStore`, `SettingsRequest`, `ApplySettings`, `SheetResponse`, `QuickAdd` and `ImportPeople`. The server checks the grade itself as well as the screen.\n- **Front end:** `session.ts` (field and the same check), `settings.ts` (input and current value) and the binding in `home.ts`.\n\nOne behaviour to know about: a blank grade on an import line that matches someone already on the sheet also takes the default grade, so that import changes their grade to the default. I read \"an import line with a blank grade uses it\" as covering every line, but the request doesn't say. If blank lines for existing people should keep their current grade instead, that's a small change in `ImportPeople`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8603186000000002,
+        "num_turns": 23,
+        "duration_ms": 313809,
+        "duration_api_ms": 91266,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp189.agent.jsonl",
+  "agent_diff_file": "cp189.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
