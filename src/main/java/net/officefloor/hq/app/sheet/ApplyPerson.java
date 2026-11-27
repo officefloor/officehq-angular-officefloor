@@ -33,6 +33,7 @@ public class ApplyPerson {
         Rollup before = Rollup.of(id, store);
         String termsBefore = store.personTermsRecord(id, pid);
         String contactBefore = store.personContact(id, pid);
+        Integer termsTodayBefore = store.personTermsToday(id, pid);
         String gradeToday = store.updatePerson(id, pid, name, grade, from, terms, termsFrom, contact,
                 request.version());
         if (gradeToday == null) {
@@ -46,7 +47,9 @@ public class ApplyPerson {
         // and the contact only when the save changed it (the empty value when cleared)
         java.util.List<String> fields = new java.util.ArrayList<>(
                 java.util.List.of("name=" + name, "grade=" + gradeToday));
-        if (!termsBefore.equals(store.personTermsRecord(id, pid))) {
+        // (or when the save, with no from-date, asked for terms other than those in force on the sheet's today)
+        if (!termsBefore.equals(store.personTermsRecord(id, pid))
+                || (termsFrom == null && !java.util.Objects.equals(terms, termsTodayBefore))) {
             Integer termsToday = store.personTermsToday(id, pid);
             fields.add("terms=" + (termsToday == null ? "" : termsToday));
         }

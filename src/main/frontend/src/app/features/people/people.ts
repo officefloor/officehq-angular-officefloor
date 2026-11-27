@@ -628,6 +628,32 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   Hold
                 </button>
+                <span data-testid="person-flag-shown">{{ p.flag ?? '' }}</span>
+                <label [for]="'person-flag-reason-' + p.id">Flag reason</label>
+                <input
+                  [id]="'person-flag-reason-' + p.id"
+                  type="text"
+                  data-testid="person-flag-reason"
+                  [value]="flagReasons()[p.id] ?? ''"
+                  (input)="setFlagReason(p.id, value($event))"
+                />
+                <label [for]="'person-flag-until-' + p.id">until</label>
+                <input
+                  [id]="'person-flag-until-' + p.id"
+                  type="date"
+                  data-testid="person-flag-until"
+                  [value]="flagUntils()[p.id] ?? ''"
+                  (input)="setFlagUntil(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-flag"
+                  [attr.aria-label]="'Flag ' + p.name"
+                  [disabled]="flaggingId() === p.id"
+                  (click)="flag(p)"
+                >
+                  Flag
+                </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
                     <p role="alert" data-testid="person-error">{{ pe.message | figure }}</p>
@@ -751,6 +777,12 @@ export class People {
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** The patron chosen on each row (a person id; blank = none). */
   protected readonly patronChoices = signal<Record<number, string>>({});
+  /** The row whose flag is being sent; null when none. */
+  protected readonly flaggingId = signal<number | null>(null);
+  /** The flag reason typed on each row. */
+  protected readonly flagReasons = signal<Record<number, string>>({});
+  /** The flag until-date typed on each row. */
+  protected readonly flagUntils = signal<Record<number, string>>({});
   /** The hold from-date typed on each row (blank = the sheet's today). */
   protected readonly holdFroms = signal<Record<number, string>>({});
   /** The hold to-date typed on each row (blank = none). */
@@ -1152,6 +1184,37 @@ export class People {
       }
     } finally {
       this.holdingId.set(null);
+    }
+  }
+
+  protected setFlagReason(id: number, reason: string): void {
+    this.flagReasons.update((d) => ({ ...d, [id]: reason }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected setFlagUntil(id: number, date: string): void {
+    this.flagUntils.update((d) => ({ ...d, [id]: date }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  /** Flag the person with the row's reason until the row's date (a steward's action). */
+  protected async flag(p: Person): Promise<void> {
+    if (this.flaggingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.patronError.set(null);
+    this.flaggingId.set(p.id);
+    try {
+      const err = await this.session.flagPerson(p.id, this.flagReasons()[p.id] ?? '', this.flagUntils()[p.id] ?? '');
+      if (err) {
+        this.personError.set({ id: p.id, message: err });
+      } else {
+        this.flagReasons.update((d) => ({ ...d, [p.id]: '' }));
+        this.flagUntils.update((d) => ({ ...d, [p.id]: '' }));
+      }
+    } finally {
+      this.flaggingId.set(null);
     }
   }
 

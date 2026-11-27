@@ -329,6 +329,9 @@ export interface Person {
   snapshots: string[];
   /** The person's statements still standing ("<statement date> <due-total>"), oldest first. */
   statementLines: string[];
+  /** The reason the person is flagged while the flag is in force (the sheet's today on or before its until
+   *  date; only a steward may then open their claims); null otherwise. */
+  flag: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
@@ -1699,6 +1702,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be retired.';
+    }
+  }
+
+  /** Flag a person with a reason until a date (a steward's action). Returns an error, or null once the sheet shows it. */
+  async flagPerson(personId: number, reason: string, until: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!reason.trim()) return 'A flag needs a reason.';
+    const d = until.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The flag\'s until date must be a date (yyyy-mm-dd).';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/flag`,
+          { reason, until: d },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be flagged.';
     }
   }
 

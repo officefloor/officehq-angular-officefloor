@@ -806,7 +806,7 @@ public class SheetStore {
         java.util.Set<String> tree = treeNames(id);
         Map<Long, NavigableMap<LocalDate, Integer>> datedTerms = datedTerms(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
+                + "terms_days, contact, origin, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
             boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
                     || aliases.getOrDefault(pid, List.of()).stream()
@@ -836,7 +836,8 @@ public class SheetStore {
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
-                    snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()));
+                    snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
+                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today));
         }, id);
     }
 
@@ -1045,6 +1046,27 @@ public class SheetStore {
                             to == null ? null : to.toLocalDate().toString()));
                 }, id);
         return holds;
+    }
+
+    /** Flag a person with a reason until a date (replacing any earlier flag); false when the sheet has no such person. */
+    public synchronized boolean setFlag(String id, long personId, String reason, LocalDate until) {
+        return jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?",
+                reason, Date.valueOf(until), personId, id) == 1;
+    }
+
+    /** The reason a person is flagged while the flag is in force on {@code today} (on or before its until date); else null. */
+    static String flagOn(String reason, Date until, LocalDate today) {
+        return reason == null || until == null || today.isAfter(until.toLocalDate()) ? null : reason;
+    }
+
+    /** Whether the person a claim belongs to is flagged on the sheet's today. */
+    public boolean claimPersonFlagged(String id, long claimId) {
+        List<Map<String, Object>> r = jdbc.queryForList("SELECT p.flag_reason, p.flag_until FROM claim c "
+                + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?", claimId, id);
+        if (r.isEmpty()) {
+            return false;
+        }
+        return flagOn((String) r.get(0).get("FLAG_REASON"), (Date) r.get(0).get("FLAG_UNTIL"), today(id)) != null;
     }
 
     /** Put a person on hold from a date to an optional to-date; false when the sheet has no such person. */

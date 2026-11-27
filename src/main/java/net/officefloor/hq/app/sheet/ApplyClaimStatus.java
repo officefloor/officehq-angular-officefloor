@@ -166,6 +166,11 @@ public class ApplyClaimStatus {
         if (t.permission() != null) {
             Permissions.check(id, t.permission(), by, store, "Your role may not " + t.permission() + " a claim.");
         }
+        if ("OPEN".equals(t.to()) && "DRAFT".equals(status) && store.claimPersonFlagged(id, cid)
+                && !"steward".equals(store.role(id, by))) {
+            // While a person's flag is in force, only a steward may open their claims.
+            throw new InvalidSheetException("The person is flagged: only a steward can open their claims.");
+        }
         if ("OPEN".equals(t.to()) && "DRAFT".equals(status)) {
             // A claim whose due is above the note threshold in force on its date needs a note to be opened.
             BigDecimal threshold = store.noteThreshold(id, store.claimDate(id, cid));
