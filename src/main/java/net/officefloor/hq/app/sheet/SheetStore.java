@@ -820,7 +820,7 @@ public class SheetStore {
         });
         // Each person's patrons in the order they were named: 100.00 split equally among them, each share rounded
         // half to even to two decimals, the remainder going to the first-named. Backing is the sum of each patron's
-        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> <share>",
+        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> (<grade>) <share>",
         // sorted by name.
         record Patron(String name, long patronId) {
         }
@@ -843,7 +843,9 @@ public class SheetStore {
             for (int i = 0; i < n; i++) {
                 Patron patron = named.get(i);
                 BigDecimal s = i == 0 ? first : share;
-                shown.add(new String[] { patron.name(), s.toPlainString() });
+                String patronGrade = gradeOn(grades.get(patron.patronId()), today);
+                shown.add(new String[] { patron.name(), s.toPlainString(),
+                        patron.name() + (patronGrade == null ? "" : " (" + patronGrade + ")") });
                 BigDecimal settled = recentSettled.get(patron.patronId());
                 if (settled != null) {
                     backing = backing.add(settled.multiply(s));
@@ -851,7 +853,7 @@ public class SheetStore {
             }
             shown.sort(java.util.Comparator.<String[], String>comparing(e -> e[0].toLowerCase())
                     .thenComparing(e -> e[0]));
-            patronNames.put(pid, shown.stream().map(e -> e[0] + " " + e[1]).toList());
+            patronNames.put(pid, shown.stream().map(e -> e[2] + " " + e[1]).toList());
             backings.put(pid, backing.divide(hundred, 2, RoundingMode.HALF_EVEN));
         });
         Map<Long, List<String>> aliases = new LinkedHashMap<>();

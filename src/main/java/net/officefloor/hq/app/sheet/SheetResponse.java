@@ -226,8 +226,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      */
     private static List<CrewResponse> crews(List<CrewResponse> crews, List<PersonResponse> people) {
         Map<Long, String> dues = new HashMap<>();
+        Map<Long, String> grades = new HashMap<>();
         for (PersonResponse p : people) {
             dues.put(p.id(), p.dueTotal());
+            grades.put(p.id(), p.grade());
         }
         List<CrewResponse> list = new ArrayList<>();
         for (CrewResponse c : crews) {
@@ -243,7 +245,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     sum = sum.add(new BigDecimal(due));
                 }
             }
-            list.add(c.withDueTotal(sum.setScale(2).toPlainString()));
+            String grade = c.leadId() == null ? null : grades.get(c.leadId());
+            CrewResponse shown = grade == null ? c
+                    : new CrewResponse(c.name(), c.leadId(), c.lead() + " (" + grade + ")", c.members(), c.dueTotal());
+            list.add(shown.withDueTotal(sum.setScale(2).toPlainString()));
         }
         return list;
     }

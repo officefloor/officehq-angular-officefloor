@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * The tree search: over the sheet and every other sheet of its tree (its ancestors and descendants), every person
  * (retired included) whose name or one of whose aliases contains the text (case and surrounding spaces ignored; blank
- * matches everyone), one line per person as {@code <sheet id> <name> <due-total>} (n/a when they have none). The
+ * matches everyone), one line per person as {@code <sheet id> <name> (<grade today>) <due-total>} (n/a when they have none). The
  * sheet's people come first in list order, then the other sheets' (sheets by id, each in list order). Read as the
  * sheets stand now; nothing is saved and nothing is audited.
  */
@@ -35,7 +35,7 @@ public class SearchTree {
     private static void add(List<String> lines, String id, SheetStore store, String want) {
         for (PersonResponse p : store.people(id, store.rates(id), store.today(id))) {
             if (matches(p, want)) {
-                lines.add(id + " " + p.name() + " " + (p.dueTotal() == null ? "n/a" : p.dueTotal()));
+                lines.add(id + " " + p.name() + (p.grade() == null ? "" : " (" + p.grade() + ")") + " " + (p.dueTotal() == null ? "n/a" : p.dueTotal()));
             }
         }
     }

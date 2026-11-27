@@ -318,7 +318,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   ↓
                 </button>
               </td>
-              <td data-testid="person-name">{{ p.name | figure }}</td>
+              <td data-testid="person-name">{{ p.name | figure }} ({{ p.grade }})</td>
               <td data-testid="person-grade">{{ p.grade | figure }}</td>
               @if (shown('terms')) {
                 <td data-testid="person-terms">{{ (p.terms ?? '') | figure }}</td>

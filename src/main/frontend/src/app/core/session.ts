@@ -361,7 +361,7 @@ export interface Person {
   overdueCount: number;
   /** The dues of the person's counted overdue claims added up, two decimals. */
   overdueTotal: string;
-  /** The person's patrons as "<name> <share>", sorted by name (shares split 100.00 in the order named). */
+  /** The person's patrons as "<name> (<grade>) <share>", sorted by name (shares split 100.00 in the order named). */
   patrons: string[];
   /** Each patron's recent settled figures times their share / 100, summed, two decimals; 0.00 with no patrons. */
   backing: string;
