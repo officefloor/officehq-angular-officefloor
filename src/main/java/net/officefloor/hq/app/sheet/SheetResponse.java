@@ -9,7 +9,8 @@ import java.util.Map;
 
 /**
  * What a loaded sheet holds. Later features add their collections here. dueTotal adds up the people's
- * dueTotal, skipping those with none. rates holds each grade's rate in force on the sheet's today;
+ * dueTotal, skipping those with none, and overdueTotal the people's overdueTotal; both leave out the single highest
+ * and single lowest figure when three or more people have one. rates holds each grade's rate in force on the sheet's today;
  * rateList holds every rate with its from-date. periods holds the periods in date order, each with its
  * due-total (a closed period's fixed when it was closed) and whether it is closed. roles holds the roles set
  * by user name; clerkLimit is the clerk limit with two decimals (null = no limit); floor is the floor a
@@ -39,21 +40,34 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.closedPersonTotals(id));
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
-        BigDecimal due = people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
-                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+                .map(p -> new BigDecimal(p.dueTotal())).toList());
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
                 due.toPlainString(), rates.all(), periods(periodList, people),
                 store.roles(id), limit == null ? null : limit.toPlainString(),
                 store.floor(id).toPlainString(), store.terms(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
-                people.stream().map(p -> new BigDecimal(p.overdueTotal()))
-                        .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).toPlainString(),
+                trimmedSum(people.stream().map(p -> new BigDecimal(p.overdueTotal())).toList()).toPlainString(),
                 store.latePct(id).toPlainString(),
                 store.policyDateSet(id) == null ? null : store.policyDateSet(id).toString(),
                 store.periodNumberingFrom(id) == null ? null : store.periodNumberingFrom(id).toString(),
                 store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString(),
                 store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString(),
                 Permissions.of(id, store), store.graceDays(id));
+    }
+
+    /**
+     * The sum of the people's figures, leaving out the single highest and the single lowest when there are three
+     * or more figures.
+     */
+    private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (figures.size() >= 3) {
+            BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
+            BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
+            sum = sum.subtract(max).subtract(min);
+        }
+        return sum.setScale(2);
     }
 
     /**
