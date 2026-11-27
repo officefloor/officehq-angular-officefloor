@@ -329,7 +329,7 @@ public class SheetStore {
         DatedSettings d = dated(id);
         LocalDate today = today(id);
         Map<String, String> out = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : gradeList(id)) {
             BigDecimal own = d.amountOn("clerk-limit-" + g, today);
             if (own != null) {
                 out.put(g, own.toPlainString());
@@ -363,7 +363,7 @@ public class SheetStore {
         DatedSettings d = dated(id);
         LocalDate today = today(id);
         Map<String, Integer> terms = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : gradeList(id)) {
             Integer own = d.gradeTermsOn(g, today);
             if (own != null) {
                 terms.put(g, own);
@@ -377,7 +377,7 @@ public class SheetStore {
         DatedSettings d = dated(id);
         LocalDate today = today(id);
         Map<String, Integer> grace = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : gradeList(id)) {
             Integer own = d.gradeGraceOn(g, today);
             if (own != null) {
                 grace.put(g, own);
@@ -440,6 +440,39 @@ public class SheetStore {
         List<String> d = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, id);
         // a retired default grade falls back to A
         return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() || isGradeRetired(id, d.get(0)) ? "A" : d.get(0);
+    }
+
+    /** The grades every sheet starts with. */
+    public static final List<String> BUILT_IN_GRADES = List.of("A", "B", "C");
+
+    /**
+     * The sheet's grades: the built-in A, B and C, then those added to it, in code order. Not dated: a view as of a
+     * date, or a preview, shows the grades the sheet has now.
+     */
+    public List<String> gradeList(String id) {
+        if (root != null) {
+            int snap = id.lastIndexOf('~');
+            // a snapshot's id is the sheet's id then ~seq
+            return root.gradeList(snap < 0 || root.exists(id) ? id : id.substring(0, snap));
+        }
+        List<String> grades = new ArrayList<>(BUILT_IN_GRADES);
+        grades.addAll(jdbc.queryForList("SELECT grade FROM sheet_grade WHERE sheet_id = ? ORDER BY grade",
+                String.class, id));
+        return grades;
+    }
+
+    /** Whether {@code grade} is one of the sheet's grades. */
+    public boolean isGrade(String id, String grade) {
+        return grade != null && gradeList(id).contains(grade);
+    }
+
+    /** Add a grade to the sheet; false (nothing changes) when it is already one of its grades. */
+    public synchronized boolean addGrade(String id, String grade) {
+        if (isGrade(id, grade)) {
+            return false;
+        }
+        jdbc.update("INSERT INTO sheet_grade (sheet_id, grade) VALUES (?, ?)", id, grade);
+        return true;
     }
 
     /** The sheet's retired grades, in grade order. */
@@ -1166,7 +1199,7 @@ public class SheetStore {
         DatedSettings d = dated(id);
         LocalDate today = today(id);
         Map<String, String> out = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : gradeList(id)) {
             BigDecimal own = d.gradeProofThresholdOn(g, today);
             if (own != null) {
                 out.put(g, own.toPlainString());
@@ -3764,6 +3797,11 @@ public class SheetStore {
         }
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
+        // a grade added to this sheet only is added to the other sheet too, so the person keeps it there
+        for (String g : jdbc.queryForList("SELECT DISTINCT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?",
+                String.class, to, newPerson)) {
+            addGrade(to, g);
+        }
         jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days) SELECT ?, ?, from_date, "
                 + "terms_days FROM person_terms WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
         jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
@@ -3865,7 +3903,7 @@ public class SheetStore {
         sheetSet.put("CLONED_FROM", r -> id);
         copyTable("SHEET", "ID", id, null, Set.of("CREATED_AT"), sheetSet, false);
         // the sheet-wide lists
-        for (String table : List.of("SHEET_SETTING", "SHEET_PERMISSION", "SHEET_ROLE", "GRADE_RATE", "GRADE_TERMS",
+        for (String table : List.of("SHEET_SETTING", "SHEET_PERMISSION", "SHEET_ROLE", "GRADE_RATE", "GRADE_TERMS", "SHEET_GRADE",
                 "SHEET_HOLIDAY", "SHEET_VOID_REASON", "SHEET_NOTE", "CLAIM_TEMPLATE", "SHEET_TAG", "POOL", "POOL_SUB")) {
             copyTable(table, "SHEET_ID", id, to, Set.of(), Map.of(), false);
         }

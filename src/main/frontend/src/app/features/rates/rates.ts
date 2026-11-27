@@ -19,7 +19,7 @@ import { ImportRates } from './import-rates';
           [value]="grade()"
           (change)="grade.set(value($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g | figure }}</option>
           }
         </select>
@@ -63,7 +63,7 @@ import { ImportRates } from './import-rates';
           [value]="previewGrade()"
           (change)="previewGrade.set(value($event)); clearPreview()"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g | figure }}</option>
           }
         </select>
@@ -166,9 +166,9 @@ export class Rates {
   /** Each grade's rate in force on the first of each month of the sheet's today's year. */
   readonly rateCalendar = input<RateMonth[]>([]);
 
-  protected readonly grades = ['A', 'B', 'C'] as const;
+  protected readonly grades = this.session.grades;
   protected readonly rows = computed(() =>
-    this.grades.map((g) => ({ grade: g, rate: this.rates().find((r) => r.grade === g)?.rate ?? null })),
+    this.grades().map((g) => ({ grade: g, rate: this.rates().find((r) => r.grade === g)?.rate ?? null })),
   );
   protected readonly year = computed(() => this.today().slice(0, 4));
   protected readonly months = computed(() =>
@@ -176,7 +176,7 @@ export class Rates {
   );
   protected readonly calendarRows = computed(() => {
     const byKey = new Map(this.rateCalendar().map((c) => [c.grade + '-' + c.month, c.rate]));
-    return this.grades.map((g) => ({
+    return this.grades().map((g) => ({
       grade: g,
       cells: this.months().map((m) => ({ month: m, rate: byKey.get(g + '-' + m) ?? null })),
     }));

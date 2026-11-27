@@ -1,6 +1,6 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
-import { Period, Person, VoidReason } from '../../core/session';
+import { Period, Person, Session, VoidReason } from '../../core/session';
 
 /** Two-decimal money strings added up exactly, in cents. */
 export function addMoney(values: readonly (string | null)[]): string {
@@ -131,11 +131,11 @@ export class Summary {
   /** The sheet's void reasons, each with the count of VOID claims voided with it. */
   readonly voidReasons = input<VoidReason[]>([]);
 
-  private readonly grades = ['A', 'B', 'C'] as const;
+  private readonly grades = inject(Session).grades;
 
   protected readonly byGrade = computed(() => {
     const current = this.people().filter((p) => !p.retired);
-    return this.grades.map((grade) => {
+    return this.grades().map((grade) => {
       const on = current.filter((p) => p.grade === grade);
       return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)),
         active: on.filter((p) => p.active).length,

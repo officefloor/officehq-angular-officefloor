@@ -43,7 +43,7 @@ public class ImportRates {
                     }
                     RateRequest rate = new RateRequest(parts[0], parts[1], parts.length > 2 ? parts[2] : "",
                             parts.length > 3 ? parts[3] : "");
-                    String grade = Rates.grade(rate);
+                    String grade = Rates.grade(rate, store, id);
                     BigDecimal value = Rates.rate(rate);
                     LocalDate from = Rates.from(rate);
                     LocalDate to = Rates.to(rate, from);

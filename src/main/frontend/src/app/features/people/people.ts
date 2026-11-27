@@ -38,7 +38,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           [value]="grade()"
           (change)="grade.set(value($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g | figure }}</option>
           }
         </select>
@@ -205,7 +205,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         <label for="bulk-grade">Grade for selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set(value($event)); bulkGradeError.set(null); bulkRetireError.set(null)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g | figure }}</option>
           }
         </select>
@@ -519,7 +519,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   data-testid="person-inline-grade"
                   (change)="setInlineGrade(p.id, value($event))"
                 >
-                  @for (g of grades; track g) {
+                  @for (g of grades(); track g) {
                     <option [value]="g" [selected]="(inlineGrades()[p.id] ?? p.grade) === g">{{ g | figure }}</option>
                   }
                 </select>
@@ -807,7 +807,7 @@ export class People {
   readonly tagDues = input<TagDue[]>([]);
   readonly monthDues = input<MonthDue[]>([]);
 
-  protected readonly grades = ['A', 'B', 'C'] as const;
+  protected readonly grades = this.session.grades;
   protected readonly columns = PERSON_COLUMNS;
   /** Whether a column is shown on this user's screen. */
   protected shown(column: PersonColumn): boolean {

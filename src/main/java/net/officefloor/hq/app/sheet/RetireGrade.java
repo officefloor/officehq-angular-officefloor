@@ -18,8 +18,8 @@ public class RetireGrade {
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!People.isGrade(grade)) {
-            throw new InvalidSheetException("The grade must be A, B or C.");
+        if (!People.isGrade(store, id, grade)) {
+            throw new InvalidSheetException("The grade must be one of the sheet's grades.");
         }
         store.ensure(id);
         if (!store.retireGrade(id, grade)) {

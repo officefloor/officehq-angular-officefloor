@@ -128,8 +128,8 @@ public class ApplySettings {
         if (request != null && request.gradeTerms() != null) {
             for (java.util.Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
                 String grade = e.getKey() == null ? "" : e.getKey().trim();
-                if (!grade.matches("[ABC]")) {
-                    throw new InvalidSheetException("The grade must be A, B or C.");
+                if (!People.isGrade(store, id, grade)) {
+                    throw new InvalidSheetException("The grade " + grade + " is not a grade on the sheet.");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !text.matches("\\d{1,4}")) {
@@ -143,8 +143,8 @@ public class ApplySettings {
         if (request != null && request.gradeGrace() != null) {
             for (java.util.Map.Entry<String, String> e : request.gradeGrace().entrySet()) {
                 String grade = e.getKey() == null ? "" : e.getKey().trim();
-                if (!grade.matches("[ABC]")) {
-                    throw new InvalidSheetException("The grade must be A, B or C.");
+                if (!People.isGrade(store, id, grade)) {
+                    throw new InvalidSheetException("The grade " + grade + " is not a grade on the sheet.");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !text.matches("\\d{1,4}")) {
@@ -158,8 +158,8 @@ public class ApplySettings {
         if (request != null && request.gradeProofThreshold() != null) {
             for (java.util.Map.Entry<String, String> e : request.gradeProofThreshold().entrySet()) {
                 String grade = e.getKey() == null ? "" : e.getKey().trim();
-                if (!grade.matches("[ABC]")) {
-                    throw new InvalidSheetException("The grade must be A, B or C.");
+                if (!People.isGrade(store, id, grade)) {
+                    throw new InvalidSheetException("The grade " + grade + " is not a grade on the sheet.");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !text.matches(AMOUNT)) {
@@ -173,8 +173,8 @@ public class ApplySettings {
         if (request != null && request.gradeClerkLimit() != null) {
             for (java.util.Map.Entry<String, String> e : request.gradeClerkLimit().entrySet()) {
                 String grade = e.getKey() == null ? "" : e.getKey().trim();
-                if (!grade.matches("[ABC]")) {
-                    throw new InvalidSheetException("The grade must be A, B or C.");
+                if (!People.isGrade(store, id, grade)) {
+                    throw new InvalidSheetException("The grade " + grade + " is not a grade on the sheet.");
                 }
                 String text = e.getValue() == null ? "" : e.getValue().trim();
                 if (!text.isEmpty() && !text.matches(AMOUNT)) {
@@ -340,8 +340,8 @@ public class ApplySettings {
         }
         String defaultGradeText = request == null || request.defaultGrade() == null ? null
                 : request.defaultGrade().trim();
-        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !People.isGrade(defaultGradeText)) {
-            throw new InvalidSheetException("The default grade must be A, B or C, or blank.");
+        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !People.isGrade(store, id, defaultGradeText)) {
+            throw new InvalidSheetException("The default grade must be one of the sheet's grades, or blank.");
         }
         String fiscalText = request == null || request.fiscalStartMonth() == null ? null
                 : request.fiscalStartMonth().trim();

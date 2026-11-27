@@ -14,7 +14,7 @@ public class PreviewRate {
     public void preview(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request, SheetStore store,
             ObjectResponse<RatePreviewResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
-        String grade = Rates.grade(request);
+        String grade = Rates.grade(request, store, id);
         BigDecimal rate = Rates.rate(request);
         store.ensure(id);
         SheetStore.RatePreview preview = store.ratePreview(id, grade, rate);

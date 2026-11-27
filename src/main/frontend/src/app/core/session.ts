@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 /** A sheet as the server returns it. Later features add their collections here. */
@@ -156,6 +156,8 @@ export interface Sheet {
   /** The sheet's retired grades, in grade order. Not dated. A retired grade cannot be chosen for a new person or
    *  in an edit; people already on it keep it. */
   retiredGrades?: string[];
+  /** The sheet's grades: A, B and C, then those added to it in code order. Not dated. */
+  grades?: string[];
   /** The alert threshold (two decimals); null when off. Not dated. */
   alertThreshold: string | null;
   /** The sheet's crews, in the order added. */
@@ -335,7 +337,11 @@ export interface Rate {
 /** A percent of 0.00 or more with at most two decimals. */
 export const RATE_PATTERN = /^\d{1,5}(\.\d{1,2})?$/;
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade code: A, B, C, or one added to the sheet (one to three capital letters). */
+export type Grade = string;
+
+/** The grades every sheet starts with. */
+export const BUILT_IN_GRADES: readonly string[] = ['A', 'B', 'C'];
 
 export interface Person {
   id: number;
@@ -613,6 +619,8 @@ export class Session {
   /** The signed-in user's locale (en unless chosen); saved per user. Only how figures are shown changes. */
   readonly locale = signal<Locale>('en');
   readonly sheet = signal<Sheet | null>(null);
+  /** The active sheet's grades (A, B and C before a sheet is loaded). */
+  readonly grades = computed<readonly string[]>(() => this.sheet()?.grades ?? BUILT_IN_GRADES);
   /** Ids of the people this screen's user added by quick add since the sheet was last loaded; a restricted
    *  user's list keeps showing them until the sheet is loaded again. */
   readonly addedHere = signal<ReadonlySet<number>>(new Set());
@@ -671,7 +679,7 @@ export class Session {
     if (!sheet) return 'Load a sheet first.';
     const personIds = [...this.selectedPeople()];
     if (personIds.length === 0) return 'Select the people to grade.';
-    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    if (!this.grades().includes(grade)) return 'The grade must be one of the sheet\'s grades.';
     try {
       const result = await firstValueFrom(
         this.http.post<{ sheet: Sheet; changed: number }>(
@@ -1129,7 +1137,7 @@ export class Session {
   async setRate(grade: string, rate: string, from: string, to: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    if (!this.grades().includes(grade)) return 'The grade must be one of the sheet\'s grades.';
     const r = rate.trim();
     if (!r) return 'A rate is required.';
     if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
@@ -1161,7 +1169,7 @@ export class Session {
   async previewRate(grade: string, rate: string): Promise<{ count: number; diff: string } | string> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    if (!this.grades().includes(grade)) return 'The grade must be one of the sheet\'s grades.';
     const r = rate.trim();
     if (!r) return 'A rate is required.';
     if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
@@ -1241,6 +1249,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The holiday could not be added.';
+    }
+  }
+
+  /** Add a grade (one to three capital letters, not yet a grade) to the active sheet. Returns an error, or null. */
+  async addGrade(grade: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const g = grade.trim();
+    if (!/^[A-Z]{1,3}$/.test(g)) return 'A grade must be one to three capital letters.';
+    if (this.grades().includes(g)) return `The grade ${g} is already a grade.`;
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/grades`,
+          { grade: g },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The grade could not be added.';
     }
   }
 
@@ -1719,7 +1750,7 @@ export class Session {
     }
     if (changes.defaultGrade !== undefined) {
       const g = changes.defaultGrade.trim();
-      if (g !== '' && !['A', 'B', 'C'].includes(g)) return 'The default grade must be A, B or C, or blank.';
+      if (g !== '' && !this.grades().includes(g)) return 'The default grade must be one of the sheet\'s grades, or blank.';
       body.defaultGrade = g;
     }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
@@ -2943,7 +2974,7 @@ export class Session {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     if (!p.name.trim()) return 'A name is required.';
-    if (!['A', 'B', 'C'].includes(p.grade)) return 'The grade must be A, B or C.';
+    if (!this.grades().includes(p.grade)) return 'The grade must be one of the sheet\'s grades.';
     if (!/^\d{0,4}$/.test((p.terms ?? '').trim()))
       return 'The terms must be a whole number of days, 0 or more, or blank.';
     try {

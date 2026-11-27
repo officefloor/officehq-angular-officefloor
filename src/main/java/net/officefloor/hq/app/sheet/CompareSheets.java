@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 public class CompareSheets {
 
-    private static final List<String> GRADES = List.of("A", "B", "C");
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
 
     public void compare(@PathVariable("sheetId") String sheetId,
             @RequestParam(name = "other", required = false) String other, SheetStore store,
@@ -33,16 +33,25 @@ public class CompareSheets {
         if (otherId != null && store.exists(otherId)) {
             Map<String, BigDecimal> mine = dues(id, store);
             Map<String, BigDecimal> theirs = dues(otherId, store);
-            for (String g : GRADES) {
-                lines.add(g + " " + mine.get(g).toPlainString() + " " + theirs.get(g).toPlainString());
+            for (String g : grades(id, otherId, store)) {
+                lines.add(g + " " + mine.getOrDefault(g, ZERO).toPlainString() + " " + theirs.getOrDefault(g, ZERO).toPlainString());
             }
         }
         response.send(new SearchResponse(lines));
     }
 
+    /** The grades of either sheet: the first's, then any only the second has. */
+    private static List<String> grades(String id, String other, SheetStore store) {
+        java.util.LinkedHashSet<String> grades = new java.util.LinkedHashSet<>(store.gradeList(id));
+        if (other != null) {
+            grades.addAll(store.gradeList(other));
+        }
+        return new ArrayList<>(grades);
+    }
+
     private static Map<String, BigDecimal> dues(String id, SheetStore store) {
         Map<String, BigDecimal> dues = new LinkedHashMap<>();
-        for (String g : GRADES) {
+        for (String g : grades(id, null, store)) {
             dues.put(g, BigDecimal.ZERO.setScale(2));
         }
         if (!store.exists(id)) {

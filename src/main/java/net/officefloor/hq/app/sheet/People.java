@@ -2,11 +2,9 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 
 /** Checks a person's fields; a refusal throws and nothing is written. */
 final class People {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     private People() {
     }
@@ -23,14 +21,14 @@ final class People {
         return name;
     }
 
-    static boolean isGrade(String grade) {
-        return GRADES.contains(grade);
+    static boolean isGrade(SheetStore store, String id, String grade) {
+        return store.isGrade(id, grade);
     }
 
-    static String grade(PersonRequest request) throws InvalidSheetException {
+    static String grade(PersonRequest request, SheetStore store, String id) throws InvalidSheetException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidSheetException("The grade must be A, B or C.");
+        if (!store.isGrade(id, grade)) {
+            throw new InvalidSheetException("The grade must be one of the sheet's grades.");
         }
         return grade;
     }

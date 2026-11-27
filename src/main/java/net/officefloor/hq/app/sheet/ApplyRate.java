@@ -16,7 +16,7 @@ public class ApplyRate {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
-        String grade = Rates.grade(request);
+        String grade = Rates.grade(request, store, id);
         BigDecimal rate = Rates.rate(request);
         LocalDate from = Rates.from(request);
         LocalDate to = Rates.to(request, from);

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
@@ -70,7 +70,7 @@ import { SheetCompare } from '../compare/sheet-compare';
             <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal | figure }}</dd>
             <dt>Consolidated overdue-total</dt>
             <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal | figure }}</dd>
-            @for (g of consolidatedGrades; track g) {
+            @for (g of consolidatedGrades(); track g) {
               <dt>Consolidated grade {{ g }} due-total</dt>
               <dd [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (sheet.consolidatedGradeDueTotals?.[g] ?? '0.00') | figure }}</dd>
             }
@@ -227,7 +227,10 @@ import { SheetCompare } from '../compare/sheet-compare';
   `,
 })
 export class Home {
-  protected readonly consolidatedGrades = ['A', 'B', 'C'] as const;
+  /** The sheet's grades, then any other grade the consolidated figures carry. */
+  protected readonly consolidatedGrades = computed(() => [
+    ...new Set([...this.session.grades(), ...Object.keys(this.session.sheet()?.consolidatedGradeDueTotals ?? {})]),
+  ]);
   protected readonly consolidatedStatuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
   protected readonly session = inject(Session);
   protected readonly nameInput = signal('');

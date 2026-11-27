@@ -2,8 +2,6 @@ import { Component, effect, inject, input, linkedSignal, signal, untracked } fro
 import { FigurePipe } from '../../core/figure.pipe';
 import { Role, Session } from '../../core/session';
 
-/** The grades a person can have; each may have its own terms. */
-const GRADES = ['A', 'B', 'C'] as const;
 
 /** The actions of the permission matrix; each lists the roles that may take it (blank = the standing rule). */
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -128,7 +126,7 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['terms'] ?? ''"
           (input)="setFrom('terms', value($event))"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank = the sheet's terms)</label>
           <input
             [id]="'setting-terms-' + g"
@@ -146,7 +144,7 @@ const STANDING: Record<string, string> = {
             (input)="setFrom('terms-' + g, value($event))"
           />
         }
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-grace-' + g">Grace for grade {{ g }} (days past the due-by before a claim is overdue; blank = none)</label>
           <input
             [id]="'setting-grace-' + g"
@@ -212,7 +210,7 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['cap'] ?? ''"
           (input)="setFrom('cap', value($event))"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank = none, the grade uses the sheet's)</label>
           <input
             [id]="'setting-clerk-limit-' + g"
@@ -246,7 +244,7 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', value($event))"
         />
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank = none, the grade uses the sheet's)</label>
           <input
             [id]="'setting-proof-threshold-' + g"
@@ -454,7 +452,7 @@ const STANDING: Record<string, string> = {
           <span>(no limit)</span>
         }
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Clerk limit in force for grade {{ g }}:
           <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ (gradeClerkLimit()[g] ?? '') | figure }}</span>
@@ -471,7 +469,7 @@ const STANDING: Record<string, string> = {
         Terms in force:
         <span data-testid="setting-terms-current">{{ terms() | figure }}</span> days
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Terms in force for grade {{ g }}:
           <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ (gradeTerms()[g] ?? terms()) | figure }}</span> days
@@ -480,7 +478,7 @@ const STANDING: Record<string, string> = {
           }
         </p>
       }
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Grace in force for grade {{ g }}:
           <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ (gradeGrace()[g] ?? '') | figure }}</span>
@@ -524,7 +522,7 @@ const STANDING: Record<string, string> = {
           <span>(none)</span>
         }
       </p>
-      @for (g of grades; track g) {
+      @for (g of grades(); track g) {
         <p>
           Proof threshold in force for grade {{ g }}:
           <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ (gradeProofThreshold()[g] ?? '') | figure }}</span>
@@ -705,10 +703,11 @@ export class Settings {
   protected readonly floorEdited = signal(false);
   protected readonly termsText = linkedSignal(() => String(this.terms()));
   protected readonly termsEdited = signal(false);
-  protected readonly grades = GRADES;
+  /** The sheet's grades; each may have its own terms. */
+  protected readonly grades = this.session.grades;
   protected readonly gradeTermsText = linkedSignal<Record<string, string>>(() => {
     const own = this.gradeTerms();
-    return Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
+    return Object.fromEntries(this.session.grades().map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
   });
   protected readonly gradeTermsEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly gradeGraceText = linkedSignal<Record<string, string>>(() => this.gradeGraceTexts());
@@ -865,16 +864,16 @@ export class Settings {
     const own = this.gradeTerms();
     const text = this.gradeTermsText();
     const changed: Record<string, string> = {};
-    for (const g of GRADES) {
+    for (const g of this.session.grades()) {
       const current = own[g] === undefined ? '' : String(own[g]);
-      if (this.gradeTermsEdited().has(g) || text[g].trim() !== current) changed[g] = text[g];
+      if (this.gradeTermsEdited().has(g) || (text[g] ?? '').trim() !== current) changed[g] = text[g] ?? '';
     }
     return Object.keys(changed).length ? changed : undefined;
   }
 
   private gradeGraceTexts(): Record<string, string> {
     const own = this.gradeGrace() ?? {};
-    return Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
+    return Object.fromEntries(this.session.grades().map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
   }
 
   protected setGradeGraceText(grade: string, text: string): void {
@@ -891,16 +890,16 @@ export class Settings {
     const own = this.gradeGrace() ?? {};
     const text = this.gradeGraceText();
     const changed: Record<string, string> = {};
-    for (const g of GRADES) {
+    for (const g of this.session.grades()) {
       const current = own[g] === undefined ? '' : String(own[g]);
-      if (this.gradeGraceEdited().has(g) || text[g].trim() !== current) changed[g] = text[g];
+      if (this.gradeGraceEdited().has(g) || (text[g] ?? '').trim() !== current) changed[g] = text[g] ?? '';
     }
     return Object.keys(changed).length ? changed : undefined;
   }
 
   private gradeLimitTexts(): Record<string, string> {
     const own = this.gradeClerkLimit() ?? {};
-    return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
+    return Object.fromEntries(this.session.grades().map((g) => [g, own[g] ?? '']));
   }
 
   protected setGradeLimitText(grade: string, text: string): void {
@@ -917,15 +916,15 @@ export class Settings {
     const own = this.gradeClerkLimit() ?? {};
     const text = this.gradeLimitText();
     const changed: Record<string, string> = {};
-    for (const g of GRADES) {
-      if (this.gradeLimitEdited().has(g) || text[g].trim() !== (own[g] ?? '')) changed[g] = text[g];
+    for (const g of this.session.grades()) {
+      if (this.gradeLimitEdited().has(g) || (text[g] ?? '').trim() !== (own[g] ?? '')) changed[g] = text[g] ?? '';
     }
     return Object.keys(changed).length ? changed : undefined;
   }
 
   private gradeProofTexts(): Record<string, string> {
     const own = this.gradeProofThreshold() ?? {};
-    return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
+    return Object.fromEntries(this.session.grades().map((g) => [g, own[g] ?? '']));
   }
 
   protected setGradeProofText(grade: string, text: string): void {
@@ -942,8 +941,8 @@ export class Settings {
     const own = this.gradeProofThreshold() ?? {};
     const text = this.gradeProofText();
     const changed: Record<string, string> = {};
-    for (const g of GRADES) {
-      if (this.gradeProofEdited().has(g) || text[g].trim() !== (own[g] ?? '')) changed[g] = text[g];
+    for (const g of this.session.grades()) {
+      if (this.gradeProofEdited().has(g) || (text[g] ?? '').trim() !== (own[g] ?? '')) changed[g] = text[g] ?? '';
     }
     return Object.keys(changed).length ? changed : undefined;
   }
@@ -1094,7 +1093,7 @@ export class Settings {
         this.termsText.set(String(this.terms()));
         const own = this.gradeTerms();
         this.gradeTermsText.set(
-          Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])])),
+          Object.fromEntries(this.session.grades().map((g) => [g, own[g] === undefined ? '' : String(own[g])])),
         );
         this.gradeGraceText.set(this.gradeGraceTexts());
         this.gradeProofText.set(this.gradeProofTexts());

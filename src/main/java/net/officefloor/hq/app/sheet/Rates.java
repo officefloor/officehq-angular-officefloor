@@ -14,10 +14,10 @@ final class Rates {
     private Rates() {
     }
 
-    static String grade(RateRequest request) throws InvalidSheetException {
+    static String grade(RateRequest request, SheetStore store, String id) throws InvalidSheetException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!People.isGrade(grade)) {
-            throw new InvalidSheetException("The grade must be A, B or C.");
+        if (!People.isGrade(store, id, grade)) {
+            throw new InvalidSheetException("The grade must be one of the sheet's grades.");
         }
         return grade;
     }

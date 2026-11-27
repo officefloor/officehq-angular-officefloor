@@ -17,7 +17,7 @@ public class ApplyPerson {
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
         String name = People.name(request);
-        String grade = People.grade(request);
+        String grade = People.grade(request, store, id);
         java.time.LocalDate from = People.gradeFrom(request);
         Integer terms = People.terms(request);
         java.time.LocalDate termsFrom = People.termsFrom(request);

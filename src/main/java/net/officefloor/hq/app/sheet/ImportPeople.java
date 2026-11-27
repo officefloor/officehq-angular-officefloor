@@ -55,7 +55,7 @@ public class ImportPeople {
                             parts[1].isBlank() ? defaultGrade : parts[1], null, null,
                             parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null);
                     String name = People.name(person);
-                    String grade = People.grade(person);
+                    String grade = People.grade(person, store, id);
                     Integer terms = People.terms(person);
                     String contact = People.contact(person);
                     Long pid = store.personIdByName(id, name);

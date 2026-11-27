@@ -29,8 +29,8 @@ public class MergeGrade {
         Archives.refuse(id, store);
         String from = request == null || request.from() == null ? "" : request.from().trim();
         String into = request == null || request.into() == null ? "" : request.into().trim();
-        if (!People.isGrade(from) || !People.isGrade(into)) {
-            throw new InvalidSheetException("The grades must be A, B or C.");
+        if (!People.isGrade(store, id, from) || !People.isGrade(store, id, into)) {
+            throw new InvalidSheetException("The grades must be grades on the sheet.");
         }
         if (from.equals(into)) {
             throw new InvalidSheetException("Choose two different grades to merge.");
