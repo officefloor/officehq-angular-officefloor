@@ -617,7 +617,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -638,8 +638,11 @@ public class SheetStore {
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     RateTable claimRates = rates.forClaim(rs.getObject("added_seq", Long.class));
                     boolean waived = rs.getBoolean("waived");
+                    // a figure a statement bound with its late charge no longer follows today
+                    boolean boundCharged = binds && rs.getBoolean("stated_charged");
                     String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, claimRates, mode),
-                            frozen == null && overdue && !waived && amount.signum() >= 0, lateFrom, today, dated, mode),
+                            frozen == null && overdue && !waived && !boundCharged && amount.signum() >= 0, lateFrom,
+                            today, dated, mode),
                             frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds,
                             retiredNow.contains(pid) || held(holds.get(pid), date));
@@ -1360,7 +1363,7 @@ public class SheetStore {
      * the new claim's id; null when the claim is no longer OPEN or its amount is no longer above {@code amount}.
      */
     public synchronized Long splitClaim(String id, long claimId, BigDecimal amount, String user) {
-        if (jdbc.update("UPDATE claim SET amount = amount - ?, stated = FALSE, stated_due = NULL "
+        if (jdbc.update("UPDATE claim SET amount = amount - ?, stated = FALSE, stated_due = NULL, stated_charged = FALSE "
                 + "WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount > ?",
                 amount, claimId, id, amount) != 1) {
             return null;
@@ -1531,7 +1534,7 @@ public class SheetStore {
      * {@code status}.
      */
     public synchronized boolean reassignClaim(String id, long claimId, String status, long personId) {
-        if (jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
+        if (jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_charged = FALSE, list_key = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
                 personId, nextListKey(), claimId, id, status) != 1) {
             return false;
@@ -2321,7 +2324,7 @@ public class SheetStore {
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
-                + "c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq, c.waived FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                + "c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq, c.waived, c.stated_charged FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
@@ -2331,14 +2334,17 @@ public class SheetStore {
                     String status = rs.getString("status");
                     String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
-                    String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
+                    boolean binds = bound(status, rs.getBoolean("stated"));
+                    String fig = figure(frozen, binds, rs.getBigDecimal("stated_due"),
                             amount, grade, date,
                             rates.forClaim(rs.getObject("added_seq", Long.class)), mode);
                     if (!charged) {
                         return fig; // the figure alone: no late charge, no floor
                     }
                     // a correction takes no late charge
+                    // a figure a statement bound with its late charge no longer follows today
                     boolean overdue = frozen == null && amount.signum() >= 0 && !rs.getBoolean("waived")
+                            && !(binds && rs.getBoolean("stated_charged"))
                             && UNSETTLED.contains(status)
                             && lateFrom.isBefore(today);
                     return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), frozen, amount,
@@ -2543,17 +2549,17 @@ public class SheetStore {
         Map<Long, String> figures = new HashMap<>();
         for (ClaimResponse c : then.claims()) {
             if (c.counted()) {
-                // The statement binds the rate figure (before the late charge and the floor); the charge keeps following today.
-                figures.put(c.id(), store.claimDue(storeId, c.id(), rates, false, on));
+                // The statement binds the due as shown then, late charge and floor included.
+                figures.put(c.id(), store.claimDue(storeId, c.id(), rates, true, on));
             }
         }
         for (ClaimResponse c : person.claims()) {
             if (figures.containsKey(c.id())) {
                 String figure = figures.get(c.id());
-                jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
+                jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ?, stated_charged = TRUE WHERE id = ? AND sheet_id = ?",
                         figure == null ? null : new BigDecimal(figure), c.id(), id);
             } else {
-                jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE id = ? AND sheet_id = ?",
+                jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_charged = FALSE WHERE id = ? AND sheet_id = ?",
                         c.id(), id);
             }
         }
@@ -2589,7 +2595,7 @@ public class SheetStore {
             return null;
         }
         BigDecimal cancelled = (BigDecimal) row.get("STATED_TOTAL");
-        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ? "
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL, stated_charged = FALSE WHERE person_id = ? AND sheet_id = ? "
                 + "AND stated = TRUE", personId, id);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?", id, personId,
                 count);
