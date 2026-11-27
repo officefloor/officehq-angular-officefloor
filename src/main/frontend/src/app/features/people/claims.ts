@@ -238,6 +238,21 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             </button>
             <button
               type="button"
+              data-testid="claim-timeline"
+              [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date"
+              (click)="showTimeline(c)"
+            >
+              Timeline
+            </button>
+            @if (timelines().get(c.id); as tl) {
+              <ol class="claim-timeline" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
+                @for (l of tl; track $index) {
+                  <li data-testid="claim-timeline-line">{{ l }}</li>
+                }
+              </ol>
+            }
+            <button
+              type="button"
               data-testid="claim-remind"
               [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date"
               [disabled]="busyId() === c.id"
@@ -535,6 +550,24 @@ export class Claims implements OnInit {
     } finally {
       this.busyId.set(null);
     }
+  }
+
+  /** Each claim's shown timeline, newest first, by claim id. */
+  protected readonly timelines = signal<ReadonlyMap<number, readonly string[]>>(new Map());
+
+  protected async showTimeline(c: Claim): Promise<void> {
+    this.claimError.set(null);
+    this.timelines.update((m) => {
+      const next = new Map(m);
+      next.delete(c.id);
+      return next;
+    });
+    const res = await this.session.claimTimeline(c.id);
+    if (typeof res === 'string') {
+      this.claimError.set({ id: c.id, message: res });
+      return;
+    }
+    this.timelines.update((m) => new Map(m).set(c.id, res));
   }
 
   protected async remind(c: Claim): Promise<void> {

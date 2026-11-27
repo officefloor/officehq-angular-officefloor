@@ -816,6 +816,25 @@ export class Session {
     }
   }
 
+  /** A claim's timeline: the audit lines about it as the audit file holds them, newest first. Returns the lines,
+   *  or an error. */
+  async claimTimeline(claimId: number): Promise<string[] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/timeline`,
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      return res.lines;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The timeline could not be shown.';
+    }
+  }
+
   /**
    * Search the active sheet's tree (this sheet and its ancestors and descendants) for the people whose name or an
    * alias contains the text, case ignored: lines `<sheet id> <name> <due-total>`. Returns the lines, or an error.
