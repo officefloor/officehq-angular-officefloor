@@ -62,6 +62,7 @@ public class GeneratePlans {
                         continue;
                     }
                     store.markPlanMade(id, plan.id(), d);
+                    store.markClaimPlan(to, store.newestClaimId(to), plan.id());
                     made++;
                     String person = store.personName(to, personId);
                     audit.record(AuditLines.line("CLAIM_ADDED", to, user, "person=" + person,
