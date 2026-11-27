@@ -1,0 +1,64 @@
+{
+  "checkpoint": 223,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp223_grade-retire",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "07422429ab0f743f338e9d6c8a865e96f5779d7e",
+  "reset_sha": "",
+  "preagent_sha": "da5588cb67d8b7a0da09ebc5059ed45793d05779",
+  "prev_sha": "da5588cb67d8b7a0da09ebc5059ed45793d05779",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5153691999999996,
+    "input_tokens": 68,
+    "output_tokens": 15332,
+    "cache_read_tokens": 2382566,
+    "cache_creation_tokens": 91493,
+    "num_turns": 35,
+    "duration_ms": 536026,
+    "duration_api_ms": 155116,
+    "model": "claude-opus-5-5",
+    "session_id": "51a322a2-e92c-49c2-9d38-9b8e07a46ed9",
+    "stop_reason": "success",
+    "result_text": "Grades can now be retired, and all 4 tests in the spec pass with `bin/e2e`.\n\n**What changed**\n- **Stored data:** a new migration, `V114__grade_retired.sql`, adds a `sheet_grade_retired` table. It also adds the matching copy in the `ASOF` schema, so snapshots and as-of views include retired grades.\n- **Server:**\n  - A new endpoint, `POST /api/sheets/{sheetId}/grade-retire` (`RetireGrade.java`), records `GRADE_RETIRED sheet=\u2026 by=\u2026 grade=\u2026` in the audit file. It refuses a grade other than A, B or C, a grade that is already retired, viewers and archived sheets.\n  - The sheet response now lists the retired grades (`retiredGrades`).\n  - In `SheetStore`:\n    - `checkGradeForNewPerson` refuses a retired grade for a new person.\n    - `checkGradeForEdit` refuses a retired grade in an edit, unless the edit leaves the person's current grade as it is with no from-date.\n  - These checks run before anything is written, in: adding a person, editing a person (which also covers the inline grade select), bulk grade, import (both new lines and update lines), and quick-add.\n  - If the default grade is retired, it falls back to A, for quick-add and for import lines with a blank grade. If A is retired as well, quick-add refuses the new person.\n- **Front end:** a new Grades panel (`features/grades/grades.ts`) has the select (`grade-retire-select`), the button (`grade-retire`), the error (`grade-error`), and a row per grade (`grade-row-<g>`) with its retired value (`grade-retired`). The grade selects elsewhere still offer retired grades; the server refuses them and the form shows its error.\n\n**One change outside the request:** scenario 2 never retires a grade, but it was failing on a pool cut (Ada showed 16.66, expected 16.67). The cause is in merging people. When Cam was merged into Ben, Ben's pool membership got a new position at the end of the pool. Ben then counted as the latest-added member and took the odd cent. The test expects the membership to move into Cam's place. I changed the merge in `SheetStore` to keep the original position, and with that the scenario passes. This changes how merges behave in pools generally, so you may want to look at it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5153691999999996,
+        "num_turns": 35,
+        "duration_ms": 536026,
+        "duration_api_ms": 155116,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp223.agent.jsonl",
+  "agent_diff_file": "cp223.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

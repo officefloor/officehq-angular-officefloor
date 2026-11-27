@@ -1,0 +1,423 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 37fff9ea..f88ca553 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -153,6 +153,9 @@ export interface Sheet {
+   /** The default grade as set ('' = not set, A). Not dated. The grade a quick-added person and an import line
+    *  with a blank grade get. */
+   defaultGrade?: string;
++  /** The sheet's retired grades, in grade order. Not dated. A retired grade cannot be chosen for a new person or
++   *  in an edit; people already on it keep it. */
++  retiredGrades?: string[];
+   /** The alert threshold (two decimals); null when off. Not dated. */
+   alertThreshold: string | null;
+   /** The sheet's crews, in the order added. */
+@@ -1213,6 +1216,27 @@ export class Session {
+     }
+   }
+ 
++  /** Retire a grade on the sheet. Returns an error, or null once the sheet shows it retired. */
++  async retireGrade(grade: string): Promise<string | null> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    const g = grade.trim();
++    try {
++      const updated = await firstValueFrom(
++        this.http.post<Sheet>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/grade-retire`,
++          { grade: g },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(updated);
++      return null;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The grade could not be retired.';
++    }
++  }
++
+   /** Save a claim template (replacing one of the same name). Returns an error, or null once the sheet shows it. */
+   async saveTemplate(name: string, amount: string, note: string): Promise<string | null> {
+     const sheet = this.sheet();
+diff --git a/src/main/frontend/src/app/features/grades/grades.ts b/src/main/frontend/src/app/features/grades/grades.ts
+new file mode 100644
+index 00000000..53c42573
+--- /dev/null
++++ b/src/main/frontend/src/app/features/grades/grades.ts
+@@ -0,0 +1,84 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { FigurePipe } from '../../core/figure.pipe';
++import { Session } from '../../core/session';
++
++const GRADES = ['A', 'B', 'C'] as const;
++
++// The sheet's grades and whether each is retired. A retired grade cannot be chosen for a new person or in an
++// edit (people already on it keep it); retiring a grade already retired is refused.
++@Component({
++  imports: [FigurePipe],
++  selector: 'app-grades',
++  template: `
++    <section aria-labelledby="grades-heading">
++      <h2 id="grades-heading">Grades</h2>
++      <form aria-label="Retire a grade" (submit)="retire($event)">
++        <label for="grade-retire-select">Grade to retire</label>
++        <select id="grade-retire-select" data-testid="grade-retire-select" [value]="grade()"
++          (change)="grade.set(value($event)); error.set(null)">
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === grade()">{{ g | figure }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="grade-retire" [disabled]="saving()">Retire grade</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="grade-error">{{ err | figure }}</p>
++        }
++      </form>
++      <table>
++        <caption>Grades</caption>
++        <thead>
++          <tr>
++            <th scope="col">Grade</th>
++            <th scope="col">Retired</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (g of grades; track g) {
++            <tr [attr.data-testid]="'grade-row-' + g">
++              <th scope="row">{{ g | figure }}</th>
++              <td data-testid="grade-retired">{{ retired().includes(g) ? 'yes' : 'no' }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class Grades {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++  readonly retired = input.required<string[]>();
++
++  protected readonly grades = GRADES;
++  protected readonly grade = signal<string>('A');
++  protected readonly error = signal<string | null>(null);
++  protected readonly saving = signal(false);
++
++  constructor() {
++    // a different sheet clears the form
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.grade.set('A');
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLSelectElement).value;
++  }
++
++  protected async retire(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.saving()) return;
++    this.error.set(null);
++    this.saving.set(true);
++    try {
++      this.error.set(await this.session.retireGrade(this.grade()));
++    } finally {
++      this.saving.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 3e1006f7..8fead3f2 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { People } from '../people/people';
+ import { Delegations } from '../delegations/delegations';
+ import { Holidays } from '../holidays/holidays';
++import { Grades } from '../grades/grades';
+ import { VoidReasons } from '../void-reasons/void-reasons';
+ import { Notes } from '../notes/notes';
+ import { Templates } from '../templates/templates';
+@@ -28,7 +29,7 @@ import { SheetCompare } from '../compare/sheet-compare';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
++  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -139,6 +140,7 @@ import { SheetCompare } from '../compare/sheet-compare';
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+         <app-holidays [sheetId]="sheet.id" [holidays]="sheet.holidays" />
++        <app-grades [sheetId]="sheet.id" [retired]="sheet.retiredGrades ?? []" />
+ 
+         <app-void-reasons [sheetId]="sheet.id" [reasons]="sheet.voidReasons ?? []" />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+index ff0e6ee6..88c168af 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+@@ -21,6 +21,7 @@ public class AddPerson {
+         String contact = People.contact(request);
+         java.util.List<String> tags = People.tags(request);
+         store.ensure(id);
++        store.checkGradeForNewPerson(id, grade);
+         Rollup before = Rollup.of(id, store);
+         // terms with a from-date are recorded from that date; without, from the beginning of time
+         store.addPerson(id, name, grade, termsFrom == null ? terms : null, contact);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkGradePeople.java b/src/main/java/net/officefloor/hq/app/sheet/BulkGradePeople.java
+index 18c326a1..c41040c8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BulkGradePeople.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkGradePeople.java
+@@ -41,6 +41,9 @@ public class BulkGradePeople {
+             response.send(new BulkGradeResponse(SheetResponse.of(id, store), 0));
+             return;
+         }
++        for (Long pid : selected) {
++            store.checkGradeForEdit(id, pid, grade, from);
++        }
+         int changed = 0;
+         for (PersonResponse p : SheetResponse.of(id, store).people()) {
+             if (!selected.contains(p.id())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/GradeRetireRequest.java b/src/main/java/net/officefloor/hq/app/sheet/GradeRetireRequest.java
+new file mode 100644
+index 00000000..a680277d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/GradeRetireRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of retiring a grade on the sheet: the grade (A, B or C). */
++public record GradeRetireRequest(String grade) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java b/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java
+index d406433d..496f4109 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java
+@@ -69,11 +69,13 @@ public class ImportPeople {
+                             contact = store.personContact(id, pid);
+                         }
+                         store.checkEditPerson(id, pid, name, contact);
++                        store.checkGradeForEdit(id, pid, grade, null);
+                         if (!updated.add(pid)) {
+                             throw new InvalidSheetException("The person " + name + " is given twice in this import.");
+                         }
+                     } else {
+                         store.checkNewPerson(id, name, contact);
++                        store.checkGradeForNewPerson(id, grade);
+                     }
+                     if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                         throw new InvalidSheetException("The name " + name + " is given twice in this import.");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+index f753f108..4e78ab65 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+@@ -36,6 +36,7 @@ public class QuickAdd {
+             store.checkOpenPeriod(id, pid != null ? store.dueByFor(id, pid, date)
+                     : store.businessDays(id, date, store.termsFor(id, grade, store.today(id))));
+             if (pid == null) {
++                store.checkGradeForNewPerson(id, grade);
+                 Rollup before = Rollup.of(id, store);
+                 store.addPerson(id, name, grade, null, null);
+                 pid = store.personIdByName(id, name);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RetireGrade.java b/src/main/java/net/officefloor/hq/app/sheet/RetireGrade.java
+new file mode 100644
+index 00000000..b07d4cfb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RetireGrade.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Retire a grade on the sheet: it can no longer be chosen for a new person or in an edit (people already on it
++ * keep it). An unknown grade, or one already retired, is refused and nothing changes. Writes GRADE_RETIRED grade=.
++ */
++public class RetireGrade {
++    public void retire(@PathVariable("sheetId") String sheetId, @RequestBody GradeRetireRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
++        Archives.refuse(id, store);
++        String grade = request == null || request.grade() == null ? "" : request.grade().trim();
++        if (!People.isGrade(grade)) {
++            throw new InvalidSheetException("The grade must be A, B or C.");
++        }
++        store.ensure(id);
++        if (!store.retireGrade(id, grade)) {
++            throw new InvalidSheetException("The grade " + grade + " is already retired.");
++        }
++        audit.record(AuditLines.line("GRADE_RETIRED", id, user, "grade=" + grade));
++        sheet.set(SheetResponse.of(id, store));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 603d430a..083a9004 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -71,6 +71,7 @@ import java.util.Map;
+  * maxOpen is the most OPEN or PENDING claims a person may have (null = none; not dated).
+  * proofKinds is the sheet's proof kinds, comma separated ('' = none; not dated).
+  * defaultGrade is the sheet's default grade as set ('' = not set, A; not dated).
++ * retiredGrades holds the sheet's retired grades in grade order (not dated).
+  * notes holds the sheet's notes, newest first (in a view as of a date, those added while the sheet's today was on
+  * or before it).
+  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
+@@ -93,7 +94,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit,
+         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
+         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
+-        int consolidatedOverdueCount) {
++        int consolidatedOverdueCount, List<String> retiredGrades) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -101,7 +102,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -111,7 +112,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree);
++                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades);
+     }
+ 
+     /**
+@@ -284,7 +285,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sum(people.stream().map(p -> new BigDecimal(p.aged31to60())).toList()).toPlainString(),
+                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
+                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
+-                people.stream().mapToInt(PersonResponse::overdueCount).sum());
++                people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 18c166a4..c1fe0098 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -422,7 +422,48 @@ public class SheetStore {
+     /** The sheet's default grade (A, B or C): the grade a quick-added person, or an import line with a blank grade, gets. */
+     public String defaultGrade(String id) {
+         List<String> d = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, id);
+-        return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() ? "A" : d.get(0);
++        // a retired default grade falls back to A
++        return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() || isGradeRetired(id, d.get(0)) ? "A" : d.get(0);
++    }
++
++    /** The sheet's retired grades, in grade order. */
++    public List<String> retiredGrades(String id) {
++        return jdbc.queryForList("SELECT grade FROM sheet_grade_retired WHERE sheet_id = ? ORDER BY grade",
++                String.class, id);
++    }
++
++    /** Whether the grade is retired on the sheet. */
++    public boolean isGradeRetired(String id, String grade) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade_retired WHERE sheet_id = ? AND grade = ?",
++                Integer.class, id, grade);
++        return n != null && n > 0;
++    }
++
++    /** Retire a grade on the sheet; false (nothing changes) when it is already retired. */
++    public synchronized boolean retireGrade(String id, String grade) {
++        if (isGradeRetired(id, grade)) {
++            return false;
++        }
++        jdbc.update("INSERT INTO sheet_grade_retired (sheet_id, grade) VALUES (?, ?)", id, grade);
++        return true;
++    }
++
++    /** Refuse a retired grade chosen for a new person. */
++    public void checkGradeForNewPerson(String id, String grade) throws InvalidSheetException {
++        if (isGradeRetired(id, grade)) {
++            throw new InvalidSheetException("The grade " + grade + " is retired.");
++        }
++    }
++
++    /**
++     * Refuse a retired grade chosen in an edit of a person: a save leaving the grade as in force on the sheet's
++     * today, with no from-date, is not a choice of it.
++     */
++    public void checkGradeForEdit(String id, long personId, String grade, LocalDate from)
++            throws InvalidSheetException {
++        if (isGradeRetired(id, grade) && (from != null || !grade.equals(gradeOn(id, personId, today(id))))) {
++            throw new InvalidSheetException("The grade " + grade + " is retired.");
++        }
+     }
+ 
+     /** The sheet's default grade as set; '' when not set (A). */
+@@ -3441,6 +3482,7 @@ public class SheetStore {
+         if (version != null && !version.equals(current.get(0))) {
+             throw new PersonConflictException();
+         }
++        checkGradeForEdit(id, personId, grade, from);
+         if (nameTaken(id, name, personId)) {
+             throw new InvalidSheetException("The name is already in use on this sheet.");
+         }
+@@ -3545,13 +3587,14 @@ public class SheetStore {
+         }
+         // pool memberships
+         for (Map<String, Object> rs : jdbc.queryForList(
+-                "SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY seq", id,
++                "SELECT pool_name, share, seq FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY seq", id,
+                 fromId)) {
+             String pool = (String) rs.get("pool_name");
+             BigDecimal share = (BigDecimal) rs.get("share");
+             if (jdbc.update("UPDATE pool_member SET share = share + ? WHERE sheet_id = ? AND pool_name = ? "
+                     + "AND person_id = ?", share, id, pool, intoId) == 0) {
+-                long seq = nextPoolMemberSeq(id);
++                // the membership moves to the other in its place (its order in the pool kept)
++                long seq = ((Number) rs.get("seq")).longValue();
+                 jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) "
+                         + "VALUES (?, ?, ?, ?, ?)", id, pool, intoId, seq, share);
+             }
+diff --git a/src/main/resources/db/migration/V114__grade_retired.sql b/src/main/resources/db/migration/V114__grade_retired.sql
+new file mode 100644
+index 00000000..7e1c79d3
+--- /dev/null
++++ b/src/main/resources/db/migration/V114__grade_retired.sql
+@@ -0,0 +1,12 @@
++-- The sheet's retired grades: a retired grade cannot be chosen for a new person or in an edit (people already on
++-- it keep it). A grade is retired on a sheet at most once.
++CREATE TABLE sheet_grade_retired (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade    VARCHAR(1)   NOT NULL,
++    PRIMARY KEY (sheet_id, grade)
++);
++CREATE TABLE ASOF.sheet_grade_retired (
++    sheet_id VARCHAR(400) NOT NULL,
++    grade    VARCHAR(1)   NOT NULL
++);
++CREATE INDEX "ASOF_SHEET_GRADE_RETIRED_SHEET" ON ASOF.sheet_grade_retired (sheet_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-retire.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-retire.POST.yml
+new file mode 100644
+index 00000000..9be35fb8
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-retire.POST.yml
+@@ -0,0 +1,7 @@
++retire:
++  class: net.officefloor.hq.app.sheet.RetireGrade
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
