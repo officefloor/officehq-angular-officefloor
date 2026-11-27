@@ -19,7 +19,7 @@ export function roleOn(sheet: Sheet, user: string | null): string {
 }
 
 // A steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue claims that count, over the
-// sheet. A user who is not a steward (then, under an as-of date) sees the cells empty.
+// sheet and all its descendants. A user who is not a steward (then, under an as-of date) sees the cells empty.
 @Component({
   selector: 'app-dashboard',
   imports: [FigurePipe],
@@ -44,11 +44,11 @@ export class Dashboard {
   protected readonly counts = computed(() => {
     const sheet = this.sheet();
     if (roleOn(sheet, this.user()) !== 'steward') return null;
-    const claims = sheet.people.flatMap((p) => p.claims);
+    const counts = sheet.consolidatedStatusCounts ?? {};
     return {
-      pending: claims.filter((c) => c.status === 'PENDING').length,
-      review: claims.filter((c) => c.status === 'REVIEW').length,
-      overdue: sheet.overdueCount,
+      pending: counts['PENDING'] ?? 0,
+      review: counts['REVIEW'] ?? 0,
+      overdue: sheet.consolidatedOverdueCount ?? sheet.overdueCount,
     };
   });
 }
