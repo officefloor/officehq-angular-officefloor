@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 24f54ef9..7e6e4d10 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -4,8 +4,9 @@ import { Person, Pool, PoolMember, Session } from '../../core/session';
+ // A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
+ // of the total, the balance and the cuts.
+ // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
+-// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
+-// balanced pool shows a cut of the pool's pot (worked out by the server); otherwise the cut is empty. A member may be
++// its members' shares (a retired member's counts as given) and whether it is balanced (exactly 100.00). Each member of a
++// balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
++// share spread over the others; a pool whose every member is retired shows none); otherwise the cut is empty. A member may be
+ // another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
+ @Component({
+   selector: 'app-pools',
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PoolResponse.java
+index 055ee3bc..d054ce7a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PoolResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolResponse.java
+@@ -4,7 +4,7 @@ import java.util.List;
+ 
+ /**
+  * A pool on the sheet: its name, its members in the order added, the total of its members' shares (a retired
+- * member's counts as 0.00; two decimals) and whether it is balanced (the total is exactly 100.00).
++ * member's counts as given; two decimals) and whether it is balanced (the total is exactly 100.00).
+  */
+ public record PoolResponse(String name, List<PoolMemberResponse> members, String totalShare, boolean balanced) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 03cc4abc..37ac62da 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1506,10 +1506,11 @@ public class SheetStore {
+ 
+     /**
+      * The sheet's pools in the order added, each with its members (people and pools) in the order added. A retired
+-     * member (a retirement date set, whatever the date) counts 0.00 toward the total; a pool is balanced when its
++     * member (a retirement date set, whatever the date) counts its share toward the total; a pool is balanced when its
+      * total is exactly 100.00. A pool that is a member of none has the sheet's pot; a pool that is a member of
+      * another has its cut in that pool as its pot (none when that pool has no cuts). A balanced pool with a pot
+-     * splits it across its members as cuts; a person with a hold in force on the sheet's today gets no cut.
++     * splits it across its members as cuts; a retired member, or a person with a hold in force on the sheet's today,
++     * gets no cut (0.00), their share spread over the others. A pool whose every member is retired shows no cuts.
+      */
+     public List<PoolResponse> pools(String id) {
+         BigDecimal pot = pot(id);
+@@ -1575,7 +1576,7 @@ public class SheetStore {
+         }
+         BigDecimal hundred = new BigDecimal("100.00");
+         List<PoolMemberResponse> list = members.getOrDefault(name, List.of());
+-        BigDecimal total = list.stream().filter(m -> m.current() && !m.retired()).map(m -> new BigDecimal(m.share()))
++        BigDecimal total = list.stream().filter(m -> m.current()).map(m -> new BigDecimal(m.share()))
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         boolean balanced = total.compareTo(hundred) == 0;
+         BigDecimal pot = sheetPot;
+@@ -1591,7 +1592,9 @@ public class SheetStore {
+                 }
+             }
+         }
+-        PoolResponse r = new PoolResponse(name, balanced && pot != null ? cuts(list, pot, heldNow) : list,
++        boolean allRetired = list.stream().filter(PoolMemberResponse::current).allMatch(PoolMemberResponse::retired);
++        PoolResponse r = new PoolResponse(name,
++                balanced && pot != null && !allRetired ? cuts(list, pot, heldNow) : list,
+                 total.toPlainString(), balanced);
+         done.put(name, r);
+         return r;
+@@ -1602,7 +1605,8 @@ public class SheetStore {
+      * gets no cut (0.00); each other member's cut is the pot times their share divided by the shares of the members
+      * with a cut added up, rounded half to even to two decimals. The remainder (the pot minus the cuts added up) goes
+      * to the member with the largest share (one without a cut counting 0.00), the earliest added on a tie. When no
+-     * member is left with a cut, each shows 0.00.
++     * member is left with a cut (all held, or held and retired), each shows 0.00. A pool whose every member is
++     * retired shows no cuts at all (worked out by the caller).
+      */
+     static List<PoolMemberResponse> cuts(List<PoolMemberResponse> members, BigDecimal pot, java.util.Set<Long> heldNow) {
+         List<BigDecimal> cuts = new ArrayList<>();
