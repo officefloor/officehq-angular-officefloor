@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
-import { Rate, Session } from '../../core/session';
+import { Rate, RateMonth, Session } from '../../core/session';
 import { ImportRates } from './import-rates';
 
 // The rate in force for each grade on the sheet's today, every rate with its from- and to-date and version count, and the form that sets one.
@@ -106,6 +106,28 @@ import { ImportRates } from './import-rates';
       </table>
 
       <table>
+        <caption>Rate calendar for {{ year() }} (rate in force on the first of each month)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of months(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of calendarRows(); track row.grade) {
+            <tr>
+              <th scope="row">{{ row.grade | figure }}</th>
+              @for (c of row.cells; track c.month) {
+                <td [attr.data-testid]="'rate-month-' + row.grade + '-' + c.month">{{ (c.rate ?? 'n/a') | figure }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <table>
         <caption>All rates</caption>
         <thead>
           <tr>
@@ -141,11 +163,24 @@ export class Rates {
   /** Every rate set, with its from-date. */
   readonly rateList = input.required<Rate[]>();
   readonly today = input.required<string>();
+  /** Each grade's rate in force on the first of each month of the sheet's today's year. */
+  readonly rateCalendar = input<RateMonth[]>([]);
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly rows = computed(() =>
     this.grades.map((g) => ({ grade: g, rate: this.rates().find((r) => r.grade === g)?.rate ?? null })),
   );
+  protected readonly year = computed(() => this.today().slice(0, 4));
+  protected readonly months = computed(() =>
+    Array.from({ length: 12 }, (_, i) => `${this.year()}-${String(i + 1).padStart(2, '0')}`),
+  );
+  protected readonly calendarRows = computed(() => {
+    const byKey = new Map(this.rateCalendar().map((c) => [c.grade + '-' + c.month, c.rate]));
+    return this.grades.map((g) => ({
+      grade: g,
+      cells: this.months().map((m) => ({ month: m, rate: byKey.get(g + '-' + m) ?? null })),
+    }));
+  });
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');

@@ -1651,9 +1651,9 @@ public class SheetStore {
         return true;
     }
 
-    /** The lead (person id) of the sheet's crew of that name; null when there is no such crew. */
+    /** The lead (person id) of the sheet's crew of that name; 0 when it has no lead; null when there is no such crew. */
     public Long crewLead(String id, String name) {
-        List<Long> l = jdbc.queryForList("SELECT lead_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, id,
+        List<Long> l = jdbc.queryForList("SELECT COALESCE(lead_id, 0) FROM crew WHERE sheet_id = ? AND name = ?", Long.class, id,
                 name);
         return l.isEmpty() ? null : l.get(0);
     }
@@ -1684,10 +1684,11 @@ public class SheetStore {
                             .add(new CrewMemberResponse(rs.getLong(2), rs.getString(3).strip()));
                 }, id);
         List<CrewResponse> list = new ArrayList<>();
-        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id "
+        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_id "
                 + "AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.seq", rs -> {
                     String name = rs.getString(1);
-                    list.add(new CrewResponse(name, rs.getLong(2), rs.getString(3).strip(),
+                    String lead = rs.getString(3);
+                    list.add(new CrewResponse(name, lead == null ? null : rs.getLong(2), lead == null ? "" : lead.strip(),
                             members.getOrDefault(name, List.of()), null));
                 }, id);
         return list;
@@ -1712,12 +1713,10 @@ public class SheetStore {
                 intoId);
     }
 
-    /** A person leaving the sheet: their memberships go, and so does every crew they lead (with its members). */
+    /** A person leaving the sheet: their memberships go, and every crew they lead stays with no lead (and its members). */
     private void dropCrews(String id, long personId) {
         jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", id, personId);
-        jdbc.update("DELETE FROM crew_member m WHERE m.sheet_id = ? AND EXISTS (SELECT 1 FROM crew c WHERE "
-                + "c.sheet_id = m.sheet_id AND c.name = m.crew_name AND c.lead_id = ?)", id, personId);
-        jdbc.update("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", id, personId);
+        jdbc.update("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", id, personId);
     }
 
     /** The next seq for a pool's member (person or pool), shared across both kinds so members list in order. */
@@ -1850,13 +1849,18 @@ public class SheetStore {
             members.put(crew.name(), list);
             List<Long> ids = new ArrayList<>();
             List<String> shown = new ArrayList<>();
-            ids.add(crew.leadId());
-            shown.add(crew.lead());
+            if (crew.leadId() != null) {
+                ids.add(crew.leadId());
+                shown.add(crew.lead());
+            }
             crew.members().forEach(m -> {
                 ids.add(m.personId());
                 shown.add(m.name());
             });
             int n = ids.size();
+            if (n == 0) {
+                continue;
+            }
             BigDecimal share = hundred.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
             BigDecimal first = hundred.subtract(share.multiply(BigDecimal.valueOf(n - 1)));
             for (int i = 0; i < n; i++) {

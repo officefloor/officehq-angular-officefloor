@@ -125,6 +125,23 @@ public final class RateTable {
         return list;
     }
 
+    /**
+     * For each grade with a rate here or up the parents (grade order) and each month of {@code year}, the rate in
+     * force on the first day of that month (null = none).
+     */
+    List<RateMonthResponse> calendar(int year) {
+        List<RateMonthResponse> list = new ArrayList<>();
+        for (String grade : grades()) {
+            for (int m = 1; m <= 12; m++) {
+                LocalDate first = LocalDate.of(year, m, 1);
+                BigDecimal rate = on(grade, first);
+                list.add(new RateMonthResponse(grade, first.toString().substring(0, 7),
+                        rate == null ? null : rate.toPlainString()));
+            }
+        }
+        return list;
+    }
+
     /** Every rate (its newest version, with its version count), in grade order then from-date order (no from-date first). */
     List<RateResponse> all() {
         List<RateResponse> list = new ArrayList<>();

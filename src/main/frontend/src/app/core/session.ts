@@ -123,13 +123,23 @@ export interface Sheet {
   alertThreshold: string | null;
   /** The sheet's crews, in the order added. */
   crews?: Crew[];
+  /** For each grade with a rate and each month of the sheet's today's calendar year, the rate in force on its first day. */
+  rateCalendar?: RateMonth[];
+}
+
+/** A grade's rate in force on the first day of a month (yyyy-mm); null when none. */
+export interface RateMonth {
+  grade: Grade;
+  month: string;
+  rate: string | null;
 }
 
 /** A crew: its name, its lead, its members in the order added and its due-total (the lead's and the members'
  *  due-totals added up, n/a skipped; two decimals). */
 export interface Crew {
   name: string;
-  leadId: number;
+  /** null (and lead blank) when the lead has left the sheet. */
+  leadId: number | null;
   lead: string;
   members: { personId: number; name: string }[];
   dueTotal: string;

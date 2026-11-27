@@ -53,6 +53,8 @@ import java.util.Map;
  * whose due is above the one in force on its date goes to REVIEW when opened, for a steward to review.
  * escalateAfter is the escalation gap (whole days; null = off; not dated): see {@link RemindClaim}.
  * crews holds the sheet's crews in the order added, each with its lead, members and due-total (see {@link CrewResponse}).
+ * rateCalendar holds, for each grade with a rate (here or up the parents) and each month of the sheet's today's
+ * calendar year, the rate in force on the first day of that month (null = none).
  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -68,7 +70,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
         List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
-        String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews) {
+        String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
+        List<RateMonthResponse> rateCalendar) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -76,7 +79,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -85,7 +88,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar);
     }
 
     /**
@@ -168,7 +171,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
                         .toList()).toPlainString(),
                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
-                store.escalateAfter(id), crews(store.crews(id), people));
+                store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()));
     }
 
     /**
@@ -184,7 +187,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         for (CrewResponse c : crews) {
             BigDecimal sum = BigDecimal.ZERO.setScale(2);
             List<Long> ids = new ArrayList<>();
-            ids.add(c.leadId());
+            if (c.leadId() != null) {
+                ids.add(c.leadId());
+            }
             c.members().forEach(m -> ids.add(m.personId()));
             for (Long pid : ids) {
                 String due = dues.get(pid);
