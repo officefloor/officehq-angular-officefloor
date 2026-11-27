@@ -1,0 +1,3 @@
+save:
+  class: net.officefloor.hq.app.person.SavePerson
+  govern: [ transaction ]

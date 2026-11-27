@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.person.ListPeople
+  govern: [ readonly-transaction ]
