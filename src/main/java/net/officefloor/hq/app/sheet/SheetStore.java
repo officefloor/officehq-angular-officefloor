@@ -341,8 +341,9 @@ public class SheetStore {
                     boolean overdue = !deferred && UNSETTLED.contains(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
-                    String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, dated.floorOn(date), mode),
-                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode);
+                    String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, rates, mode),
+                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode),
+                            frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds, held(holds.get(pid), date));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
@@ -882,12 +883,16 @@ public class SheetStore {
                     String status = rs.getString("status");
                     String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
                             amount, gradeOn(grades.get(rs.getLong("person_id")), date), date,
-                            rates, dated.floorOn(date), mode);
+                            rates, mode);
+                    if (!charged) {
+                        return fig; // the figure alone: no late charge, no floor
+                    }
                     // a correction takes no late charge
-                    boolean overdue = charged && frozen == null && amount.signum() >= 0
+                    boolean overdue = frozen == null && amount.signum() >= 0
                             && UNSETTLED.contains(status)
                             && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, dated, mode);
+                    return floored(withCharge(fig, overdue, dueBy, today, dated, mode), frozen, amount,
+                            dated.floorOn(date));
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -912,9 +917,10 @@ public class SheetStore {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String fig = figure(null, false, null, amount,
-                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, dated.floorOn(date), mode);
+                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, mode);
                     boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, dated, mode);
+                    return floored(withCharge(fig, overdue, dueBy, today, dated, mode), null, amount,
+                            dated.floorOn(date));
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -970,12 +976,24 @@ public class SheetStore {
     }
 
     /**
+     * A claim's live due with the floor applied last: the greater of the floor in force on its date and its
+     * figure plus its late charge. A settled due stays frozen and a correction (a negative amount) has no
+     * floor; null (no rate in force) stays null.
+     */
+    private static String floored(String due, BigDecimal frozen, BigDecimal amount, BigDecimal floor) {
+        if (due == null || frozen != null || amount.signum() < 0) {
+            return due;
+        }
+        return new BigDecimal(due).max(floor).setScale(2).toPlainString();
+    }
+
+    /**
      * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
-     * bound it to, else its live due at the rate in force on its date, at least the sheet's floor; null when
-     * there is none (no rate in force: the floor does not apply). A correction (a negative amount) has no floor.
+     * bound it to, else its due at the rate in force on its date (before any late charge or floor); null when
+     * there is none.
      */
     private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
-            String grade, LocalDate date, RateTable rates, BigDecimal floor, RoundingMode mode) {
+            String grade, LocalDate date, RateTable rates, RoundingMode mode) {
         if (frozen != null) {
             return frozen.setScale(2).toPlainString();
         }
@@ -986,8 +1004,7 @@ public class SheetStore {
         if (due == null) {
             return null;
         }
-        BigDecimal live = new BigDecimal(due);
-        return (amount.signum() < 0 ? live : live.max(floor)).setScale(2).toPlainString();
+        return new BigDecimal(due).setScale(2).toPlainString();
     }
 
     /** What a statement recorded: the person's name, their due-total (null = n/a) and the claims it bound. */
@@ -1009,7 +1026,7 @@ public class SheetStore {
         for (ClaimResponse c : person.claims()) {
             if (c.counted()) {
                 count++;
-                // The statement binds the figure under the late charge; the charge keeps following today.
+                // The statement binds the rate figure (before the late charge and the floor); the charge keeps following today.
                 String figure = claimDue(id, c.id(), rates(id), false);
                 jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
                         figure == null ? null : new BigDecimal(figure), c.id(), id);
