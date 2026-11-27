@@ -1,0 +1,380 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 56b26552..45d46a64 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -90,6 +90,8 @@ export interface Sheet {
+   templates: ClaimTemplate[];
+   /** The sheet's pools, in the order added. */
+   pools: Pool[];
++  /** The pot (two decimals); null when none. Not dated. Split across each balanced pool's members as cuts. */
++  pot: string | null;
+ }
+ 
+ /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
+@@ -107,6 +109,8 @@ export interface PoolMember {
+   name: string;
+   share: string;
+   retired: boolean;
++  /** The member's cut of the pot (two decimals); null when the pool is not balanced or there is no pot. */
++  cut: string | null;
+ }
+ 
+ /** A claim template: a name, an amount (two decimals) and a note. */
+@@ -889,6 +893,7 @@ export class Session {
+     noteThreshold?: string;
+     graceDays?: string;
+     entryDate?: string;
++    pot?: string;
+     /** The roles (comma separated; blank = the standing rule) to save, by action. */
+     permissions?: Record<string, string>;
+     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
+@@ -911,6 +916,7 @@ export class Session {
+       noteThreshold?: string;
+       graceDays?: string;
+       entryDate?: string;
++      pot?: string;
+       permissions?: Record<string, string>;
+       from?: Record<string, string>;
+     } = {};
+@@ -990,6 +996,11 @@ export class Session {
+       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
+       body.entryDate = d;
+     }
++    if (changes.pot !== undefined) {
++      const p = changes.pot.trim();
++      if (p && !AMOUNT_PATTERN.test(p)) return 'The pot must be a number of 0.00 or more with at most two decimals, or blank.';
++      body.pot = p;
++    }
+     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
+       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
+       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
+@@ -1008,6 +1019,7 @@ export class Session {
+       body.noteThreshold === undefined &&
+       body.graceDays === undefined &&
+       body.entryDate === undefined &&
++      body.pot === undefined &&
+       body.permissions === undefined &&
+       body.clerkLimit === undefined &&
+       body.floor === undefined &&
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 427bde66..8956ae73 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -91,7 +91,7 @@ import { AuditViewer } from '../audit/audit-viewer';
+ 
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
+ 
+-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [entryDate]="sheet.entryDate" />
++        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [entryDate]="sheet.entryDate" [pot]="sheet.pot" />
+ 
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 21d7e52f..0eeeb1c8 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -2,7 +2,8 @@ import { Component, effect, inject, input, signal, untracked } from '@angular/co
+ import { Person, Pool, Session } from '../../core/session';
+ 
+ // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
+-// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00).
++// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
++// balanced pool shows a cut of the sheet's pot (worked out by the server); otherwise the cut is empty.
+ @Component({
+   selector: 'app-pools',
+   template: `
+@@ -29,6 +30,7 @@ import { Person, Pool, Session } from '../../core/session';
+                   <span data-testid="pool-member-name">{{ m.name }}</span>
+                   <span data-testid="pool-share">{{ m.share }}</span>%
+                   @if (m.retired) { (retired) }
++                  — cut <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
+                 </li>
+               }
+             </ul>
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index e5d8dd02..3935072c 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -275,6 +275,15 @@ const STANDING: Record<string, string> = {
+           (input)="entryText.set(value($event)); entryEdited.set(true); settingsError.set(null)"
+           (focus)="entryEdited.set(true)"
+         />
++        <label for="setting-pot">Pot (split across each balanced pool's members; blank = none)</label>
++        <input
++          id="setting-pot"
++          data-testid="setting-pot"
++          inputmode="decimal"
++          [value]="potText()"
++          (input)="potText.set(value($event)); potEdited.set(true); settingsError.set(null)"
++          (focus)="potEdited.set(true)"
++        />
+         @for (a of permActions; track a) {
+           <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
+           <input
+@@ -388,6 +397,13 @@ const STANDING: Record<string, string> = {
+           <span>(off: new claims default to the sheet's today)</span>
+         }
+       </p>
++      <p>
++        Pot:
++        <span data-testid="setting-pot-current">{{ pot() ?? '' }}</span>
++        @if (pot() === null) {
++          <span>(none)</span>
++        }
++      </p>
+       @for (a of permActions; track a) {
+         <p>
+           Roles that may {{ a }}:
+@@ -419,6 +435,7 @@ export class Settings {
+   readonly permissions = input.required<Record<string, string>>();
+   readonly graceDays = input.required<number | null>();
+   readonly entryDate = input.required<string | null>();
++  readonly pot = input.required<string | null>();
+ 
+   protected readonly roleUser = signal('');
+   protected readonly roleName = signal('');
+@@ -456,6 +473,8 @@ export class Settings {
+   protected readonly graceEdited = signal(false);
+   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
+   protected readonly entryEdited = signal(false);
++  protected readonly potText = linkedSignal(() => this.pot() ?? '');
++  protected readonly potEdited = signal(false);
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly standing = STANDING;
+   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
+@@ -487,6 +506,7 @@ export class Settings {
+         this.noteEdited.set(false);
+         this.graceEdited.set(false);
+         this.entryEdited.set(false);
++        this.potEdited.set(false);
+         this.permEdited.set(new Set());
+         this.fromText.set({});
+         this.settingsError.set(null);
+@@ -653,6 +673,7 @@ export class Settings {
+             : undefined,
+         entryDate:
+           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
++        pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
+         permissions: this.changedPermissions(),
+         from: this.fromText(),
+       });
+@@ -672,6 +693,7 @@ export class Settings {
+         this.noteEdited.set(false);
+         this.graceEdited.set(false);
+         this.entryEdited.set(false);
++        this.potEdited.set(false);
+         this.permEdited.set(new Set());
+         // the fields go back to the values in force (a value saved from another date may not be in force today)
+         this.limit.set(this.clerkLimit() ?? '');
+@@ -691,6 +713,7 @@ export class Settings {
+         this.noteText.set(this.noteThreshold() ?? '');
+         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
+         this.entryText.set(this.entryDate() ?? '');
++        this.potText.set(this.pot() ?? '');
+         this.permText.set(this.permissionTexts());
+         this.fromText.set({});
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 06710eec..026a7870 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * is its person's grade's in force on the claim's date when one is set, else the sheet's.
+  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
+  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
+- * default date of a new claim in place of the sheet's today); a role other than clerk or steward is refused.
++ * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
++ * none); a role other than clerk or steward is refused.
+  */
+ public class ApplySettings {
+     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
+@@ -198,6 +199,15 @@ public class ApplySettings {
+                 throw new InvalidSheetException("The entry date must be a date (yyyy-mm-dd), or blank.");
+             }
+         }
++        String potText = request == null || request.pot() == null ? null : request.pot().trim();
++        BigDecimal pot = null;
++        if (potText != null && !potText.isEmpty()) {
++            if (!potText.matches(AMOUNT)) {
++                throw new InvalidSheetException(
++                        "The pot must be a number of 0.00 or more with at most two decimals, or blank.");
++            }
++            pot = new BigDecimal(potText).setScale(2);
++        }
+         String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
+         Integer grace = null;
+         if (graceText != null && !graceText.isEmpty()) {
+@@ -299,6 +309,11 @@ public class ApplySettings {
+             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=entry-date",
+                     "value=" + (entry == null ? "" : entry.toString())));
+         }
++        if (potText != null) {
++            store.setPot(id, pot);
++            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
++                    "value=" + (pot == null ? "" : pot.toPlainString())));
++        }
+         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
+             store.setPermission(id, e.getKey(), e.getValue());
+             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=perm-" + e.getKey(),
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
+index f8e65b76..187aed2f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
+@@ -1,5 +1,12 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A member of a pool: the person's id and name, the share percent (two decimals) and whether they are retired. */
+-public record PoolMemberResponse(long personId, String name, String share, boolean retired) {
++/**
++ * A member of a pool: the person's id and name, the share percent (two decimals), whether they are retired and
++ * their cut of the sheet's pot (two decimals; null when the pool is not balanced or the sheet has no pot).
++ */
++public record PoolMemberResponse(long personId, String name, String share, boolean retired, String cut) {
++
++    PoolMemberResponse withCut(String cut) {
++        return new PoolMemberResponse(personId, name, share, retired, cut);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+index 67c21ef3..803d80ec 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+@@ -20,10 +20,11 @@ package net.officefloor.hq.app.sheet;
+  * graceDays is the grace days (whole days; blank = off; not dated).
+  * permissions holds, by action (open, settle, void, reassign, close, reopen), the roles (comma separated; blank =
+  * the standing rule) that may take it; an action left out is not changed. Not dated.
++ * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
+  */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
+         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
+-        java.util.Map<String, String> gradeProofThreshold) {
++        java.util.Map<String, String> gradeProofThreshold, String pot) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 5f5c11d4..e1bfa713 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -33,7 +33,8 @@ import java.util.Map;
+  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
+  * settleBatch is the number of the sheet's last settle batch (null when none).
+  * templates holds the sheet's claim templates by name.
+- * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}).
++ * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
++ * shows a cut of the pot. pot is the sheet's pot, two decimals (null = none; not dated).
+  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
+  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
+  * the claims dated in it that count (a plain sum, two decimals).
+@@ -48,14 +49,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         String entryDate, String settledTotal, String openTotal, List<String> holidays,
+         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
+         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
+-        List<TemplateResponse> templates, List<PoolResponse> pools) {
++        List<TemplateResponse> templates, List<PoolResponse> pools, String pot) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools);
++                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot);
+     }
+ 
+     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
+@@ -102,7 +103,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 store.holidays(id).stream().map(LocalDate::toString).toList(),
+                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
+                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
+-                store.templates(id), store.pools(id));
++                store.templates(id), store.pools(id), store.pot(id) == null ? null : store.pot(id).toPlainString());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 8c90b600..d0de1d7f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1337,6 +1337,7 @@ public class SheetStore {
+      * exactly 100.00.
+      */
+     public List<PoolResponse> pools(String id) {
++        BigDecimal pot = pot(id);
+         Map<String, List<PoolMemberResponse>> members = new LinkedHashMap<>();
+         List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
+                 id);
+@@ -1347,7 +1348,7 @@ public class SheetStore {
+                     List<PoolMemberResponse> list = members.get(rs.getString(1));
+                     if (list != null) {
+                         list.add(new PoolMemberResponse(rs.getLong(2), rs.getString(3),
+-                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null));
++                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null, null));
+                     }
+                 }, id);
+         BigDecimal hundred = new BigDecimal("100.00");
+@@ -1355,10 +1356,54 @@ public class SheetStore {
+             List<PoolMemberResponse> list = members.get(n);
+             BigDecimal total = list.stream().filter(m -> !m.retired()).map(m -> new BigDecimal(m.share()))
+                     .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+-            return new PoolResponse(n, list, total.toPlainString(), total.compareTo(hundred) == 0);
++            boolean balanced = total.compareTo(hundred) == 0;
++            return new PoolResponse(n, balanced && pot != null ? cuts(list, pot) : list, total.toPlainString(),
++                    balanced);
+         }).toList();
+     }
+ 
++    /**
++     * The members with their cuts of the pot: each the pot times their share divided by 100, rounded half to even to
++     * two decimals (a retired member's is 0.00); the remainder (the pot minus the cuts added up) goes to the member
++     * with the largest share (a retired member's counting 0.00), the earliest added on a tie.
++     */
++    static List<PoolMemberResponse> cuts(List<PoolMemberResponse> members, BigDecimal pot) {
++        BigDecimal hundred = new BigDecimal("100");
++        List<BigDecimal> cuts = new ArrayList<>();
++        int largest = -1;
++        BigDecimal largestShare = null;
++        for (int i = 0; i < members.size(); i++) {
++            PoolMemberResponse m = members.get(i);
++            BigDecimal share = m.retired() ? BigDecimal.ZERO : new BigDecimal(m.share());
++            cuts.add(m.retired() ? BigDecimal.ZERO.setScale(2)
++                    : pot.multiply(share).divide(hundred).setScale(2, java.math.RoundingMode.HALF_EVEN));
++            if (largestShare == null || share.compareTo(largestShare) > 0) {
++                largest = i;
++                largestShare = share;
++            }
++        }
++        if (largest >= 0) {
++            BigDecimal sum = cuts.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
++        }
++        List<PoolMemberResponse> out = new ArrayList<>();
++        for (int i = 0; i < members.size(); i++) {
++            out.add(members.get(i).withCut(cuts.get(i).setScale(2).toPlainString()));
++        }
++        return out;
++    }
++
++    /** The sheet's pot; null when none. */
++    public BigDecimal pot(String id) {
++        List<BigDecimal> d = jdbc.queryForList("SELECT pot FROM sheet WHERE id = ?", BigDecimal.class, id);
++        return d.isEmpty() || d.get(0) == null ? null : d.get(0).setScale(2);
++    }
++
++    /** Change the sheet's pot (null = none). */
++    public synchronized void setPot(String id, BigDecimal pot) {
++        jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, id);
++    }
++
+     /** The sheet's void reasons, in the order added. */
+     public List<String> voidReasons(String id) {
+         return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY seq",
+diff --git a/src/main/resources/db/migration/V64__sheet_pot.sql b/src/main/resources/db/migration/V64__sheet_pot.sql
+new file mode 100644
+index 00000000..c68cf9e6
+--- /dev/null
++++ b/src/main/resources/db/migration/V64__sheet_pot.sql
+@@ -0,0 +1,3 @@
++-- The pot (two decimals, 0.00 or more; NULL = none; not dated): split across each balanced pool's members as cuts.
++ALTER TABLE sheet ADD COLUMN pot DECIMAL(14, 2);
++ALTER TABLE ASOF.sheet ADD COLUMN pot DECIMAL(14, 2);
