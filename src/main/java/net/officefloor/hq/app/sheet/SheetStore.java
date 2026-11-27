@@ -470,6 +470,23 @@ public class SheetStore {
         return p.isEmpty() ? null : p.get(0);
     }
 
+    /**
+     * The ids of the sheet's children (the sheets naming it as their parent), sorted. Not dated: a view read from a
+     * snapshot shows the sheet's children as they stand now.
+     */
+    public List<String> children(String id) {
+        String live = id;
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            live = id.substring(0, id.lastIndexOf('~'));
+        }
+        return jdbc.queryForList("SELECT id FROM PUBLIC.sheet WHERE parent = ? ORDER BY id", String.class, live);
+    }
+
+    /** Another sheet as this store shows sheets: as of the same date in a view as of a date, else as it stands. */
+    public View view(String id) {
+        return fixedToday == null ? new View(live(), id) : live().asOf(id, fixedToday);
+    }
+
     /** Change the parent sheet (null = none). */
     public synchronized void setParent(String id, String parent) {
         jdbc.update("UPDATE sheet SET parent = ? WHERE id = ?", parent, id);

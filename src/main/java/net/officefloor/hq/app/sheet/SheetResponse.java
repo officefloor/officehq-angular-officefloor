@@ -35,7 +35,10 @@ import java.util.Map;
  * templates holds the sheet's claim templates by name.
  * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
  * shows a cut of the pot. pot is the sheet's pot, two decimals (null = none; not dated). parent is the parent
- * sheet's id (null = none; not dated).
+ * sheet's id (null = none; not dated). consolidatedPeopleCount, consolidatedDueTotal and consolidatedOverdueTotal add
+ * up, over the sheet and all its descendants (the sheets naming it as their parent, then theirs, and so on), each
+ * sheet's people (retired included), due-total and overdue-total as that sheet shows them; a sheet with no children
+ * shows its own.
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
@@ -50,14 +53,25 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String entryDate, String settledTotal, String openTotal, List<String> holidays,
         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
-        List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent) {
+        List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
+        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent);
+                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal);
+    }
+
+    /** The same sheet with its consolidated figures. */
+    private SheetResponse consolidated(int peopleCount, String due, String overdue) {
+        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                peopleCount, due, overdue);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -73,6 +87,29 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /** The sheet as the store holds it now, with the figures of the period named {@code live} worked out live. */
     static SheetResponse of(String id, SheetStore store, String live) {
+        SheetResponse own = own(id, store, live);
+        int count = own.people().size();
+        BigDecimal due = new BigDecimal(own.dueTotal());
+        BigDecimal overdue = new BigDecimal(own.overdueTotal());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(store.children(id));
+        while (!queue.isEmpty()) {
+            String child = queue.poll();
+            if (!seen.add(child)) {
+                continue;
+            }
+            SheetStore.View view = store.view(child);
+            SheetResponse figures = own(view.id(), view.store(), null);
+            count += figures.people().size();
+            due = due.add(new BigDecimal(figures.dueTotal()));
+            overdue = overdue.add(new BigDecimal(figures.overdueTotal()));
+            queue.addAll(store.children(child));
+        }
+        return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString());
+    }
+
+    /** The sheet's own figures (its consolidated figures are its own). */
+    private static SheetResponse own(String id, SheetStore store, String live) {
         RateTable rates = store.rates(id);
         LocalDate today = store.today(id);
         BigDecimal limit = store.clerkLimit(id);
@@ -105,7 +142,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
                 store.templates(id), store.pools(id), store.pot(id) == null ? null : store.pot(id).toPlainString(),
-                store.parent(id));
+                store.parent(id), 0, null, null);
     }
 
     /**

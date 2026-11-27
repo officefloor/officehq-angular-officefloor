@@ -94,6 +94,11 @@ export interface Sheet {
   pot: string | null;
   /** The parent sheet's id; null when none. Not dated. A grade with no rate in force falls back to its rates. */
   parent: string | null;
+  /** Over the sheet and all its descendants: the number of people, and each sheet's due-total and
+   *  overdue-total as that sheet shows it, added up (two decimals). A sheet with no children shows its own. */
+  consolidatedPeopleCount: number;
+  consolidatedDueTotal: string;
+  consolidatedOverdueTotal: string;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two

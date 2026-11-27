@@ -49,6 +49,14 @@ import { AuditViewer } from '../audit/audit-viewer';
           — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
           — archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
           — parent <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong>
+          <dl class="consolidated" aria-label="Consolidated over this sheet and its descendants">
+            <dt>Consolidated people</dt>
+            <dd data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount }}</dd>
+            <dt>Consolidated due-total</dt>
+            <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal }}</dd>
+            <dt>Consolidated overdue-total</dt>
+            <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal }}</dd>
+          </dl>
           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
             Archive sheet
           </button>
