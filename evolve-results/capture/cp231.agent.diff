@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 87317fe9..9e6a6aa8 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -314,6 +314,8 @@ export interface Period {
+   classicDueTotal: string;
+   /** Whether a steward locked the period: a locked period cannot be reopened. */
+   locked: boolean;
++  /** Its place (0 first) in the order the sheet's periods were added. */
++  added: number;
+ }
+ 
+ /** The fields of the period form. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a4d82b42..7689cb56 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -115,6 +115,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+ 
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims CSV</button>
++      <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures CSV</button>
+ 
+       <div role="group" aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -964,6 +965,20 @@ export class People {
+     this.downloadCsv(lines, `claims-${this.sheetId()}.csv`);
+   }
+ 
++  /** Download the period figures as CSV: one line per listed person (list order) and period (the order the
++   *  periods were added), with the due-total and carried figures each row shows. */
++  protected exportPeriods(): void {
++    const order = new Map((this.session.sheet()?.periods ?? []).map((p) => [p.name, p.added]));
++    const rank = (name: string) => order.get(name) ?? Number.MAX_SAFE_INTEGER;
++    const lines = ['person,period,figure,carried'];
++    for (const p of this.listed()) {
++      for (const f of [...p.periods].sort((a, b) => rank(a.name) - rank(b.name))) {
++        lines.push([p.name, f.name, f.dueTotal, f.carried].map(csvField).join(','));
++      }
++    }
++    this.downloadCsv(lines, `periods-${this.sheetId()}.csv`);
++  }
++
+   /** Download a person's statement as CSV: the claims bound by their last statement, oldest
+    *  first, each with its bound figure as the claim shows it. */
+   protected exportStatement(p: Person): void {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+index 4f980991..9c600149 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+@@ -8,8 +8,9 @@ package net.officefloor.hq.app.sheet;
+  * classicDueTotal is its classic due-total: the dues (as shown now) of the claims whose due-by falls in it that count
+  * by their status now (OPEN, PENDING or SETTLED), two decimals; for a closed or soft-closed period, the figure fixed when it was closed.
+  * locked is whether a steward locked it (a locked period cannot be reopened).
++ * added is its place (0 first) in the order the sheet's periods were added.
+  * fy is the fiscal year (FY<yyyy>) its from-date falls in. cap is its cap on OPEN or PENDING claims per person (null when none).
+  */
+ public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy, Integer cap,
+-        String classicDueTotal, boolean locked) {
++        String classicDueTotal, boolean locked, int added) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index bb2bcca0..9b669c8d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -269,7 +269,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+                 .map(p -> new BigDecimal(p.dueTotal())).toList());
+         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
+-                due.toPlainString(), rates.all(), periods(periodList, people, store.fiscalStartMonth(id)),
++                due.toPlainString(), rates.all(), periods(periodList, people, store.fiscalStartMonth(id), store.periodNamesAdded(id)),
+                 store.roles(id), limit == null ? null : limit.toPlainString(),
+                 store.floor(id).toPlainString(), store.terms(id),
+                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
+@@ -593,7 +593,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      * closed period the figure fixed when it was closed.
+      */
+     private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people,
+-            int fiscalStartMonth) {
++            int fiscalStartMonth, List<String> added) {
+         Map<String, BigDecimal> sums = new HashMap<>();
+         Map<String, BigDecimal> classic = new HashMap<>();
+         for (PersonResponse p : people) {
+@@ -613,7 +613,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
+                     FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
+                     ((p.closed() || p.soft()) && p.closedTotal() != null ? p.closedTotal()
+-                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked()));
++                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked(),
++                    added.indexOf(p.name())));
+         }
+         return list;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 0d9c7824..6da46bbb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1402,6 +1402,11 @@ public class SheetStore {
+                 patronId);
+     }
+ 
++    /** The names of the sheet's periods, in the order they were added. */
++    public List<String> periodNamesAdded(String id) {
++        return jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? ORDER BY id", String.class, id);
++    }
++
+     /** The sheet's periods, in date order. */
+     public List<Period> periods(String id) {
+         return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "
