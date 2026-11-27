@@ -690,6 +690,28 @@ export class Session {
     }
   }
 
+  /** Clone the active sheet to another, unused id (a steward only). Returns an error, or null once cloned. */
+  async cloneSheet(to: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const t = to.trim();
+    if (!t) return 'Enter the id of the sheet to clone to.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/clone`,
+          { to: t },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The sheet could not be cloned.';
+    }
+  }
+
   /** Set a grade's rate on the active sheet. Returns an error, or null once the sheet shows it. */
   async setRate(grade: string, rate: string, from: string, to: string): Promise<string | null> {
     const sheet = this.sheet();

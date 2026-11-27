@@ -40,6 +40,16 @@ final class Rollup {
                 "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()))));
     }
 
+    /** Record a ROLLUP line for every person on the sheet now, in list order, then its TOTALS line. */
+    static void recordAll(String id, String user, SheetStore store, Audit audit) {
+        Rollup now = new Rollup(SheetResponse.of(id, store));
+        now.people.values().forEach(p -> audit.record(AuditLines.line("ROLLUP", id, user, "person=" + p.name(),
+                "claimed=" + p.claimed(), "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()),
+                "overdue-total=" + p.overdueTotal())));
+        audit.record(AuditLines.line("TOTALS", id, user, "claimed-total=" + now.claimedTotal,
+                "due-total=" + now.dueTotal, "overdue-total=" + now.overdueTotal));
+    }
+
     /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
     static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
         SheetResponse sheet = SheetResponse.of(id, store);

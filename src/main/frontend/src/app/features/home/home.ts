@@ -60,6 +60,19 @@ import { AuditViewer } from '../audit/audit-viewer';
           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
             Archive sheet
           </button>
+          <span class="clone">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneTo()"
+              (input)="cloneTo.set(value($event)); sheetErr.set(null)"
+            />
+            <button type="button" data-testid="sheet-clone" [disabled]="cloning()" (click)="cloneSheet()">
+              Clone sheet
+            </button>
+            — last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong>
+          </span>
         </section>
 
         <form aria-label="Sheet today" (submit)="saveToday($event)">
@@ -162,6 +175,9 @@ export class Home {
   protected readonly sheetErr = signal<string | null>(null);
   protected readonly savingToday = signal(false);
   protected readonly archiving = signal(false);
+  protected readonly cloneTo = signal('');
+  protected readonly clonedTo = signal('');
+  protected readonly cloning = signal(false);
   protected readonly asOfInput = signal('');
   protected readonly asOfErr = signal<string | null>(null);
   protected readonly settingAsOf = signal(false);
@@ -230,6 +246,21 @@ export class Home {
       this.sheetErr.set(await this.session.archive());
     } finally {
       this.archiving.set(false);
+    }
+  }
+
+  protected async cloneSheet(): Promise<void> {
+    if (this.cloning()) return;
+    this.sheetErr.set(null);
+    this.clonedTo.set('');
+    this.cloning.set(true);
+    try {
+      const to = this.cloneTo().trim();
+      const err = await this.session.cloneSheet(to);
+      this.sheetErr.set(err);
+      if (!err) this.clonedTo.set(to);
+    } finally {
+      this.cloning.set(false);
     }
   }
 }
