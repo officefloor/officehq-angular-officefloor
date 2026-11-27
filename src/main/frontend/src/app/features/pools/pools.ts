@@ -11,6 +11,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 // balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
 // share spread over the others; a pool whose every member is retired shows none); otherwise the cut is empty. A member may be
 // another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
+// Each crew is also listed as a pool (worked out by the server): its lead and members at equal shares.
 @Component({
   imports: [FigurePipe],
   selector: 'app-pools',

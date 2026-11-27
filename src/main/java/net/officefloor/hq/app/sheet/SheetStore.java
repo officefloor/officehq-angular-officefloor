@@ -1609,7 +1609,7 @@ public class SheetStore {
 
     /** Add a pool to the sheet; false (nothing changed) when one of that name is already there. */
     public synchronized boolean addPool(String id, String name) {
-        if (poolExists(id, name)) {
+        if (poolExists(id, name) || crewLead(id, name) != null) {
             return false;
         }
         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool WHERE sheet_id = ?", Long.class, id);
@@ -1633,7 +1633,7 @@ public class SheetStore {
 
     /** Add a crew with its lead to the sheet; false (nothing changed) when one of that name is already there. */
     public synchronized boolean addCrew(String id, String name, long leadId) {
-        if (crewLead(id, name) != null) {
+        if (crewLead(id, name) != null || poolExists(id, name)) {
             return false;
         }
         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM crew WHERE sheet_id = ?", Long.class, id);
@@ -1789,7 +1789,8 @@ public class SheetStore {
     }
 
     /**
-     * The sheet's pools in the order added, each with its members (people and pools) in the order added. A retired
+     * The sheet's pools in the order added, then each crew as a pool (see below), each with its members (people and
+     * pools) in the order added. A retired
      * member (a retirement date set, whatever the date) counts its share toward the total; a pool is balanced when its
      * total is exactly 100.00. A pool that is a member of none has the sheet's pot; a pool that is a member of
      * another has its cut in that pool as its pot (none when that pool has no cuts). A balanced pool with a pot
@@ -1806,8 +1807,8 @@ public class SheetStore {
             }
         });
         Map<String, List<Object[]>> members = new LinkedHashMap<>(); // [seq, member]
-        List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
-                id);
+        List<String> names = new ArrayList<>(jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq",
+                String.class, id));
         names.forEach(n -> members.put(n, new ArrayList<>()));
         jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.seq, m.from_date, m.to_date "
                 + "FROM pool_member m "
@@ -1821,6 +1822,39 @@ public class SheetStore {
                                 current(rs.getDate(7), rs.getDate(8), today)) });
                     }
                 }, id);
+        // Each crew is also a pool, after the stored pools in the order the crews were added: its lead and its
+        // members (in the order added) at equal shares of 100.00, split as patrons' shares are (each rounded half to
+        // even to two decimals, the remainder on the lead).
+        Map<Long, Boolean> retired = new java.util.HashMap<>();
+        jdbc.query("SELECT id, retired_from FROM person WHERE sheet_id = ?",
+                rs -> {
+                    retired.put(rs.getLong(1), rs.getDate(2) != null);
+                }, id);
+        BigDecimal hundred = new BigDecimal("100.00");
+        for (CrewResponse crew : crews(id)) {
+            if (members.containsKey(crew.name())) {
+                continue;
+            }
+            names.add(crew.name());
+            List<Object[]> list = new ArrayList<>();
+            members.put(crew.name(), list);
+            List<Long> ids = new ArrayList<>();
+            List<String> shown = new ArrayList<>();
+            ids.add(crew.leadId());
+            shown.add(crew.lead());
+            crew.members().forEach(m -> {
+                ids.add(m.personId());
+                shown.add(m.name());
+            });
+            int n = ids.size();
+            BigDecimal share = hundred.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+            BigDecimal first = hundred.subtract(share.multiply(BigDecimal.valueOf(n - 1)));
+            for (int i = 0; i < n; i++) {
+                list.add(new Object[] { (long) i, new PoolMemberResponse(ids.get(i), null, shown.get(i),
+                        (i == 0 ? first : share).toPlainString(), retired.getOrDefault(ids.get(i), false), null,
+                        null, null, true) });
+            }
+        }
         Map<String, String> parents = new LinkedHashMap<>();
         jdbc.query("SELECT pool_name, child_name, share, seq, from_date, to_date FROM pool_sub WHERE sheet_id = ? "
                 + "ORDER BY seq", rs -> {

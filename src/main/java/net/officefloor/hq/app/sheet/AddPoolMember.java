@@ -40,7 +40,7 @@ public class AddPoolMember {
         }
         String child = request.memberPool() == null ? "" : request.memberPool().strip();
         if (!child.isEmpty()) {
-            if (!store.poolExists(id, child)) {
+            if (!store.poolExists(id, child) && store.crewLead(id, child) == null) {
                 throw new InvalidSheetException("There is no such pool.");
             }
             BigDecimal share = share(raw);

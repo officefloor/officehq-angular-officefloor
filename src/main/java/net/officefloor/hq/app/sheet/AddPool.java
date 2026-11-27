@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Add a pool (name trimmed) to the sheet. A blank name, or one already a pool on the sheet, is refused and nothing
+ * Add a pool (name trimmed) to the sheet. A blank name, or one already a pool on the sheet (a crew is a pool too), is refused and nothing
  * changes. Writes POOL_ADDED name=.
  */
 public class AddPool {
@@ -24,6 +24,9 @@ public class AddPool {
         }
         if (name.length() > 200) {
             throw new InvalidSheetException("A pool name must be at most 200 characters.");
+        }
+        if (store.crewLead(id, name) != null) {
+            throw new InvalidSheetException("\"" + name + "\" is a crew, and so already a pool.");
         }
         if (!store.addPool(id, name)) {
             throw new InvalidSheetException("\"" + name + "\" is already a pool.");

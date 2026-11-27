@@ -101,7 +101,8 @@ export interface Sheet {
   settleBatch: number | null;
   /** The sheet's claim templates, by name. */
   templates: ClaimTemplate[];
-  /** The sheet's pools, in the order added. */
+  /** The sheet's pools, in the order added, then each crew as a pool (its lead and members at equal shares,
+   *  the remainder on the lead; its members come from the crew). */
   pools: Pool[];
   /** The pot (two decimals); null when none. Not dated. The pot of each pool that is a member of none. */
   pot: string | null;
@@ -1171,6 +1172,7 @@ export class Session {
     if (!n) return 'A crew name is required.';
     if (!leadId) return 'Choose a lead.';
     if ((sheet.crews ?? []).some((c) => c.name === n)) return `"${n}" is already a crew.`;
+    if ((sheet.pools ?? []).some((p) => p.name === n)) return `"${n}" is already a pool.`;
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(

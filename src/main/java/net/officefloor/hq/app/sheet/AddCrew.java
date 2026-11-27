@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Add a crew (name trimmed) with a lead chosen from the people. A blank name, one already a crew on the sheet, or an
+ * Add a crew (name trimmed) with a lead chosen from the people. A blank name, one already a crew or a pool on the sheet (a crew is a pool too), or an
  * unknown lead is refused and nothing changes. Writes CREW_ADDED name= lead=.
  */
 public class AddCrew {
@@ -31,6 +31,9 @@ public class AddCrew {
         String lead = store.findPersonName(id, request.leadId());
         if (lead == null) {
             throw new InvalidSheetException("There is no such person.");
+        }
+        if (store.poolExists(id, name)) {
+            throw new InvalidSheetException("\"" + name + "\" is already a pool.");
         }
         if (!store.addCrew(id, name, request.leadId())) {
             throw new InvalidSheetException("\"" + name + "\" is already a crew.");
