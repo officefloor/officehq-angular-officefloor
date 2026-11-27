@@ -1,0 +1,3 @@
+rollover:
+  class: net.officefloor.hq.app.sheet.Rollover
+  govern: [ transaction ]

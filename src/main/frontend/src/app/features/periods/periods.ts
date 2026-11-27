@@ -87,6 +87,24 @@ import { ImportOpenings } from './import-openings';
         <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
       </form>
 
+      <form aria-label="Roll a fiscal year over" (submit)="rollover($event)">
+        <label for="rollover-year">Roll over fiscal year (yyyy, as in FY2026)</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          inputmode="numeric"
+          [value]="rollYear()"
+          (input)="rollYear.set(value($event)); rollError.set(null)"
+        />
+        <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        @if (rolled() !== null) {
+          <p role="status">Periods made: <span data-testid="rollover-made">{{ rolled() | figure }}</span></p>
+        }
+        @if (rollError(); as err) {
+          <p role="alert" data-testid="rollover-error">{{ err | figure }}</p>
+        }
+      </form>
+
       <form aria-label="Generate a year's quarterly periods" (submit)="generateQuarters($event)">
         <label for="period-generate-quarters-year">Calendar year (yyyy)</label>
         <input
@@ -206,6 +224,10 @@ export class Periods {
   protected readonly generating = signal(false);
   protected readonly fyYear = signal('');
   protected readonly qYear = signal('');
+  protected readonly rollYear = signal('');
+  protected readonly rolled = signal<number | null>(null);
+  protected readonly rollError = signal<string | null>(null);
+  protected readonly rolling = signal(false);
 
   constructor() {
     // a different sheet clears the form
@@ -223,6 +245,9 @@ export class Periods {
         this.qYear.set('');
         this.genError.set(null);
         this.generated.set(null);
+        this.rollYear.set('');
+        this.rolled.set(null);
+        this.rollError.set(null);
       });
     });
   }
@@ -305,6 +330,21 @@ export class Periods {
       else this.generated.set(result);
     } finally {
       this.generating.set(false);
+    }
+  }
+
+  protected async rollover(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.rolling()) return;
+    this.rollError.set(null);
+    this.rolled.set(null);
+    this.rolling.set(true);
+    try {
+      const result = await this.session.rollover(this.rollYear());
+      if (typeof result === 'string') this.rollError.set(result);
+      else this.rolled.set(result);
+    } finally {
+      this.rolling.set(false);
     }
   }
 

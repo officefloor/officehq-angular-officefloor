@@ -479,6 +479,30 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /**
+     * Each person's open figure at the end of the day {@code end}: the dues of their claims belonging to one of
+     * {@code periodNames} that count and are OPEN or PENDING then. Person id to figure, in the sheet's person order.
+     */
+    static Map<Long, BigDecimal> openAtEnd(String id, SheetStore store, java.util.Set<String> periodNames,
+            LocalDate end) {
+        LocalDate today = store.today(id);
+        Map<Long, BigDecimal> out = new java.util.LinkedHashMap<>();
+        for (PersonResponse p : store.people(id, store.rates(id), today)) {
+            BigDecimal open = BigDecimal.ZERO;
+            for (ClaimResponse c : p.claims()) {
+                if (c.period() == null || c.due() == null || !periodNames.contains(c.period())) {
+                    continue;
+                }
+                String status = statusAtEnd(c, p, end, today);
+                if ("OPEN".equals(status) || "PENDING".equals(status)) {
+                    open = open.add(new BigDecimal(c.due()));
+                }
+            }
+            out.put(p.id(), open.setScale(2));
+        }
+        return out;
+    }
+
+    /**
      * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
      * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
      * left out when deferred now or held now by a retirement today has reached (a hold no longer leaves it out) as the live rules say

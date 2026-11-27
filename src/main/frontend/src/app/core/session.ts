@@ -1740,6 +1740,31 @@ export class Session {
     }
   }
 
+  /**
+   * Roll a fiscal year over (a steward's action): generate the next fiscal year's periods and carry each
+   * person's open figure into its first period. Returns how many periods were made, or an error.
+   */
+  async rollover(year: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const y = year.trim();
+    if (!/^\d{4}$/.test(y) || Number(y) < 1) return 'The fiscal year must be a year (yyyy).';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/rollover`,
+          { year: y },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The year could not be rolled over.';
+    }
+  }
+
   /** Add a person to the active sheet. Returns an error, or null once the sheet shows them. */
   addPerson(p: PersonInput): Promise<string | null> {
     return this.savePerson('post', '/people', p, 'The person could not be added.');
