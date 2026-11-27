@@ -902,8 +902,13 @@ public class SheetStore {
      * the sheet's terms on it.
      */
     public LocalDate dueByFor(String id, long personId, LocalDate date) {
+        return businessDays(id, date, dueTermsFor(id, personId, date));
+    }
+
+    /** The terms a claim dated {@code date} added now for the person would be fixed with (see {@link #dueByFor}). */
+    private int dueTermsFor(String id, long personId, LocalDate date) {
         Integer own = personTerms(id, personId);
-        return businessDays(id, date, own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
+        return own != null ? own : termsFor(id, gradeOn(id, personId, date), date);
     }
 
     /**
@@ -941,7 +946,30 @@ public class SheetStore {
             return false;
         }
         jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", id, Date.valueOf(date));
+        refixDueBy(id, date);
         return true;
+    }
+
+    /**
+     * Re-fix the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after
+     * {@code from}: worked out again from the claim's date with the terms it was fixed with, over the sheet's
+     * holidays as they stand now.
+     */
+    private void refixDueBy(String id, LocalDate from) {
+        java.util.Set<LocalDate> holidays = new java.util.HashSet<>(holidays(id));
+        record Row(long id, LocalDate date, LocalDate dueBy, int terms) {
+        }
+        List<Row> rows = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ? "
+                + "AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? AND due_terms IS NOT NULL",
+                (rs, n) -> new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getDate(3).toLocalDate(),
+                        rs.getInt(4)), id, Date.valueOf(from));
+        for (Row r : rows) {
+            LocalDate dueBy = businessDays(holidays, r.date(), r.terms());
+            if (!dueBy.equals(r.dueBy())) {
+                jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy),
+                        r.id(), id);
+            }
+        }
     }
 
     /** A claim's date on the sheet; null when the sheet has no such claim. */
@@ -1011,11 +1039,12 @@ public class SheetStore {
             String corrects, String user) {
         // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in
         // force on that date, else the sheet's terms in force on it
-        LocalDate dueBy = dueByFor(id, personId, date);
+        int terms = dueTermsFor(id, personId, date);
+        LocalDate dueBy = businessDays(id, date, terms);
         long listKey = nextListKey();
         if (jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
-                + "due_by) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
-                id, amount, Date.valueOf(date), note, corrects, listKey, Date.valueOf(dueBy), personId,
+                + "due_by, due_terms) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
+                id, amount, Date.valueOf(date), note, corrects, listKey, Date.valueOf(dueBy), terms, personId,
                 id) != 1) {
             return false;
         }

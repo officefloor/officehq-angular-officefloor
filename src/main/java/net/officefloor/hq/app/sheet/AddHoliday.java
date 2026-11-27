@@ -10,8 +10,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Add a holiday to the sheet's list. A blank or bad date, or a date already on the list, is refused and nothing
- * changes. Writes HOLIDAY_ADDED date=. A claim's due-by fixed at creation afterwards skips it as a non-business day; due-by dates
- * already fixed stay as they are.
+ * changes. Writes HOLIDAY_ADDED date=. A claim's due-by fixed afterwards skips it as a non-business day, and
+ * every claim not SETTLED or VOID whose due-by is on or after it is re-fixed from its date with the terms it was
+ * fixed with, over the holidays now on the sheet; ROLLUP/TOTALS lines follow when any figure moved.
  */
 public class AddHoliday {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody HolidayRequest request,
@@ -34,10 +35,11 @@ public class AddHoliday {
         } catch (DateTimeParseException e) {
             throw new InvalidSheetException("The date must be a date (yyyy-mm-dd).");
         }
+        Rollup before = Rollup.of(id, store);
         if (!store.addHoliday(id, date)) {
             throw new InvalidSheetException(date + " is already a holiday.");
         }
         audit.record(AuditLines.line("HOLIDAY_ADDED", id, by, "date=" + date));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, by, store, audit));
     }
 }
