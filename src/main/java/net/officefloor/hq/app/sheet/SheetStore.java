@@ -6,6 +6,7 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -474,26 +475,58 @@ public class SheetStore {
 
     /**
      * The sheet's rates, per grade by from-date, falling back to its parent's (then the parent's parent, up to
-     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date the
-     * parent is the one the sheet had then, and each parent's rates are read as of that date too (a parent whose
-     * today never moved, as it stands); otherwise as they stand now.
+     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date; then, for a sheet that was
+     * cloned, to the sheet it was cloned from (its rates, then up its parents and its own source, and so on). In a
+     * view as of a date the parent is the one the sheet had then, and each parent's (and source's) rates are read as
+     * of that date too (a sheet whose today never moved, as it stands); otherwise as they stand now.
      */
     public RateTable rates(String id) {
         RateTable rates = rates(jdbc, "grade_rate", id);
         RateTable child = rates;
+        String sheet = liveId(id);
         String parent = ratesParent(id);
-        SheetStore live = live();
-        for (int level = 0; level < PARENT_LEVELS && parent != null; level++) {
-            View view = fixedToday == null || !live.hasSnapshots(parent) ? new View(live, parent)
-                    : live.asOf(parent, fixedToday);
-            RateTable up = rates(view.store().jdbc, "grade_rate", view.id());
+        Set<String> sources = new HashSet<>();
+        sources.add(sheet);
+        while (true) {
+            for (int level = 0; level < PARENT_LEVELS && parent != null; level++) {
+                RateTable up = ratesOf(parent);
+                child.fallBackTo(up);
+                child = up;
+                parent = parent(parent);
+            }
+            String source = clonedFrom(sheet);
+            if (source == null || !sources.add(source)) {
+                return rates;
+            }
+            RateTable up = ratesOf(source);
             child.fallBackTo(up);
             child = up;
-            List<String> next = jdbc.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class,
-                    parent);
-            parent = next.isEmpty() ? null : next.get(0);
+            sheet = source;
+            parent = parent(source);
         }
-        return rates;
+    }
+
+    /** Another sheet's own rates, read as this store shows sheets (as of the same date in a view as of a date). */
+    private RateTable ratesOf(String other) {
+        SheetStore live = live();
+        View view = fixedToday == null || !live.hasSnapshots(other) ? new View(live, other)
+                : live.asOf(other, fixedToday);
+        return rates(view.store().jdbc, "grade_rate", view.id());
+    }
+
+    /** The live sheet's id of a sheet id (a view read from a snapshot is {@code <sheet id>~<seq>}). */
+    private String liveId(String id) {
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            return id.substring(0, id.lastIndexOf('~'));
+        }
+        return id;
+    }
+
+    /** The sheet the sheet was cloned from; null when it was not cloned. Not dated. */
+    public String clonedFrom(String id) {
+        List<String> p = jdbc.queryForList("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?", String.class,
+                liveId(id));
+        return p.isEmpty() ? null : p.get(0);
     }
 
     /**
@@ -3448,6 +3481,7 @@ public class SheetStore {
         sheetSet.put("LAST_NUMBER", r -> 0L);
         sheetSet.put("ARCHIVED", r -> false);
         sheetSet.put("SETTLE_BATCH", r -> 0);
+        sheetSet.put("CLONED_FROM", r -> id);
         copyTable("SHEET", "ID", id, null, Set.of("CREATED_AT"), sheetSet, false);
         // the sheet-wide lists
         for (String table : List.of("SHEET_SETTING", "SHEET_PERMISSION", "SHEET_ROLE", "GRADE_RATE", "GRADE_TERMS",

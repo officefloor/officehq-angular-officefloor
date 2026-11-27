@@ -12,7 +12,8 @@ import java.util.TreeMap;
  * A sheet's rates: per grade, the rates by from-date. A rate with no from-date is keyed by
  * {@link LocalDate#MIN} (it applies from the beginning of time). A rate may carry a to-date: it applies through
  * that date, and after it (until a later rate's from-date) the grade has no rate. A table may fall back to its
- * parent sheet's table: a grade with no rate in force on a date here takes the parent's for that grade and date.
+ * parent sheet's table: a grade with no rate in force on a date here takes the parent's for that grade and date
+ * (the chain of fall-backs goes on, for a cloned sheet, to the tables of the sheet it was cloned from).
  */
 public final class RateTable {
     /** A rate, its to-date (null = no end) and its version count (the newest version's number). */
