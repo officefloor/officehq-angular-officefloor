@@ -89,6 +89,15 @@ public class ApplyClaimStatus {
     }
 
     /**
+     * Void one claim of the sheet as {@code user} with {@code reason} (blank for none), by exactly the rules of a
+     * single void: refused (nothing written) as a single void would be.
+     */
+    static void voidClaim(String id, long cid, String reason, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
+        change(id, cid, ACTIONS.get("void"), reason == null ? "" : reason.strip(), user, store, audit, false, false);
+    }
+
+    /**
      * Settle one claim of the sheet as {@code user}, by exactly the rules of a single settle (it may go to
      * PENDING): refused (nothing written) as a single settle would be.
      */

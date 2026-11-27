@@ -723,6 +723,33 @@ export class Session {
   }
 
   /**
+   * Void the selected claims together with one reason (blank for none), in list order, by the rules of a single
+   * void; those that cannot be voided are left as they are. Returns how many were voided and refused, or an
+   * error. The selection is cleared once done.
+   */
+  async bulkVoid(reason: string): Promise<{ voided: number; refused: number } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const claimIds = [...this.selectedClaims()];
+    if (claimIds.length === 0) return 'Select the claims to void.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; voided: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-void`,
+          { claimIds, reason },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { voided: result.voided, refused: result.refused };
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be voided.';
+    }
+  }
+
+  /**
    * Move the selected claims to a person together, in list order, by the rules of a single move; those that
    * cannot be moved are left as they are. Returns how many were moved and refused, or an error. The selection
    * is cleared once done.

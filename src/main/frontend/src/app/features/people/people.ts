@@ -141,6 +141,28 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         @if (settleError(); as se) {
           <p role="alert" data-testid="bulk-settle-error">{{ se | figure }}</p>
         }
+        @if (bulkVoidReasons().length > 0) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select id="bulk-void-reason" data-testid="bulk-void-reason"
+            (change)="bulkVoidReason.set(value($event)); voidError.set(null)">
+            <option value="" [selected]="bulkVoidReasonShown() === ''">— choose —</option>
+            @for (r of bulkVoidReasons(); track r) {
+              <option [value]="r" [selected]="bulkVoidReasonShown() === r">{{ r | figure }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" [disabled]="bulkVoiding()" (click)="bulkVoid()">
+          Void selected claims
+        </button>
+        @if (voidResult(); as r) {
+          <span aria-live="polite">
+            Voided <span data-testid="bulk-voided">{{ r.voided | figure }}</span>, refused
+            <span data-testid="bulk-void-refused">{{ r.refused | figure }}</span>
+          </span>
+        }
+        @if (voidError(); as ve) {
+          <p role="alert" data-testid="bulk-void-error">{{ ve | figure }}</p>
+        }
         <label for="bulk-reassign-to">Move selected claims to</label>
         <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
           (change)="bulkReassignTo.set(personIdOf(value($event))); reassignError.set(null)">
@@ -939,6 +961,34 @@ export class People {
       else this.bulkRetired.set(result);
     } finally {
       this.bulkRetiring.set(false);
+    }
+  }
+
+  /** How many the last bulk void voided and refused; cleared while the next one runs. */
+  protected readonly voidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly voidError = signal<string | null>(null);
+  protected readonly bulkVoiding = signal(false);
+  /** The reason chosen for a bulk void (blank = none). */
+  protected readonly bulkVoidReason = signal('');
+  protected readonly bulkVoidReasons = computed(() =>
+    (this.session.sheet()?.voidReasons ?? []).map((v) => v.reason),
+  );
+  /** The chosen reason while it is still one of the sheet's void reasons, else blank. */
+  protected readonly bulkVoidReasonShown = computed(() =>
+    this.bulkVoidReasons().includes(this.bulkVoidReason()) ? this.bulkVoidReason() : '',
+  );
+
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoiding()) return;
+    this.voidResult.set(null);
+    this.voidError.set(null);
+    this.bulkVoiding.set(true);
+    try {
+      const result = await this.session.bulkVoid(this.bulkVoidReasonShown());
+      if (typeof result === 'string') this.voidError.set(result);
+      else this.voidResult.set(result);
+    } finally {
+      this.bulkVoiding.set(false);
     }
   }
 
