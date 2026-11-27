@@ -1,0 +1,32 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Add a claim to a person on the sheet. A refused add writes nothing. */
+public class AddClaim {
+    public void add(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
+            SheetRepository sheets, ClaimRepository claims, Audit audit,
+            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        Long personId = request == null ? null : request.personId();
+        if (personId == null || !claims.personOnSheet(id, personId)) throw new InvalidSheetException("No such person.");
+        BigDecimal amount = ClaimFields.amount(request);
+        LocalDate date = ClaimFields.date(request, today);
+        String note = ClaimFields.note(request);
+        long claimId = claims.add(id, personId, amount, date, note);
+        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " claim=" + claimId + " person=" + personId
+                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
+        response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note));
+    }
+}

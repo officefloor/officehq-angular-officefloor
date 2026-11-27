@@ -1,0 +1,67 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** Stores the claims of each sheet's people. */
+@Repository
+public class ClaimRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public ClaimRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** The sheet's claims, newest first. */
+    public List<ClaimResponse> list(String sheetId) {
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+                (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
+                        rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
+                        rs.getString(5)),
+                sheetId);
+    }
+
+    /** Whether the person is on the sheet. */
+    public boolean personOnSheet(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, personId, sheetId);
+        return n != null && n > 0;
+    }
+
+    /** The person a claim on the sheet belongs to, or null when there is no such claim there. */
+    public Long personOf(String sheetId, long claimId) {
+        List<Long> found = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getLong(1), claimId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    public long add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, sheetId);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, amount);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, note);
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
+    /** Change a claim on the sheet; returns whether that claim exists there. */
+    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                amount, Date.valueOf(date), note, id, sheetId) > 0;
+    }
+}

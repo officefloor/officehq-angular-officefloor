@@ -1,0 +1,38 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Save an edited claim (amount, date, note). A refused save writes nothing. */
+public class SaveClaim {
+    public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, Audit audit,
+            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        long cid;
+        try {
+            cid = Long.parseLong(claimId);
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such claim.");
+        }
+        Long personId = claims.personOf(id, cid);
+        if (personId == null) throw new InvalidSheetException("No such claim.");
+        BigDecimal amount = ClaimFields.amount(request);
+        LocalDate date = ClaimFields.date(request, today);
+        String note = ClaimFields.note(request);
+        if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
+        audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " claim=" + cid + " person=" + personId
+                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
+        response.send(new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note));
+    }
+}

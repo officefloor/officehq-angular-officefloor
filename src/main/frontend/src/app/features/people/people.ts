@@ -1,7 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Claim, Claims, cents, money } from '../claims/claims';
 
 interface Person {
   id: number;
@@ -14,6 +15,7 @@ const GRADES = ['A', 'B', 'C'] as const;
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
+  imports: [Claims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -46,6 +48,7 @@ const GRADES = ['A', 'B', 'C'] as const;
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <ul data-testid="people-list">
         @for (p of people(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -59,6 +62,13 @@ const GRADES = ['A', 'B', 'C'] as const;
             >
               Edit
             </button>
+            — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
+            <app-claims
+              [personId]="p.id"
+              [personName]="p.name"
+              [claims]="claimsByPerson().get(p.id) ?? []"
+              (saved)="claimSaved($event)"
+            />
           </li>
         }
       </ul>
@@ -70,6 +80,21 @@ export class People {
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** The sheet's claims, newest first. */
+  protected readonly claims = signal<Claim[]>([]);
+  protected readonly claimsByPerson = computed(() => {
+    const by = new Map<number, Claim[]>();
+    for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
+    return by;
+  });
+  private readonly claimedCents = computed(() => {
+    const by = new Map<number, number>();
+    for (const c of this.claims()) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    return by;
+  });
+  protected readonly claimedTotal = computed(() =>
+    money(this.people().reduce((sum, p) => sum + (this.claimedCents().get(p.id) ?? 0), 0)),
+  );
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
@@ -84,6 +109,7 @@ export class People {
       this.session.loads();
       untracked(() => {
         this.people.set([]);
+        this.claims.set([]);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -92,6 +118,16 @@ export class People {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
+  protected claimedOf(personId: number): string {
+    return money(this.claimedCents().get(personId) ?? 0);
+  }
+
+  protected claimSaved(c: Claim): void {
+    this.claims.update((list) =>
+      list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [c, ...list],
+    );
   }
 
   protected edit(p: Person): void {
@@ -119,8 +155,14 @@ export class People {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
-      if (n === this.fetches && this.session.sheet() === sheet) this.people.set(list);
+      const [list, claims] = await Promise.all([
+        firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+        firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
+      ]);
+      if (n === this.fetches && this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.people.set(list);
+      }
     } catch {
       // the list stays as it is; the next load re-reads it
     }
