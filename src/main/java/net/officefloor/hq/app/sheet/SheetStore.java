@@ -74,75 +74,70 @@ public class SheetStore {
         jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role) VALUES (?, ?, ?)", id, user, role);
     }
 
-    /** The sheet's clerk limit; null when there is none. */
-    public BigDecimal clerkLimit(String id) {
-        BigDecimal l = jdbc.queryForObject("SELECT clerk_limit FROM sheet WHERE id = ?", BigDecimal.class, id);
-        return l == null ? null : l.setScale(2);
-    }
-
-    /** Change the sheet's clerk limit (null = no limit). */
-    public synchronized void setClerkLimit(String id, BigDecimal limit) {
-        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, id);
-    }
-
-    /** The sheet's cap: a person's due-total is at most it; null when there is none. */
-    public BigDecimal cap(String id) {
-        BigDecimal c = jdbc.queryForObject("SELECT due_cap FROM sheet WHERE id = ?", BigDecimal.class, id);
-        return c == null ? null : c.setScale(2);
-    }
-
-    /** Change the sheet's cap (null = no cap). */
-    public synchronized void setCap(String id, BigDecimal cap) {
-        jdbc.update("UPDATE sheet SET due_cap = ? WHERE id = ?", cap, id);
-    }
-
-    /** The sheet's floor: a claim's live due is at least it. */
-    public BigDecimal floor(String id) {
-        return jdbc.queryForObject("SELECT due_floor FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
-    }
-
-    /** The sheet's terms: a claim's due-by is its date plus this many days. */
-    public int terms(String id) {
-        return jdbc.queryForObject("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, id);
-    }
-
-    /** Change the sheet's terms. */
-    public synchronized void setTerms(String id, int days) {
-        jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, id);
-    }
-
-    /** Each grade's own terms on the sheet (grades without their own terms are absent). */
-    public Map<String, Integer> gradeTerms(String id) {
-        Map<String, Integer> terms = new TreeMap<>();
-        jdbc.query("SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?",
+    /** The sheet's dated settings: each key's values by from-date. */
+    DatedSettings dated(String id) {
+        DatedSettings d = new DatedSettings();
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting WHERE sheet_id = ?",
                 rs -> {
-                    terms.put(rs.getString("grade"), rs.getInt("terms_days"));
+                    d.put(rs.getString("setting_key"), rs.getDate("from_date").toLocalDate(),
+                            rs.getString("setting_value"));
                 }, id);
+        return d;
+    }
+
+    /**
+     * Record a dated setting's value (null = none) from a from-date, replacing any recorded for that from-date
+     * and keeping the others.
+     */
+    public synchronized void setDated(String id, String key, LocalDate from, String value) {
+        jdbc.update("DELETE FROM sheet_setting WHERE sheet_id = ? AND setting_key = ? AND from_date = ?",
+                id, key, Date.valueOf(from));
+        jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)",
+                id, key, Date.valueOf(from), value);
+    }
+
+    /** The sheet's clerk limit in force on its today; null when there is none. */
+    public BigDecimal clerkLimit(String id) {
+        return dated(id).amountOn("clerk-limit", today(id));
+    }
+
+    /** The sheet's cap in force on its today: a person's due-total is at most it; null when there is none. */
+    public BigDecimal cap(String id) {
+        return dated(id).amountOn("cap", today(id));
+    }
+
+    /** The sheet's floor in force on its today: a claim's live due is at least the floor in force on its date. */
+    public BigDecimal floor(String id) {
+        return dated(id).floorOn(today(id));
+    }
+
+    /** The sheet's terms in force on its today: a claim's due-by is its date plus the terms in force on it. */
+    public int terms(String id) {
+        return dated(id).termsOn(today(id));
+    }
+
+    /** Each grade's own terms in force on the sheet's today (grades without their own terms are absent). */
+    public Map<String, Integer> gradeTerms(String id) {
+        DatedSettings d = dated(id);
+        LocalDate today = today(id);
+        Map<String, Integer> terms = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Integer own = d.gradeTermsOn(g, today);
+            if (own != null) {
+                terms.put(g, own);
+            }
+        }
         return terms;
     }
 
-    /** Set a grade's own terms (null = none: the grade uses the sheet's terms). */
-    public synchronized void setGradeTerms(String id, String grade, Integer days) {
-        jdbc.update("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?", id, grade);
-        if (days != null) {
-            jdbc.update("INSERT INTO grade_terms (sheet_id, grade, terms_days) VALUES (?, ?, ?)", id, grade, days);
-        }
+    /** The terms in force for a grade on a date: its own, else the sheet's. */
+    public int termsFor(String id, String grade, LocalDate date) {
+        return dated(id).termsFor(grade, date);
     }
 
-    /** The terms in force for a grade: its own, else the sheet's. */
-    public int termsFor(String id, String grade) {
-        Integer own = grade == null ? null : gradeTerms(id).get(grade);
-        return own != null ? own : terms(id);
-    }
-
-    /** The sheet's late percent: an overdue claim's due gains this percent of its figure per full 30 days. */
+    /** The sheet's late percent in force on its today. */
     public BigDecimal latePct(String id) {
-        return jdbc.queryForObject("SELECT late_pct FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
-    }
-
-    /** Change the sheet's late percent. */
-    public synchronized void setLatePct(String id, BigDecimal pct) {
-        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, id);
+        return dated(id).latePctOn(today(id));
     }
 
     /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */
@@ -198,11 +193,6 @@ public class SheetStore {
         return dates;
     }
 
-    /** Change the sheet's floor. */
-    public synchronized void setFloor(String id, BigDecimal floor) {
-        jdbc.update("UPDATE sheet SET due_floor = ? WHERE id = ?", floor, id);
-    }
-
     /** The sheet's rates, per grade by from-date. */
     public RateTable rates(String id) {
         RateTable rates = new RateTable();
@@ -236,9 +226,7 @@ public class SheetStore {
      */
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         List<Period> periods = periods(id);
-        BigDecimal floor = floor(id);
-        int terms = terms(id);
-        BigDecimal latePct = latePct(id);
+        DatedSettings dated = dated(id);
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
@@ -266,12 +254,12 @@ public class SheetStore {
                     boolean binds = bound(status, stated);
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, terms);
+                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     boolean overdue = UNSETTLED.contains(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
-                    String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, floor, mode),
-                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, latePct, mode);
+                    String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, dated.floorOn(date), mode),
+                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated.latePctOn(date), mode);
                     boolean counted = counts(status, binds, held(holds.get(pid), date));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
@@ -303,7 +291,7 @@ public class SheetStore {
         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
         // grade or at a rate that has since ended, keeps a figure.
         // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
-        BigDecimal cap = cap(id);
+        BigDecimal cap = dated.amountOn("cap", today(id));
         Map<Long, String> dueTotals = new LinkedHashMap<>();
         Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
         grades.forEach((pid, graded) -> {
@@ -540,7 +528,7 @@ public class SheetStore {
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects, String user) {
         // the due-by is fixed now: the claim's date plus the terms of its person's grade in force on that date
-        LocalDate dueBy = date.plusDays(termsFor(id, gradeOn(id, personId, date)));
+        LocalDate dueBy = date.plusDays(termsFor(id, gradeOn(id, personId, date), date));
         long listKey = nextListKey();
         if (jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
                 + "due_by) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
@@ -690,10 +678,8 @@ public class SheetStore {
      * its figure); its settled due when it has one; null when there is none.
      */
     private String claimDue(String id, long claimId, RateTable rates, boolean charged) {
-        BigDecimal floor = floor(id);
-        int terms = terms(id);
+        DatedSettings dated = dated(id);
         LocalDate today = today(id);
-        BigDecimal latePct = latePct(id);
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
@@ -702,18 +688,18 @@ public class SheetStore {
                 (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, terms);
+                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String status = rs.getString("status");
                     String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
                             amount, gradeOn(grades.get(rs.getLong("person_id")), date), date,
-                            rates, floor, mode);
+                            rates, dated.floorOn(date), mode);
                     // a correction takes no late charge
                     boolean overdue = charged && frozen == null && amount.signum() >= 0
                             && UNSETTLED.contains(status)
                             && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, latePct, mode);
+                    return withCharge(fig, overdue, dueBy, today, dated.latePctOn(date), mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -725,10 +711,8 @@ public class SheetStore {
      */
     private String liveOpenDue(String id, long claimId) {
         RateTable rates = rates(id);
-        BigDecimal floor = floor(id);
-        int terms = terms(id);
+        DatedSettings dated = dated(id);
         LocalDate today = today(id);
-        BigDecimal latePct = latePct(id);
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
@@ -736,13 +720,13 @@ public class SheetStore {
                 + "FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
-                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, terms);
+                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String fig = figure(null, false, null, amount,
-                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, floor, mode);
+                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, dated.floorOn(date), mode);
                     boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
-                    return withCharge(fig, overdue, dueBy, today, latePct, mode);
+                    return withCharge(fig, overdue, dueBy, today, dated.latePctOn(date), mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);

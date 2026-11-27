@@ -6,7 +6,9 @@ const GRADES = ['A', 'B', 'C'] as const;
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
 // floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
-// differs from the value in force.
+// differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
+// cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
+// sheet's today.
 @Component({
   selector: 'app-settings',
   template: `
@@ -69,6 +71,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           (input)="limit.set(value($event)); limitEdited.set(true); settingsError.set(null)"
           (focus)="limitEdited.set(true)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          [value]="fromText()['clerk-limit'] ?? ''"
+          (input)="setFrom('clerk-limit', value($event))"
+        />
         <label for="setting-floor">Floor (a claim's live due is at least it)</label>
         <input
           id="setting-floor"
@@ -78,6 +87,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           (input)="floorText.set(value($event)); floorEdited.set(true); settingsError.set(null)"
           (focus)="floorEdited.set(true)"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          [value]="fromText()['floor'] ?? ''"
+          (input)="setFrom('floor', value($event))"
+        />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
@@ -86,6 +102,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           [value]="termsText()"
           (input)="termsText.set(value($event)); termsEdited.set(true); settingsError.set(null)"
           (focus)="termsEdited.set(true)"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          [value]="fromText()['terms'] ?? ''"
+          (input)="setFrom('terms', value($event))"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank = the sheet's terms)</label>
@@ -97,6 +120,13 @@ const GRADES = ['A', 'B', 'C'] as const;
             (input)="setGradeTermsText(g, value($event)); settingsError.set(null)"
             (focus)="markGradeTermsEdited(g)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from (yyyy-mm-dd; blank = the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="fromText()['terms-' + g] ?? ''"
+            (input)="setFrom('terms-' + g, value($event))"
+          />
         }
         <label for="setting-late-pct">Late percent (an overdue claim's due gains it per full 30 days)</label>
         <input
@@ -106,6 +136,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           [value]="latePctText()"
           (input)="latePctText.set(value($event)); latePctEdited.set(true); settingsError.set(null)"
           (focus)="latePctEdited.set(true)"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          [value]="fromText()['late-pct'] ?? ''"
+          (input)="setFrom('late-pct', value($event))"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; blank = the sheet's today)</label>
         <input
@@ -131,6 +168,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           [value]="capText()"
           (input)="capText.set(value($event)); capEdited.set(true); settingsError.set(null)"
           (focus)="capEdited.set(true)"
+        />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          [value]="fromText()['cap'] ?? ''"
+          (input)="setFrom('cap', value($event))"
         />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
@@ -227,6 +271,8 @@ export class Settings {
   protected readonly numberingEdited = signal(false);
   protected readonly capText = linkedSignal(() => this.cap() ?? '');
   protected readonly capEdited = signal(false);
+  /** The from-date typed for each dated setting, by setting key. */
+  protected readonly fromText = signal<Record<string, string>>({});
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -246,6 +292,7 @@ export class Settings {
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
+        this.fromText.set({});
         this.settingsError.set(null);
       });
     });
@@ -253,6 +300,11 @@ export class Settings {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected setFrom(key: string, text: string): void {
+    this.fromText.update((f) => ({ ...f, [key]: text }));
+    this.settingsError.set(null);
   }
 
   protected setGradeTermsText(grade: string, text: string): void {
@@ -312,6 +364,7 @@ export class Settings {
             ? this.numberingText()
             : undefined,
         cap: this.capEdited() || this.capText().trim() !== (this.cap() ?? '') ? this.capText() : undefined,
+        from: this.fromText(),
       });
       this.settingsError.set(error);
       if (error === null) {
@@ -323,6 +376,19 @@ export class Settings {
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
+        // the fields go back to the values in force (a value saved from another date may not be in force today)
+        this.limit.set(this.clerkLimit() ?? '');
+        this.floorText.set(this.floor());
+        this.termsText.set(String(this.terms()));
+        const own = this.gradeTerms();
+        this.gradeTermsText.set(
+          Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])])),
+        );
+        this.latePctText.set(this.latePct());
+        this.policyDateText.set(this.policyDate() ?? '');
+        this.numberingText.set(this.periodNumberingFrom() ?? '');
+        this.capText.set(this.cap() ?? '');
+        this.fromText.set({});
       }
     } finally {
       this.savingSettings.set(false);

@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * decides how claims opened from then on are numbered. The late percent is 0.00 or more with at most two decimals.
  * The cap (0.00 or more, at most two decimals; blank = none) caps each person's due-total; its rollup is audited.
  * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
+ * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
+ * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
+ * keeping the others; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -107,32 +110,49 @@ public class ApplySettings {
                 throw new InvalidSheetException("The period numbering from-date must be a date (yyyy-mm-dd), or blank.");
             }
         }
+        java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
+        if (request != null && request.from() != null) {
+            for (java.util.Map.Entry<String, String> e : request.from().entrySet()) {
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (e.getKey() == null || text.isEmpty()) {
+                    continue;
+                }
+                try {
+                    if (!text.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                        throw new java.time.format.DateTimeParseException("bad", text, 0);
+                    }
+                    from.put(e.getKey().trim(), java.time.LocalDate.parse(text));
+                } catch (java.time.format.DateTimeParseException ex) {
+                    throw new InvalidSheetException("The from-date must be a date (yyyy-mm-dd), or blank.");
+                }
+            }
+        }
         store.ensure(id);
+        java.time.LocalDate today = store.today(id);
         if (limitText != null) {
-            store.setClerkLimit(id, limit);
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=clerk-limit",
-                    "value=" + (limit == null ? "" : limit.toPlainString())));
+            store.setDated(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
+                    limit == null ? null : limit.toPlainString());
+            audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
         }
         if (floor != null) {
             Rollup before = Rollup.of(id, store);
-            store.setFloor(id, floor);
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=floor", "value=" + floor.toPlainString()));
+            store.setDated(id, "floor", from.getOrDefault("floor", today), floor.toPlainString());
+            audit.record(changed(id, user, "floor", floor.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }
         if (terms != null) {
-            store.setTerms(id, terms);
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms", "value=" + terms));
+            store.setDated(id, "terms", from.getOrDefault("terms", today), String.valueOf(terms));
+            audit.record(changed(id, user, "terms", String.valueOf(terms), from));
         }
         for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
-            store.setGradeTerms(id, e.getKey(), e.getValue());
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms-" + e.getKey(),
-                    "value=" + (e.getValue() == null ? "" : e.getValue())));
+            String key = "terms-" + e.getKey();
+            store.setDated(id, key, from.getOrDefault(key, today), e.getValue() == null ? null : e.getValue().toString());
+            audit.record(changed(id, user, key, e.getValue() == null ? "" : e.getValue().toString(), from));
         }
         if (latePct != null) {
             Rollup before = Rollup.of(id, store);
-            store.setLatePct(id, latePct);
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=late-pct",
-                    "value=" + latePct.toPlainString()));
+            store.setDated(id, "late-pct", from.getOrDefault("late-pct", today), latePct.toPlainString());
+            audit.record(changed(id, user, "late-pct", latePct.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }
         if (policyText != null) {
@@ -149,11 +169,19 @@ public class ApplySettings {
         }
         if (capText != null) {
             Rollup before = Rollup.of(id, store);
-            store.setCap(id, cap);
-            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=cap",
-                    "value=" + (cap == null ? "" : cap.toPlainString())));
+            store.setDated(id, "cap", from.getOrDefault("cap", today), cap == null ? null : cap.toPlainString());
+            audit.record(changed(id, user, "cap", cap == null ? "" : cap.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }
         sheet.set(SheetResponse.of(id, store));
+    }
+
+    /** A SETTING_CHANGED line for a dated setting: from=<date> at its end when a from-date was given. */
+    private static String changed(String id, String user, String key, String value,
+            java.util.Map<String, java.time.LocalDate> from) {
+        java.time.LocalDate date = from.get(key);
+        return date == null
+                ? AuditLines.line("SETTING_CHANGED", id, user, "key=" + key, "value=" + value)
+                : AuditLines.line("SETTING_CHANGED", id, user, "key=" + key, "value=" + value, "from=" + date);
     }
 }

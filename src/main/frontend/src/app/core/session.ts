@@ -387,6 +387,8 @@ export class Session {
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
     cap?: string;
+    /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
+    from?: Record<string, string>;
   }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
@@ -399,6 +401,7 @@ export class Session {
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
       cap?: string;
+      from?: Record<string, string>;
     } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
@@ -441,6 +444,12 @@ export class Session {
       const c = changes.cap.trim();
       if (c && !AMOUNT_PATTERN.test(c)) return 'The cap must be a number of 0.00 or more with at most two decimals, or blank.';
       body.cap = c;
+    }
+    for (const [key, text] of Object.entries(changes.from ?? {})) {
+      const d = text.trim();
+      if (!d) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The from-date must be a date (yyyy-mm-dd), or blank.';
+      body.from = { ...(body.from ?? {}), [key]: d };
     }
     if (
       body.cap === undefined &&
