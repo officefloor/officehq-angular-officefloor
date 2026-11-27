@@ -1425,6 +1425,14 @@ public class SheetStore {
         return n.isEmpty() ? null : n.get(0);
     }
 
+    /** The next seq for a pool's member (person or pool), shared across both kinds so members list in order. */
+    private long nextPoolMemberSeq(String id) {
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(s), 0) + 1 FROM (SELECT MAX(seq) AS s FROM pool_member "
+                + "WHERE sheet_id = ? UNION ALL SELECT MAX(seq) AS s FROM pool_sub WHERE sheet_id = ?)", Long.class, id,
+                id);
+        return seq == null ? 1 : seq;
+    }
+
     /** Add a person to a pool with a share; false (nothing changed) when they are already in it. */
     public synchronized boolean addPoolMember(String id, String pool, long personId, BigDecimal share) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE sheet_id = ? AND pool_name = ? "
@@ -1432,42 +1440,135 @@ public class SheetStore {
         if (n != null && n > 0) {
             return false;
         }
-        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool_member WHERE sheet_id = ?",
-                Long.class, id);
         jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) VALUES (?, ?, ?, ?, ?)",
-                id, pool, personId, seq, share);
+                id, pool, personId, nextPoolMemberSeq(id), share);
         return true;
     }
 
+    /** The pool each pool that is a member of another is in: child name to parent name. */
+    public Map<String, String> poolParents(String id) {
+        Map<String, String> parents = new LinkedHashMap<>();
+        jdbc.query("SELECT child_name, pool_name FROM pool_sub WHERE sheet_id = ? ORDER BY seq",
+                rs -> {
+                    parents.put(rs.getString(1), rs.getString(2));
+                }, id);
+        return parents;
+    }
+
     /**
-     * The sheet's pools in the order added, each with its members in the order added. A retired member (a
-     * retirement date set, whatever the date) counts 0.00 toward the total; a pool is balanced when its total is
-     * exactly 100.00.
+     * Why a pool may not become a member of another: it is already a member of a pool, it would contain itself
+     * through a chain, or the chain of pools would be more than three deep; null when it may.
+     */
+    public String refusePoolMember(String id, String pool, String child) {
+        Map<String, String> parents = poolParents(id);
+        if (pool.equals(child)) {
+            return "A pool cannot be a member of itself.";
+        }
+        if (parents.containsKey(child)) {
+            return "Pool " + child + " is already a member of pool " + parents.get(child) + ".";
+        }
+        int above = 0; // pools from pool up to the top, pool included
+        for (String p = pool; p != null; p = parents.get(p)) {
+            if (p.equals(child)) {
+                return "Pool " + child + " would contain itself.";
+            }
+            if (++above > 64) {
+                break;
+            }
+        }
+        if (above + height(child, parents) > 3) {
+            return "A chain of pools may be at most three deep.";
+        }
+        return null;
+    }
+
+    /** How many pools deep the chain below a pool goes, the pool included. */
+    private static int height(String pool, Map<String, String> parents) {
+        int h = 1;
+        for (Map.Entry<String, String> e : parents.entrySet()) {
+            if (e.getValue().equals(pool) && !e.getKey().equals(pool)) {
+                h = Math.max(h, 1 + height(e.getKey(), parents));
+            }
+        }
+        return h;
+    }
+
+    /** Add a pool as a member of another with a share (check {@link #refusePoolMember} first). */
+    public synchronized void addPoolSub(String id, String pool, String child, BigDecimal share) {
+        jdbc.update("INSERT INTO pool_sub (sheet_id, pool_name, child_name, seq, share) VALUES (?, ?, ?, ?, ?)",
+                id, pool, child, nextPoolMemberSeq(id), share);
+    }
+
+    /**
+     * The sheet's pools in the order added, each with its members (people and pools) in the order added. A retired
+     * member (a retirement date set, whatever the date) counts 0.00 toward the total; a pool is balanced when its
+     * total is exactly 100.00. A pool that is a member of none has the sheet's pot; a pool that is a member of
+     * another has its cut in that pool as its pot (none when that pool has no cuts). A balanced pool with a pot
+     * splits it across its members as cuts.
      */
     public List<PoolResponse> pools(String id) {
         BigDecimal pot = pot(id);
-        Map<String, List<PoolMemberResponse>> members = new LinkedHashMap<>();
+        Map<String, List<Object[]>> members = new LinkedHashMap<>(); // [seq, member]
         List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
                 id);
         names.forEach(n -> members.put(n, new ArrayList<>()));
-        jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from FROM pool_member m "
+        jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.seq FROM pool_member m "
                 + "JOIN person p ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.seq",
                 rs -> {
-                    List<PoolMemberResponse> list = members.get(rs.getString(1));
+                    List<Object[]> list = members.get(rs.getString(1));
                     if (list != null) {
-                        list.add(new PoolMemberResponse(rs.getLong(2), rs.getString(3),
-                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null, null));
+                        list.add(new Object[] { rs.getLong(6), new PoolMemberResponse(rs.getLong(2), null,
+                                rs.getString(3), rs.getBigDecimal(4).setScale(2).toPlainString(),
+                                rs.getDate(5) != null, null) });
                     }
                 }, id);
+        Map<String, String> parents = new LinkedHashMap<>();
+        jdbc.query("SELECT pool_name, child_name, share, seq FROM pool_sub WHERE sheet_id = ? ORDER BY seq", rs -> {
+            List<Object[]> list = members.get(rs.getString(1));
+            if (list != null) {
+                parents.put(rs.getString(2), rs.getString(1));
+                list.add(new Object[] { rs.getLong(4), new PoolMemberResponse(null, rs.getString(2), rs.getString(2),
+                        rs.getBigDecimal(3).setScale(2).toPlainString(), false, null) });
+            }
+        }, id);
+        Map<String, List<PoolMemberResponse>> ordered = new LinkedHashMap<>();
+        members.forEach((n, list) -> ordered.put(n, list.stream()
+                .sorted(java.util.Comparator.comparingLong(o -> (Long) o[0]))
+                .map(o -> (PoolMemberResponse) o[1]).toList()));
+        Map<String, PoolResponse> done = new LinkedHashMap<>();
+        names.forEach(n -> poolWithCuts(n, ordered, parents, pot, done, 0));
+        return names.stream().map(done::get).toList();
+    }
+
+    /** A pool with its total, balance and (when balanced and it has a pot) its members' cuts; memoised in done. */
+    private static PoolResponse poolWithCuts(String name, Map<String, List<PoolMemberResponse>> members,
+            Map<String, String> parents, BigDecimal sheetPot, Map<String, PoolResponse> done, int depth) {
+        PoolResponse known = done.get(name);
+        if (known != null) {
+            return known;
+        }
         BigDecimal hundred = new BigDecimal("100.00");
-        return names.stream().map(n -> {
-            List<PoolMemberResponse> list = members.get(n);
-            BigDecimal total = list.stream().filter(m -> !m.retired()).map(m -> new BigDecimal(m.share()))
-                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
-            boolean balanced = total.compareTo(hundred) == 0;
-            return new PoolResponse(n, balanced && pot != null ? cuts(list, pot) : list, total.toPlainString(),
-                    balanced);
-        }).toList();
+        List<PoolMemberResponse> list = members.getOrDefault(name, List.of());
+        BigDecimal total = list.stream().filter(m -> !m.retired()).map(m -> new BigDecimal(m.share()))
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        boolean balanced = total.compareTo(hundred) == 0;
+        BigDecimal pot = sheetPot;
+        String parent = parents.get(name);
+        if (parent != null) {
+            pot = null;
+            if (depth < 64 && members.containsKey(parent)) {
+                PoolResponse above = poolWithCuts(parent, members, parents, sheetPot, done, depth + 1);
+                for (PoolMemberResponse m : above.members()) {
+                    if (name.equals(m.pool()) && m.cut() != null) {
+                        pot = new BigDecimal(m.cut());
+                    }
+                }
+            }
+        }
+        PoolResponse r = new PoolResponse(name, balanced && pot != null ? cuts(list, pot) : list,
+                total.toPlainString(), balanced);
+        done.put(name, r);
+        return r;
     }
 
     /**
@@ -2278,8 +2379,7 @@ public class SheetStore {
             BigDecimal share = (BigDecimal) rs.get("share");
             if (jdbc.update("UPDATE pool_member SET share = share + ? WHERE sheet_id = ? AND pool_name = ? "
                     + "AND person_id = ?", share, id, pool, intoId) == 0) {
-                Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool_member WHERE sheet_id = ?",
-                        Long.class, id);
+                long seq = nextPoolMemberSeq(id);
                 jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) "
                         + "VALUES (?, ?, ?, ?, ?)", id, pool, intoId, seq, share);
             }

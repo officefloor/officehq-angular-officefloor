@@ -9,9 +9,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Add a person to a pool with a share percent (at most two decimals, more than 0.00 and at most 100.00). A person
+ * Add a person, or another pool (memberPool), to a pool with a share percent (at most two decimals, more than 0.00 and at most 100.00). A person
  * already in the pool, an unknown pool or person, or a bad share is refused and nothing changes. Writes
- * POOL_MEMBER_ADDED pool= name= share=.
+ * POOL_MEMBER_ADDED pool= name= share=. A pool already a member of a pool, one that would contain itself through a
+ * chain, or a chain of pools more than three deep is refused.
  */
 public class AddPoolMember {
 
@@ -28,6 +29,23 @@ public class AddPoolMember {
         if (pool.isEmpty() || !store.poolExists(id, pool)) {
             throw new InvalidSheetException("There is no such pool.");
         }
+        String raw = request.share() == null ? "" : request.share().strip();
+        String child = request.memberPool() == null ? "" : request.memberPool().strip();
+        if (!child.isEmpty()) {
+            if (!store.poolExists(id, child)) {
+                throw new InvalidSheetException("There is no such pool.");
+            }
+            BigDecimal share = share(raw);
+            String refused = store.refusePoolMember(id, pool, child);
+            if (refused != null) {
+                throw new InvalidSheetException(refused);
+            }
+            store.addPoolSub(id, pool, child, share);
+            audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + child,
+                    "share=" + share.toPlainString()));
+            sheet.set(SheetResponse.of(id, store));
+            return;
+        }
         if (request.personId() == null) {
             throw new InvalidSheetException("Choose a person.");
         }
@@ -35,7 +53,16 @@ public class AddPoolMember {
         if (person == null) {
             throw new InvalidSheetException("There is no such person.");
         }
-        String raw = request.share() == null ? "" : request.share().strip();
+        BigDecimal share = share(raw);
+        if (!store.addPoolMember(id, pool, request.personId(), share)) {
+            throw new InvalidSheetException(person + " is already in pool " + pool + ".");
+        }
+        audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + person,
+                "share=" + share.toPlainString()));
+        sheet.set(SheetResponse.of(id, store));
+    }
+
+    private static BigDecimal share(String raw) throws InvalidSheetException {
         if (!SHARE.matcher(raw).matches()) {
             throw new InvalidSheetException("The share must be a number with at most two decimals.");
         }
@@ -43,11 +70,6 @@ public class AddPoolMember {
         if (share.signum() <= 0 || share.compareTo(new BigDecimal("100.00")) > 0) {
             throw new InvalidSheetException("The share must be more than 0.00 and at most 100.00.");
         }
-        if (!store.addPoolMember(id, pool, request.personId(), share)) {
-            throw new InvalidSheetException(person + " is already in pool " + pool + ".");
-        }
-        audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + person,
-                "share=" + share.toPlainString()));
-        sheet.set(SheetResponse.of(id, store));
+        return share;
     }
 }

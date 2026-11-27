@@ -90,7 +90,7 @@ export interface Sheet {
   templates: ClaimTemplate[];
   /** The sheet's pools, in the order added. */
   pools: Pool[];
-  /** The pot (two decimals); null when none. Not dated. Split across each balanced pool's members as cuts. */
+  /** The pot (two decimals); null when none. Not dated. The pot of each pool that is a member of none. */
   pot: string | null;
   /** The parent sheet's id; null when none. Not dated. A grade with no rate in force falls back to its rates. */
   parent: string | null;
@@ -110,13 +110,16 @@ export interface Pool {
   balanced: boolean;
 }
 
-/** A member of a pool: the person, the share percent (two decimals) and whether they are retired. */
+/** A member of a pool: a person (personId) or another pool (pool, its name), the share percent (two decimals)
+ *  and whether they are retired. */
 export interface PoolMember {
-  personId: number;
+  personId: number | null;
+  pool: string | null;
   name: string;
   share: string;
   retired: boolean;
-  /** The member's cut of the pot (two decimals); null when the pool is not balanced or there is no pot. */
+  /** The member's cut of the pool's pot (two decimals); null when the pool is not balanced or has no pot (a pool
+   *  that is a member of another has its cut there as its pot; one that is a member of none, the sheet's pot). */
   cut: string | null;
 }
 
@@ -836,22 +839,27 @@ export class Session {
     }
   }
 
-  /** Add a person to a pool with a share percent. Returns an error, or null once the sheet shows it. */
-  async addPoolMember(pool: string, personId: number | null, share: string): Promise<string | null> {
+  /** Add a person (their id) or another pool ("pool:<name>") to a pool with a share percent. Returns an error,
+   *  or null once the sheet shows it. */
+  async addPoolMember(pool: string, member: string, share: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
-    if (personId === null) return 'Choose a person.';
+    if (!member) return 'Choose a member.';
+    const memberPool = member.startsWith('pool:') ? member.slice('pool:'.length) : null;
+    const personId = memberPool === null ? Number(member) : null;
     const s = share.trim();
     if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return 'The share must be a number with at most two decimals.';
     const v = Number(s);
     if (!(v > 0) || v > 100) return 'The share must be more than 0.00 and at most 100.00.';
     const p = (sheet.pools ?? []).find((x) => x.name === pool);
-    if (p?.members.some((m) => m.personId === personId)) return 'That person is already in the pool.';
+    if (personId !== null && p?.members.some((m) => m.personId === personId)) {
+      return 'That person is already in the pool.';
+    }
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
-          { pool, personId, share: s },
+          { pool, personId, memberPool, share: s },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

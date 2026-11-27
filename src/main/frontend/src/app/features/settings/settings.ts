@@ -275,7 +275,7 @@ const STANDING: Record<string, string> = {
           (input)="entryText.set(value($event)); entryEdited.set(true); settingsError.set(null)"
           (focus)="entryEdited.set(true)"
         />
-        <label for="setting-pot">Pot (split across each balanced pool's members; blank = none)</label>
+        <label for="setting-pot">Pot (the pot of each pool that is a member of none; blank = none)</label>
         <input
           id="setting-pot"
           data-testid="setting-pot"

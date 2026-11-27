@@ -1,9 +1,10 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
-import { Person, Pool, Session } from '../../core/session';
+import { Person, Pool, PoolMember, Session } from '../../core/session';
 
 // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
 // its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
-// balanced pool shows a cut of the sheet's pot (worked out by the server); otherwise the cut is empty.
+// balanced pool shows a cut of the pool's pot (worked out by the server); otherwise the cut is empty. A member may be
+// another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
 @Component({
   selector: 'app-pools',
   template: `
@@ -25,8 +26,8 @@ import { Person, Pool, Session } from '../../core/session';
             — total <span data-testid="pool-total-share">{{ p.totalShare }}</span>
             — balanced <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
             <ul [attr.aria-label]="'Members of ' + p.name">
-              @for (m of p.members; track m.personId) {
-                <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
+              @for (m of p.members; track memberKey(m)) {
+                <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
                   <span data-testid="pool-member-name">{{ m.name }}</span>
                   <span data-testid="pool-share">{{ m.share }}</span>%
                   @if (m.retired) { (retired) }
@@ -35,12 +36,15 @@ import { Person, Pool, Session } from '../../core/session';
               }
             </ul>
             <form [attr.aria-label]="'Add a member to ' + p.name" (submit)="addMember($event, p.name)">
-              <label [for]="'pool-member-select-' + $index">Person</label>
+              <label [for]="'pool-member-select-' + $index">Member</label>
               <select [id]="'pool-member-select-' + $index" data-testid="pool-member-select"
                 (change)="setMember(p.name, value($event))">
                 <option value="" [selected]="!memberOf(p.name)">Choose…</option>
                 @for (person of people(); track person.id) {
                   <option [value]="person.id" [selected]="memberOf(p.name) === '' + person.id">{{ person.name }}</option>
+                }
+                @for (other of pools(); track other.name) {
+                  <option [value]="'pool:' + other.name" [selected]="memberOf(p.name) === 'pool:' + other.name">pool:{{ other.name }}</option>
                 }
               </select>
               <label [for]="'pool-member-share-' + $index">Share %</label>
@@ -90,6 +94,11 @@ export class Pools {
     return (e.target as HTMLInputElement | HTMLSelectElement).value;
   }
 
+  /** A member's key in its data-testid: the person's id, or pool-<name> for a pool. */
+  protected memberKey(m: PoolMember): string {
+    return m.pool !== null ? 'pool-' + m.pool : '' + m.personId;
+  }
+
   protected memberOf(pool: string): string {
     return this.members()[pool] ?? '';
   }
@@ -132,7 +141,7 @@ export class Pools {
     this.saving.set(true);
     try {
       const m = this.memberOf(pool);
-      const err = await this.session.addPoolMember(pool, m ? Number(m) : null, this.shareOf(pool));
+      const err = await this.session.addPoolMember(pool, m, this.shareOf(pool));
       this.rowErrors.update((r) => ({ ...r, [pool]: err }));
     } finally {
       this.saving.set(false);
