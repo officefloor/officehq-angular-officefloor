@@ -22,11 +22,12 @@ import { PlanGenerate } from '../plans/plan-generate';
 import { UserLocale } from '../locale/user-locale';
 import { Dashboard } from '../dashboard/dashboard';
 import { Duplicates } from '../duplicates/duplicates';
+import { SnapshotCompare } from '../snapshots/snapshot-compare';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates],
+  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -175,6 +176,7 @@ import { Duplicates } from '../duplicates/duplicates';
         />
 
         <app-duplicates [people]="sheet.people" />
+        <app-snapshot-compare [people]="sheet.people" />
 
         <app-tree-search [sheetId]="sheet.id" />
 
