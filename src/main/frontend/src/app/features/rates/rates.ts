@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Rate, Session } from '../../core/session';
 import { ImportRates } from './import-rates';
 
-// The rate in force for each grade on the sheet's today, every rate with its from- and to-date, and the form that sets one.
+// The rate in force for each grade on the sheet's today, every rate with its from- and to-date and version count, and the form that sets one.
 @Component({
   selector: 'app-rates',
   imports: [ImportRates],
@@ -112,6 +112,7 @@ import { ImportRates } from './import-rates';
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
+            <th scope="col">Versions</th>
           </tr>
         </thead>
         <tbody>
@@ -121,9 +122,10 @@ import { ImportRates } from './import-rates';
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td><span data-testid="rate-pct">{{ r.rate }}</span></td>
+              <td data-testid="rate-version">{{ r.versions ?? 1 }}</td>
             </tr>
           } @empty {
-            <tr><td colspan="4">No rates set.</td></tr>
+            <tr><td colspan="5">No rates set.</td></tr>
           }
         </tbody>
       </table>

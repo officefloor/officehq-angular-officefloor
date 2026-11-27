@@ -515,26 +515,31 @@ public class SheetStore {
     /** One sheet's own rates, read from {@code table}. */
     private static RateTable rates(JdbcTemplate jdbc, String table, String id) {
         RateTable rates = new RateTable();
-        jdbc.query("SELECT grade, rate, from_date, to_date FROM " + table + " WHERE sheet_id = ?",
+        // oldest version first, so each grade and from-date ends with its newest version
+        jdbc.query("SELECT grade, rate, from_date, to_date, version FROM " + table
+                + " WHERE sheet_id = ? ORDER BY version",
                 rs -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");
                     rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
-                            to == null ? null : to.toLocalDate(), rs.getBigDecimal("rate").setScale(2));
+                            to == null ? null : to.toLocalDate(), rs.getBigDecimal("rate").setScale(2),
+                            rs.getInt("version"));
                 }, id);
         return rates;
     }
 
     /**
      * Set the rate for a grade and from-date (null = from the beginning of time), through a to-date (null = no
-     * end), replacing any it had for that from-date.
+     * end). A rate already set for that from-date is kept as an older version; the new one is the next version
+     * (the newest, which is the one in force).
      */
     public synchronized void setRate(String id, String grade, LocalDate from, LocalDate to, BigDecimal rate) {
         Date fromDate = from == null ? null : Date.valueOf(from);
-        jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
-                id, grade, fromDate);
-        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
-                id, grade, rate, fromDate, to == null ? null : Date.valueOf(to));
+        Integer last = jdbc.queryForObject("SELECT MAX(version) FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, id, grade, fromDate);
+        int version = last == null ? 1 : last + 1;
+        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version) "
+                + "VALUES (?, ?, ?, ?, ?, ?)", id, grade, rate, fromDate, to == null ? null : Date.valueOf(to), version);
     }
 
     /**

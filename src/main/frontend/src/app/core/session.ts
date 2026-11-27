@@ -237,6 +237,8 @@ export interface Rate {
   rate: string;
   from: string | null;
   to: string | null;
+  /** How many versions the rate has for its grade and from-date (the newest is in force); absent for rates in force. */
+  versions?: number | null;
 }
 
 /** A percent of 0.00 or more with at most two decimals. */

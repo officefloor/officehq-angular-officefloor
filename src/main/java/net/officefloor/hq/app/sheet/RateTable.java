@@ -15,8 +15,8 @@ import java.util.TreeMap;
  * parent sheet's table: a grade with no rate in force on a date here takes the parent's for that grade and date.
  */
 public final class RateTable {
-    /** A rate and its to-date (null = no end). */
-    private record Entry(BigDecimal rate, LocalDate to) {
+    /** A rate, its to-date (null = no end) and its version count (the newest version's number). */
+    private record Entry(BigDecimal rate, LocalDate to, int versions) {
     }
 
     private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
@@ -29,8 +29,13 @@ public final class RateTable {
     }
 
     void put(String grade, LocalDate from, LocalDate to, BigDecimal rate) {
+        put(grade, from, to, rate, 1);
+    }
+
+    /** Put a rate as its {@code version}: the newest version put for a grade and from-date is the one kept. */
+    void put(String grade, LocalDate from, LocalDate to, BigDecimal rate, int version) {
         byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
-                new Entry(rate, to));
+                new Entry(rate, to, version));
     }
 
     /**
@@ -71,18 +76,18 @@ public final class RateTable {
         for (String grade : grades()) {
             BigDecimal rate = on(grade, date);
             if (rate != null) {
-                list.add(new RateResponse(grade, rate.toPlainString(), null, null));
+                list.add(new RateResponse(grade, rate.toPlainString(), null, null, null));
             }
         }
         return list;
     }
 
-    /** Every rate, in grade order then from-date order (no from-date first). */
+    /** Every rate (its newest version, with its version count), in grade order then from-date order (no from-date first). */
     List<RateResponse> all() {
         List<RateResponse> list = new ArrayList<>();
         byGrade.forEach((grade, rates) -> rates.forEach((from, entry) -> list.add(new RateResponse(grade,
                 entry.rate().toPlainString(), LocalDate.MIN.equals(from) ? null : from.toString(),
-                entry.to() == null ? null : entry.to().toString()))));
+                entry.to() == null ? null : entry.to().toString(), entry.versions()))));
         return list;
     }
 
