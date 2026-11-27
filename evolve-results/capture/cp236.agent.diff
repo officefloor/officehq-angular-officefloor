@@ -1,0 +1,65 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index 2104ce5e..35552b2a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -14,7 +14,7 @@ import java.util.List;
+  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
+  * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim of a person whose
+  * retirement today has reached that no statement bound, and not deferred; a hold does not take it out), and whether it is deferred (OPEN with a
+- * deferred-until date the sheet's today has not reached) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
++ * deferred-until date the sheet's today has not reached, and no statement binding it) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
+  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
+  * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
+  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java b/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
+index f99e3e7f..ad3742a3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
+@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Defer an OPEN claim until a date after the sheet's today: until the sheet's today reaches it the claim counts
+- * in no total, is not overdue, cannot be settled and is left unbound by a statement. A claim that is not OPEN,
++ * in no total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement binds
++ * stays in the totals, counts and can be settled while bound: its deferral takes effect only once the binding
++ * ends (the statement is cancelled, or the next statement leaves it unbound). A claim that is not OPEN,
+  * a date not after today or a claim dated in a closed period is refused and nothing changes. Writes
+  * CLAIM_DEFERRED ending until=, then the ROLLUP and TOTALS lines of the figures it moved.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 7d91b296..433c6435 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -892,7 +892,8 @@ public class SheetStore {
+                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
+                     Date until = rs.getDate("deferred_until");
+                     LocalDate deferredUntil = until == null ? null : until.toLocalDate();
+-                    boolean deferred = deferred(status, deferredUntil, today);
++                    // a deferral takes effect only once no statement binds the claim
++                    boolean deferred = !binds && deferred(status, deferredUntil, today);
+                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
+                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date)); // due-by plus its grade's grace
+                     boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
+@@ -1131,16 +1132,18 @@ public class SheetStore {
+     }
+ 
+     /**
+-     * Whether a claim is deferred: it has a deferred-until date the sheet's today has not reached. Only an OPEN
+-     * claim can be deferred; the deferral stays on the claim (shown) when its status later moves on.
++     * Whether a claim's deferral is in force: it has a deferred-until date the sheet's today has not reached. Only an
++     * OPEN claim can be deferred; the deferral stays on the claim (shown) when its status later moves on. While a
++     * statement binds the claim the deferral waits: callers leave a bound claim undeferred.
+      */
+     static boolean deferred(String status, LocalDate until, LocalDate today) {
+         return until != null && today.isBefore(until);
+     }
+ 
+-    /** Whether a claim on the sheet is deferred now (false when there is no such claim). */
++    /** Whether a claim on the sheet is deferred now, unbound by a statement (false when there is no such claim). */
+     public boolean isDeferred(String id, long claimId) {
+-        List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
++        List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN' "
++                + "AND stated = FALSE",
+                 (rs, n) -> rs.getDate(1), claimId, id);
+         return !until.isEmpty() && until.get(0) != null && deferred("OPEN", until.get(0).toLocalDate(), today(id));
+     }
