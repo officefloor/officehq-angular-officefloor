@@ -1,0 +1,64 @@
+{
+  "checkpoint": 5,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp05_claims",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have claims. A claim has an amount (required; a number with up to two decimals,\n0.00 or more), a date (defaults to the sheet's today) and a note (may be empty). Claims are added\nfrom the person's row and listed under it, newest first, each showing its amount with two\ndecimals, its date and its note. A claim can be edited (amount, date, note) through the same\nform. Show each person's claimed: the sum of their claims' amounts, with two decimals. Show the\nsheet's claimed-total: everyone's claimed added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ce46afc8d6f44f80828a2528ef5cf2df41117055",
+  "reset_sha": "",
+  "preagent_sha": "d8dc74704fd04008ca308d68e6ce8d5bacd4c1cd",
+  "prev_sha": "d8dc74704fd04008ca308d68e6ce8d5bacd4c1cd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9562783999999999,
+    "input_tokens": 30,
+    "output_tokens": 13095,
+    "cache_read_tokens": 701212,
+    "cache_creation_tokens": 69252,
+    "num_turns": 16,
+    "duration_ms": 184963,
+    "duration_api_ms": 109254,
+    "model": "claude-opus-5-5",
+    "session_id": "871fdab1-58b3-4dbc-b827-e71121116a3f",
+    "stop_reason": "success",
+    "result_text": "Claims are in: people can have claims, add them from their row, and edit them. Each person's row shows their claimed sum and the sheet shows a claimed total. `bin/e2e` passes all 4 tests in `e2e/specs/acceptance.spec.ts`.\n\n**Stored data**\n- New migration `V5__claim.sql` adds a `claim` table. Each claim belongs to a sheet and a person and has an amount (`DECIMAL(14,2)`, which must be 0 or more), a date and a note that can be empty.\n\n**Server** (new code in `net.officefloor.hq.app.claim`, following the existing person endpoints)\n- `GET /api/sheets/{sheetId}/claims` lists the sheet's claims, newest first.\n- `POST /api/sheets/{sheetId}/claims` adds a claim, and `PUT /api/sheets/{sheetId}/claims/{claimId}` edits one.\n- The server enforces the rules:\n  - The amount is required and must be a plain number with at most two decimals, so `-1.00` and `1.234` are refused.\n  - A blank date takes the sheet's today.\n  - A claim can only be added for a person on that sheet.\n- A refused add or edit returns a 400 with the reason and writes nothing to the store or the audit file.\n- Saved changes are written to the audit file as `CLAIM_ADDED` / `CLAIM_EDITED sheet=\u2026 by=\u2026 claim=\u2026 person=\u2026 amount=\u2026 date=\u2026 note=\u2026`. The test doesn't check these records; I added them to match how people are audited.\n\n**Front end**\n- New `features/claims/claims.ts` component, placed in each person row:\n  - **Form:** amount, date and note fields, with the form's error shown below it.\n  - **List:** claims newest first, each with an edit button. While a claim is being edited, a cancel button appears on its row.\n  - Editing loads the claim into the same form.\n- `people.ts` loads people and claims together when a sheet is loaded. It shows each person's claimed sum and the sheet's `rollup-claimed-total`.\n- Sums are added up in whole cents so they don't pick up rounding errors.\n\nThe front end also checks the amount format before sending it, so a badly formatted amount is refused in the browser without a server call. The server applies the same rules either way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9562783999999999,
+        "num_turns": 16,
+        "duration_ms": 184963,
+        "duration_api_ms": 109254,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp05.agent.jsonl",
+  "agent_diff_file": "cp05.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
