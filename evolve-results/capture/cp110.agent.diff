@@ -1,0 +1,146 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index db819f7a..af5e8f44 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -94,6 +94,11 @@ export interface Sheet {
+   pot: string | null;
+   /** The parent sheet's id; null when none. Not dated. A grade with no rate in force falls back to its rates. */
+   parent: string | null;
++  /** Over the sheet and all its descendants: the number of people, and each sheet's due-total and
++   *  overdue-total as that sheet shows it, added up (two decimals). A sheet with no children shows its own. */
++  consolidatedPeopleCount: number;
++  consolidatedDueTotal: string;
++  consolidatedOverdueTotal: string;
+ }
+ 
+ /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index ced5a720..6d395220 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -49,6 +49,14 @@ import { AuditViewer } from '../audit/audit-viewer';
+           — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
+           — archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+           — parent <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong>
++          <dl class="consolidated" aria-label="Consolidated over this sheet and its descendants">
++            <dt>Consolidated people</dt>
++            <dd data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount }}</dd>
++            <dt>Consolidated due-total</dt>
++            <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal }}</dd>
++            <dt>Consolidated overdue-total</dt>
++            <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal }}</dd>
++          </dl>
+           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
+             Archive sheet
+           </button>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 5b888cd0..cb2f7f35 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -35,7 +35,10 @@ import java.util.Map;
+  * templates holds the sheet's claim templates by name.
+  * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
+  * shows a cut of the pot. pot is the sheet's pot, two decimals (null = none; not dated). parent is the parent
+- * sheet's id (null = none; not dated).
++ * sheet's id (null = none; not dated). consolidatedPeopleCount, consolidatedDueTotal and consolidatedOverdueTotal add
++ * up, over the sheet and all its descendants (the sheets naming it as their parent, then theirs, and so on), each
++ * sheet's people (retired included), due-total and overdue-total as that sheet shows them; a sheet with no children
++ * shows its own.
+  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
+  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
+  * the claims dated in it that count (a plain sum, two decimals).
+@@ -50,14 +53,25 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         String entryDate, String settledTotal, String openTotal, List<String> holidays,
+         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
+         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
+-        List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent) {
++        List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
++        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent);
++                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal);
++    }
++
++    /** The same sheet with its consolidated figures. */
++    private SheetResponse consolidated(int peopleCount, String due, String overdue) {
++        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
++                clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
++                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
++                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
++                peopleCount, due, overdue);
+     }
+ 
+     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
+@@ -73,6 +87,29 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+ 
+     /** The sheet as the store holds it now, with the figures of the period named {@code live} worked out live. */
+     static SheetResponse of(String id, SheetStore store, String live) {
++        SheetResponse own = own(id, store, live);
++        int count = own.people().size();
++        BigDecimal due = new BigDecimal(own.dueTotal());
++        BigDecimal overdue = new BigDecimal(own.overdueTotal());
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(store.children(id));
++        while (!queue.isEmpty()) {
++            String child = queue.poll();
++            if (!seen.add(child)) {
++                continue;
++            }
++            SheetStore.View view = store.view(child);
++            SheetResponse figures = own(view.id(), view.store(), null);
++            count += figures.people().size();
++            due = due.add(new BigDecimal(figures.dueTotal()));
++            overdue = overdue.add(new BigDecimal(figures.overdueTotal()));
++            queue.addAll(store.children(child));
++        }
++        return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString());
++    }
++
++    /** The sheet's own figures (its consolidated figures are its own). */
++    private static SheetResponse own(String id, SheetStore store, String live) {
+         RateTable rates = store.rates(id);
+         LocalDate today = store.today(id);
+         BigDecimal limit = store.clerkLimit(id);
+@@ -105,7 +142,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
+                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
+                 store.templates(id), store.pools(id), store.pot(id) == null ? null : store.pot(id).toPlainString(),
+-                store.parent(id));
++                store.parent(id), 0, null, null);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index eb437527..d0174492 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -470,6 +470,23 @@ public class SheetStore {
+         return p.isEmpty() ? null : p.get(0);
+     }
+ 
++    /**
++     * The ids of the sheet's children (the sheets naming it as their parent), sorted. Not dated: a view read from a
++     * snapshot shows the sheet's children as they stand now.
++     */
++    public List<String> children(String id) {
++        String live = id;
++        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
++            live = id.substring(0, id.lastIndexOf('~'));
++        }
++        return jdbc.queryForList("SELECT id FROM PUBLIC.sheet WHERE parent = ? ORDER BY id", String.class, live);
++    }
++
++    /** Another sheet as this store shows sheets: as of the same date in a view as of a date, else as it stands. */
++    public View view(String id) {
++        return fixedToday == null ? new View(live(), id) : live().asOf(id, fixedToday);
++    }
++
+     /** Change the parent sheet (null = none). */
+     public synchronized void setParent(String id, String parent) {
+         jdbc.update("UPDATE sheet SET parent = ? WHERE id = ?", parent, id);
