@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * none); a role other than clerk or steward is refused. The parent sheet (a sheet id; blank = none; not dated) is
  * refused when it is this sheet, a sheet that has this sheet as an ancestor, or a sheet never loaded; a grade with
  * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
+ * The review threshold (0.00 or more, at most two decimals; blank = none) is dated like the floor: a claim whose
+ * due is above the one in force on its date goes to REVIEW when opened (see {@link ApplyClaimStatus}).
  * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
  * fiscal year (see {@link FiscalYears}).
  * The alert threshold (0.00 or more, at most two decimals; blank = off; not dated): see {@link Rollup}.
@@ -72,6 +74,16 @@ public class ApplySettings {
                         "The note threshold must be a number of 0.00 or more with at most two decimals, or blank.");
             }
             note = new BigDecimal(noteText).setScale(2);
+        }
+        String reviewText = request == null || request.reviewThreshold() == null ? null
+                : request.reviewThreshold().trim();
+        BigDecimal review = null;
+        if (reviewText != null && !reviewText.isEmpty()) {
+            if (!reviewText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The review threshold must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            review = new BigDecimal(reviewText).setScale(2);
         }
         BigDecimal cap = null;
         if (capText != null && !capText.isEmpty()) {
@@ -354,6 +366,11 @@ public class ApplySettings {
             store.setDated(id, "note-threshold", from.getOrDefault("note-threshold", today),
                     note == null ? null : note.toPlainString());
             audit.record(changed(id, user, "note-threshold", note == null ? "" : note.toPlainString(), from));
+        }
+        if (reviewText != null) {
+            store.setDated(id, "review-threshold", from.getOrDefault("review-threshold", today),
+                    review == null ? null : review.toPlainString());
+            audit.record(changed(id, user, "review-threshold", review == null ? "" : review.toPlainString(), from));
         }
         if (graceText != null) {
             store.setGraceDays(id, grace);

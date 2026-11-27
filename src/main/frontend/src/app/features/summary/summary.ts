@@ -16,7 +16,7 @@ function addMoney(values: readonly (string | null)[]): string {
   return `${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
-export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** Per status, the count of claims with it across every person on the sheet (retired included). */
 export function countByStatus(people: readonly Person[]): { status: string; count: number }[] {

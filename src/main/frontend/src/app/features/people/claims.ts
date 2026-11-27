@@ -380,6 +380,7 @@ export class Claims implements OnInit {
     { action: 'resettle', label: 'Re-settle' },
     { action: 'delete', label: 'Delete' },
     { action: 'restore', label: 'Restore' },
+    { action: 'review', label: 'Review' },
   ];
   /** The reason chosen for voiding each claim, by claim id. */
   protected readonly voidReasons = signal<ReadonlyMap<number, string>>(new Map());

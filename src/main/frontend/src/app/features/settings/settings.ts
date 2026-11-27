@@ -273,6 +273,22 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['note-threshold'] ?? ''"
           (input)="setFrom('note-threshold', value($event))"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above it goes to review when opened; blank = none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewText()"
+          (input)="reviewText.set(value($event)); reviewEdited.set(true); settingsError.set(null)"
+          (focus)="reviewEdited.set(true)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          [value]="fromText()['review-threshold'] ?? ''"
+          (input)="setFrom('review-threshold', value($event))"
+        />
         <label for="setting-grace-days">Grace days (open periods this many days past their to-date close when today changes; blank = off)</label>
         <input
           id="setting-grace-days"
@@ -432,6 +448,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Review threshold in force:
+        <span data-testid="setting-review-threshold-current">{{ reviewThreshold() ?? '' }}</span>
+        @if (reviewThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Grace days:
         <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span>
         @if (graceDays() === null) {
@@ -499,6 +522,7 @@ export class Settings {
   readonly cap = input.required<string | null>();
   readonly proofThreshold = input.required<string | null>();
   readonly noteThreshold = input.required<string | null>();
+  readonly reviewThreshold = input<string | null>(null);
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
   readonly entryDate = input.required<string | null>();
@@ -541,6 +565,8 @@ export class Settings {
   protected readonly proofEdited = signal(false);
   protected readonly noteText = linkedSignal(() => this.noteThreshold() ?? '');
   protected readonly noteEdited = signal(false);
+  protected readonly reviewText = linkedSignal(() => this.reviewThreshold() ?? '');
+  protected readonly reviewEdited = signal(false);
   protected readonly graceText = linkedSignal(() => (this.graceDays() === null ? '' : String(this.graceDays())));
   protected readonly graceEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
@@ -583,6 +609,7 @@ export class Settings {
         this.capEdited.set(false);
         this.proofEdited.set(false);
         this.noteEdited.set(false);
+        this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -753,6 +780,10 @@ export class Settings {
           this.noteEdited() || this.noteText().trim() !== (this.noteThreshold() ?? '')
             ? this.noteText()
             : undefined,
+        reviewThreshold:
+          this.reviewEdited() || this.reviewText().trim() !== (this.reviewThreshold() ?? '')
+            ? this.reviewText()
+            : undefined,
         graceDays:
           this.graceEdited() || this.graceText().trim() !== (this.graceDays() === null ? '' : String(this.graceDays()))
             ? this.graceText()
@@ -812,6 +843,7 @@ export class Settings {
         this.capText.set(this.cap() ?? '');
         this.proofText.set(this.proofThreshold() ?? '');
         this.noteText.set(this.noteThreshold() ?? '');
+        this.reviewText.set(this.reviewThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');

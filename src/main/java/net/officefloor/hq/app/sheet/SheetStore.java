@@ -857,6 +857,11 @@ public class SheetStore {
         return out;
     }
 
+    /** The review threshold in force on a date, two decimals; null when there is none. */
+    public BigDecimal reviewThreshold(String id, LocalDate date) {
+        return dated(id).amountOn("review-threshold", date);
+    }
+
     /** The note threshold in force on a date, two decimals; null when there is none. */
     public BigDecimal noteThreshold(String id, LocalDate date) {
         return dated(id).amountOn("note-threshold", date);
@@ -2017,7 +2022,13 @@ public class SheetStore {
                 to, claimId, id, from) != 1) {
             return false;
         }
-        if ("OPEN".equals(to) && "DRAFT".equals(from)) {
+        if ("REVIEW".equals(to) && "DRAFT".equals(from)) {
+            // Opened into review: who opened it is kept, its number waits for the review.
+            jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, id);
+        } else if ("OPEN".equals(to) && "REVIEW".equals(from)) {
+            String number = nextNumber(id, claimId);
+            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
+        } else if ("OPEN".equals(to) && "DRAFT".equals(from)) {
             String number = nextNumber(id, claimId);
             jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
                     claimId, id);

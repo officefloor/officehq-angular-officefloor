@@ -25,7 +25,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * While the sheet's list of void reasons is not empty, a void needs a reason from it (refused otherwise); the
  * claim keeps it and CLAIM_VOIDED ends with reason=<reason>. Delete moves a DRAFT claim to DELETED (it counts
  * nowhere and cannot be edited, opened or voided; CLAIM_DELETED); restore moves a DELETED claim back to DRAFT
- * (CLAIM_RESTORED), only on the same sheet-today it was deleted.
+ * (CLAIM_RESTORED), only on the same sheet-today it was deleted. A DRAFT claim whose due is above the review
+ * threshold in force on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW, no number yet; who opened
+ * it is kept); a steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED with its number), anyone else is
+ * refused. A REVIEW claim counts nowhere and can only be reviewed or voided.
  */
 public class ApplyClaimStatus {
 
@@ -37,12 +40,16 @@ public class ApplyClaimStatus {
             "restore", new Transition(Set.of("DELETED"), "DRAFT", "CLAIM_RESTORED", null),
             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED", "void"),
+            "review", new Transition(Set.of("REVIEW"), "OPEN", "CLAIM_OPENED", null),
             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED", null));
 
     /** How many days after its settlement a steward may still void a SETTLED claim. */
     private static final int VOID_SETTLED_DAYS = 7;
+
+    /** A DRAFT claim opened whose due is above the review threshold in force on its date waits for a review. */
+    private static final Transition REVIEW = new Transition(Set.of("DRAFT"), "REVIEW", "CLAIM_REVIEW", "open");
 
     private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING", null);
 
@@ -58,7 +65,7 @@ public class ApplyClaimStatus {
         String action = request == null || request.action() == null ? "" : request.action().trim();
         Transition t = ACTIONS.get(action);
         if (t == null && !"resettle".equals(action)) {
-            throw new InvalidSheetException("The action must be open, settle, void, approve, reject, resettle, delete or restore.");
+            throw new InvalidSheetException("The action must be open, settle, void, approve, reject, resettle, delete, restore or review.");
         }
         store.ensure(id);
         Rollup figures = Rollup.of(id, store);
@@ -176,6 +183,20 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        boolean reviewed = "REVIEW".equals(status) && "OPEN".equals(t.to());
+        if (reviewed && !"steward".equals(store.role(id, by))) {
+            throw new InvalidSheetException("Only a steward can review a claim.");
+        }
+        if ("OPEN".equals(t.to()) && "DRAFT".equals(status)) {
+            // A claim whose due is above the review threshold in force on its date goes to REVIEW instead.
+            BigDecimal threshold = store.reviewThreshold(id, store.claimDate(id, cid));
+            if (threshold != null) {
+                String due = store.claimDue(id, cid, store.rates(id));
+                if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {
+                    t = REVIEW;
+                }
+            }
+        }
         String reversed = null;
         if ("SETTLED".equals(status)) {
             if (!"steward".equals(store.role(id, by))) {
@@ -255,6 +276,10 @@ public class ApplyClaimStatus {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
+        if (reviewed) {
+            audit.record(AuditLines.line("CLAIM_REVIEWED", id, user, "person=" + facts.person(),
+                    "amount=" + facts.amount(), "date=" + facts.date()));
+        }
         // A voided claim keeps its number, so every line carries the number the claim has now.
         String number = store.claimNumber(id, cid);
         String line = AuditLines.claimLine(number, t.event(), id, user, "person=" + facts.person(),

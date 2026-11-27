@@ -58,6 +58,9 @@ export interface Sheet {
   /** The note threshold in force on the sheet's today, two decimals; null when there is none. A DRAFT claim whose
    *  due is above the threshold in force on its date cannot be opened while its note is empty. */
   noteThreshold: string | null;
+  /** The review threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
+   *  is above the threshold in force on its date goes to REVIEW when opened, until a steward reviews it. */
+  reviewThreshold?: string | null;
   /** The permission matrix: by action (open, settle, void, reassign, close, reopen), the roles (comma separated)
    *  that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
    *  reassign and reopen by steward). */
@@ -435,10 +438,10 @@ export interface ClaimLogLine {
   due: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
 
 /** The fields of the claim form. A blank date takes the sheet's today. */
 export interface ClaimInput {
@@ -1096,6 +1099,7 @@ export class Session {
     cap?: string;
     proofThreshold?: string;
     noteThreshold?: string;
+    reviewThreshold?: string;
     graceDays?: string;
     entryDate?: string;
     pot?: string;
@@ -1124,6 +1128,7 @@ export class Session {
       cap?: string;
       proofThreshold?: string;
       noteThreshold?: string;
+      reviewThreshold?: string;
       graceDays?: string;
       entryDate?: string;
       pot?: string;
@@ -1204,6 +1209,12 @@ export class Session {
         return 'The note threshold must be a number of 0.00 or more with at most two decimals, or blank.';
       body.noteThreshold = t;
     }
+    if (changes.reviewThreshold !== undefined) {
+      const t = changes.reviewThreshold.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return 'The review threshold must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.reviewThreshold = t;
+    }
     if (changes.graceDays !== undefined) {
       const g = changes.graceDays.trim();
       if (g && !/^\d{1,4}$/.test(g)) return 'The grace days must be a whole number of days, 0 or more, or blank.';
@@ -1250,6 +1261,7 @@ export class Session {
       body.cap === undefined &&
       body.proofThreshold === undefined &&
       body.noteThreshold === undefined &&
+      body.reviewThreshold === undefined &&
       body.graceDays === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&

@@ -25,6 +25,8 @@ package net.officefloor.hq.app.sheet;
  * alertThreshold is the alert threshold (two decimals; blank = off; not dated).
  * rounding is the rounding mode (half-up or half-even; blank = none; dated like the floor, from key rounding): a
  * claim whose date has one in force rounds its live figures by it, else by the policy date.
+ * reviewThreshold is the due above which a claim goes to REVIEW when opened (two decimals; blank = none; dated
+ * like the floor, from key review-threshold).
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -32,5 +34,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
-        String fiscalStartMonth, String alertThreshold, String rounding) {
+        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
 }
