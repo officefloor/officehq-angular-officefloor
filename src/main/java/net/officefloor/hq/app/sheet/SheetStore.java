@@ -1456,6 +1456,11 @@ public class SheetStore {
         return n != null && n > 0;
     }
 
+    /** The id of the sheet's newest claim; null when it has none. */
+    public Long newestClaimId(String id) {
+        return jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
+    }
+
     /** Set the external reference (null = none) of the sheet's newest claim. */
     public synchronized void setNewestClaimRef(String id, String ref) {
         jdbc.update("UPDATE claim SET ref = ? WHERE id = (SELECT MAX(id) FROM claim WHERE sheet_id = ?)", ref, id);
@@ -1859,6 +1864,21 @@ public class SheetStore {
 
     public synchronized void setClaimRef(String id, long claimId, String ref) {
         jdbc.update("UPDATE claim SET ref = ? WHERE id = ? AND sheet_id = ?", ref, claimId, id);
+    }
+
+    /** A claim of a person found by its date and note: its id and status. */
+    public record ClaimMatch(long id, String status) {
+    }
+
+    /**
+     * The person's claims on the sheet with this date and note (a null note as empty), leaving out VOID and DELETED
+     * claims, newest first.
+     */
+    public List<ClaimMatch> claimsMatching(String id, long personId, LocalDate date, String note) {
+        return jdbc.query("SELECT id, status FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_date = ? "
+                + "AND COALESCE(note, '') = ? AND status NOT IN ('VOID', 'DELETED') ORDER BY id DESC",
+                (rs, n) -> new ClaimMatch(rs.getLong("id"), rs.getString("status")), id, personId,
+                Date.valueOf(date), note == null ? "" : note);
     }
 
     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
