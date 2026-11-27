@@ -48,6 +48,18 @@ final class People {
         }
     }
 
+    /** The person's contact without surrounding spaces, lower-cased; null when blank (none). */
+    static String contact(PersonRequest request) throws InvalidSheetException {
+        String text = request == null || request.contact() == null ? "" : request.contact().strip();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (text.length() > 500) {
+            throw new InvalidSheetException("A contact must be at most 500 characters.");
+        }
+        return text.toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** The person's own terms (whole days, 0 or more); null when blank (none). */
     static Integer terms(PersonRequest request) throws InvalidSheetException {
         String text = request == null || request.terms() == null ? "" : request.terms().trim();

@@ -160,6 +160,8 @@ export interface Person {
   grade: Grade;
   /** The person's own terms in days; null when they have none. */
   terms: number | null;
+  /** The person's contact (trimmed, lower-cased); null when they have none. */
+  contact: string | null;
   /** The sum of the person's claim amounts, with two decimals. */
   claimed: string;
   /** Claimed at the person's grade's rate, two decimals; null when the grade has no rate. */
@@ -341,6 +343,8 @@ export interface PersonInput {
   gradeFrom?: string;
   /** The person's own terms in whole days (blank = none). */
   terms?: string;
+  /** The person's contact (blank = none). */
+  contact?: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -1478,7 +1482,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', version: version ?? null },
+          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', contact: p.contact ?? '', version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

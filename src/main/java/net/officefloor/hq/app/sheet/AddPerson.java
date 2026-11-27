@@ -17,12 +17,19 @@ public class AddPerson {
         String name = People.name(request);
         String grade = People.grade(request);
         Integer terms = People.terms(request);
+        String contact = People.contact(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        store.addPerson(id, name, grade, terms);
-        audit.record(terms == null
-                ? AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade)
-                : AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade, "terms=" + terms));
+        store.addPerson(id, name, grade, terms, contact);
+        java.util.List<String> fields = new java.util.ArrayList<>(
+                java.util.List.of("name=" + name, "grade=" + grade));
+        if (terms != null) {
+            fields.add("terms=" + terms);
+        }
+        if (contact != null) {
+            fields.add("contact=" + contact);
+        }
+        audit.record(AuditLines.line("PERSON_ADDED", id, user, fields.toArray(String[]::new)));
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

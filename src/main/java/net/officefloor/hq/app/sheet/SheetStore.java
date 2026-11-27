@@ -593,7 +593,7 @@ public class SheetStore {
         patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
                 .thenComparing(java.util.Comparator.naturalOrder())));
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+                + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = gradeOn(grades.get(pid), today);
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -616,7 +616,8 @@ public class SheetStore {
                     active(claims.getOrDefault(pid, List.of()), today), agedFigure(aged, pid, 0),
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
+                    openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                    rs.getString("contact"));
         }, id);
     }
 
@@ -1743,17 +1744,37 @@ public class SheetStore {
     }
 
     /** Add a person to the sheet; refused when the name is already in use on the sheet. */
-    public synchronized void addPerson(String id, String name, String grade, Integer terms)
+    public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
             throws InvalidSheetException {
         if (nameTaken(id, name, -1)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days) VALUES (?, ?, ?, ?)", id, name, grade,
-                terms);
+        if (contactTaken(id, contact, -1)) {
+            throw new InvalidSheetException("The contact is already in use on this sheet.");
+        }
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days, contact) VALUES (?, ?, ?, ?, ?)", id,
+                name, grade, terms, contact);
         // The first grade a person is given applies from the beginning of time.
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) "
                 + "SELECT sheet_id, id, grade, NULL FROM person WHERE sheet_id = ? AND id = "
                 + "(SELECT MAX(id) FROM person WHERE sheet_id = ?)", id, id);
+    }
+
+    /** Whether another person on the sheet (not {@code exceptId}) has the contact; a null contact is never taken. */
+    private boolean contactTaken(String id, String contact, long exceptId) {
+        if (contact == null) {
+            return false;
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
+                Integer.class, id, contact, exceptId);
+        return n != null && n > 0;
+    }
+
+    /** A person's contact; null when they have none or there is no such person. */
+    public String personContact(String id, long personId) {
+        List<String> c = jdbc.query("SELECT contact FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getString("contact"), personId, id);
+        return c.isEmpty() ? null : c.get(0);
     }
 
     /** A person's own terms (whole days); null when they have none or there is no such person. */
@@ -1797,7 +1818,7 @@ public class SheetStore {
      * Returns the person's grade in force on the sheet's today after the save; null when there is no such person.
      */
     public synchronized String updatePerson(String id, long personId, String name, String grade, LocalDate from,
-            Integer terms, Long version) throws InvalidSheetException {
+            Integer terms, String contact, Long version) throws InvalidSheetException {
         List<Long> current = jdbc.queryForList("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
                 Long.class, personId, id);
         if (current.isEmpty()) {
@@ -1809,9 +1830,12 @@ public class SheetStore {
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        if (jdbc.update("UPDATE person SET name = ?, terms_days = ?, version = version + 1 "
+        if (contactTaken(id, contact, personId)) {
+            throw new InvalidSheetException("The contact is already in use on this sheet.");
+        }
+        if (jdbc.update("UPDATE person SET name = ?, terms_days = ?, contact = ?, version = version + 1 "
                 + "WHERE id = ? AND sheet_id = ? AND version = ?",
-                name, terms, personId, id, current.get(0)) != 1) {
+                name, terms, contact, personId, id, current.get(0)) != 1) {
             throw new PersonConflictException();
         }
         LocalDate today = today(id);

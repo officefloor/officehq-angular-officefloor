@@ -20,6 +20,7 @@ public class ApplyPerson {
         String grade = People.grade(request);
         java.time.LocalDate from = People.gradeFrom(request);
         Integer terms = People.terms(request);
+        String contact = People.contact(request);
         long pid;
         try {
             pid = Long.parseLong(personId == null ? "" : personId.trim());
@@ -29,15 +30,22 @@ public class ApplyPerson {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         Integer termsBefore = store.personTerms(id, pid);
-        String gradeToday = store.updatePerson(id, pid, name, grade, from, terms, request.version());
+        String contactBefore = store.personContact(id, pid);
+        String gradeToday = store.updatePerson(id, pid, name, grade, from, terms, contact, request.version());
         if (gradeToday == null) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         // the terms are recorded only when the save changed them (the empty value when cleared)
-        audit.record(java.util.Objects.equals(terms, termsBefore)
-                ? AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + gradeToday)
-                : AuditLines.line("PERSON_EDITED", id, user, "name=" + name, "grade=" + gradeToday,
-                        "terms=" + (terms == null ? "" : terms)));
+        // and the contact only when the save changed it (the empty value when cleared)
+        java.util.List<String> fields = new java.util.ArrayList<>(
+                java.util.List.of("name=" + name, "grade=" + gradeToday));
+        if (!java.util.Objects.equals(terms, termsBefore)) {
+            fields.add("terms=" + (terms == null ? "" : terms));
+        }
+        if (!java.util.Objects.equals(contact, contactBefore)) {
+            fields.add("contact=" + (contact == null ? "" : contact));
+        }
+        audit.record(AuditLines.line("PERSON_EDITED", id, user, fields.toArray(String[]::new)));
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

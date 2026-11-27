@@ -22,7 +22,7 @@ public class QuickAdd {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
-        String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null, null));
+        String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null, null, null));
         ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "", null, null);
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
@@ -38,7 +38,7 @@ public class QuickAdd {
                     : store.businessDays(id, date, store.termsFor(id, GRADE, date)));
             if (pid == null) {
                 Rollup before = Rollup.of(id, store);
-                store.addPerson(id, name, GRADE, null);
+                store.addPerson(id, name, GRADE, null, null);
                 pid = store.personIdByName(id, name);
                 audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + GRADE));
                 Rollup.record(before, id, user, store, audit);

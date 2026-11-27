@@ -32,7 +32,7 @@ public class BulkGradePeople {
         if (selected.isEmpty()) {
             throw new InvalidSheetException("Select the people to grade.");
         }
-        PersonRequest form = new PersonRequest("-", request.grade(), null, request.from(), null);
+        PersonRequest form = new PersonRequest("-", request.grade(), null, request.from(), null, null);
         String grade = People.grade(form);
         LocalDate from = People.gradeFrom(form);
         store.ensure(id);
@@ -48,7 +48,7 @@ public class BulkGradePeople {
             }
             Rollup before = Rollup.of(id, store);
             Integer terms = store.personTerms(id, p.id());
-            String gradeToday = store.updatePerson(id, p.id(), p.name(), grade, from, terms, null);
+            String gradeToday = store.updatePerson(id, p.id(), p.name(), grade, from, terms, p.contact(), null);
             if (gradeToday == null) {
                 continue;
             }
