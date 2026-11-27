@@ -1,0 +1,64 @@
+{
+  "checkpoint": 9,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp09_numbering",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a claim is opened it receives the next number on the sheet: 1 for the first claim ever\nopened on the sheet, then 2, and so on, with no gaps and never reused, even when two users open\nclaims at the same moment. A draft has no number, and voiding a claim clears its number (the\nnumber is not given to anyone else). Show the number on the claim. Every audit line about a\nclaim that has a number gains number=<number> at its end (so CLAIM_OPENED and CLAIM_SETTLED\ncarry it; a CLAIM_VOIDED line carries the number the claim had).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a claim is opened it receives the next number on the sheet: 1 for the first claim ever\nopened on the sheet, then 2, and so on, with no gaps and never reused, even when two users open\nclaims at the same moment. A draft has no number, and voiding a claim clears its number (the\nnumber is not given to anyone else). Show the number on the claim. Every audit line about a\nclaim that has a number gains number=<number> at its end (so CLAIM_OPENED and CLAIM_SETTLED\ncarry it; a CLAIM_VOIDED line carries the number the claim had).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "269a2692a544a9a27eadc601fe1fab7397313b6f",
+  "reset_sha": "",
+  "preagent_sha": "29df3a33c01a9a2dd2efed68b476b9a7093baeae",
+  "prev_sha": "29df3a33c01a9a2dd2efed68b476b9a7093baeae",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.480172,
+    "input_tokens": 24,
+    "output_tokens": 4851,
+    "cache_read_tokens": 380000,
+    "cache_creation_tokens": 38382,
+    "num_turns": 13,
+    "duration_ms": 163496,
+    "duration_api_ms": 47414,
+    "model": "claude-opus-5-5",
+    "session_id": "6936952a-ea99-407a-b68b-7ac8fb845adf",
+    "stop_reason": "success",
+    "result_text": "Claims are now numbered when they're opened. All 4 tests in `bin/e2e` pass, including the one where two users open claims at the same moment.\n\n**How it works:**\n- **Stored data:** a new migration, `V8__claim_number.sql`, adds a counter to each sheet (the last number given out) and a `number` column to claims. The database also rejects two claims on the same sheet having the same number.\n- **Opening a claim:** the status change happens first, and only then does the claim take a number. So a refused open uses no number and writes nothing. The counter is raised and read back in one database statement, which is why two people opening claims at once can't get the same number.\n- **Voiding a claim:** the claim's number is cleared, but the counter doesn't go back, so the number is never given out again.\n- **Audit:** `CLAIM_OPENED`, `CLAIM_SETTLED` and `CLAIM_VOIDED` lines end with `number=<n>` when the claim has a number. Voiding a draft (no number) writes the line without it, as the test expects. The add and edit lines are unchanged.\n- **Screen:** each claim row shows its number in `claim-number`, which is empty for drafts and voided claims. Claim responses from the server now include `number`.\n\nThe server changes are in `ChangeClaimStatus.java`, `ClaimRepository.java` and `ClaimResponse.java`, plus a small update in `AddClaim.java` and `SaveClaim.java`. The screen change is in `claims.ts`.\n\nThe counter statement uses H2-specific syntax (`SELECT \u2026 FROM FINAL TABLE (UPDATE \u2026)`), so it would need rewriting if the app ever moves to a different database.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.480172,
+        "num_turns": 13,
+        "duration_ms": 163496,
+        "duration_api_ms": 47414,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp09.agent.jsonl",
+  "agent_diff_file": "cp09.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
