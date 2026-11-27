@@ -1,0 +1,3 @@
+import:
+  class: net.officefloor.hq.app.sheet.ImportRates
+  govern: [ transaction ]

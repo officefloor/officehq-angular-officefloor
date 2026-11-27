@@ -1517,6 +1517,27 @@ export class Session {
     }
   }
 
+  /** Import lines of grade,rate,from,to as rates: how many were set, or an error (nothing set). */
+  async importRates(text: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!text.trim()) return 'Paste at least one line of grade,rate,from,to.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; set: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/rates/import`,
+          { text },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.set;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The rates could not be imported.';
+    }
+  }
+
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');

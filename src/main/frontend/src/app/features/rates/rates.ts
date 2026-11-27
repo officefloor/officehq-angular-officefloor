@@ -1,9 +1,11 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Rate, Session } from '../../core/session';
+import { ImportRates } from './import-rates';
 
 // The rate in force for each grade on the sheet's today, every rate with its from- and to-date, and the form that sets one.
 @Component({
   selector: 'app-rates',
+  imports: [ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -49,6 +51,8 @@ import { Rate, Session } from '../../core/session';
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+
+      <app-import-rates [sheetId]="sheetId()" />
 
       <form aria-label="Preview rate" (submit)="preview($event)">
         <label for="rate-preview-grade">Preview grade</label>
