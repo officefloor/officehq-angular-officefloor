@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * VOID), approve (PENDING to SETTLED), reject with a reason (PENDING back to OPEN) or resettle (a steward freezes
  * a SETTLED claim again at its figure today). A change the claim's
  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
- * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
+ * it (four eyes), and neither may the user who last edited it. A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
  * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). A DRAFT claim whose due is above the note
@@ -187,6 +187,11 @@ public class ApplyClaimStatus {
             if (opener != null && opener.equals(by)) {
                 throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
                         : "The user who opened a claim cannot settle it.");
+            }
+            String editor = store.claimEditedBy(id, cid);
+            if (editor != null && editor.equals(by)) {
+                throw new InvalidSheetException(decision ? "The user who last edited a claim cannot approve it."
+                        : "The user who last edited a claim cannot settle it.");
             }
             // A claim whose due is above the proof threshold in force on its date needs a proof first.
             BigDecimal threshold = store.proofThreshold(id, store.claimDate(id, cid));

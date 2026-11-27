@@ -1246,10 +1246,10 @@ public class SheetStore {
 
     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
     public synchronized boolean updateDraftClaim(String id, long claimId, BigDecimal amount, LocalDate date,
-            String note, String corrects) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? "
-                + "AND sheet_id = ? AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, corrects, claimId, id) == 1;
+            String note, String corrects, String editedBy) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL, "
+                + "edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, editedBy, claimId, id) == 1;
     }
 
     /** A claim's status on the sheet; null when the sheet has no such claim. */
@@ -1576,6 +1576,13 @@ public class SheetStore {
         List<String> o = jdbc.queryForList("SELECT opened_by FROM claim WHERE id = ? AND sheet_id = ?",
                 String.class, claimId, id);
         return o.isEmpty() ? null : o.get(0);
+    }
+
+    /** Who last edited a claim on the sheet; null when it was never edited (or there is no such claim). */
+    public String claimEditedBy(String id, long claimId) {
+        List<String> e = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, claimId, id);
+        return e.isEmpty() ? null : e.get(0);
     }
 
     /** A claim's number on the sheet; null when it has none (or there is no such claim). */

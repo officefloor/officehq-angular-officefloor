@@ -48,7 +48,8 @@ public class ApplyClaim {
         String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
         synchronized (store) {
             Claims.checkRef(id, ref, cid, store);
-            if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
+            if (!store.updateDraftClaim(id, cid, amount, date, note, corrects,
+                    user == null ? null : user.trim())) {
                 throw new InvalidSheetException("Only a draft claim can be edited.");
             }
             store.setClaimRef(id, cid, ref);
