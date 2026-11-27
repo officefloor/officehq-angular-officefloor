@@ -235,6 +235,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. */
   retiredFrom: string | null;
+  /** The person's past retirements ("<from> to <the day unretired>"), in the order they ended. */
+  retirements: string[];
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
@@ -1232,6 +1234,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The statement could not be cancelled.';
+    }
+  }
+
+  /**
+   * Unretire a retired person on the active sheet, on the sheet's today. Returns an error, or null once the sheet
+   * shows it.
+   */
+  async unretirePerson(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/unretire`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be unretired.';
     }
   }
 

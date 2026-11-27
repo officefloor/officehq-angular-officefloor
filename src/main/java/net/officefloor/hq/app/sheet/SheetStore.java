@@ -696,6 +696,12 @@ public class SheetStore {
                 }, id);
         aliases.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
                 .thenComparing(java.util.Comparator.naturalOrder())));
+        Map<Long, List<String>> retirements = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    retirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
+                }, id);
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact, origin FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
@@ -726,7 +732,7 @@ public class SheetStore {
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
-                    rs.getString("origin"));
+                    rs.getString("origin"), retirements.getOrDefault(pid, List.of()));
         }, id);
     }
 
@@ -1120,13 +1126,38 @@ public class SheetStore {
                 personId, id) == 1;
     }
 
-    /** Refuse a claim of a person on the sheet dated after the person's retirement date. */
+    /**
+     * Unretire a retired person on the sheet: their retirement is kept as a past retirement from the date they were
+     * retired from to {@code on}, and they are no longer retired. False when the sheet has no such retired person.
+     */
+    public synchronized boolean unretirePerson(String id, long personId, LocalDate on) {
+        List<Date> from = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?",
+                Date.class, personId, id);
+        if (from.isEmpty() || from.get(0) == null) {
+            return false;
+        }
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+                id, personId, from.get(0), Date.valueOf(on));
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?", personId, id);
+        return true;
+    }
+
+    /**
+     * Refuse a claim of a person on the sheet dated after the person's retirement date, or dated after the from and
+     * before the to of one of their past retirements.
+     */
     public void checkNotRetired(String id, long personId, LocalDate date) throws InvalidSheetException {
         List<Date> from = jdbc.queryForList("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?",
                 Date.class, personId, id);
         if (!from.isEmpty() && from.get(0) != null && date.isAfter(from.get(0).toLocalDate())) {
             throw new InvalidSheetException("The person is retired from " + from.get(0).toLocalDate()
                     + "; a claim cannot be dated after that.");
+        }
+        Integer past = jdbc.queryForObject("SELECT COUNT(*) FROM person_retirement WHERE sheet_id = ? AND person_id = ? "
+                + "AND from_date < ? AND to_date > ?", Integer.class, id, personId, Date.valueOf(date), Date.valueOf(date));
+        if (past != null && past > 0) {
+            throw new InvalidSheetException("The person was retired then; a claim cannot be dated within a past "
+                    + "retirement.");
         }
     }
 
@@ -2512,6 +2543,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
     }
@@ -2614,6 +2646,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, personId);
         for (Moved m : moved) {

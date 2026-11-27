@@ -292,6 +292,13 @@ import { ImportPeople } from './import-people';
                 <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                 from
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+                @if (p.retirements.length > 0) {
+                  <ul aria-label="Past retirements">
+                    @for (r of p.retirements; track $index) {
+                      <li data-testid="person-retirement-line">{{ r }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</td>
               <td>
@@ -403,6 +410,15 @@ import { ImportPeople } from './import-people';
                   (click)="retire(p)"
                 >
                   Retire
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-unretire"
+                  [attr.aria-label]="'Unretire ' + p.name"
+                  [disabled]="retiringId() === p.id"
+                  (click)="unretire(p)"
+                >
+                  Unretire
                 </button>
                 <label [for]="'person-merge-into-' + p.id">Merge into</label>
                 <select
@@ -747,6 +763,21 @@ export class People {
       const err = await this.session.retirePerson(p.id, this.retireDates()[p.id] ?? '');
       if (err) this.personError.set({ id: p.id, message: err });
       else this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
+    } finally {
+      this.retiringId.set(null);
+    }
+  }
+
+  protected async unretire(p: Person): Promise<void> {
+    if (this.retiringId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.patronError.set(null);
+    this.retiringId.set(p.id);
+    try {
+      const err = await this.session.unretirePerson(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
     } finally {
       this.retiringId.set(null);
     }

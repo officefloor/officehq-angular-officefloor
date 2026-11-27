@@ -1,0 +1,7 @@
+unretire:
+  class: net.officefloor.hq.app.sheet.UnretirePerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
