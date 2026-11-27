@@ -355,6 +355,23 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, id);
     }
 
+    /** The sheet's entry date; null when off. */
+    public LocalDate entryDate(String id) {
+        List<Date> d = jdbc.queryForList("SELECT entry_date FROM sheet WHERE id = ?", Date.class, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** Change the sheet's entry date (null = off). */
+    public synchronized void setEntryDate(String id, LocalDate date) {
+        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?", date == null ? null : Date.valueOf(date), id);
+    }
+
+    /** The default date of a new claim: the entry date while set, else the sheet's today. */
+    public LocalDate claimDefaultDate(String id) {
+        LocalDate entry = entryDate(id);
+        return entry == null ? today(id) : entry;
+    }
+
     /** The sheet's period numbering from-date; null when off. */
     public LocalDate periodNumberingFrom(String id) {
         List<Date> d = jdbc.queryForList("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);

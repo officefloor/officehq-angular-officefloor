@@ -18,7 +18,7 @@ const STANDING: Record<string, string> = {
 };
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days (not dated). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days and the entry date (not dated; the default date of a new claim). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
 // sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
@@ -231,6 +231,14 @@ const STANDING: Record<string, string> = {
           (input)="graceText.set(value($event)); graceEdited.set(true); settingsError.set(null)"
           (focus)="graceEdited.set(true)"
         />
+        <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank = off, the sheet's today)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          [value]="entryText()"
+          (input)="entryText.set(value($event)); entryEdited.set(true); settingsError.set(null)"
+          (focus)="entryEdited.set(true)"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
           <input
@@ -317,6 +325,13 @@ const STANDING: Record<string, string> = {
           <span>(off: periods close only by hand)</span>
         }
       </p>
+      <p>
+        Entry date:
+        <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span>
+        @if (entryDate() === null) {
+          <span>(off: new claims default to the sheet's today)</span>
+        }
+      </p>
       @for (a of permActions; track a) {
         <p>
           Roles that may {{ a }}:
@@ -345,6 +360,7 @@ export class Settings {
   readonly noteThreshold = input.required<string | null>();
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
+  readonly entryDate = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -376,6 +392,8 @@ export class Settings {
   protected readonly noteEdited = signal(false);
   protected readonly graceText = linkedSignal(() => (this.graceDays() === null ? '' : String(this.graceDays())));
   protected readonly graceEdited = signal(false);
+  protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
+  protected readonly entryEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -404,6 +422,7 @@ export class Settings {
         this.proofEdited.set(false);
         this.noteEdited.set(false);
         this.graceEdited.set(false);
+        this.entryEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -515,6 +534,8 @@ export class Settings {
           this.graceEdited() || this.graceText().trim() !== (this.graceDays() === null ? '' : String(this.graceDays()))
             ? this.graceText()
             : undefined,
+        entryDate:
+          this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -531,6 +552,7 @@ export class Settings {
         this.proofEdited.set(false);
         this.noteEdited.set(false);
         this.graceEdited.set(false);
+        this.entryEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -547,6 +569,7 @@ export class Settings {
         this.proofText.set(this.proofThreshold() ?? '');
         this.noteText.set(this.noteThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
+        this.entryText.set(this.entryDate() ?? '');
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Paste lines of name,amount,date,note, adding a DRAFT claim per line, in order, for the named person (who must
- * be on the sheet, matched as names are compared). The date may be blank (the sheet's today); the note may be
+ * be on the sheet, matched as names are compared). The date may be blank (the entry date, else the sheet's today); the note may be
  * absent and may hold commas. Every line is checked first with the claim form's rules: if any fails, the paste
  * is refused and nothing is added. Responds with the sheet and how many claims were added.
  */
@@ -29,7 +29,7 @@ public class PasteClaims {
         String text = request == null || request.text() == null ? "" : request.text();
         store.ensure(id);
         synchronized (store) {
-            LocalDate today = store.today(id);
+            LocalDate today = store.claimDefaultDate(id);
             List<Line> lines = new ArrayList<>();
             int n = 0;
             for (String raw : text.split("\\r?\\n", -1)) {

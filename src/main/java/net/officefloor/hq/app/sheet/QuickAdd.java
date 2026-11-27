@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Quick-add a DRAFT claim (the amount, dated the sheet's today, an empty note) for the named person, adding the
+ * Quick-add a DRAFT claim (the amount, dated the entry date, else the sheet's today, an empty note) for the named person, adding the
  * person with grade A first when the name is not on the sheet. Every check of the person and claim forms runs
  * before anything is written, so a refusal leaves no new person behind and writes nothing.
  */
@@ -30,7 +30,7 @@ public class QuickAdd {
             throw new InvalidSheetException("A correction must name the settled claim it corrects.");
         }
         store.ensure(id);
-        LocalDate date = Claims.date(claim, store.today(id));
+        LocalDate date = Claims.date(claim, store.claimDefaultDate(id));
         store.checkOpenPeriod(id, date);
         synchronized (store) {
             Long pid = store.personIdByName(id, name);

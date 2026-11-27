@@ -52,6 +52,9 @@ export interface Sheet {
   /** The grace days (whole days); null when off. When the sheet's today changes, every open period whose to-date
    *  plus the grace days is before the new today is closed. */
   graceDays: number | null;
+  /** The entry date (yyyy-mm-dd); null when off. While set, it is the default date of a new claim in place of the
+   *  sheet's today. */
+  entryDate: string | null;
   /** The delegations of the steward role, in the order they were made. */
   delegations: Delegation[];
   /** Whether a steward has archived the sheet: it stays visible but every change to it is refused. */
@@ -562,6 +565,7 @@ export class Session {
     proofThreshold?: string;
     noteThreshold?: string;
     graceDays?: string;
+    entryDate?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -581,6 +585,7 @@ export class Session {
       proofThreshold?: string;
       noteThreshold?: string;
       graceDays?: string;
+      entryDate?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -643,6 +648,11 @@ export class Session {
       if (g && !/^\d{1,4}$/.test(g)) return 'The grace days must be a whole number of days, 0 or more, or blank.';
       body.graceDays = g;
     }
+    if (changes.entryDate !== undefined) {
+      const d = changes.entryDate.trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
+      body.entryDate = d;
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -660,6 +670,7 @@ export class Session {
       body.proofThreshold === undefined &&
       body.noteThreshold === undefined &&
       body.graceDays === undefined &&
+      body.entryDate === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&

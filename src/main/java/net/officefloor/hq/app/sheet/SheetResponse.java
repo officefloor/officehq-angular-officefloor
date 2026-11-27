@@ -23,7 +23,8 @@ import java.util.Map;
  * force on the sheet's today, with two decimals (null = none); permissions holds each action's roles in the
  * permission matrix (blank = the standing rule); graceDays is the grace days (null = off); delegations holds the
  * delegations of the steward role in the order they were made; archived is whether the sheet is archived;
- * noteThreshold is the note threshold in force on the sheet's today, with two decimals (null = none).
+ * noteThreshold is the note threshold in force on the sheet's today, with two decimals (null = none); entryDate is
+ * the entry date (null = off), the default date of a new claim in place of the sheet's today.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -31,13 +32,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold,
         Map<String, String> permissions, Integer graceDays,
-        List<DelegationResponse> delegations, boolean archived, String noteThreshold) {
+        List<DelegationResponse> delegations, boolean archived, String noteThreshold,
+        String entryDate) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
-                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold);
+                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -77,7 +79,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString(),
                 Permissions.of(id, store), store.graceDays(id), store.delegations(id),
                 store.archived(id),
-                store.noteThreshold(id, today) == null ? null : store.noteThreshold(id, today).toPlainString());
+                store.noteThreshold(id, today) == null ? null : store.noteThreshold(id, today).toPlainString(),
+                store.entryDate(id) == null ? null : store.entryDate(id).toString());
     }
 
     /**

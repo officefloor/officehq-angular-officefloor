@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Start or stop watching a person as the signed-in user (a watch is per user). Starting a watch already held, or
- * stopping one not held, writes nothing. An unknown person or a missing user is refused.
+ * stopping one not held, writes nothing. An unknown person, a missing user or a viewer is
+ * refused.
  */
 public class WatchPerson {
     public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -25,6 +26,7 @@ public class WatchPerson {
             throw new InvalidSheetException("Say whether to watch the person.");
         }
         store.ensure(id);
+        Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
         if (!store.hasPerson(id, pid)) {
             throw new InvalidSheetException("No such person on this sheet.");

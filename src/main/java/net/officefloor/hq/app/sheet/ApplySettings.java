@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
  * keeping the others. The note threshold (same form) is dated too. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
- * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off); a role other than clerk or steward is refused.
+ * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
+ * default date of a new claim in place of the sheet's today); a role other than clerk or steward is refused.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -151,6 +152,18 @@ public class ApplySettings {
                 }
             }
         }
+        String entryText = request == null || request.entryDate() == null ? null : request.entryDate().trim();
+        java.time.LocalDate entry = null;
+        if (entryText != null && !entryText.isEmpty()) {
+            try {
+                if (!entryText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                    throw new java.time.format.DateTimeParseException("bad", entryText, 0);
+                }
+                entry = java.time.LocalDate.parse(entryText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetException("The entry date must be a date (yyyy-mm-dd), or blank.");
+            }
+        }
         String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
         Integer grace = null;
         if (graceText != null && !graceText.isEmpty()) {
@@ -233,6 +246,11 @@ public class ApplySettings {
             store.setGraceDays(id, grace);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=grace-days",
                     "value=" + (grace == null ? "" : grace.toString())));
+        }
+        if (entryText != null) {
+            store.setEntryDate(id, entry);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=entry-date",
+                    "value=" + (entry == null ? "" : entry.toString())));
         }
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
             store.setPermission(id, e.getKey(), e.getValue());

@@ -23,7 +23,7 @@ public class AddClaim {
         String note = Claims.note(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        LocalDate date = Claims.date(request, store.today(id));
+        LocalDate date = Claims.date(request, store.claimDefaultDate(id));
         store.checkOpenPeriod(id, date);
         store.checkNotRetired(id, pid, date);
         String corrects = Claims.corrects(request, amount, id, pid, store);

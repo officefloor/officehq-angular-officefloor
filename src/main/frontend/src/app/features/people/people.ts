@@ -448,6 +448,7 @@ export class People {
     if (this.bulkGrading()) return;
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
     this.bulkGrading.set(true);
     try {
       const result = await this.session.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom().trim());
@@ -494,6 +495,7 @@ export class People {
   protected async retire(p: Person): Promise<void> {
     if (this.retiringId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.retiringId.set(p.id);
     try {
@@ -513,6 +515,7 @@ export class People {
   protected async addPatron(p: Person): Promise<void> {
     if (this.patronAddingId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.patronAddingId.set(p.id);
     try {
@@ -538,6 +541,7 @@ export class People {
   protected async hold(p: Person): Promise<void> {
     if (this.holdingId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.holdingId.set(p.id);
     try {
@@ -562,6 +566,7 @@ export class People {
   protected async toggleWatch(p: Person): Promise<void> {
     if (this.watchingId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.watchingId.set(p.id);
     try {
@@ -575,6 +580,7 @@ export class People {
   protected async cancelStatement(p: Person): Promise<void> {
     if (this.statingId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {
@@ -588,6 +594,7 @@ export class People {
   protected async takeStatement(p: Person): Promise<void> {
     if (this.statingId() !== null) return;
     this.personError.set(null);
+    this.bulkGradeError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {
