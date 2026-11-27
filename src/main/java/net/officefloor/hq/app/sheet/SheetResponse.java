@@ -373,7 +373,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
         // PENDING is not held back by a hold).
         // A person whose retirement date today has reached is held over every claim.
-        boolean heldNow = (SheetStore.held(p.holds(), LocalDate.parse(c.date()))
+        boolean heldNow = (c.held() || SheetStore.held(p.holds(), LocalDate.parse(c.date()))
                 || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);

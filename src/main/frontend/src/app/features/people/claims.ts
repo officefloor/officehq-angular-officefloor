@@ -123,6 +123,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             <span data-testid="claim-overdue">{{ (c.overdue ? 'yes' : 'no') | figure }}</span>
             — waived
             <span data-testid="claim-waived">{{ (c.waived ? 'yes' : 'no') | figure }}</span>
+            — held
+            <span data-testid="claim-held">{{ (c.held ? 'yes' : 'no') | figure }}</span>
             — corrects
             <span data-testid="claim-corrects">{{ (c.corrects ?? '') | figure }}</span>
             — deferred
@@ -287,6 +289,16 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
               (click)="waive(c)"
             >
               Waive late charge
+            </button>
+            <button
+              type="button"
+              data-testid="claim-hold"
+              [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date"
+              [attr.aria-pressed]="c.held ? 'true' : 'false'"
+              [disabled]="busyId() === c.id"
+              (click)="hold(c)"
+            >
+              {{ c.held ? 'Release' : 'Hold' }}
             </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
@@ -616,6 +628,18 @@ export class Claims implements OnInit {
     this.busyId.set(c.id);
     try {
       const err = await this.session.waiveClaim(c.id);
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected async hold(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.holdClaim(c.id);
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);

@@ -637,7 +637,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo, held FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -664,8 +664,9 @@ public class SheetStore {
                             frozen == null && overdue && !waived && !boundCharged && amount.signum() >= 0, lateFrom,
                             today, dated, mode),
                             frozen, amount, dated.floorOn(date));
+                    boolean claimHeld = rs.getBoolean("held");
                     boolean counted = !deferred && counts(status, binds,
-                            retiredNow.contains(pid) || held(holds.get(pid), date));
+                            claimHeld || retiredNow.contains(pid) || held(holds.get(pid), date));
                     // settled claims dated within the 90 days up to and including today, at their frozen figure
                     if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
                         BigDecimal figure = frozen != null ? frozen : (due == null ? null : new BigDecimal(due));
@@ -687,7 +688,7 @@ public class SheetStore {
                             (Integer) rs.getObject("settle_batch"),
                             lines.getOrDefault(rs.getLong("id"), List.of()),
                             reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived,
-                            proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo"))));
+                            proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld));
                     if (counted) {
                         if (rs.getString("corrects") == null) { // a correction does not count toward claimed
                             sums.merge(pid, amount, BigDecimal::add);
@@ -1006,6 +1007,22 @@ public class SheetStore {
     public synchronized boolean waiveClaim(String id, long claimId) {
         return jdbc.update("UPDATE claim SET waived = TRUE WHERE id = ? AND sheet_id = ? "
                 + "AND status IN ('OPEN', 'PENDING') AND waived = FALSE", claimId, id) == 1;
+    }
+
+    /**
+     * Hold ({@code held} true) or release an OPEN or PENDING claim; false when it is no longer OPEN or PENDING or
+     * already in that state.
+     */
+    public synchronized boolean setClaimHeld(String id, long claimId, boolean held) {
+        return jdbc.update("UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? "
+                + "AND status IN ('OPEN', 'PENDING') AND held = ?", held, claimId, id, !held) == 1;
+    }
+
+    /** Whether a claim on the sheet is held (false when there is no such claim). */
+    public boolean isClaimHeld(String id, long claimId) {
+        List<Boolean> h = jdbc.queryForList("SELECT held FROM claim WHERE id = ? AND sheet_id = ?", Boolean.class,
+                claimId, id);
+        return !h.isEmpty() && Boolean.TRUE.equals(h.get(0));
     }
 
     /** Whether a claim on the sheet has its late charge waived (false when there is no such claim). */
