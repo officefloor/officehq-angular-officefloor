@@ -133,6 +133,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-split-from">{{ (c.splitFrom ?? '') | figure }}</span>
             — reminded
             <span data-testid="claim-reminded">{{ (c.reminded ?? '') | figure }}</span>
+            — review late
+            <span data-testid="claim-review-late">{{ (c.reviewLate ? 'yes' : 'no') | figure }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>

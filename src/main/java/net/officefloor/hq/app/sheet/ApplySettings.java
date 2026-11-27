@@ -37,6 +37,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The rounding mode (half-up or half-even; blank = none; dated like the floor): a claim whose date has one in force
  * rounds its live figures by it, else by the policy date; anything else is refused. It moves live dues, so its
  * rollup is audited.
+ * The review SLA (review-sla; whole days, 0 or more; blank = none; not dated): a REVIEW claim whose review day plus
+ * it is before the sheet's today is late for review.
  * The escalation gap (escalate-after; whole days, 0 or more; blank = off; not dated): see {@link RemindClaim}.
  */
 public class ApplySettings {
@@ -262,6 +264,14 @@ public class ApplySettings {
             }
             escalate = Integer.parseInt(escalateText);
         }
+        String slaText = request == null || request.reviewSla() == null ? null : request.reviewSla().trim();
+        Integer sla = null;
+        if (slaText != null && !slaText.isEmpty()) {
+            if (!slaText.matches("\\d{1,4}")) {
+                throw new InvalidSheetException("The review SLA must be a whole number of days, 0 or more, or blank.");
+            }
+            sla = Integer.parseInt(slaText);
+        }
         String fiscalText = request == null || request.fiscalStartMonth() == null ? null
                 : request.fiscalStartMonth().trim();
         int fiscal = 0;
@@ -392,6 +402,11 @@ public class ApplySettings {
             store.setEscalateAfter(id, escalate);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=escalate-after",
                     "value=" + (escalate == null ? "" : escalate.toString())));
+        }
+        if (slaText != null) {
+            store.setReviewSla(id, sla);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=review-sla",
+                    "value=" + (sla == null ? "" : sla.toString())));
         }
         if (entryText != null) {
             store.setEntryDate(id, entry);

@@ -391,6 +391,17 @@ public class SheetStore {
         return d.isEmpty() ? null : d.get(0);
     }
 
+    /** The sheet's review SLA (whole days); null when none. */
+    public Integer reviewSla(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT review_sla FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** Change the sheet's review SLA (null = none). */
+    public synchronized void setReviewSla(String id, Integer days) {
+        jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, id);
+    }
+
     /** Change the sheet's escalation gap (null = off). */
     public synchronized void setEscalateAfter(String id, Integer days) {
         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, id);
@@ -558,6 +569,12 @@ public class SheetStore {
                 version, forwardSeq);
     }
 
+    /** Whether a REVIEW claim's review day plus the review SLA is before {@code today}. */
+    static boolean reviewLate(String status, Date reviewDay, Integer sla, LocalDate today) {
+        return "REVIEW".equals(status) && reviewDay != null && sla != null
+                && reviewDay.toLocalDate().plusDays(sla).isBefore(today);
+    }
+
     /**
      * The sheet's people, in list order (by their positions; new people go to the end), each with their claims (newest first), and each
      * claim's due (its settled due when fixed at settling, else at the rate in force on its date) and
@@ -587,6 +604,7 @@ public class SheetStore {
                     }
                 }, id);
         Map<Long, List<String>> watchers = allWatchers(id);
+        Integer reviewSla = reviewSla(id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
@@ -599,7 +617,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -643,7 +661,8 @@ public class SheetStore {
                             rs.getString("ref"), tagList(rs.getString("tags")),
                             comments.getOrDefault(rs.getLong("id"), List.of()),
                             (Integer) rs.getObject("settle_batch"),
-                            lines.getOrDefault(rs.getLong("id"), List.of())));
+                            lines.getOrDefault(rs.getLong("id"), List.of()),
+                            reviewLate(status, rs.getDate("review_day"), reviewSla, today)));
                     if (counted) {
                         if (rs.getString("corrects") == null) { // a correction does not count toward claimed
                             sums.merge(pid, amount, BigDecimal::add);
@@ -2228,7 +2247,8 @@ public class SheetStore {
         }
         if ("REVIEW".equals(to) && "DRAFT".equals(from)) {
             // Opened into review: who opened it is kept, its number waits for the review.
-            jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, id);
+            jdbc.update("UPDATE claim SET opened_by = ?, review_day = ? WHERE id = ? AND sheet_id = ?", user,
+                    Date.valueOf(today(id)), claimId, id);
         } else if ("OPEN".equals(to) && "REVIEW".equals(from)) {
             String number = nextNumber(id, claimId);
             jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);

@@ -309,6 +309,15 @@ const STANDING: Record<string, string> = {
           (input)="escalateText.set(value($event)); escalateEdited.set(true); settingsError.set(null)"
           (focus)="escalateEdited.set(true)"
         />
+        <label for="setting-review-sla">Review SLA (days; a claim in review longer than this after its review day is late; blank = none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="slaText()"
+          (input)="slaText.set(value($event)); slaEdited.set(true); settingsError.set(null)"
+          (focus)="slaEdited.set(true)"
+        />
         <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank = off, the sheet's today)</label>
         <input
           id="setting-entry-date"
@@ -480,6 +489,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Review SLA:
+        <span data-testid="setting-review-sla-current">{{ (reviewSla() ?? '') | figure }}</span>
+        @if (reviewSla() === null) {
+          <span>(none: a claim in review is never late)</span>
+        }
+      </p>
+      <p>
         Entry date:
         <span data-testid="setting-entry-date-current">{{ (entryDate() ?? '') | figure }}</span>
         @if (entryDate() === null) {
@@ -544,6 +560,8 @@ export class Settings {
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
   readonly escalateAfter = input<number | null>(null);
+  /** The review SLA (whole days); null when none. */
+  readonly reviewSla = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
   readonly alertThreshold = input.required<string | null>();
@@ -592,6 +610,8 @@ export class Settings {
     this.escalateAfter() === null ? '' : String(this.escalateAfter()),
   );
   protected readonly escalateEdited = signal(false);
+  protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
+  protected readonly slaEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
   protected readonly entryEdited = signal(false);
   protected readonly potText = linkedSignal(() => this.pot() ?? '');
@@ -635,6 +655,7 @@ export class Settings {
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.escalateEdited.set(false);
+        this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -817,6 +838,10 @@ export class Settings {
           this.escalateText().trim() !== (this.escalateAfter() === null ? '' : String(this.escalateAfter()))
             ? this.escalateText()
             : undefined,
+        reviewSla:
+          this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
+            ? this.slaText()
+            : undefined,
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
@@ -851,6 +876,7 @@ export class Settings {
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.escalateEdited.set(false);
+        this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -877,6 +903,7 @@ export class Settings {
         this.reviewText.set(this.reviewThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.escalateText.set(this.escalateAfter() === null ? '' : String(this.escalateAfter()));
+        this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
         this.alertText.set(this.alertThreshold() ?? '');

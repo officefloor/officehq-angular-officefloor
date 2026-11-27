@@ -98,6 +98,11 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
         </tbody>
       </table>
 
+      <p>
+        Late for review:
+        <span data-testid="summary-review-late-count">{{ reviewLateCount() | figure }}</span>
+      </p>
+
       @if (voidReasons().length > 0) {
         <table>
           <caption>Voided by reason</caption>
@@ -156,4 +161,9 @@ export class Summary {
   });
 
   protected readonly byStatus = computed(() => countByStatus(this.people()));
+
+  /** The count of claims late for review across every person on the sheet. */
+  protected readonly reviewLateCount = computed(
+    () => this.people().flatMap((p) => p.claims).filter((c) => c.reviewLate).length,
+  );
 }

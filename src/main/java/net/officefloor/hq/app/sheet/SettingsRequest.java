@@ -28,6 +28,7 @@ package net.officefloor.hq.app.sheet;
  * reviewThreshold is the due above which a claim goes to REVIEW when opened (two decimals; blank = none; dated
  * like the floor, from key review-threshold).
  * escalateAfter is the escalation gap (whole days; blank = off; not dated).
+ * reviewSla is the review SLA (whole days; blank = none; not dated).
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -35,5 +36,6 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
-        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
+        String reviewSla) {
 }

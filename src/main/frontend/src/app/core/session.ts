@@ -71,6 +71,9 @@ export interface Sheet {
   /** The escalation gap (whole days); null when off. Reminding a claim whose previous reminder was at least this
    *  many days before the sheet's today escalates it, once per claim ever. */
   escalateAfter?: number | null;
+  /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
+   *  today is late for review. */
+  reviewSla?: number | null;
   /** The entry date (yyyy-mm-dd); null when off. While set, it is the default date of a new claim in place of the
    *  sheet's today. */
   entryDate: string | null;
@@ -426,6 +429,9 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
   reminded: string | null;
+  /** Whether the claim is late for review: REVIEW, with the day it went to REVIEW plus the review SLA before the
+   *  sheet's today. */
+  reviewLate?: boolean;
   /** The claim's external reference; null when it has none. */
   ref: string | null;
   /** The claim's tags (trimmed, lower-cased, no repeats), sorted. */
@@ -1268,6 +1274,7 @@ export class Session {
     reviewThreshold?: string;
     graceDays?: string;
     escalateAfter?: string;
+    reviewSla?: string;
     entryDate?: string;
     pot?: string;
     alertThreshold?: string;
@@ -1298,6 +1305,7 @@ export class Session {
       reviewThreshold?: string;
       graceDays?: string;
       escalateAfter?: string;
+      reviewSla?: string;
       entryDate?: string;
       pot?: string;
       alertThreshold?: string;
@@ -1394,6 +1402,11 @@ export class Session {
         return 'The escalation gap must be a whole number of days, 0 or more, or blank.';
       body.escalateAfter = g;
     }
+    if (changes.reviewSla !== undefined) {
+      const g = changes.reviewSla.trim();
+      if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
+      body.reviewSla = g;
+    }
     if (changes.entryDate !== undefined) {
       const d = changes.entryDate.trim();
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
@@ -1438,6 +1451,7 @@ export class Session {
       body.reviewThreshold === undefined &&
       body.graceDays === undefined &&
       body.escalateAfter === undefined &&
+      body.reviewSla === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
       body.alertThreshold === undefined &&
