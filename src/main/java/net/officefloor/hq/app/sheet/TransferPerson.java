@@ -8,9 +8,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * A steward transfers a person to another sheet by id. Refused, changing nothing, when the user is not a steward,
- * the person is not on the sheet or is retired, the other sheet is this sheet (or archived), or the person's name,
- * an alias or their contact is already in use on the other sheet. This sheet writes PERSON_TRANSFERRED with to=,
- * the other sheet PERSON_TRANSFERRED with from=, each followed by that sheet's rollup lines.
+ * the person is not on the sheet or is retired, the other sheet is this sheet (or archived), or their contact is
+ * already in use on the other sheet. A person whose name or alias is in use on the other sheet is merged there into
+ * the person using it. This sheet writes PERSON_TRANSFERRED with to=, the other sheet PERSON_TRANSFERRED with from=
+ * (then PERSON_MERGED from= into= when merged), each followed by that sheet's rollup lines.
  */
 public class TransferPerson {
     public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -44,10 +45,13 @@ public class TransferPerson {
         Rollup before = Rollup.of(id, store);
         Rollup beforeTo = Rollup.of(to, store);
         String name = store.personName(id, pid);
-        store.transferPerson(id, pid, to);
+        String into = store.transferPerson(id, pid, to);
         audit.record(AuditLines.line("PERSON_TRANSFERRED", id, user, "name=" + name, "to=" + to));
         SheetResponse now = Rollup.record(before, id, user, store, audit);
         audit.record(AuditLines.line("PERSON_TRANSFERRED", to, user, "name=" + name, "from=" + id));
+        if (into != null) {
+            audit.record(AuditLines.line("PERSON_MERGED", to, user, "from=" + name, "into=" + into));
+        }
         Rollup.record(beforeTo, to, user, store, audit);
         sheet.set(now);
     }

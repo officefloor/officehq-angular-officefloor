@@ -2549,7 +2549,10 @@ public class SheetStore {
     }
 
     /**
-     * Transfer a person to another sheet. Refused, changing nothing, when their name, one of their aliases or their
+     * Transfer a person to another sheet. When their name or one of their aliases is already in use there (case and
+     * surrounding spaces ignored) by one person, they are merged into that person on arrival, exactly as
+     * {@link #mergePerson} does, and that person's name is returned (null otherwise). Refused, changing nothing, when
+     * those names match more than one person there, the matching person is retired, or (when not merging) their
      * contact is already in use on the other sheet. They arrive there with every grade they were given (and its
      * from-date), their terms, contact, aliases, and their claims with their status, dates, notes, tags, frozen
      * figures, logs and comments; a figure a statement bound is lost, the statement count starts at 0 and a
@@ -2569,20 +2572,31 @@ public class SheetStore {
         return o.isEmpty() ? null : o.get(0);
     }
 
-    public synchronized void transferPerson(String id, long personId, String to) throws InvalidSheetException {
+    public synchronized String transferPerson(String id, long personId, String to) throws InvalidSheetException {
         String name = personName(id, personId);
-        if (nameTaken(to, name, -1)) {
-            throw new InvalidSheetException("The name " + name.strip() + " is already in use on sheet " + to + ".");
-        }
         List<String> aliases = jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? "
                 + "AND person_id = ? ORDER BY id", String.class, id, personId);
-        for (String alias : aliases) {
-            if (nameTaken(to, alias, -1)) {
-                throw new InvalidSheetException("The alias " + alias + " is already in use on sheet " + to + ".");
-            }
+        // a person on the other sheet with the same name or alias (as names are compared) takes them in by merge
+        Set<Long> matches = new java.util.LinkedHashSet<>();
+        List<String> names = new ArrayList<>();
+        names.add(name);
+        names.addAll(aliases);
+        for (String n : names) {
+            matches.addAll(jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(?) "
+                    + "ORDER BY id", Long.class, to, n.strip()));
+            matches.addAll(jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? "
+                    + "AND LOWER(TRIM(alias)) = LOWER(?) ORDER BY id", Long.class, to, n.strip()));
+        }
+        if (matches.size() > 1) {
+            throw new InvalidSheetException("The name " + name.strip() + " matches more than one person on sheet "
+                    + to + ".");
+        }
+        Long into = matches.isEmpty() ? null : matches.iterator().next();
+        if (into != null && isRetired(to, into)) {
+            throw new InvalidSheetException("A retired person cannot be merged.");
         }
         String contact = personContact(id, personId);
-        if (contactTaken(to, contact, -1)) {
+        if (into == null && contactTaken(to, contact, -1)) {
             throw new InvalidSheetException("The contact is already in use on sheet " + to + ".");
         }
         // the person, a fresh start of their statements
@@ -2655,6 +2669,11 @@ public class SheetStore {
             jdbc.update("DELETE FROM claim WHERE id = ? AND sheet_id = ?", m.oldId(), id);
         }
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", personId, id);
+        if (into == null) {
+            return null;
+        }
+        mergePerson(to, newPerson, into);
+        return personName(to, into);
     }
 
     /**
