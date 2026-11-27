@@ -125,6 +125,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             <span data-testid="claim-waived">{{ (c.waived ? 'yes' : 'no') | figure }}</span>
             — held
             <span data-testid="claim-held">{{ (c.held ? 'yes' : 'no') | figure }}</span>
+            — shared with
+            <span data-testid="claim-shares">{{ (c.shares ?? '') | figure }}</span>
             — corrects
             <span data-testid="claim-corrects">{{ (c.corrects ?? '') | figure }}</span>
             — deferred
@@ -307,6 +309,34 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
               (click)="hold(c)"
             >
               {{ c.held ? 'Release' : 'Hold' }}
+            </button>
+            <label [for]="'claim-share-select-' + c.id">Share with</label>
+            <select
+              [id]="'claim-share-select-' + c.id"
+              data-testid="claim-share-select"
+              (change)="setShareWith(c.id, value($event))"
+            >
+              <option value="" [selected]="shareWith(c.id) === null">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="shareWith(c.id) === o.id">{{ o.name | figure }}</option>
+              }
+            </select>
+            <label [for]="'claim-share-pct-' + c.id">Share percent</label>
+            <input
+              [id]="'claim-share-pct-' + c.id"
+              data-testid="claim-share-pct"
+              inputmode="decimal"
+              [value]="sharePct(c.id)"
+              (input)="setSharePct(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-share-add"
+              [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="share(c)"
+            >
+              Share
             </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
@@ -653,6 +683,46 @@ export class Claims implements OnInit {
     this.busyId.set(c.id);
     try {
       const err = await this.session.waiveClaim(c.id);
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The person chosen to share each claim with, by claim id. */
+  protected readonly shareTargets = signal<ReadonlyMap<number, number>>(new Map());
+  /** The share percent typed for each claim, by claim id. */
+  protected readonly sharePcts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected shareWith(id: number): number | null {
+    return this.shareTargets().get(id) ?? null;
+  }
+
+  protected setShareWith(id: number, personId: string): void {
+    this.claimError.set(null);
+    this.shareTargets.update((m) => {
+      const next = new Map(m);
+      if (personId === '') next.delete(id);
+      else next.set(id, Number(personId));
+      return next;
+    });
+  }
+
+  protected sharePct(id: number): string {
+    return this.sharePcts().get(id) ?? '';
+  }
+
+  protected setSharePct(id: number, pct: string): void {
+    this.claimError.set(null);
+    this.sharePcts.update((m) => new Map(m).set(id, pct));
+  }
+
+  protected async share(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.shareClaim(c.id, this.shareWith(c.id), this.sharePct(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);

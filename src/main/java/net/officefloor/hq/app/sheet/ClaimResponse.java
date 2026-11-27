@@ -20,7 +20,8 @@ import java.util.List;
  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
  * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none),
  * and its proofs count per kind (receipt, photo), and whether it is held (a held claim still counts in every
- * total; the flag stays when its status moves on).
+ * total; the flag stays when its status moves on), and its shares as "<name> <share>", comma and space separated, in
+ * the order shared (blank when none).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
@@ -28,5 +29,6 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         boolean counted, boolean deferred, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         List<String> tags, List<ClaimComment> comments, Integer batch, List<ClaimLine> lines,
-        boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds, boolean held) {
+        boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds, boolean held,
+        String shares) {
 }

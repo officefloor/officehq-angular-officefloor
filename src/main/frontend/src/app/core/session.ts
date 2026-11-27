@@ -479,6 +479,8 @@ export interface Claim {
   proofs: number;
   /** How many proofs the claim has of each kind (receipt, photo). */
   proofKinds?: Record<string, number>;
+  /** The claim's shares as "<name> <share>", comma and space separated, in the order shared; blank when none. */
+  shares?: string;
   /** For a claim split off another, the number of the claim it was split from; null otherwise. */
   splitFrom: string | null;
   /** The user whose open editor locks the claim; null when it is not locked. */
@@ -2596,6 +2598,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be held or released.';
+    }
+  }
+
+  /** Share a claim with another person and a share percent. Returns an error, or null once the sheet shows it. */
+  async shareClaim(claimId: number, personId: number | null, share: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/share`,
+          { personId, share },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be shared.';
     }
   }
 

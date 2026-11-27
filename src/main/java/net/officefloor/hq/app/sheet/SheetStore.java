@@ -738,6 +738,7 @@ public class SheetStore {
         Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
         Map<Long, List<ClaimComment>> comments = claimComments(id);
         Map<Long, List<ClaimLine>> lines = claimLines(id);
+        Map<Long, List<ClaimShare>> claimShares = claimShares(id);
         jdbc.query("SELECT id FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
@@ -818,14 +819,28 @@ public class SheetStore {
                             (Integer) rs.getObject("settle_batch"),
                             lines.getOrDefault(rs.getLong("id"), List.of()),
                             reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived,
-                            proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld));
+                            proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld,
+                            String.join(", ", claimShares.getOrDefault(rs.getLong("id"), List.of()).stream()
+                                    .map(h -> h.name() + " " + h.share().toPlainString()).toList())));
                     if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
                         sums.merge(pid, amount, BigDecimal::add);
                     }
                     if (counted) {
                         if (due != null) {
-                            dues.merge(pid, new BigDecimal(due), BigDecimal::add);
-                            (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, new BigDecimal(due),
+                            // each holder's part: the due times their share / 100, rounded half to even; the
+                            // claim's own person keeps the due less the parts
+                            BigDecimal own = new BigDecimal(due);
+                            for (ClaimShare h : claimShares.getOrDefault(rs.getLong("id"), List.of())) {
+                                BigDecimal part = new BigDecimal(due).multiply(h.share())
+                                        .divide(new BigDecimal("100"), 2, RoundingMode.HALF_EVEN);
+                                own = own.subtract(part);
+                                dues.merge(h.personId(), part, BigDecimal::add);
+                                (UNSETTLED.contains(status) ? openDues : settledDues).merge(h.personId(), part,
+                                        BigDecimal::add);
+                                keepsFigure.put(h.personId(), true);
+                            }
+                            dues.merge(pid, own, BigDecimal::add);
+                            (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, own,
                                     BigDecimal::add);
                             if (!UNSETTLED.contains(status) && rs.getString("corrects") == null) {
                                 scoreDues.merge(pid, new BigDecimal(due), BigDecimal::add); // a correction does not count toward the score
@@ -1738,6 +1753,41 @@ public class SheetStore {
         BigDecimal total = jdbc.queryForObject("SELECT SUM(qty * unit) FROM claim_line WHERE sheet_id = ? "
                 + "AND claim_id = ?", BigDecimal.class, id, claimId);
         return total == null ? null : total.setScale(2);
+    }
+
+    /** One holder's share of a claim: the person, their name and their share percent. */
+    record ClaimShare(long personId, String name, BigDecimal share) {
+    }
+
+    /** Each claim's shares on the sheet, in the order shared, by claim id. */
+    private Map<Long, List<ClaimShare>> claimShares(String id) {
+        Map<Long, List<ClaimShare>> shares = new java.util.HashMap<>();
+        jdbc.query("SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s "
+                + "JOIN person p ON p.id = s.person_id AND p.sheet_id = s.sheet_id WHERE s.sheet_id = ? ORDER BY s.id",
+                rs -> {
+                    shares.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(new ClaimShare(
+                            rs.getLong("person_id"), rs.getString("name"), rs.getBigDecimal("share").setScale(2)));
+                }, id);
+        return shares;
+    }
+
+    /** Whether the person already holds a share of the claim. */
+    public boolean holdsShare(String id, long claimId, long personId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM claim_share WHERE sheet_id = ? AND claim_id = ? "
+                + "AND person_id = ?", Integer.class, id, claimId, personId) > 0;
+    }
+
+    /** The shares of the claim added up (0.00 when none). */
+    public BigDecimal sharedTotal(String id, long claimId) {
+        BigDecimal total = jdbc.queryForObject("SELECT SUM(share) FROM claim_share WHERE sheet_id = ? AND claim_id = ?",
+                BigDecimal.class, id, claimId);
+        return total == null ? new BigDecimal("0.00") : total.setScale(2);
+    }
+
+    /** Give the person a share of the claim. */
+    public synchronized void addClaimShare(String id, long claimId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)", id, claimId,
+                personId, share);
     }
 
     /** Each claim's lines on the sheet, in the order added, by claim id. */
@@ -3478,6 +3528,10 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        // their claim shares are dropped, as are the other's shares of claims now their own
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND person_id = ? AND claim_id IN "
+                + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", id, intoId, id, intoId);
         // their plans move to the other
         jdbc.update("UPDATE person_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, id, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
@@ -3613,6 +3667,8 @@ public class SheetStore {
         // the person leaves this sheet entirely
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM claim_share WHERE sheet_id = ? AND (person_id = ? OR claim_id IN "
+                + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?))", id, personId, id, personId);
         dropCrews(id, personId);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", id, personId);
