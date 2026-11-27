@@ -631,6 +631,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   Merge
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-merge-undo"
+                  [attr.aria-label]="'Undo the last merge into ' + p.name"
+                  [disabled]="mergingId() === p.id"
+                  (click)="undoMerge(p)"
+                >
+                  Undo merge
+                </button>
                 <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
                 <input
                   [id]="'person-transfer-to-' + p.id"
@@ -1298,6 +1307,22 @@ export class People {
       const err = await this.session.mergePerson(p.id, choice === '' ? null : Number(choice));
       if (err) this.personError.set({ id: p.id, message: err });
       else this.mergeChoices.update((c) => ({ ...c, [p.id]: '' }));
+    } finally {
+      this.mergingId.set(null);
+    }
+  }
+
+  protected async undoMerge(p: Person): Promise<void> {
+    if (this.mergingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
+    this.patronError.set(null);
+    this.mergingId.set(p.id);
+    try {
+      const err = await this.session.undoMerge(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
     } finally {
       this.mergingId.set(null);
     }

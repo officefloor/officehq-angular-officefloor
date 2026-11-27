@@ -2204,6 +2204,29 @@ export class Session {
   }
 
   /**
+   * Undo the last merge into a person (the steward who made it, on the same sheet-today). Returns an error, or null
+   * once the sheet shows the merged person back.
+   */
+  async undoMerge(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/merge-undo`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The merge could not be undone.';
+    }
+  }
+
+  /**
    * Transfer a person to another sheet by id (a steward's action). Returns an error, or null once the sheet
    * shows them gone.
    */

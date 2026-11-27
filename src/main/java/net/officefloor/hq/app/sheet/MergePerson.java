@@ -40,7 +40,7 @@ public class MergePerson {
         Rollup before = Rollup.of(id, store);
         String from = store.personName(id, pid);
         String to = store.personName(id, into);
-        store.mergePerson(id, pid, into);
+        store.mergePersonUndoable(id, pid, into, by);
         audit.record(AuditLines.line("PERSON_MERGED", id, user, "from=" + from, "into=" + to));
         sheet.set(Rollup.record(before, id, user, store, audit));
     }

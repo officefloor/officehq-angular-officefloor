@@ -3768,6 +3768,97 @@ public class SheetStore {
     }
 
     /**
+     * Merge a person into another as a steward's merge (see {@link #mergePerson}), keeping what an undo of it needs:
+     * the merged person's row, dated grades and terms, the claims that came from them and the aliases that went to
+     * the other, with the sheet's today and the steward who merged.
+     */
+    public synchronized void mergePersonUndoable(String id, long fromId, long intoId, String by) {
+        jdbc.update("INSERT INTO person_merge (sheet_id, from_id, into_id, merged_on, merged_by) VALUES (?, ?, ?, ?, ?)",
+                id, fromId, intoId, Date.valueOf(today(id)), by);
+        long mergeId = jdbc.queryForObject("SELECT MAX(id) FROM person_merge WHERE sheet_id = ?", Long.class, id);
+        stashRows("PERSON", "MERGE_PERSON", "\"ID\" = ? AND \"SHEET_ID\" = ?", mergeId, fromId, id);
+        stashRows("PERSON_GRADE", "MERGE_PERSON_GRADE", "\"PERSON_ID\" = ? AND \"SHEET_ID\" = ?", mergeId, fromId, id);
+        stashRows("PERSON_TERMS", "MERGE_PERSON_TERMS", "\"PERSON_ID\" = ? AND \"SHEET_ID\" = ?", mergeId, fromId, id);
+        jdbc.update("INSERT INTO person_merge_claim (merge_id, claim_id, list_key) SELECT ?, id, list_key FROM claim "
+                + "WHERE sheet_id = ? AND person_id = ?", mergeId, id, fromId);
+        Long maxAlias = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM person_alias", Long.class);
+        mergePerson(id, fromId, intoId);
+        // the first alias the other gained is the merged person's name; the rest are their own aliases
+        List<Map<String, Object>> gained = jdbc.queryForList("SELECT id, alias FROM person_alias WHERE sheet_id = ? "
+                + "AND person_id = ? AND id > ? ORDER BY id", id, intoId, maxAlias);
+        for (int i = 0; i < gained.size(); i++) {
+            jdbc.update("INSERT INTO person_merge_alias (merge_id, alias_id, alias, own) VALUES (?, ?, ?, ?)", mergeId,
+                    gained.get(i).get("ID"), gained.get(i).get("ALIAS"), i > 0);
+        }
+    }
+
+    /** Copy the rows of a table matching {@code where} into its keeping table, under the merge. */
+    private void stashRows(String table, String kept, String where, long mergeId, Object... args) {
+        String names = String.join(", ", keptColumns(kept).stream().map(c -> "\"" + c + "\"").toList());
+        List<Object> all = new ArrayList<>();
+        all.add(mergeId);
+        all.addAll(List.of(args));
+        jdbc.update("INSERT INTO \"" + kept + "\" (" + names + ", \"MERGE_ID\") SELECT " + names + ", ? FROM \""
+                + table + "\" WHERE " + where, all.toArray());
+    }
+
+    /** Copy a merge's kept rows back into their table. */
+    private void unstashRows(String table, String kept, long mergeId) {
+        String names = String.join(", ", keptColumns(kept).stream().map(c -> "\"" + c + "\"").toList());
+        jdbc.update("INSERT INTO \"" + table + "\" (" + names + ") SELECT " + names + " FROM \"" + kept
+                + "\" WHERE \"MERGE_ID\" = ?", mergeId);
+    }
+
+    /** The columns a keeping table holds of its table (all but the merge id). */
+    private List<String> keptColumns(String kept) {
+        return jdbc.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'PUBLIC' "
+                + "AND TABLE_NAME = ? AND COLUMN_NAME <> 'MERGE_ID' ORDER BY ORDINAL_POSITION", String.class, kept);
+    }
+
+    /** A steward's merge kept for undoing: who was merged, on which sheet-today, by whom, and whether it is undone. */
+    public record KeptMerge(long mergeId, long fromId, LocalDate mergedOn, String mergedBy, boolean undone) {
+    }
+
+    /** The last steward's merge into a person on the sheet; null when there is none. */
+    public KeptMerge lastMergeInto(String id, long intoId) {
+        List<KeptMerge> m = jdbc.query("SELECT id, from_id, merged_on, merged_by, undone FROM person_merge "
+                + "WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1", (rs, n) -> new KeptMerge(rs.getLong(1),
+                        rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getString(4), rs.getBoolean(5)), id, intoId);
+        return m.isEmpty() ? null : m.get(0);
+    }
+
+    /**
+     * Undo a kept merge into a person: the merged person is back (same id, at the end of the list) with their grades
+     * and terms, the claims that came from them (as they are now, listed as they were) and their own aliases, which
+     * leave the other's (as does their name). Everything else the merge changed stays.
+     */
+    public synchronized void undoMerge(String id, long intoId, KeptMerge merge) {
+        long mergeId = merge.mergeId();
+        long fromId = merge.fromId();
+        unstashRows("PERSON", "MERGE_PERSON", mergeId);
+        Long max = jdbc.queryForObject("SELECT MAX(list_pos) FROM person WHERE sheet_id = ?", Long.class, id);
+        jdbc.update("UPDATE person SET list_pos = ? WHERE id = ? AND sheet_id = ?", (max == null ? 0 : max) + 1,
+                fromId, id);
+        unstashRows("PERSON_GRADE", "MERGE_PERSON_GRADE", mergeId);
+        unstashRows("PERSON_TERMS", "MERGE_PERSON_TERMS", mergeId);
+        for (Map<String, Object> c : jdbc.queryForList("SELECT claim_id, list_key FROM person_merge_claim "
+                + "WHERE merge_id = ?", mergeId)) {
+            jdbc.update("UPDATE claim SET person_id = ?, list_key = ? WHERE id = ? AND sheet_id = ? AND person_id = ?",
+                    fromId, c.get("LIST_KEY"), c.get("CLAIM_ID"), id, intoId);
+        }
+        for (Map<String, Object> a : jdbc.queryForList("SELECT alias_id, alias, own FROM person_merge_alias "
+                + "WHERE merge_id = ? ORDER BY alias_id", mergeId)) {
+            jdbc.update("DELETE FROM person_alias WHERE id = ? AND sheet_id = ? AND person_id = ?", a.get("ALIAS_ID"),
+                    id, intoId);
+            if (Boolean.TRUE.equals(a.get("OWN"))) {
+                jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, fromId,
+                        a.get("ALIAS"));
+            }
+        }
+        jdbc.update("UPDATE person_merge SET undone = TRUE WHERE id = ?", mergeId);
+    }
+
+    /**
      * Transfer a person to another sheet. When their name or one of their aliases is already in use there (case and
      * surrounding spaces ignored) by one person, they are merged into that person on arrival, exactly as
      * {@link #mergePerson} does, and that person's name is returned (null otherwise). Refused, changing nothing, when
