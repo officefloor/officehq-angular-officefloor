@@ -153,6 +153,9 @@ export interface Sheet {
   /** The default grade as set ('' = not set, A). Not dated. The grade a quick-added person and an import line
    *  with a blank grade get. */
   defaultGrade?: string;
+  /** The sheet's retired grades, in grade order. Not dated. A retired grade cannot be chosen for a new person or
+   *  in an edit; people already on it keep it. */
+  retiredGrades?: string[];
   /** The alert threshold (two decimals); null when off. Not dated. */
   alertThreshold: string | null;
   /** The sheet's crews, in the order added. */
@@ -1210,6 +1213,27 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The holiday could not be added.';
+    }
+  }
+
+  /** Retire a grade on the sheet. Returns an error, or null once the sheet shows it retired. */
+  async retireGrade(grade: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const g = grade.trim();
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/grade-retire`,
+          { grade: g },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The grade could not be retired.';
     }
   }
 

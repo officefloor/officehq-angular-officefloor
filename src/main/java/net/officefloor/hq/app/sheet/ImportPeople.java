@@ -69,11 +69,13 @@ public class ImportPeople {
                             contact = store.personContact(id, pid);
                         }
                         store.checkEditPerson(id, pid, name, contact);
+                        store.checkGradeForEdit(id, pid, grade, null);
                         if (!updated.add(pid)) {
                             throw new InvalidSheetException("The person " + name + " is given twice in this import.");
                         }
                     } else {
                         store.checkNewPerson(id, name, contact);
+                        store.checkGradeForNewPerson(id, grade);
                     }
                     if (!names.add(name.toLowerCase(Locale.ROOT))) {
                         throw new InvalidSheetException("The name " + name + " is given twice in this import.");

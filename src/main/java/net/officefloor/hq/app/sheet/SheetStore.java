@@ -422,7 +422,48 @@ public class SheetStore {
     /** The sheet's default grade (A, B or C): the grade a quick-added person, or an import line with a blank grade, gets. */
     public String defaultGrade(String id) {
         List<String> d = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, id);
-        return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() ? "A" : d.get(0);
+        // a retired default grade falls back to A
+        return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() || isGradeRetired(id, d.get(0)) ? "A" : d.get(0);
+    }
+
+    /** The sheet's retired grades, in grade order. */
+    public List<String> retiredGrades(String id) {
+        return jdbc.queryForList("SELECT grade FROM sheet_grade_retired WHERE sheet_id = ? ORDER BY grade",
+                String.class, id);
+    }
+
+    /** Whether the grade is retired on the sheet. */
+    public boolean isGradeRetired(String id, String grade) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade_retired WHERE sheet_id = ? AND grade = ?",
+                Integer.class, id, grade);
+        return n != null && n > 0;
+    }
+
+    /** Retire a grade on the sheet; false (nothing changes) when it is already retired. */
+    public synchronized boolean retireGrade(String id, String grade) {
+        if (isGradeRetired(id, grade)) {
+            return false;
+        }
+        jdbc.update("INSERT INTO sheet_grade_retired (sheet_id, grade) VALUES (?, ?)", id, grade);
+        return true;
+    }
+
+    /** Refuse a retired grade chosen for a new person. */
+    public void checkGradeForNewPerson(String id, String grade) throws InvalidSheetException {
+        if (isGradeRetired(id, grade)) {
+            throw new InvalidSheetException("The grade " + grade + " is retired.");
+        }
+    }
+
+    /**
+     * Refuse a retired grade chosen in an edit of a person: a save leaving the grade as in force on the sheet's
+     * today, with no from-date, is not a choice of it.
+     */
+    public void checkGradeForEdit(String id, long personId, String grade, LocalDate from)
+            throws InvalidSheetException {
+        if (isGradeRetired(id, grade) && (from != null || !grade.equals(gradeOn(id, personId, today(id))))) {
+            throw new InvalidSheetException("The grade " + grade + " is retired.");
+        }
     }
 
     /** The sheet's default grade as set; '' when not set (A). */
@@ -3441,6 +3482,7 @@ public class SheetStore {
         if (version != null && !version.equals(current.get(0))) {
             throw new PersonConflictException();
         }
+        checkGradeForEdit(id, personId, grade, from);
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
@@ -3545,13 +3587,14 @@ public class SheetStore {
         }
         // pool memberships
         for (Map<String, Object> rs : jdbc.queryForList(
-                "SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY seq", id,
+                "SELECT pool_name, share, seq FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY seq", id,
                 fromId)) {
             String pool = (String) rs.get("pool_name");
             BigDecimal share = (BigDecimal) rs.get("share");
             if (jdbc.update("UPDATE pool_member SET share = share + ? WHERE sheet_id = ? AND pool_name = ? "
                     + "AND person_id = ?", share, id, pool, intoId) == 0) {
-                long seq = nextPoolMemberSeq(id);
+                // the membership moves to the other in its place (its order in the pool kept)
+                long seq = ((Number) rs.get("seq")).longValue();
                 jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) "
                         + "VALUES (?, ?, ?, ?, ?)", id, pool, intoId, seq, share);
             }

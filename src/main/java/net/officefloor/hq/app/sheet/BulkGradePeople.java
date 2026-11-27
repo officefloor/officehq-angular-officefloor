@@ -41,6 +41,9 @@ public class BulkGradePeople {
             response.send(new BulkGradeResponse(SheetResponse.of(id, store), 0));
             return;
         }
+        for (Long pid : selected) {
+            store.checkGradeForEdit(id, pid, grade, from);
+        }
         int changed = 0;
         for (PersonResponse p : SheetResponse.of(id, store).people()) {
             if (!selected.contains(p.id())) {

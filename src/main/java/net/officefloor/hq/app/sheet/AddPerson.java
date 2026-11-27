@@ -21,6 +21,7 @@ public class AddPerson {
         String contact = People.contact(request);
         java.util.List<String> tags = People.tags(request);
         store.ensure(id);
+        store.checkGradeForNewPerson(id, grade);
         Rollup before = Rollup.of(id, store);
         // terms with a from-date are recorded from that date; without, from the beginning of time
         store.addPerson(id, name, grade, termsFrom == null ? terms : null, contact);

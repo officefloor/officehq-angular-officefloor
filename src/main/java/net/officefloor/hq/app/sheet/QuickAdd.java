@@ -36,6 +36,7 @@ public class QuickAdd {
             store.checkOpenPeriod(id, pid != null ? store.dueByFor(id, pid, date)
                     : store.businessDays(id, date, store.termsFor(id, grade, store.today(id))));
             if (pid == null) {
+                store.checkGradeForNewPerson(id, grade);
                 Rollup before = Rollup.of(id, store);
                 store.addPerson(id, name, grade, null, null);
                 pid = store.personIdByName(id, name);

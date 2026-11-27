@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { Delegations } from '../delegations/delegations';
 import { Holidays } from '../holidays/holidays';
+import { Grades } from '../grades/grades';
 import { VoidReasons } from '../void-reasons/void-reasons';
 import { Notes } from '../notes/notes';
 import { Templates } from '../templates/templates';
@@ -28,7 +29,7 @@ import { SheetCompare } from '../compare/sheet-compare';
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
+  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -139,6 +140,7 @@ import { SheetCompare } from '../compare/sheet-compare';
         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
 
         <app-holidays [sheetId]="sheet.id" [holidays]="sheet.holidays" />
+        <app-grades [sheetId]="sheet.id" [retired]="sheet.retiredGrades ?? []" />
 
         <app-void-reasons [sheetId]="sheet.id" [reasons]="sheet.voidReasons ?? []" />
 
