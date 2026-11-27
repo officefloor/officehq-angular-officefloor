@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -350,7 +351,7 @@ public class SheetStore {
                     patronNames.getOrDefault(pid, List.of()),
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     holds.getOrDefault(pid, List.of()),
-                    excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
+                    excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of());
         }, id);
     }
 
@@ -428,15 +429,37 @@ public class SheetStore {
     }
 
     /** Close a period of the sheet, keeping {@code total} as its due-total; false when it is missing or closed. */
-    public synchronized boolean closePeriod(String id, String name, BigDecimal total) {
-        return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? "
-                + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) == 1;
+    public synchronized boolean closePeriod(String id, String name, BigDecimal total,
+            Map<Long, BigDecimal> personTotals) {
+        if (jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? "
+                + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) != 1) {
+            return false;
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
+        personTotals.forEach((pid, t) -> jdbc.update(
+                "INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
+                id, name, pid, t));
+        return true;
+    }
+
+    /** The fixed per-person due-totals of the sheet's closed periods: period name to person id to total. */
+    public Map<String, Map<Long, BigDecimal>> closedPersonTotals(String id) {
+        Map<String, Map<Long, BigDecimal>> map = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, total FROM period_person_total WHERE sheet_id = ?", rs -> {
+            map.computeIfAbsent(rs.getString("period_name"), k -> new HashMap<>())
+                    .put(rs.getLong("person_id"), rs.getBigDecimal("total"));
+        }, id);
+        return map;
     }
 
     /** Reopen a closed period of the sheet, so its due-total is live again; false when it is missing or open. */
     public synchronized boolean reopenPeriod(String id, String name) {
-        return jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL "
-                + "WHERE sheet_id = ? AND name = ? AND closed = TRUE", id, name) == 1;
+        if (jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL "
+                + "WHERE sheet_id = ? AND name = ? AND closed = TRUE", id, name) != 1) {
+            return false;
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
+        return true;
     }
 
     /** Refuse a change to a claim dated {@code date} when a closed period of the sheet contains it. */

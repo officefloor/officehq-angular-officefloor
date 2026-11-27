@@ -31,13 +31,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         RateTable rates = store.rates(id);
         LocalDate today = store.today(id);
         BigDecimal limit = store.clerkLimit(id);
-        List<PersonResponse> people = store.people(id, rates, today);
+        List<Period> periodList = store.periods(id);
+        List<PersonResponse> people = withPeriods(store.people(id, rates, today), periodList,
+                store.closedPersonTotals(id));
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
-                due.toPlainString(), rates.all(), periods(store.periods(id), people),
+                due.toPlainString(), rates.all(), periods(periodList, people),
                 store.roles(id), limit == null ? null : limit.toPlainString(),
                 store.floor(id).toPlainString(), store.terms(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
@@ -49,20 +51,43 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString());
     }
 
-    /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */
-    private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people) {
-        Map<String, BigDecimal> sums = new HashMap<>();
+    /**
+     * Each person with their due-total for every period: the dues of their counted claims dated in it (claims
+     * with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
+     */
+    private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
+            Map<String, Map<Long, BigDecimal>> fixed) {
+        List<PersonResponse> list = new ArrayList<>();
         for (PersonResponse p : people) {
+            Map<String, BigDecimal> sums = new HashMap<>();
             for (ClaimResponse c : p.claims()) {
                 if (c.period() != null && c.due() != null && c.counted()) {
                     sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
+            List<PersonPeriodResponse> figures = new ArrayList<>();
+            for (Period period : periods) {
+                BigDecimal total = period.closed()
+                        ? fixed.getOrDefault(period.name(), Map.of()).getOrDefault(p.id(), BigDecimal.ZERO)
+                        : sums.getOrDefault(period.name(), BigDecimal.ZERO);
+                figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString()));
+            }
+            list.add(p.withPeriods(figures));
+        }
+        return list;
+    }
+
+    /** Each period with the sum of the people's due-totals for it. */
+    private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people) {
+        Map<String, BigDecimal> sums = new HashMap<>();
+        for (PersonResponse p : people) {
+            for (PersonPeriodResponse f : p.periods()) {
+                sums.merge(f.name(), new BigDecimal(f.dueTotal()), BigDecimal::add);
+            }
         }
         List<PeriodResponse> list = new ArrayList<>();
         for (Period p : periods) {
-            BigDecimal total = p.closed() && p.closedTotal() != null ? p.closedTotal()
-                    : sums.getOrDefault(p.name(), BigDecimal.ZERO);
+            BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
                     total.setScale(2).toPlainString(), p.closed()));
         }

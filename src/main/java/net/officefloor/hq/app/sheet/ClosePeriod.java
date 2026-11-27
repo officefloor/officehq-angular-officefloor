@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +19,8 @@ public class ClosePeriod {
         String id = SheetIds.check(sheetId);
         String period = name == null ? "" : name.strip();
         store.ensure(id);
-        PeriodResponse now = SheetResponse.of(id, store).periods().stream()
+        SheetResponse before = SheetResponse.of(id, store);
+        PeriodResponse now = before.periods().stream()
                 .filter(p -> p.name().equals(period)).findFirst().orElse(null);
         if (now == null) {
             throw new InvalidSheetException("No such period on this sheet.");
@@ -25,10 +28,23 @@ public class ClosePeriod {
         if (now.closed()) {
             throw new InvalidSheetException("The period is already closed.");
         }
-        if (!store.closePeriod(id, period, new BigDecimal(now.dueTotal()))) {
+        if (!store.closePeriod(id, period, new BigDecimal(now.dueTotal()), figures(before, period))) {
             throw new InvalidSheetException("The period is already closed.");
         }
         audit.record(AuditLines.line("PERIOD_CLOSED", id, user, "period=" + period, "total=" + now.dueTotal()));
         sheet.set(SheetResponse.of(id, store));
+    }
+
+    /** Each person's due-total for the period, by person id. */
+    private static Map<Long, BigDecimal> figures(SheetResponse sheet, String period) {
+        Map<Long, BigDecimal> map = new HashMap<>();
+        for (PersonResponse p : sheet.people()) {
+            for (PersonPeriodResponse f : p.periods()) {
+                if (f.name().equals(period)) {
+                    map.put(p.id(), new BigDecimal(f.dueTotal()));
+                }
+            }
+        }
+        return map;
     }
 }

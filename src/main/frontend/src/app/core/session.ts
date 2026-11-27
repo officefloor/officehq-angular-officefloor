@@ -121,6 +121,15 @@ export interface Person {
   /** How far the sum of the person's figures is above the sheet's cap (their due-total shows the cap), two
    *  decimals; 0.00 when not above it. */
   excess: string;
+  /** The person's due-total for each period of the sheet, in date order (a closed period's fixed when it
+   *  was closed). */
+  periods: PersonPeriod[];
+}
+
+/** A person's due-total for one period, two decimals. */
+export interface PersonPeriod {
+  name: string;
+  dueTotal: string;
 }
 
 /** A hold on a person: from a date to an optional to-date (yyyy-mm-dd; null = open-ended), both inclusive. */

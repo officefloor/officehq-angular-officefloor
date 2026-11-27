@@ -97,6 +97,7 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
             <th scope="col">Excess</th>
+            <th scope="col">Periods</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
             <th scope="col">On hold</th>
@@ -115,6 +116,14 @@ import { QuickAdd } from './quick-add';
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
               <td data-testid="person-excess">{{ p.excess }}</td>
+              <td>
+                @for (f of p.periods; track f.name) {
+                  <span>
+                    {{ f.name }}:
+                    <span [attr.data-testid]="'person-period-' + f.name + '-due-total'">{{ f.dueTotal }}</span>
+                  </span>
+                }
+              </td>
               <td>
                 <span data-testid="person-statement-count">{{ p.statementCount }}</span>
                 — last
