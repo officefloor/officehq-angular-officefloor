@@ -3611,6 +3611,15 @@ public class SheetStore {
         return gradeOn(id, personId, today);
     }
 
+    /**
+     * Make every grade record of the person on {@code from} the grade {@code into} (whatever its from-date), so
+     * all their claims use {@code into} from then on; records of other grades are kept.
+     */
+    public synchronized void regradeRecords(String id, long personId, String from, String into) {
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?", into, id,
+                personId, from);
+    }
+
     /** Whether a person on the sheet has a retirement date set. */
     public boolean isRetired(String id, long personId) {
         Integer n = jdbc.queryForObject(

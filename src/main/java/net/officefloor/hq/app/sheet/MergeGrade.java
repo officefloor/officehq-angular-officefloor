@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * Merge a grade into another (steward only): every person whose grade in force on the sheet's today is the merged
  * grade is given the other from the sheet's today, in list order, each exactly as the person form would (name, terms
  * and contact kept), with the same PERSON_EDITED and rollup lines. Writes GRADE_MERGED from= into= first, and
- * after the people the rollup lines for all that the merge moved. The same grade twice, an unknown grade, or anyone
+ * then, retroactively, every grade record of each moved person on the merged grade becomes the other grade (so all
+ * their claims, whatever their date, use the other grade's rates, terms and thresholds; frozen and statement-bound
+ * figures are kept), and after the people the rollup lines for all that the merge moved. The same grade twice, an unknown grade, or anyone
  * but a steward is refused, writing nothing. Responds with the sheet and how many people were moved.
  */
 public class MergeGrade {
@@ -45,6 +47,7 @@ public class MergeGrade {
         Rollup start = Rollup.of(id, store);
         audit.record(AuditLines.line("GRADE_MERGED", id, user, "from=" + from, "into=" + into));
         int merged = 0;
+        List<PersonResponse> moved = new ArrayList<>();
         for (PersonResponse p : moving) {
             Rollup before = Rollup.of(id, store);
             Integer terms = store.personTerms(id, p.id());
@@ -53,8 +56,13 @@ public class MergeGrade {
                 continue;
             }
             merged++;
+            moved.add(p);
             audit.record(AuditLines.line("PERSON_EDITED", id, user, "name=" + p.name(), "grade=" + gradeToday));
             Rollup.record(before, id, user, store, audit);
+        }
+        // retroactive: every grade record of a moved person on the merged grade becomes the other grade
+        for (PersonResponse p : moved) {
+            store.regradeRecords(id, p.id(), from, into);
         }
         SheetResponse sheet = Rollup.record(start, id, user, store, audit);
         response.send(new GradeMergeResponse(sheet, merged));
