@@ -1761,7 +1761,8 @@ public class SheetStore {
 
     /**
      * Give out the next number for a claim on the sheet: the next in its period ({@code <period>-<n>}, or
-     * {@code X-<n>} when its due-by is in no period) while period numbering is on, else the next sheet-wide one.
+     * {@code X-<n>} when its due-by is in no period) while period numbering is on, else the next sheet-wide one,
+     * shared by every sheet of the sheet's tree (the next after the last number given anywhere in the tree).
      */
     private String nextNumber(String id, long claimId) {
         // The sheet row's update locks it until commit, so concurrent opens number one after another.
@@ -1780,11 +1781,54 @@ public class SheetStore {
                     + "AND seq_key = ?", Long.class, id, key);
             number = (period == null ? "X" : period) + "-" + n;
         } else {
-            jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
-            number = String.valueOf(jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?",
-                    Long.class, id));
+            // The sheets of a tree share one sequence: the next after the last number given anywhere in it.
+            List<String> tree = tree(id);
+            for (String s : tree) {
+                jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", s);
+            }
+            long last = 0;
+            for (String s : tree) {
+                List<Long> l = jdbc.queryForList("SELECT last_number FROM sheet WHERE id = ?", Long.class, s);
+                if (!l.isEmpty() && l.get(0) != null) {
+                    last = Math.max(last, l.get(0));
+                }
+            }
+            long n = last + 1;
+            jdbc.update("UPDATE sheet SET last_number = ? WHERE id = ?", n, id);
+            number = String.valueOf(n);
         }
         return number;
+    }
+
+    /**
+     * The ids of the sheets in the sheet's tree (its topmost ancestor and every sheet below it), sorted; just the
+     * sheet itself when it has neither parent nor children.
+     */
+    private List<String> tree(String id) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String root = id;
+        seen.add(root);
+        while (true) {
+            List<String> p = jdbc.queryForList("SELECT parent FROM sheet WHERE id = ?", String.class, root);
+            String parent = p.isEmpty() ? null : p.get(0);
+            if (parent == null || parent.isEmpty() || !seen.add(parent)) {
+                break;
+            }
+            root = parent;
+        }
+        java.util.TreeSet<String> all = new java.util.TreeSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        all.add(root);
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            for (String c : jdbc.queryForList("SELECT id FROM sheet WHERE parent = ?", String.class, todo.poll())) {
+                if (all.add(c)) {
+                    todo.add(c);
+                }
+            }
+        }
+        all.add(id);
+        return new ArrayList<>(all);
     }
 
     /**
