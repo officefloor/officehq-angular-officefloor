@@ -1114,6 +1114,7 @@ export class Claims implements OnInit {
     e.preventDefault();
     if (this.saving()) return;
     this.error.set(null);
+    this.claimError.set(null);
     this.saving.set(true);
     try {
       const pending = this.pendingLock;
@@ -1125,7 +1126,13 @@ export class Claims implements OnInit {
         id === null
           ? await this.session.addClaim(this.person().id, input)
           : await this.session.updateClaim(id, input);
-      if (err) this.error.set(err);
+      if (err && id !== null) {
+        // A refused save of an editor closes it (the claim keeps what it had) and shows why on the claim, so
+        // the form is back to adding.
+        this.reset();
+        this.claimError.set({ id, message: err });
+        await this.session.unlockClaim(id);
+      } else if (err) this.error.set(err);
       else this.reset();
     } finally {
       this.saving.set(false);

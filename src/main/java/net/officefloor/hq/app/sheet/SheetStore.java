@@ -1067,6 +1067,12 @@ public class SheetStore {
                     retirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
                             .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
                 }, id);
+        Map<Long, List<LocalDate[]>> pastRetirements = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    pastRetirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(new LocalDate[] { rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate() });
+                }, id);
         Map<Long, List<String>> snapshots = new LinkedHashMap<>();
         jdbc.query("SELECT person_id, taken_on, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
                 rs -> {
@@ -1118,8 +1124,44 @@ public class SheetStore {
                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
                     flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
-                    PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
+                    PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)),
+                    timeline(grades.get(pid), claims.getOrDefault(pid, List.of()), holds.getOrDefault(pid, List.of()),
+                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()));
         }, id);
+    }
+
+    /**
+     * A person's timeline: one line per dated thing about them, in date order; on one date their grade changes,
+     * then claims, then holds, then retirements, then unretirements, lines of one kind sorted as text.
+     */
+    static List<String> timeline(NavigableMap<LocalDate, String> grades, List<ClaimResponse> claims,
+            List<HoldResponse> holds, List<LocalDate[]> pastRetirements, LocalDate retiredFrom) {
+        record Entry(String date, int kind, String line) {
+        }
+        List<Entry> entries = new ArrayList<>();
+        if (grades != null) {
+            grades.forEach((from, grade) -> {
+                if (!LocalDate.MIN.equals(from)) {
+                    entries.add(new Entry(from.toString(), 0, from + " grade " + grade));
+                }
+            });
+        }
+        for (ClaimResponse c : claims) {
+            entries.add(new Entry(c.date(), 1, c.date() + " claim " + c.amount() + " " + c.status()));
+        }
+        for (HoldResponse h : holds) {
+            entries.add(new Entry(h.from(), 2, h.from() + " hold" + (h.to() == null ? "" : " to " + h.to())));
+        }
+        for (LocalDate[] r : pastRetirements) {
+            entries.add(new Entry(r[0].toString(), 3, r[0] + " retired"));
+            entries.add(new Entry(r[1].toString(), 4, r[1] + " unretired"));
+        }
+        if (retiredFrom != null) {
+            entries.add(new Entry(retiredFrom.toString(), 3, retiredFrom + " retired"));
+        }
+        entries.sort(java.util.Comparator.comparing(Entry::date).thenComparingInt(Entry::kind)
+                .thenComparing(Entry::line));
+        return entries.stream().map(Entry::line).toList();
     }
 
     /** A person's due in one age bucket (0 = 0 to 30 days, 1 = 31 to 60, 2 = 61 or more), two decimals. */

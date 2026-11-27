@@ -385,6 +385,12 @@ export interface Person {
   retiredFrom: string | null;
   /** The person's past retirements ("<from> to <the day unretired>"), in the order they ended. */
   retirements: string[];
+  /**
+   * The person's timeline: one line per dated thing about them in date order (on one date grade changes, then
+   * claims, then holds, then retirements, then unretirements): "<date> claim <amount> <status>", "<date> grade <grade>",
+   * "<date> hold[ to <date>]", "<date> retired", "<date> unretired".
+   */
+  timeline: string[];
   /** The person's snapshot lines ("<the day being left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
   snapshots: string[];
   /** The person's statements still standing ("<statement date> <due-total>"), oldest first. */

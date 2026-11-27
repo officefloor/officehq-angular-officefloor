@@ -450,6 +450,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                     }
                   </ul>
                 }
+                @if (p.timeline.length > 0) {
+                  <ul aria-label="Timeline">
+                    @for (line of p.timeline; track $index) {
+                      <li data-testid="person-timeline-line">{{ line }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td data-testid="person-active">{{ (p.active ? 'yes' : 'no') | figure }}</td>
               <td>
