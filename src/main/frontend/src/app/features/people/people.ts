@@ -20,6 +20,13 @@ interface Person {
   statementDate: string | null;
   /** The date the person is retired from; null when not retired. A date set means retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** On hold: their OPEN claims count in no live total; their SETTLED claims still count. */
+  held: boolean;
+}
+
+/** Whether a claim counts in the live totals: as {@link counts}, but not OPEN while its person is held. */
+function countsLive(c: Claim, held: boolean): boolean {
+  return counts(c) && !(held && c.status === 'OPEN');
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
@@ -139,6 +146,16 @@ interface Person {
             >
               Retire
             </button>
+            — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="person-hold-toggle"
+              [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+              [disabled]="holding() === p.id"
+              (click)="toggleHold(p)"
+            >
+              {{ p.held ? 'Release' : 'Hold' }}
+            </button>
             @if (rowError()?.id === p.id) {
               <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
             }
@@ -170,6 +187,10 @@ export class People {
   protected readonly retireDates = signal<Map<number, string>>(new Map());
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
+  /** The person being put on hold or taken off it. */
+  protected readonly holding = signal<number | null>(null);
+  /** The ids of the people on hold. */
+  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
   /** The sheet's claims, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -177,10 +198,11 @@ export class People {
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
     return by;
   });
-  /** Each person's claimed cents: only OPEN and SETTLED claims count. */
+  /** Each person's claimed cents: only OPEN and SETTLED claims count (OPEN ones not while the person is held). */
   private readonly claimedCents = computed(() => {
+    const held = this.heldIds();
     const by = new Map<number, number>();
-    for (const c of this.claims()) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, held.has(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   protected readonly claimedTotal = computed(() =>
@@ -200,11 +222,12 @@ export class People {
    */
   protected readonly periodDueTotals = computed(() => {
     const grades = new Map(this.people().map((p) => [p.id, p.grade]));
+    const held = this.heldIds();
     const totals = new Map<string, string>();
     for (const period of this.periods()) {
       let sum = 0;
       for (const c of this.claims()) {
-        if (!counts(c) || c.date < period.from || c.date > period.to) continue;
+        if (!countsLive(c, held.has(c.personId)) || c.date < period.from || c.date > period.to) continue;
         const grade = grades.get(c.personId);
         if (grade === undefined) continue;
         sum += claimDueCents(c, rateAt(this.rates(), grade, c.date)) ?? 0;
@@ -298,6 +321,35 @@ export class People {
     }
   }
 
+  /** Put the person on hold, or take them off it when already held. */
+  protected async toggleHold(p: Person): Promise<void> {
+    if (this.holding() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.holding.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/hold`, { by }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The hold could not be changed.',
+      });
+    } finally {
+      this.holding.set(null);
+    }
+  }
+
   protected claimedOf(personId: number): string {
     return money(this.claimedCents().get(personId) ?? 0);
   }
@@ -316,7 +368,7 @@ export class People {
     let sum = 0;
     let settledFigure = false;
     for (const c of this.claims()) {
-      if (c.personId !== p.id || !counts(c)) continue;
+      if (c.personId !== p.id || !countsLive(c, p.held)) continue;
       const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date));
       if (d !== null) sum += d;
       if (hasFixedFigure(c)) settledFigure = true;

@@ -65,7 +65,7 @@ public class Rollup {
             BigDecimal due = ZERO;
             boolean fixed = false;
             for (ClaimResponse c : claimList) {
-                if (c.personId() != p.id() || !(c.status().equals("OPEN") || c.status().equals("SETTLED"))) continue;
+                if (c.personId() != p.id() || !counts(c, p.held())) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
                 if (d != null) due = due.add(d);
@@ -81,22 +81,21 @@ public class Rollup {
     }
 
     /**
-     * The due-total of the claims that count (OPEN or SETTLED) dated from..to (inclusive): each claim's
+     * The due-total of the claims that count (SETTLED, or OPEN when their person is not held) dated from..to (inclusive): each claim's
      * figure as the screen shows it; a claim with no figure adds nothing.
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
-        Map<Long, String> grades = new LinkedHashMap<>();
-        for (PersonResponse p : people.list(sheetId)) grades.put(p.id(), p.grade());
+        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
+        for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
         String t = to.toString();
         BigDecimal total = ZERO;
         for (ClaimResponse c : claims.list(sheetId)) {
-            if (!(c.status().equals("OPEN") || c.status().equals("SETTLED"))) continue;
+            PersonResponse p = byId.get(c.personId());
+            if (p == null || !counts(c, p.held())) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
-            String grade = grades.get(c.personId());
-            if (grade == null) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, grade, c.date()));
+            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
             if (d != null) total = total.add(d);
         }
         return total.setScale(2);
@@ -117,6 +116,11 @@ public class Rollup {
             audit.record("TOTALS sheet=" + sheetId + " by=" + by
                     + " claimed-total=" + after.claimedTotal().toPlainString()
                     + " due-total=" + after.dueTotal().toPlainString());
+    }
+
+    /** Whether a claim counts in the live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+    private static boolean counts(ClaimResponse c, boolean held) {
+        return c.status().equals("SETTLED") || (c.status().equals("OPEN") && !held);
     }
 
     /** A claim's figure: settled, else bound by the last statement, else live at its date's rate; null when none. */

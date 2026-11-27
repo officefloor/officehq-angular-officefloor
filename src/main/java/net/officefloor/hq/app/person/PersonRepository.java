@@ -28,14 +28,14 @@ public class PersonRepository {
     }
 
     private static final String SELECT =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person";
 
     private static final RowMapper<PersonResponse> ROW = (rs, n) -> new PersonResponse(rs.getLong(1),
             rs.getString(2), rs.getString(3), rs.getLong(4), rs.getInt(5),
             rs.getDate(7) == null ? null
                     : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
-            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString());
+            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), rs.getBoolean(9));
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -52,6 +52,11 @@ public class PersonRepository {
     /** Retire a person on the sheet from a date. */
     public void retire(String sheetId, long id, LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), id, sheetId);
+    }
+
+    /** Put a person on the sheet on hold, or take them off it. */
+    public void hold(String sheetId, long id, boolean held) {
+        jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, id, sheetId);
     }
 
     /** The date a person on the sheet is retired from, or null when not retired (or no such person). */
