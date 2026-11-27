@@ -33,10 +33,11 @@ public class AddCrewMember {
         if (lead.longValue() == request.personId().longValue()) {
             throw new InvalidSheetException(person + " is the lead of crew " + crew + ".");
         }
+        Rollup before = Rollup.of(id, store); // with a cap, the crew's cuts move the due-totals
         if (!store.addCrewMember(id, crew, request.personId())) {
             throw new InvalidSheetException(person + " is already in crew " + crew + ".");
         }
         audit.record(AuditLines.line("CREW_MEMBER_ADDED", id, user, "crew=" + crew, "name=" + person.strip()));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

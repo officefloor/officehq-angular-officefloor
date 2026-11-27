@@ -244,7 +244,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools);
+                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools, store.cap(id));
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -408,7 +408,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      * Each person with their cut total: their cuts across every pool they are a member of, added up (a pool that
      * shows no cut for them adds nothing), two decimals.
      */
-    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools) {
+    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools,
+            BigDecimal cap) {
         Map<Long, BigDecimal> sums = new HashMap<>();
         for (PoolResponse pool : pools) {
             for (PoolMemberResponse m : pool.members()) {
@@ -417,8 +418,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 }
             }
         }
-        return people.stream().map(p -> p.withCutTotal(
-                sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString())).toList();
+        return people.stream().map(p -> {
+            BigDecimal cut = sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
+            if (cap == null || p.dueTotal() == null) {
+                return p.withCutTotal(cut.toPlainString());
+            }
+            // The cap covers the due-total plus the cut total: the due-total is held to the cap less the cut total
+            // (not below 0.00); the excess is how far the figures added to the cut total are above the cap.
+            BigDecimal figures = new BigDecimal(p.dueTotal()).add(new BigDecimal(p.excess())).setScale(2);
+            BigDecimal room = cap.subtract(cut).max(BigDecimal.ZERO).setScale(2);
+            BigDecimal excess = figures.add(cut).subtract(cap).max(BigDecimal.ZERO).setScale(2);
+            return p.withCutTotal(cut.toPlainString(), figures.min(room).toPlainString(), excess.toPlainString());
+        }).toList();
     }
 
     /** The plain sum of the people's figures (not trimmed), two decimals. */

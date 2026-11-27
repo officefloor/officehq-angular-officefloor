@@ -35,10 +35,11 @@ public class AddCrew {
         if (store.poolExists(id, name)) {
             throw new InvalidSheetException("\"" + name + "\" is already a pool.");
         }
+        Rollup before = Rollup.of(id, store); // with a cap, the crew's cuts move the due-totals
         if (!store.addCrew(id, name, request.leadId())) {
             throw new InvalidSheetException("\"" + name + "\" is already a crew.");
         }
         audit.record(AuditLines.line("CREW_ADDED", id, user, "name=" + name, "lead=" + lead.strip()));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

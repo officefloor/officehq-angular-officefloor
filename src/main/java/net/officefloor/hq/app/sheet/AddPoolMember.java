@@ -48,11 +48,12 @@ public class AddPoolMember {
             if (refused != null) {
                 throw new InvalidSheetException(refused);
             }
+            Rollup before = Rollup.of(id, store); // with a cap, the cuts move the due-totals
             store.addPoolSub(id, pool, child, share, from, to);
             audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + child,
                     "share=" + share.toPlainString(), from == null ? null : "from=" + from,
                 to == null ? null : "to=" + to));
-            sheet.set(SheetResponse.of(id, store));
+            sheet.set(Rollup.record(before, id, user, store, audit));
             return;
         }
         if (request.personId() == null) {
@@ -63,13 +64,14 @@ public class AddPoolMember {
             throw new InvalidSheetException("There is no such person.");
         }
         BigDecimal share = share(raw);
+        Rollup before = Rollup.of(id, store); // with a cap, the cuts move the due-totals
         if (!store.addPoolMember(id, pool, request.personId(), share, from, to)) {
             throw new InvalidSheetException(person + " is already in pool " + pool + ".");
         }
         audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + person,
                 "share=" + share.toPlainString(), from == null ? null : "from=" + from,
                 to == null ? null : "to=" + to));
-        sheet.set(SheetResponse.of(id, store));
+        sheet.set(Rollup.record(before, id, user, store, audit));
     }
 
     private static LocalDate date(String value, String which) throws InvalidSheetException {

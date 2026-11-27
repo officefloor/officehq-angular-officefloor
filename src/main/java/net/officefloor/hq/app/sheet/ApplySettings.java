@@ -510,9 +510,12 @@ public class ApplySettings {
                     "value=" + (entry == null ? "" : entry.toString())));
         }
         if (potText != null) {
+            // the pot moves the cuts, and with a cap the cuts move the due-totals
+            Rollup before = Rollup.of(id, store);
             store.setPot(id, pot);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
                     "value=" + (pot == null ? "" : pot.toPlainString())));
+            Rollup.record(before, id, user, store, audit);
         }
         if (alertText != null) {
             store.setAlertThreshold(id, alert);
