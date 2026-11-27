@@ -1,0 +1,106 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 19226977..8030165f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -2524,11 +2524,13 @@ public class SheetStore {
+ 
+     /**
+      * Merge a person into another on the sheet. The merged person's claims move to the other (numbers and dates
+-     * kept, listed after the other's claims in the order they were added, each losing any figure a statement
++     * kept, listed after the other's claims in the order they were added, each keeping any figure a statement
+      * bound); their name and aliases become the other's aliases; their patrons are added to the other's (not
+      * the other themselves, no repeats) and anyone naming them as patron names the other instead (no repeats);
+      * their pool memberships move to the other (shares added when the other is already a member) and so do
+-     * their closed-period totals. Their statements, holds, watchers and contact are dropped, and they leave the
++     * their closed-period totals. The other's statement count becomes their own plus the merged person's; the other's
++     * last statement stays theirs (or, having none, becomes the merged person's). Their holds, watchers and contact
++     * are dropped, and they leave the
+      * sheet.
+      */
+     public synchronized void mergePerson(String id, long fromId, long intoId) {
+@@ -2536,8 +2538,8 @@ public class SheetStore {
+         List<Long> moved = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? "
+                 + "ORDER BY COALESCE(list_key, id), id", Long.class, id, fromId);
+         for (Long claimId : moved) {
+-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
+-                    + "WHERE id = ? AND sheet_id = ?", intoId, nextListKey(), claimId, id);
++            jdbc.update("UPDATE claim SET person_id = ?, list_key = ? WHERE id = ? AND sheet_id = ?", intoId,
++                    nextListKey(), claimId, id);
+         }
+         // name and aliases
+         String name = personName(id, fromId);
+@@ -2598,6 +2600,29 @@ public class SheetStore {
+             }
+         }
+         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, fromId);
++        // statements: the other's count becomes their own plus the merged person's; the merged person's
++        // statements come before the other's in the history, so the other's last statement stays theirs
++        // (or, having none, becomes the merged person's)
++        Map<String, Object> fromRow = jdbc.queryForMap("SELECT statement_count, stated_total, statement_date "
++                + "FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
++        int fromCount = ((Number) fromRow.get("STATEMENT_COUNT")).intValue();
++        if (fromCount > 0) {
++            Integer intoCount = jdbc.queryForObject("SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?",
++                    Integer.class, intoId, id);
++            jdbc.update("UPDATE person_statement SET seq = -(seq + ?) WHERE sheet_id = ? AND person_id = ?",
++                    fromCount, id, intoId);
++            jdbc.update("UPDATE person_statement SET seq = -seq WHERE sheet_id = ? AND person_id = ?", id, intoId);
++            jdbc.update("UPDATE person_statement SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, id,
++                    fromId);
++            if (intoCount == null || intoCount == 0) {
++                jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? "
++                        + "WHERE id = ? AND sheet_id = ?", fromCount, fromRow.get("STATED_TOTAL"),
++                        fromRow.get("STATEMENT_DATE"), intoId, id);
++            } else {
++                jdbc.update("UPDATE person SET statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?",
++                        fromCount, intoId, id);
++            }
++        }
+         // dropped with the person
+         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, fromId);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, fromId);
+@@ -2616,8 +2641,8 @@ public class SheetStore {
+      * those names match more than one person there, the matching person is retired, or (when not merging) their
+      * contact is already in use on the other sheet. They arrive there with every grade they were given (and its
+      * from-date), their terms, contact, aliases, and their claims with their status, dates, notes, tags, frozen
+-     * figures, logs and comments; a figure a statement bound is lost, the statement count starts at 0 and a
+-     * claim's reference is not carried. Each claim that had a number takes the other sheet's next number, in the
++     * figures, logs and comments, and their statements (count, last statement and history; each claim keeps any
++     * figure a statement bound it to); a claim's reference is not carried. Each claim that had a number takes the other sheet's next number, in the
+      * order the claims were opened (by the sheet's today when each was opened, then by the order they were added).
+      * The person then leaves this sheet entirely: patron links, pool memberships, plans, watches, holds and
+      * statements are dropped.
+@@ -2660,13 +2685,10 @@ public class SheetStore {
+         if (into == null && contactTaken(to, contact, -1)) {
+             throw new InvalidSheetException("The contact is already in use on sheet " + to + ".");
+         }
+-        // the person, a fresh start of their statements
++        // the person, with their statements
+         Map<String, Object> personSet = new HashMap<>();
+         personSet.put("SHEET_ID", to);
+         personSet.put("VERSION", 0L);
+-        personSet.put("STATEMENT_COUNT", 0);
+-        personSet.put("STATED_TOTAL", null);
+-        personSet.put("STATEMENT_DATE", null);
+         personSet.put("LIST_POS", nextListPos(to));
+         personSet.put("ORIGIN", id);
+         long newPerson = copyRow("PERSON", personId, personSet, to);
+@@ -2676,6 +2698,9 @@ public class SheetStore {
+         }
+         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
+                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
++        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
++                + "SELECT ?, ?, seq, due_total, statement_date FROM person_statement WHERE sheet_id = ? "
++                + "AND person_id = ?", to, newPerson, id, personId);
+         for (String alias : aliases) {
+             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", to, newPerson,
+                     alias);
+@@ -2692,8 +2717,6 @@ public class SheetStore {
+             claimSet.put("SHEET_ID", to);
+             claimSet.put("PERSON_ID", newPerson);
+             claimSet.put("NUMBER", null);
+-            claimSet.put("STATED", false);
+-            claimSet.put("STATED_DUE", null);
+             claimSet.put("REF", null);
+             claimSet.put("LOCKED_BY", null);
+             claimSet.put("SETTLE_BATCH", null);
