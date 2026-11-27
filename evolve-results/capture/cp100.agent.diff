@@ -1,0 +1,154 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 8010aec1..58b757ae 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -64,7 +64,7 @@ public class ApplyClaimStatus {
+             return;
+         }
+         String reason = request.reason() == null ? "" : request.reason().strip();
+-        change(id, cid, t, reason, user, store, audit);
++        change(id, cid, t, reason, user, store, audit, false);
+         if ("settle".equals(action)) {
+             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
+         }
+@@ -73,7 +73,7 @@ public class ApplyClaimStatus {
+ 
+     /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
+     static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+-        change(id, cid, ACTIONS.get("open"), "", user, store, audit);
++        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false);
+     }
+ 
+     /**
+@@ -81,7 +81,16 @@ public class ApplyClaimStatus {
+      * PENDING): refused (nothing written) as a single settle would be.
+      */
+     static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit);
++        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false);
++    }
++
++    /**
++     * Check, without writing anything, that {@code user} may settle one claim of the sheet: throws the refusal a
++     * single settle would give (going to PENDING is not a refusal).
++     */
++    static void checkSettle(String id, long cid, String user, SheetStore store, Audit audit)
++            throws InvalidSheetException {
++        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true);
+     }
+ 
+     /**
+@@ -116,7 +125,7 @@ public class ApplyClaimStatus {
+ 
+     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
+     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+-            Audit audit) throws InvalidSheetException {
++            Audit audit, boolean checkOnly) throws InvalidSheetException {
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -216,6 +225,9 @@ public class ApplyClaimStatus {
+                 }
+             }
+         }
++        if (checkOnly) {
++            return;
++        }
+         if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
+             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
+index dd2a9474..7153d4c7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
+@@ -1,6 +1,10 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.ArrayList;
+ import java.util.HashSet;
++import java.util.List;
+ import java.util.Set;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.web.ObjectResponse;
+@@ -9,12 +13,13 @@ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * Settle the selected claims together. They are taken in list order (people in the order they were added, each
+- * person's claims newest first), so they are numbered in that order. Each one is settled as a single open would
+- * be, with its own audit lines; one that cannot be settled (or is not on the sheet) is refused and left as it
+- * is. A bulk settle that settles at least one claim
+- * (one sent to PENDING counts) is the sheet's next batch, and each claim it settled keeps the batch number.
+- * Responds with the sheet and how many were settled and refused.
++ * Settle the selected claims together, all or nothing. They are taken in list order (people in the order they
++ * were added, each person's claims newest first), so they are numbered in that order. If any selected claim
++ * cannot be settled by the user (any refusal a single settle would give, or not on the sheet; going to PENDING
++ * is not a refusal), none is settled, every one counts as refused and nothing is written. Otherwise each is
++ * settled as a single settle would be, with its own audit lines; the bulk settle is the sheet's next batch, each
++ * claim keeps the batch number, and BATCH_SETTLED batch=<n> count=<claims> total=<frozen figures of those
++ * SETTLED> is written after them. Responds with the sheet and how many were settled and refused.
+  */
+ public class BulkSettleClaims {
+     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
+@@ -34,27 +39,45 @@ public class BulkSettleClaims {
+             return;
+         }
+         store.ensure(id);
+-        int settled = 0;
+-        Integer batch = null;
++        List<Long> ordered = new ArrayList<>();
+         for (PersonResponse p : SheetResponse.of(id, store).people()) {
+             for (ClaimResponse c : p.claims()) {
+-                if (!selected.contains(c.id())) {
+-                    continue;
++                if (selected.contains(c.id())) {
++                    ordered.add(c.id());
+                 }
+-                Rollup before = Rollup.of(id, store);
++            }
++        }
++        boolean refused = selected.isEmpty() || ordered.size() != selected.size();
++        if (!refused) {
++            for (Long cid : ordered) {
+                 try {
+-                    ApplyClaimStatus.settle(id, c.id(), user, store, audit);
+-                } catch (InvalidSheetException refused) {
+-                    continue;
++                    ApplyClaimStatus.checkSettle(id, cid, user, store, audit);
++                } catch (InvalidSheetException e) {
++                    refused = true;
++                    break;
+                 }
+-                settled++;
+-                if (batch == null) {
+-                    batch = store.nextSettleBatch(id);
++            }
++        }
++        if (refused) {
++            response.send(new BulkSettleResponse(SheetResponse.of(id, store), 0, selected.size()));
++            return;
++        }
++        int batch = store.nextSettleBatch(id);
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        for (Long cid : ordered) {
++            Rollup before = Rollup.of(id, store);
++            ApplyClaimStatus.settle(id, cid, user, store, audit);
++            store.setClaimSettleBatch(id, cid, batch);
++            if ("SETTLED".equals(store.claimStatus(id, cid))) {
++                String due = store.claimDue(id, cid, store.rates(id));
++                if (due != null) {
++                    total = total.add(new BigDecimal(due));
+                 }
+-                store.setClaimSettleBatch(id, c.id(), batch);
+-                Rollup.record(before, id, user, store, audit);
+             }
++            Rollup.record(before, id, user, store, audit);
+         }
+-        response.send(new BulkSettleResponse(SheetResponse.of(id, store), settled, selected.size() - settled));
++        audit.record(AuditLines.line("BATCH_SETTLED", id, user, "batch=" + batch, "count=" + ordered.size(),
++                "total=" + total.setScale(2, RoundingMode.HALF_UP).toPlainString()));
++        response.send(new BulkSettleResponse(SheetResponse.of(id, store), ordered.size(), 0));
+     }
+ }
