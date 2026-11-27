@@ -28,7 +28,7 @@ export interface Sheet {
   roles: Role[];
   /** The clerk limit, two decimals; null when there is none. */
   clerkLimit: string | null;
-  /** The floor a claim's live due is at least, two decimals. */
+  /** The floor a claim's rate figure is raised to before its late charge, two decimals. */
   floor: string;
   /** The sheet's terms: a claim's due-by is its date plus this many days. */
   terms: number;

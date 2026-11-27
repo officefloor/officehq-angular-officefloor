@@ -737,10 +737,10 @@ public class SheetStore {
                     boolean waived = rs.getBoolean("waived");
                     // a figure a statement bound with its late charge no longer follows today
                     boolean boundCharged = binds && rs.getBoolean("stated_charged");
-                    String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, claimRates, mode),
+                    String due = withCharge(floored(figure(frozen, binds, bound, amount, grade, date, claimRates, mode),
+                            frozen, amount, dated.floorOn(date)),
                             frozen == null && overdue && !waived && !boundCharged && amount.signum() >= 0, lateFrom,
-                            today, dated, mode),
-                            frozen, amount, dated.floorOn(date));
+                            today, dated, mode);
                     boolean claimHeld = rs.getBoolean("held");
                     boolean counted = !deferred && counts(status, binds,
                             claimHeld || retiredNow.contains(pid) || held(holds.get(pid), date));
@@ -2574,8 +2574,8 @@ public class SheetStore {
                             && !(binds && rs.getBoolean("stated_charged"))
                             && UNSETTLED.contains(status)
                             && lateFrom.isBefore(today);
-                    return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), frozen, amount,
-                            dated.floorOn(date));
+                    return withCharge(floored(fig, frozen, amount, dated.floorOn(date)), overdue, lateFrom, today,
+                            dated, mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -2604,8 +2604,8 @@ public class SheetStore {
                     String fig = figure(null, false, null, amount, grade, date,
                             rates.forClaim(rs.getObject("added_seq", Long.class)), mode);
                     boolean overdue = amount.signum() >= 0 && !rs.getBoolean("waived") && lateFrom.isBefore(today);
-                    return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), null, amount,
-                            dated.floorOn(date));
+                    return withCharge(floored(fig, null, amount, dated.floorOn(date)), overdue, lateFrom, today,
+                            dated, mode);
                 },
                 claimId, id);
         return due.isEmpty() ? null : due.get(0);
@@ -2700,9 +2700,9 @@ public class SheetStore {
     }
 
     /**
-     * A claim's live due with the floor applied last: the greater of the floor in force on its date and its
-     * figure plus its late charge. A settled due stays frozen and a correction (a negative amount) has no
-     * floor; null (no rate in force) stays null.
+     * A claim's figure with the floor applied before any late charge: the greater of the floor in force on its
+     * date and its rate figure (the late charge is then worked out on this floored figure). A settled due stays
+     * frozen and a correction (a negative amount) has no floor; null (no rate in force) stays null.
      */
     private static String floored(String due, BigDecimal frozen, BigDecimal amount, BigDecimal floor) {
         if (due == null || frozen != null || amount.signum() < 0) {
@@ -2713,7 +2713,7 @@ public class SheetStore {
 
     /**
      * A claim's figure: its settled due when fixed at settling, else the figure its person's last statement
-     * bound it to, else its due at the rate in force on its date (before any late charge or floor); null when
+     * bound it to, else its due at the rate in force on its date (before any floor or late charge); null when
      * there is none.
      */
     private static String figure(BigDecimal frozen, boolean stated, BigDecimal bound, BigDecimal amount,
