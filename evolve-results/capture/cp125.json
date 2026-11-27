@@ -1,0 +1,64 @@
+{
+  "checkpoint": 125,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp125_unretire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A retired person can be unretired (a button on the row; PERSON_UNRETIRED name=<name> on=<the\nsheet's today>; anyone not retired is refused with an error on the row). They are no longer retired\n(retired no, no retired-from); the retirement is kept on the row as <from> to <the day unretired>, one line per past\nretirement; and a claim dated after the from and before the to of a\npast retirement is refused as a claim after a retirement is.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA retired person can be unretired (a button on the row; PERSON_UNRETIRED name=<name> on=<the\nsheet's today>; anyone not retired is refused with an error on the row). They are no longer retired\n(retired no, no retired-from); the retirement is kept on the row as <from> to <the day unretired>, one line per past\nretirement; and a claim dated after the from and before the to of a\npast retirement is refused as a claim after a retirement is.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b8223377167a997d0ef0c0b8e4cf96ab9cf62acc",
+  "reset_sha": "",
+  "preagent_sha": "c0a898cdc98b2d68fc3e92d1585b68fe211f759d",
+  "prev_sha": "c0a898cdc98b2d68fc3e92d1585b68fe211f759d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9779922,
+    "input_tokens": 40,
+    "output_tokens": 10439,
+    "cache_read_tokens": 1089381,
+    "cache_creation_tokens": 68897,
+    "num_turns": 21,
+    "duration_ms": 348268,
+    "duration_api_ms": 96989,
+    "model": "claude-opus-5-5",
+    "session_id": "467d1420-8ca2-4b6c-94f5-17d755f642e1",
+    "stop_reason": "success",
+    "result_text": "Unretire is in place, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now**\n- Each person's row has an **Unretire** button (`person-unretire`). Pressing it for a retired person makes them not retired (retired shows \"no\", retired-from is blank). It writes `PERSON_UNRETIRED sheet=\u2026 by=\u2026 name=<name> on=<the sheet's today>` to the audit file, followed by the usual ROLLUP and TOTALS lines.\n- Pressing it for someone who isn't retired is refused: the row shows its error (`person-error`) and nothing is saved or audited.\n- Each past retirement shows on the row as a `person-retirement-line` reading `<from> to <the day unretired>`, one line per retirement, oldest first.\n- A claim is refused if its date is strictly after the from and strictly before the to of a past retirement. Claims dated on either end date are allowed. This check runs wherever claims already check retirement: add, paste, quick add, edit, redate and reassign.\n\n**Changes by layer**\n- **Data:** migration `V72__person_retirement.sql` adds a `person_retirement` table, plus the matching copy in the `ASOF` schema so \"as of\" snapshots include it.\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/people/{personId}/unretire`, handled by `UnretirePerson.java`. Viewers and archived sheets are refused, the same as for retire.\n  - `SheetStore` has the new `unretirePerson` method, the past-retirement check inside `checkNotRetired`, and loads each person's retirements.\n  - Merge and transfer now delete the person's past retirements, the same way they already delete holds and watches.\n  - The person data sent to the screen (`PersonResponse`) has a new `retirements` list at the end.\n- **Front end:** `session.ts` has the new `unretirePerson()` call and the `retirements` field on a person. `people.ts` has the button and the retirement lines. The button clears an old row error when pressed and is disabled while a retire or unretire is in progress.\n\nTwo behaviours the request didn't cover:\n- Unretiring always uses the sheet's today as the end date, even when that's earlier than the retirement's from date (for example, retired from a future date and unretired before it). The row would then show something like `2026-03-20 to 2026-03-12`. A retirement like that refuses no claims.\n- A refusal shows a separate message for claims inside a past retirement: \"The person was retired then; a claim cannot be dated within a past retirement.\"",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9779922,
+        "num_turns": 21,
+        "duration_ms": 348268,
+        "duration_api_ms": 96989,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp125.agent.jsonl",
+  "agent_diff_file": "cp125.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
