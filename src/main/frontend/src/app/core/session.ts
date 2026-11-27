@@ -467,6 +467,32 @@ export class Session {
   }
 
   /**
+   * Retire the selected people from a date (yyyy-mm-dd; blank = the sheet's today), in list order, as the row's
+   * retire would. Returns how many were retired, or an error. The selection is cleared once done.
+   */
+  async bulkRetire(date: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const personIds = [...this.selectedPeople()];
+    if (personIds.length === 0) return 'Select the people to retire.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; retired: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-retire`,
+          { personIds, date },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.retired;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The people could not be retired.';
+    }
+  }
+
+  /**
    * Open the selected claims together, numbered in list order; those that cannot be opened are left as they
    * are. Returns how many were opened and refused, or an error. The selection is cleared once done.
    */

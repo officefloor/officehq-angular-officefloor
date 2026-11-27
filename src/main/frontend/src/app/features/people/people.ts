@@ -132,7 +132,7 @@ import { ImportPeople } from './import-people';
       <div role="group" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
-          (change)="bulkGradeValue.set(value($event)); bulkGradeError.set(null)">
+          (change)="bulkGradeValue.set(value($event)); bulkGradeError.set(null); bulkRetireError.set(null)">
           @for (g of grades; track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
@@ -148,6 +148,21 @@ import { ImportPeople } from './import-people';
         }
         @if (bulkGradeError(); as ge) {
           <p role="alert" data-testid="person-error">{{ ge }}</p>
+        }
+      </div>
+
+      <div role="group" aria-label="Retire selected people">
+        <label for="bulk-retire-date">Retire selected from (yyyy-mm-dd, blank = today)</label>
+        <input id="bulk-retire-date" data-testid="bulk-retire-date" [value]="bulkRetireDate()"
+          (input)="bulkRetireDate.set(value($event)); bulkRetireError.set(null)" />
+        <button type="button" data-testid="bulk-retire" [disabled]="bulkRetiring()" (click)="bulkRetire()">
+          Retire selected people
+        </button>
+        @if (bulkRetired() !== null) {
+          <span aria-live="polite">Retired <span data-testid="bulk-retired">{{ bulkRetired() }}</span></span>
+        }
+        @if (bulkRetireError(); as rte) {
+          <p role="alert" data-testid="person-error">{{ rte }}</p>
         }
       </div>
 
@@ -628,6 +643,7 @@ export class People {
     if (this.bulkGrading()) return;
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
     this.bulkGrading.set(true);
     try {
@@ -636,6 +652,29 @@ export class People {
       else this.bulkGraded.set(result);
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  /** How many people the last bulk retire retired; cleared while the next one runs. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  protected readonly bulkRetireError = signal<string | null>(null);
+  protected readonly bulkRetiring = signal(false);
+  /** The bulk retire's date (blank = the sheet's today). */
+  protected readonly bulkRetireDate = signal('');
+
+  protected async bulkRetire(): Promise<void> {
+    if (this.bulkRetiring()) return;
+    this.bulkRetired.set(null);
+    this.bulkRetireError.set(null);
+    this.bulkGradeError.set(null);
+    this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
+    this.bulkRetiring.set(true);
+    try {
+      const result = await this.session.bulkRetire(this.bulkRetireDate().trim());
+      if (typeof result === 'string') this.bulkRetireError.set(result);
+      else this.bulkRetired.set(result);
+    } finally {
+      this.bulkRetiring.set(false);
     }
   }
 
@@ -701,6 +740,7 @@ export class People {
     if (this.retiringId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.retiringId.set(p.id);
     try {
@@ -721,6 +761,7 @@ export class People {
     if (this.mergingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.mergingId.set(p.id);
     try {
@@ -742,6 +783,7 @@ export class People {
     if (this.transferringId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.transferringId.set(p.id);
     try {
@@ -762,6 +804,7 @@ export class People {
     if (this.aliasAddingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.aliasAddingId.set(p.id);
     try {
@@ -782,6 +825,7 @@ export class People {
     if (this.patronAddingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.patronAddingId.set(p.id);
     try {
@@ -808,6 +852,7 @@ export class People {
     if (this.holdingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.holdingId.set(p.id);
     try {
@@ -833,6 +878,7 @@ export class People {
     if (this.movingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.movingId.set(p.id);
     try {
@@ -847,6 +893,7 @@ export class People {
     if (this.watchingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.watchingId.set(p.id);
     try {
@@ -861,6 +908,7 @@ export class People {
     if (this.statingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {
@@ -875,6 +923,7 @@ export class People {
     if (this.statingId() !== null) return;
     this.personError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {

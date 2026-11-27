@@ -1,0 +1,3 @@
+retire:
+  class: net.officefloor.hq.app.sheet.BulkRetirePeople
+  govern: [ transaction ]
