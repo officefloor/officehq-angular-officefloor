@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Add a plan to a person: an amount (above zero, at most two decimals), a start date (blank = the sheet's today),
- * every N days (a whole number, at least 1) and an end date (on or after the start). Anything else is refused and
+ * every N days (a whole number, at least 1) or a day of the month (1 to 31, not both) and an end date (on or after the start). Anything else is refused and
  * nothing changes. Audited as PLAN_ADDED.
  */
 public class AddPlan {
@@ -38,13 +38,26 @@ public class AddPlan {
             throw new InvalidSheetException("The amount must be above zero.");
         }
         String everyText = request.every() == null ? "" : request.every().trim();
+        String dayText = request.day() == null ? "" : request.day().trim();
+        Integer day = null;
+        if (!dayText.isEmpty()) {
+            if (!everyText.isEmpty()) {
+                throw new InvalidSheetException("Give either every N days or a day of the month, not both.");
+            }
+            day = dayText.matches("\\d{1,2}") ? Integer.parseInt(dayText) : 0;
+            if (day < 1 || day > 31) {
+                throw new InvalidSheetException("The day of the month must be a whole number from 1 to 31.");
+            }
+        }
         int every;
         try {
             every = everyText.matches("\\d{1,6}") ? Integer.parseInt(everyText) : 0;
         } catch (NumberFormatException e) {
             every = 0;
         }
-        if (every < 1) {
+        if (day != null) {
+            every = 0;
+        } else if (every < 1) {
             throw new InvalidSheetException("Every must be a whole number of days, at least 1.");
         }
         store.ensure(id);
@@ -53,11 +66,11 @@ public class AddPlan {
         if (end.isBefore(start)) {
             throw new InvalidSheetException("The end date must be on or after the start date.");
         }
-        if (!store.addPlan(id, pid, amount, start, every, end)) {
+        if (!store.addPlan(id, pid, amount, start, every, day, end)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("PLAN_ADDED", id, user, "name=" + store.personName(id, pid),
-                "amount=" + amount.toPlainString(), "start=" + start, "every=" + every, "end=" + end));
+                "amount=" + amount.toPlainString(), "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end));
         sheet.set(SheetResponse.of(id, store));
     }
 

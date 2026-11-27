@@ -116,6 +116,8 @@ export interface PersonPlan {
   every: number;
   end: string;
   generated: number;
+  /** The day of the month a monthly plan runs on (1 to 31); null for an every-N-days plan. */
+  day?: number | null;
 }
 
 /** The plan form's fields, as typed. */
@@ -123,6 +125,7 @@ export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 
@@ -1475,7 +1478,7 @@ export class Session {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`,
-          { amount: f.amount, start: f.start, every: f.every, end: f.end },
+          { amount: f.amount, start: f.start, every: f.every, day: f.day, end: f.end },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

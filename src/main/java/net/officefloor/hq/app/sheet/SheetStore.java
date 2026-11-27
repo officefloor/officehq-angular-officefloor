@@ -3000,12 +3000,37 @@ public class SheetStore {
 
     /** A plan on the sheet, with the plan dates a claim was generated for (in the order made). */
     public record Plan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end,
-            List<LocalDate> made) {
+            List<LocalDate> made, Integer day) {
+
+        /**
+         * The plan dates on or before {@code last}, in order: the start then every N days; or, for a monthly plan,
+         * its day in every month from the start's month (a day beyond the month's length on its last day), dates
+         * before the start left out.
+         */
+        public List<LocalDate> dates(LocalDate last) {
+            List<LocalDate> out = new ArrayList<>();
+            if (day != null) {
+                for (java.time.YearMonth m = java.time.YearMonth.from(start); ; m = m.plusMonths(1)) {
+                    LocalDate d = m.atDay(Math.min(day, m.lengthOfMonth()));
+                    if (d.isAfter(last)) {
+                        break;
+                    }
+                    if (!d.isBefore(start)) {
+                        out.add(d);
+                    }
+                }
+            } else {
+                for (LocalDate d = start; !d.isAfter(last); d = d.plusDays(every)) {
+                    out.add(d);
+                }
+            }
+            return out;
+        }
     }
 
     /** The sheet's plans, in the order they were added. */
     public List<Plan> plans(String id) {
-        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates FROM person_plan"
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates, month_day FROM person_plan"
                 + " WHERE sheet_id = ? ORDER BY id", (rs, i) -> {
                     List<LocalDate> made = new ArrayList<>();
                     for (String d : rs.getString("made_dates").split(",")) {
@@ -3015,16 +3040,16 @@ public class SheetStore {
                     }
                     return new Plan(rs.getLong("id"), rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2),
                             rs.getDate("start_date").toLocalDate(), rs.getInt("every_days"),
-                            rs.getDate("end_date").toLocalDate(), made);
+                            rs.getDate("end_date").toLocalDate(), made, (Integer) rs.getObject("month_day"));
                 }, id);
     }
 
     /** Add a plan to a person on the sheet; false (nothing changed) when there is no such person. */
     public synchronized boolean addPlan(String id, long personId, BigDecimal amount, LocalDate start, int every,
-            LocalDate end) {
-        return jdbc.update("INSERT INTO person_plan (sheet_id, person_id, amount, start_date, every_days, end_date) "
-                + "SELECT ?, id, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
-                Date.valueOf(start), every, Date.valueOf(end), personId, id) == 1;
+            Integer day, LocalDate end) {
+        return jdbc.update("INSERT INTO person_plan (sheet_id, person_id, amount, start_date, every_days, end_date, "
+                + "month_day) SELECT ?, id, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
+                Date.valueOf(start), every, Date.valueOf(end), day, personId, id) == 1;
     }
 
     /** Record that a claim was generated for this plan date. */

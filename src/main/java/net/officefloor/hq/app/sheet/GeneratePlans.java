@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Generate the plans' claims: for every plan on the sheet, in the order they were added, a DRAFT claim with the
- * plan's amount and an empty note for every plan date (the start, then every N days) up to the plan's end and the
+ * plan's amount and an empty note for every plan date (the start, then every N days; or the plan's day of every month) up to the plan's end and the
  * sheet's today that has none yet, dated that day. Each is checked by the claim form's rules; a date the form
  * refuses is skipped (and tried again next time). Each claim made is audited as CLAIM_ADDED. Responds with the
  * sheet and how many were made.
@@ -27,7 +27,7 @@ public class GeneratePlans {
             LocalDate today = store.today(id);
             for (SheetStore.Plan plan : store.plans(id)) {
                 LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
-                for (LocalDate d = plan.start(); !d.isAfter(last); d = d.plusDays(plan.every())) {
+                for (LocalDate d : plan.dates(last)) {
                     if (plan.made().contains(d)) {
                         continue;
                     }

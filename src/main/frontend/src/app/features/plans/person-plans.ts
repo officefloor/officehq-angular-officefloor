@@ -11,7 +11,11 @@ import { Person, Session } from '../../core/session';
           <li [attr.data-testid]="'plan-row-' + pl.id">
             <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
             from <span data-testid="plan-start">{{ pl.start }}</span>
-            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            @if (pl.day) {
+              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+            } @else {
+              every <span data-testid="plan-every">{{ pl.every }}</span> days
+            }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
           </li>
@@ -28,6 +32,9 @@ import { Person, Session } from '../../core/session';
       <label [for]="fieldId('every')">Every (days)</label>
       <input [id]="fieldId('every')" data-testid="plan-form-every" inputmode="numeric" [value]="every()"
         (input)="every.set(value($event)); error.set(null)" />
+      <label [for]="fieldId('day')">Or day of month (1-31)</label>
+      <input [id]="fieldId('day')" data-testid="plan-form-day" inputmode="numeric" [value]="day()"
+        (input)="day.set(value($event)); error.set(null)" />
       <label [for]="fieldId('end')">End (yyyy-mm-dd)</label>
       <input [id]="fieldId('end')" data-testid="plan-form-end" placeholder="yyyy-mm-dd" [value]="end()"
         (input)="end.set(value($event)); error.set(null)" />
@@ -50,6 +57,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -62,6 +70,7 @@ export class PersonPlans {
         this.amount.set('');
         this.start.set('');
         this.every.set('');
+        this.day.set('');
         this.end.set('');
         this.error.set(null);
       });
@@ -86,6 +95,7 @@ export class PersonPlans {
         amount: this.amount(),
         start: this.start(),
         every: this.every(),
+        day: this.day(),
         end: this.end(),
       });
       if (err) {
@@ -94,6 +104,7 @@ export class PersonPlans {
         this.amount.set('');
         this.start.set('');
         this.every.set('');
+        this.day.set('');
         this.end.set('');
       }
     } finally {
