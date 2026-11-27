@@ -1,0 +1,157 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java b/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
+index b2ce94a7..1516ae43 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
+@@ -35,10 +35,11 @@ public class AddCrew {
+         if (store.poolExists(id, name)) {
+             throw new InvalidSheetException("\"" + name + "\" is already a pool.");
+         }
++        Rollup before = Rollup.of(id, store); // with a cap, the crew's cuts move the due-totals
+         if (!store.addCrew(id, name, request.leadId())) {
+             throw new InvalidSheetException("\"" + name + "\" is already a crew.");
+         }
+         audit.record(AuditLines.line("CREW_ADDED", id, user, "name=" + name, "lead=" + lead.strip()));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddCrewMember.java b/src/main/java/net/officefloor/hq/app/sheet/AddCrewMember.java
+index db47fd93..ac0edb08 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddCrewMember.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddCrewMember.java
+@@ -33,10 +33,11 @@ public class AddCrewMember {
+         if (lead.longValue() == request.personId().longValue()) {
+             throw new InvalidSheetException(person + " is the lead of crew " + crew + ".");
+         }
++        Rollup before = Rollup.of(id, store); // with a cap, the crew's cuts move the due-totals
+         if (!store.addCrewMember(id, crew, request.personId())) {
+             throw new InvalidSheetException(person + " is already in crew " + crew + ".");
+         }
+         audit.record(AuditLines.line("CREW_MEMBER_ADDED", id, user, "crew=" + crew, "name=" + person.strip()));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
+index 0de49f24..0e7b3d7f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
+@@ -48,11 +48,12 @@ public class AddPoolMember {
+             if (refused != null) {
+                 throw new InvalidSheetException(refused);
+             }
++            Rollup before = Rollup.of(id, store); // with a cap, the cuts move the due-totals
+             store.addPoolSub(id, pool, child, share, from, to);
+             audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + child,
+                     "share=" + share.toPlainString(), from == null ? null : "from=" + from,
+                 to == null ? null : "to=" + to));
+-            sheet.set(SheetResponse.of(id, store));
++            sheet.set(Rollup.record(before, id, user, store, audit));
+             return;
+         }
+         if (request.personId() == null) {
+@@ -63,13 +64,14 @@ public class AddPoolMember {
+             throw new InvalidSheetException("There is no such person.");
+         }
+         BigDecimal share = share(raw);
++        Rollup before = Rollup.of(id, store); // with a cap, the cuts move the due-totals
+         if (!store.addPoolMember(id, pool, request.personId(), share, from, to)) {
+             throw new InvalidSheetException(person + " is already in pool " + pool + ".");
+         }
+         audit.record(AuditLines.line("POOL_MEMBER_ADDED", id, user, "pool=" + pool, "name=" + person,
+                 "share=" + share.toPlainString(), from == null ? null : "from=" + from,
+                 to == null ? null : "to=" + to));
+-        sheet.set(SheetResponse.of(id, store));
++        sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ 
+     private static LocalDate date(String value, String which) throws InvalidSheetException {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 71de5bca..10b104ab 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -510,9 +510,12 @@ public class ApplySettings {
+                     "value=" + (entry == null ? "" : entry.toString())));
+         }
+         if (potText != null) {
++            // the pot moves the cuts, and with a cap the cuts move the due-totals
++            Rollup before = Rollup.of(id, store);
+             store.setPot(id, pot);
+             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
+                     "value=" + (pot == null ? "" : pot.toPlainString())));
++            Rollup.record(before, id, user, store, audit);
+         }
+         if (alertText != null) {
+             store.setAlertThreshold(id, alert);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 8606a495..ca8f081e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -14,8 +14,9 @@ import java.util.List;
+  * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
+  * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
+  * today, added up, times their share / 100, summed and rounded half to even; 0.00 with none), and their holds in the order they were added,
+- * and their excess (how far the sum of their figures is above the sheet's cap, two decimals; 0.00 when not
+- * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
++ * and their excess (how far the sum of their figures plus their cut total is above the sheet's cap, two decimals;
++ * 0.00 when not above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap less their cut
++ * total (not below 0.00). periods holds,
+  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
+  * the person, in the order they started watching. terms are the person's own terms in days (null = none). contact is the person's contact (null = none).
+  * tags are the person's tags, sorted.
+@@ -63,6 +64,11 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+ 
+     /** This person with their cut total. */
+     PersonResponse withCutTotal(String total) {
++        return withCutTotal(total, dueTotal, excess);
++    }
++
++    /** This person with their cut total, and their due-total and excess as the cap leaves them given it. */
++    PersonResponse withCutTotal(String total, String dueTotal, String excess) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 083a9004..2ed0a822 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -244,7 +244,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
+         List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
+         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
+-                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools);
++                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools, store.cap(id));
+         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+@@ -408,7 +408,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      * Each person with their cut total: their cuts across every pool they are a member of, added up (a pool that
+      * shows no cut for them adds nothing), two decimals.
+      */
+-    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools) {
++    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools,
++            BigDecimal cap) {
+         Map<Long, BigDecimal> sums = new HashMap<>();
+         for (PoolResponse pool : pools) {
+             for (PoolMemberResponse m : pool.members()) {
+@@ -417,8 +418,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 }
+             }
+         }
+-        return people.stream().map(p -> p.withCutTotal(
+-                sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString())).toList();
++        return people.stream().map(p -> {
++            BigDecimal cut = sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
++            if (cap == null || p.dueTotal() == null) {
++                return p.withCutTotal(cut.toPlainString());
++            }
++            // The cap covers the due-total plus the cut total: the due-total is held to the cap less the cut total
++            // (not below 0.00); the excess is how far the figures added to the cut total are above the cap.
++            BigDecimal figures = new BigDecimal(p.dueTotal()).add(new BigDecimal(p.excess())).setScale(2);
++            BigDecimal room = cap.subtract(cut).max(BigDecimal.ZERO).setScale(2);
++            BigDecimal excess = figures.add(cut).subtract(cap).max(BigDecimal.ZERO).setScale(2);
++            return p.withCutTotal(cut.toPlainString(), figures.min(room).toPlainString(), excess.toPlainString());
++        }).toList();
+     }
+ 
+     /** The plain sum of the people's figures (not trimmed), two decimals. */
