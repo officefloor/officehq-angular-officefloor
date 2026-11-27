@@ -1,0 +1,41 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 61b5f784..3361c880 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -9,7 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Periods past their to-date plus the grace days are then closed
+- * (PERIOD_CLOSED auto=yes); figures it moves are audited after. */
++ * (PERIOD_CLOSED auto=yes). Moving the today first writes one SNAPSHOT line per person (due-total on the day left)
++ * before the periods close; figures it moves are audited after. */
+ public class ApplySheetToday {
+     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+@@ -26,6 +27,9 @@ public class ApplySheetToday {
+         }
+         store.ensure(id);
+         Rollup before = Rollup.of(id, store);
++        if (!today.equals(store.today(id))) {
++            before.snapshot(id, user, audit); // each person's due-total on the day being left
++        }
+         store.setToday(id, today);
+         ClosePeriod.autoClose(id, user, store, audit);
+         sheet.set(Rollup.record(before, id, user, store, audit));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Rollup.java b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+index 93bdff20..010e1638 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+@@ -34,6 +34,12 @@ final class Rollup {
+         return new Rollup(SheetResponse.of(id, store));
+     }
+ 
++    /** Record one SNAPSHOT line per person, in list order, with the due-total as it stood in these figures. */
++    void snapshot(String id, String user, Audit audit) {
++        people.values().forEach(p -> audit.record(AuditLines.line("SNAPSHOT", id, user, "name=" + p.name(),
++                "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()))));
++    }
++
+     /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
+     static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
+         SheetResponse sheet = SheetResponse.of(id, store);
