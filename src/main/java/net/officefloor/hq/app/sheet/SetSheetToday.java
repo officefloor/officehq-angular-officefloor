@@ -2,6 +2,7 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Change a sheet's today. A refused change writes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
-            SheetRepository repository, ObjectResponse<SheetResponse> response)
+            SheetRepository repository, Rollup rollup, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -21,7 +22,11 @@ public class SetSheetToday {
         } catch (DateTimeParseException e) {
             throw new InvalidSheetException("Enter a real date.");
         }
+        if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
+        // No audit line of its own; only the figures the new today moved.
+        rollup.report(id, by, figuresBefore);
         response.send(new SheetResponse(id, today.toString()));
     }
 }

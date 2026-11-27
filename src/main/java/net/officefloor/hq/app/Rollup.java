@@ -1,0 +1,119 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.rate.RateResponse;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import org.springframework.stereotype.Service;
+
+/**
+ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
+ * claimed-total and due-total. A change takes a {@link #snapshot} before it writes, and after its own
+ * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS).
+ */
+@Service
+public class Rollup {
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+
+    /** A person's figures; due null when n/a. */
+    public record Figures(String name, BigDecimal claimed, BigDecimal due) {
+        boolean sameAs(Figures o) {
+            return o != null && claimed.compareTo(o.claimed) == 0 && Objects.equals(due, o.due);
+        }
+    }
+
+    /** Everyone's figures (by person id, in the order added) and the sheet's totals. */
+    public record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
+    }
+
+    private final SheetRepository sheets;
+    private final PersonRepository people;
+    private final ClaimRepository claims;
+    private final RateRepository rates;
+    private final Audit audit;
+
+    public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
+            Audit audit) {
+        this.sheets = sheets;
+        this.people = people;
+        this.claims = claims;
+        this.rates = rates;
+        this.audit = audit;
+    }
+
+    /** The sheet's figures now. */
+    public Snapshot snapshot(String sheetId) {
+        LocalDate today = sheets.today(sheetId);
+        List<RateResponse> rateList = rates.list(sheetId);
+        List<ClaimResponse> claimList = claims.list(sheetId);
+        Map<Long, Figures> figures = new LinkedHashMap<>();
+        BigDecimal claimedTotal = ZERO;
+        BigDecimal dueTotal = ZERO;
+        for (PersonResponse p : people.list(sheetId)) {
+            BigDecimal claimed = ZERO;
+            BigDecimal due = ZERO;
+            boolean fixed = false;
+            for (ClaimResponse c : claimList) {
+                if (c.personId() != p.id() || !(c.status().equals("OPEN") || c.status().equals("SETTLED"))) continue;
+                claimed = claimed.add(new BigDecimal(c.amount()));
+                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
+                if (d != null) due = due.add(d);
+                if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixed = true;
+            }
+            String rateToday = today == null ? null : rateAt(rateList, p.grade(), today.toString());
+            BigDecimal dueOrNa = rateToday == null && !fixed ? null : due;
+            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa));
+            claimedTotal = claimedTotal.add(claimed);
+            if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
+        }
+        return new Snapshot(figures, claimedTotal, dueTotal);
+    }
+
+    /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
+    public void report(String sheetId, String by, Snapshot before) {
+        Snapshot after = snapshot(sheetId);
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            if (now.sameAs(before.people().get(e.getKey()))) continue;
+            audit.record("ROLLUP sheet=" + sheetId + " by=" + by + " person=" + now.name()
+                    + " claimed=" + now.claimed().toPlainString()
+                    + " due-total=" + (now.due() == null ? "n/a" : now.due().toPlainString()));
+        }
+        if (after.claimedTotal().compareTo(before.claimedTotal()) != 0
+                || after.dueTotal().compareTo(before.dueTotal()) != 0)
+            audit.record("TOTALS sheet=" + sheetId + " by=" + by
+                    + " claimed-total=" + after.claimedTotal().toPlainString()
+                    + " due-total=" + after.dueTotal().toPlainString());
+    }
+
+    /** A claim's figure: settled, else bound by the last statement, else live at its date's rate; null when none. */
+    private static BigDecimal claimDue(ClaimResponse c, String pct) {
+        if (c.settledDue() != null) return new BigDecimal(c.settledDue());
+        if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        if (pct == null) return null;
+        return new BigDecimal(c.amount()).multiply(new BigDecimal(pct)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, or null. */
+    private static String rateAt(List<RateResponse> list, String grade, String date) {
+        RateResponse best = null;
+        for (RateResponse r : list) {
+            if (!r.grade().equals(grade)) continue;
+            if (r.from() != null && (date == null || r.from().compareTo(date) > 0)) continue;
+            if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
+                best = r;
+        }
+        return best == null ? null : best.pct();
+    }
+}

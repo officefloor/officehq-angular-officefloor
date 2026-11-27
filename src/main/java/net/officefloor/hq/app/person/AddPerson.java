@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.person;
 
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -11,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Add a person to the sheet. A refused add writes nothing. */
 public class AddPerson {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
-            SheetRepository sheets, PersonRepository people, Audit audit,
+            SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup,
             ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -19,8 +20,10 @@ public class AddPerson {
         String grade = PersonFields.grade(request);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         long personId = people.add(id, name, grade);
         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+        rollup.report(id, by, figuresBefore);
         response.send(new PersonResponse(personId, name, grade, 1));
     }
 }

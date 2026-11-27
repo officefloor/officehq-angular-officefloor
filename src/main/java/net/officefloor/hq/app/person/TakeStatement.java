@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -22,7 +23,7 @@ public class TakeStatement {
 
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetRepository sheets, PersonRepository people,
-            ClaimRepository claims, Audit audit, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            ClaimRepository claims, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         LocalDate today = sheets.today(id);
@@ -36,6 +37,7 @@ public class TakeStatement {
         PersonResponse person = people.find(id, pid);
         if (person == null) throw new InvalidSheetException("No such person.");
 
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
         // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -57,6 +59,7 @@ public class TakeStatement {
         people.recordStatement(id, pid, dueTotal, today);
         audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
                 + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);
+        rollup.report(id, by, figuresBefore);
         response.send(people.find(id, pid));
     }
 

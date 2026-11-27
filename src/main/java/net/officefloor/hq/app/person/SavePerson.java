@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.person;
 
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -10,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Save an edited person. A refused save writes nothing. */
 public class SavePerson {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody PersonRequest request, PersonRepository people, Audit audit,
+            @RequestBody PersonRequest request, PersonRepository people, Audit audit, Rollup rollup,
             ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -28,8 +29,10 @@ public class SavePerson {
         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
         if (!from.equals(current)) throw conflict();
         PersonFields.unique(people, id, name, pid);
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!people.update(id, pid, from, name, grade)) throw conflict();
         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+        rollup.report(id, by, figuresBefore);
         PersonResponse saved = people.find(id, pid);
         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
     }

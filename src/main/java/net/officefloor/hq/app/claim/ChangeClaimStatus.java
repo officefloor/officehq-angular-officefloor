@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -18,7 +19,7 @@ public class ChangeClaimStatus {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit,
+            @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -63,6 +64,7 @@ public class ChangeClaimStatus {
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         // Settling fixes the due at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
@@ -91,6 +93,7 @@ public class ChangeClaimStatus {
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
+        rollup.report(id, by, figuresBefore);
         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue()));
     }

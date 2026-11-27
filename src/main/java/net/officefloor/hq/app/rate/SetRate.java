@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -17,7 +18,7 @@ public class SetRate {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
-            SheetRepository sheets, RateRepository rates, Audit audit,
+            SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup,
             ObjectResponse<RateResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -39,11 +40,13 @@ public class SetRate {
             }
         }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         rates.set(id, grade, from, pct);
         String shown = pct.toPlainString();
         String fromShown = from == null ? null : from.toString();
         audit.record("RATE_SET sheet=" + id + " by=" + by + " grade=" + grade + " rate=" + shown
                 + (fromShown == null ? "" : " from=" + fromShown));
+        rollup.report(id, by, figuresBefore);
         response.send(new RateResponse(grade, shown, fromShown));
     }
 }

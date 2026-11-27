@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Add a claim to a person on the sheet. A refused add writes nothing. */
 public class AddClaim {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
-            SheetRepository sheets, ClaimRepository claims, Audit audit,
+            SheetRepository sheets, ClaimRepository claims, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -25,9 +26,11 @@ public class AddClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         long claimId = claims.add(id, personId, amount, date, note);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
+        rollup.report(id, by, figuresBefore);
         response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
     }
 }
