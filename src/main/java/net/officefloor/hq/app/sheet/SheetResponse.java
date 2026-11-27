@@ -270,7 +270,22 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 BigDecimal total = period.fixed()
                         ? fixed.getOrDefault(period.name(), Map.of()).getOrDefault(p.id(), BigDecimal.ZERO)
                         : sums.getOrDefault(period.name(), BigDecimal.ZERO);
-                figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString()));
+                BigDecimal carried = BigDecimal.ZERO;
+                for (ClaimResponse c : p.claims()) {
+                    if (c.period() == null || c.due() == null) {
+                        continue;
+                    }
+                    Period from = periods.stream().filter(x -> x.name().equals(c.period())).findFirst().orElse(null);
+                    if (from == null || !from.to().isBefore(period.from())) {
+                        continue;
+                    }
+                    String status = statusAtEnd(c, p, period.to(), today);
+                    if ("OPEN".equals(status) || "PENDING".equals(status)) {
+                        carried = carried.add(new BigDecimal(c.due()));
+                    }
+                }
+                figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString(),
+                        carried.setScale(2).toPlainString()));
             }
             list.add(p.withPeriods(figures));
         }
@@ -284,8 +299,16 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      * (by its status now).
      */
     private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
+        return statusAtEnd(c, p, end, today) != null;
+    }
+
+    /**
+     * The status a claim had at the end of the day {@code end} when it counts toward a period ending then (as
+     * {@link #countedAtEnd} decides), else null. A claim from before the log gives its status now.
+     */
+    private static String statusAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
         if (c.log().isEmpty()) {
-            return c.counted();
+            return c.counted() ? c.status() : null;
         }
         String status = null;
         for (ClaimLogLine line : c.log()) {
@@ -294,7 +317,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             }
         }
         if (status == null || c.deferred()) {
-            return false;
+            return null;
         }
         // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
         // PENDING is not held back by a hold).
@@ -303,7 +326,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
-        return !heldNow && SheetStore.counts(status, false, false);
+        return !heldNow && SheetStore.counts(status, false, false) ? status : null;
     }
 
     /**

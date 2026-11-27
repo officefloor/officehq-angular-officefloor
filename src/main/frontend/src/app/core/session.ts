@@ -333,10 +333,14 @@ export interface Person {
   cutTotal: string;
 }
 
-/** A person's due-total for one period, two decimals. */
+/**
+ * A person's due-total for one period, and the carried figure: the due of their counted claims from earlier
+ * periods still OPEN or PENDING at the period's end, both two decimals.
+ */
 export interface PersonPeriod {
   name: string;
   dueTotal: string;
+  carried: string;
 }
 
 /** A hold on a person: from a date to an optional to-date (yyyy-mm-dd; null = open-ended), both inclusive. */

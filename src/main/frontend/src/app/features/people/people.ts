@@ -349,6 +349,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   <span>
                     {{ f.name }}:
                     <span [attr.data-testid]="'person-period-' + f.name + '-due-total'">{{ f.dueTotal | figure }}</span>
+                    (carried <span [attr.data-testid]="'person-period-' + f.name + '-carried'">{{ f.carried | figure }}</span>)
                   </span>
                 }
               </td>
