@@ -61,6 +61,9 @@ public final class Permissions {
     static boolean allows(String id, String action, String user, SheetStore store) {
         String set = store.permissions(id).get(action);
         String role = store.role(id, user == null ? null : user.trim());
+        if (ApplyRole.RESTRICTED.equals(role)) {
+            role = "clerk"; // a restricted user sees fewer people but may act as a clerk does
+        }
         if (set == null || set.isBlank()) {
             return STANDING.getOrDefault(action, Set.of()).contains(role);
         }

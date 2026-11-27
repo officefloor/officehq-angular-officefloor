@@ -6,6 +6,7 @@ import { QuickAdd } from './quick-add';
 import { PasteClaims } from './paste-claims';
 import { ImportPeople } from './import-people';
 import { PersonPlans } from '../plans/person-plans';
+import { roleOn } from '../dashboard/dashboard';
 
 /** A CSV field, quoted (inner quotes doubled) when it holds a comma, quote or line end. */
 const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
@@ -894,13 +895,35 @@ export class People {
 
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
-  /** The people listed: retired people only when show-retired is on. */
-  protected readonly listed = computed(() =>
-    sortPeople(
-      this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
-      this.session.sortBy(),
-    ),
-  );
+  /** The people listed: retired people only when show-retired is on; for a restricted user only those visible to them. */
+  protected readonly listed = computed(() => {
+    const visible = this.visibleIds();
+    const people = visible === null ? this.people() : this.people().filter((p) => visible.has(p.id));
+    return sortPeople(this.session.showRetired() ? people : people.filter((p) => !p.retired), this.session.sortBy());
+  });
+
+  /**
+   * For a restricted user, the ids of the people they may see on the list: the person with the user's name (or
+   * alias; trimmed, ignoring case) and the leads and members of every crew that person leads or belongs to. None
+   * when no person has the user's name. Null for any other role: everyone is listed.
+   */
+  private readonly visibleIds = computed<Set<number> | null>(() => {
+    const sheet = this.session.sheet();
+    const user = this.session.user();
+    if (!sheet || roleOn(sheet, user) !== 'restricted') return null;
+    const key = (user ?? '').trim().toLowerCase();
+    const same = (n: string) => n.trim().toLowerCase() === key;
+    const me = this.people().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+    const ids = new Set<number>();
+    if (!me) return ids;
+    ids.add(me.id);
+    for (const c of sheet.crews ?? []) {
+      if (c.leadId !== me.id && !c.members.some((m) => m.personId === me.id)) continue;
+      if (c.leadId !== null) ids.add(c.leadId);
+      for (const m of c.members) ids.add(m.personId);
+    }
+    return ids;
+  });
 
   /** Download every person (retired included, list order) as CSV. */
   protected exportCsv(): void {

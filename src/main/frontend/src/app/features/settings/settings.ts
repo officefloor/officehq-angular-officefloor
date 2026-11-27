@@ -39,7 +39,7 @@ const STANDING: Record<string, string> = {
           [value]="roleUser()"
           (input)="roleUser.set(value($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -50,6 +50,8 @@ const STANDING: Record<string, string> = {
         <datalist id="role-options">
           <option value="clerk"></option>
           <option value="steward"></option>
+          <option value="viewer"></option>
+          <option value="restricted"></option>
         </datalist>
         <button type="submit" data-testid="role-form-submit" [disabled]="savingRole()">Set role</button>
         @if (roleError(); as err) {
