@@ -67,6 +67,9 @@ export interface Sheet {
   settledTotal: string;
   /** The people's open-totals added up (not trimmed), two decimals. */
   openTotal: string;
+  /** The sheet's holidays (yyyy-mm-dd), in date order. A claim's due-by fixed at creation that falls on one
+   *  moves to the next day that is not a holiday. */
+  holidays: string[];
 }
 
 /** A steward's delegation of the steward role to a user, from a date to a date (yyyy-mm-dd, inclusive). */
@@ -560,6 +563,30 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The delegation could not be made.';
+    }
+  }
+
+  /** Add a holiday to the sheet. Returns an error, or null once the sheet shows it. */
+  async addHoliday(date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (!d) return 'A date is required.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The date must be a date (yyyy-mm-dd).';
+    if ((sheet.holidays ?? []).includes(d)) return `${d} is already a holiday.`;
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/holidays`,
+          { date: d },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The holiday could not be added.';
     }
   }
 

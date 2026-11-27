@@ -859,7 +859,33 @@ public class SheetStore {
      */
     public LocalDate dueByFor(String id, long personId, LocalDate date) {
         Integer own = personTerms(id, personId);
-        return date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
+        return pastHolidays(id, date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date)));
+    }
+
+    /** {@code date}, or when it is on the sheet's holidays the next day that is not a holiday. */
+    public LocalDate pastHolidays(String id, LocalDate date) {
+        java.util.Set<LocalDate> holidays = new java.util.HashSet<>(holidays(id));
+        while (holidays.contains(date)) {
+            date = date.plusDays(1);
+        }
+        return date;
+    }
+
+    /** The sheet's holidays, in date order. */
+    public List<LocalDate> holidays(String id) {
+        return jdbc.queryForList("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ? ORDER BY holiday_date",
+                Date.class, id).stream().map(Date::toLocalDate).toList();
+    }
+
+    /** Add a holiday to the sheet; false (nothing changes) when the date is already one. */
+    public synchronized boolean addHoliday(String id, LocalDate date) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_holiday WHERE sheet_id = ? AND holiday_date = ?",
+                Integer.class, id, Date.valueOf(date));
+        if (n != null && n > 0) {
+            return false;
+        }
+        jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", id, Date.valueOf(date));
+        return true;
     }
 
     /** A claim's date on the sheet; null when the sheet has no such claim. */

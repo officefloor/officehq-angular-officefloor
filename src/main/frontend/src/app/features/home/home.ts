@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { Delegations } from '../delegations/delegations';
+import { Holidays } from '../holidays/holidays';
 import { Header } from '../header/header';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
@@ -11,7 +12,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [Delegations, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -89,6 +90,8 @@ import { Summary } from '../summary/summary';
         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [entryDate]="sheet.entryDate" />
 
         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+
+        <app-holidays [sheetId]="sheet.id" [holidays]="sheet.holidays" />
 
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 
