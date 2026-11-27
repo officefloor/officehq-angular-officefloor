@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 8fea066b..76d6b6fd 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1003,6 +1003,27 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Compare the active sheet with another: lines `<grade> <this due-total> <other due-total>`, one per grade; none
++   * when the other sheet does not exist. Returns the lines, or an error.
++   */
++  async compareSheet(other: string): Promise<string[] | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/compare`, {
++          params: { other: other.trim() },
++          headers: { 'X-User': this.user() ?? '' },
++        }),
++      );
++      return res.lines;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The sheets could not be compared.';
++    }
++  }
++
+   /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
+   async setToday(date: string): Promise<string | null> {
+     const sheet = this.sheet();
+diff --git a/src/main/frontend/src/app/features/compare/sheet-compare.ts b/src/main/frontend/src/app/features/compare/sheet-compare.ts
+new file mode 100644
+index 00000000..4ddf9a16
+--- /dev/null
++++ b/src/main/frontend/src/app/features/compare/sheet-compare.ts
+@@ -0,0 +1,60 @@
++import { Component, inject, input, signal } from '@angular/core';
++import { formatFigure } from '../../core/figure.pipe';
++import { Session } from '../../core/session';
++
++// Compare this sheet with another by id: one line per grade, "<grade> <this due-total> <the other's>", each the
++// summary's due-total for the grade (0.00 where no one is on it). A sheet that does not exist gives no lines.
++@Component({
++  selector: 'app-sheet-compare',
++  template: `
++    <section aria-labelledby="sheet-compare-heading">
++      <h2 id="sheet-compare-heading">Compare with another sheet</h2>
++      <form aria-label="Compare with another sheet" (submit)="compare($event)">
++        <label for="compare-sheet">Other sheet id</label>
++        <input id="compare-sheet" type="text" data-testid="compare-sheet" [value]="other()"
++          (input)="changed($event)" />
++        <button type="submit" data-testid="compare">Compare</button>
++      </form>
++      @if (error(); as e) {
++        <p role="alert" data-testid="compare-error">{{ e }}</p>
++      }
++      @if (lines(); as ls) {
++        <ul aria-label="Sheet comparison">
++          @for (l of ls; track $index) {
++            <li data-testid="compare-line">{{ l }}</li>
++          }
++        </ul>
++      }
++    </section>
++  `,
++})
++export class SheetCompare {
++  readonly sheetId = input.required<string>();
++  protected readonly other = signal('');
++  protected readonly lines = signal<string[] | null>(null);
++  protected readonly error = signal('');
++  private readonly session = inject(Session);
++
++  protected changed(event: Event): void {
++    this.other.set((event.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async compare(event: Event): Promise<void> {
++    event.preventDefault();
++    this.lines.set(null);
++    this.error.set('');
++    const res = await this.session.compareSheet(this.other());
++    if (typeof res === 'string') {
++      this.error.set(res);
++      return;
++    }
++    const fig = (v: string) => String(formatFigure(v, this.session.locale()));
++    this.lines.set(
++      res.map((line) => {
++        const [grade, mine, theirs] = line.split(' ');
++        return [grade, fig(mine), fig(theirs)].join(' ');
++      }),
++    );
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 31772b7d..4108056b 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -23,11 +23,12 @@ import { UserLocale } from '../locale/user-locale';
+ import { Dashboard } from '../dashboard/dashboard';
+ import { Duplicates } from '../duplicates/duplicates';
+ import { SnapshotCompare } from '../snapshots/snapshot-compare';
++import { SheetCompare } from '../compare/sheet-compare';
+ 
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare],
++  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -177,6 +178,7 @@ import { SnapshotCompare } from '../snapshots/snapshot-compare';
+ 
+         <app-duplicates [people]="sheet.people" />
+         <app-snapshot-compare [people]="sheet.people" />
++        <app-sheet-compare [sheetId]="sheet.id" />
+ 
+         <app-tree-search [sheetId]="sheet.id" />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java b/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java
+new file mode 100644
+index 00000000..66cc3076
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * Compare the sheet with another: one line per grade of this sheet, {@code <grade> <this due-total> <other due-total>},
++ * each the summary's due-total for the grade (the due-totals of the people on it today, retired people left out);
++ * 0.00 for a grade the other sheet has no one on. An other sheet that does not exist (or an invalid id) gives no
++ * lines. Read as the sheets stand now; nothing is saved and nothing is audited.
++ */
++public class CompareSheets {
++
++    private static final List<String> GRADES = List.of("A", "B", "C");
++
++    public void compare(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "other", required = false) String other, SheetStore store,
++            ObjectResponse<SearchResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        List<String> lines = new ArrayList<>();
++        String otherId;
++        try {
++            otherId = SheetIds.check(other == null ? "" : other.trim());
++        } catch (InvalidSheetException e) {
++            otherId = null;
++        }
++        if (otherId != null && store.exists(otherId)) {
++            Map<String, BigDecimal> mine = dues(id, store);
++            Map<String, BigDecimal> theirs = dues(otherId, store);
++            for (String g : GRADES) {
++                lines.add(g + " " + mine.get(g).toPlainString() + " " + theirs.get(g).toPlainString());
++            }
++        }
++        response.send(new SearchResponse(lines));
++    }
++
++    private static Map<String, BigDecimal> dues(String id, SheetStore store) {
++        Map<String, BigDecimal> dues = new LinkedHashMap<>();
++        for (String g : GRADES) {
++            dues.put(g, BigDecimal.ZERO.setScale(2));
++        }
++        if (!store.exists(id)) {
++            return dues;
++        }
++        for (PersonResponse p : store.people(id, store.rates(id), store.today(id))) {
++            if (!p.retired() && p.dueTotal() != null && p.grade() != null && dues.containsKey(p.grade())) {
++                dues.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
++            }
++        }
++        dues.replaceAll((g, v) -> v.setScale(2));
++        return dues;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/compare.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/compare.GET.yml
+new file mode 100644
+index 00000000..bf018f06
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/compare.GET.yml
+@@ -0,0 +1,3 @@
++compare:
++  class: net.officefloor.hq.app.sheet.CompareSheets
++  govern: [ readonly-transaction ]
