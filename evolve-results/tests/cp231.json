@@ -1,0 +1,66 @@
+{
+  "checkpoint": 231,
+  "checkpoint_id": "cp231_period-export",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202611221-ao/just-solve/chain3",
+  "commit_sha": "db17ff67c3b01a76b2c9be5c1f17fecf7ceb7c7b",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-27T14:30:03",
+  "seconds": 130,
+  "build_log_file": "cp231.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp231_period-export.spec.ts::period export": true,
+      "cp231_period-export.spec.ts::period export scenario 1": true,
+      "cp231_period-export.spec.ts::period export scenario 2": true,
+      "cp231_period-export.spec.ts::period export scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp231_period-export.spec.ts::period export",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 3875,
+        "failure": ""
+      },
+      {
+        "test_id": "cp231_period-export.spec.ts::period export scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24923,
+        "failure": ""
+      },
+      {
+        "test_id": "cp231_period-export.spec.ts::period export scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23125,
+        "failure": ""
+      },
+      {
+        "test_id": "cp231_period-export.spec.ts::period export scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23226,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

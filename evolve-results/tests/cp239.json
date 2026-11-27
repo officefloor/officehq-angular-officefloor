@@ -1,0 +1,66 @@
+{
+  "checkpoint": 239,
+  "checkpoint_id": "cp239_period-claim-counts",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 3,
+  "branch": "evolve/202611221-ao/just-solve/chain3",
+  "commit_sha": "fc6d13612368b3adff2ab2a8c786499bcaee3742",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-27T14:54:31",
+  "seconds": 197,
+  "build_log_file": "cp239.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp239_period-claim-counts.spec.ts::period claim counts": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 1": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 2": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10331,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 34864,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19918,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22921,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
