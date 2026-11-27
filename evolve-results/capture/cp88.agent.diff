@@ -1,0 +1,49 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 829de8e5..5875ff3f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -32,7 +32,7 @@ export interface Sheet {
+   /** Each grade's grace days in force on the sheet's today; a grade absent here has none. A claim is overdue only
+    *  once its due-by plus the grace of its person's grade (on the claim's date) is before the sheet's today. */
+   gradeGrace: Record<string, number>;
+-  /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
++  /** The late percent: an overdue claim's due gains this percent of its figure plus earlier charges per full 30 days (compounding), two decimals. */
+   latePct: string;
+   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
+    *  dated before it rounds half up, one on or after it half to even. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index 3e6f5d67..f6b11883 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -5,7 +5,7 @@ import java.util.List;
+ /**
+  * A claim on a person: its amount with two decimals, its date (yyyy-mm-dd), its note, and its due (the
+  * amount at its person's grade's rate, or for a settled claim the due fixed when it was settled; null when
+- * there is none; an overdue claim's due adds, per full 30 days overdue, the late percent in force on that boundary date of its figure)
++ * there is none; an overdue claim's due adds, per full 30 days overdue, the late percent in force on that boundary date of its figure plus the earlier boundaries' charges)
+  * and its status (DRAFT, OPEN, PENDING,
+  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
+  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index f7d0068b..c8494497 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1333,7 +1333,7 @@ public class SheetStore {
+     /**
+      * A figure with its late charge added when it is overdue: for every full 30 days from its due-by to
+      * {@code today}, the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the
+-     * figure, rounded to two decimals by the claim's rounding, the charges added up; null stays null.
++     * figure plus the charges of the boundaries before it (compounding), rounded to two decimals by the claim's rounding, the charges added up; null stays null.
+      */
+     private static String withCharge(String figure, boolean overdue, LocalDate dueBy, LocalDate today,
+             DatedSettings dated, RoundingMode mode) {
+@@ -1346,7 +1346,8 @@ public class SheetStore {
+         for (long k = 1; k <= periods; k++) {
+             BigDecimal latePct = dated.latePctOn(dueBy.plusDays(30 * k));
+             if (latePct.signum() != 0) {
+-                charge = charge.add(base.multiply(latePct).divide(new BigDecimal(100)).setScale(2, mode));
++                // compounds: the percent of the figure plus the charges of the boundaries before it
++                charge = charge.add(base.add(charge).multiply(latePct).divide(new BigDecimal(100)).setScale(2, mode));
+             }
+         }
+         return base.add(charge).setScale(2).toPlainString();
