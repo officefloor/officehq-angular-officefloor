@@ -18,19 +18,22 @@ import java.util.List;
  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
  * the person, in the order they started watching. terms are the person's own terms in days (null = none).
  * active is whether they have an OPEN or PENDING claim that counts dated within the 30 days up to and including
- * the sheet's today.
+ * the sheet's today. aged0to30, aged31to60 and aged61 split the dues of their OPEN and PENDING claims that count
+ * by the claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today included),
+ * 31 to 60, and 61 or more; two decimals.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
-        List<String> watchers, Integer terms, boolean active) {
+        List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
+        String aged61) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms, active);
+                list, watchers, terms, active, aged0to30, aged31to60, aged61);
     }
 }

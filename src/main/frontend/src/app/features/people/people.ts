@@ -131,6 +131,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
             <th scope="col">Excess</th>
+            <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
             <th scope="col">Periods</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
@@ -162,6 +163,13 @@ import { PasteClaims } from './paste-claims';
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
               <td data-testid="person-excess">{{ p.excess }}</td>
+              <td>
+                <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>
+                /
+                <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span>
+                /
+                <span data-testid="person-aged-61">{{ p.aged61 }}</span>
+              </td>
               <td>
                 @for (f of p.periods; track f.name) {
                   <span>

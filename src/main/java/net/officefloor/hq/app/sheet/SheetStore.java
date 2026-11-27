@@ -450,6 +450,7 @@ public class SheetStore {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
+        Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
                 + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim "
@@ -501,6 +502,13 @@ public class SheetStore {
                                 && (!java.util.Objects.equals(grade, gradeOn(grades.get(pid), today))
                                         || !date.isAfter(today)))) {
                             keepsFigure.put(pid, true);
+                        }
+                        if (UNSETTLED.contains(status) && due != null) {
+                            long age = java.time.temporal.ChronoUnit.DAYS.between(date, today);
+                            int bucket = age <= 30 ? 0 : age <= 60 ? 1 : 2;
+                            BigDecimal[] b = aged.computeIfAbsent(pid,
+                                    k -> new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO });
+                            b[bucket] = b[bucket].add(new BigDecimal(due));
                         }
                         if (overdue) {
                             overdueCounts.merge(pid, 1, Integer::sum);
@@ -564,8 +572,15 @@ public class SheetStore {
                     holds.getOrDefault(pid, List.of()),
                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
                     watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class),
-                    active(claims.getOrDefault(pid, List.of()), today));
+                    active(claims.getOrDefault(pid, List.of()), today), agedFigure(aged, pid, 0),
+                    agedFigure(aged, pid, 1), agedFigure(aged, pid, 2));
         }, id);
+    }
+
+    /** A person's due in one age bucket (0 = 0 to 30 days, 1 = 31 to 60, 2 = 61 or more), two decimals. */
+    private static String agedFigure(Map<Long, BigDecimal[]> aged, long pid, int bucket) {
+        BigDecimal[] b = aged.get(pid);
+        return (b == null ? BigDecimal.ZERO : b[bucket]).setScale(2).toPlainString();
     }
 
     /**

@@ -158,6 +158,13 @@ export interface Person {
   /** Whether the person has an OPEN or PENDING claim that counts dated within the 30 days up to and including
    *  the sheet's today. */
   active: boolean;
+  /** The dues of the person's OPEN and PENDING claims that count, aged 0 to 30 days on the sheet's today (a claim
+   *  dated after today included), two decimals. */
+  aged0to30: string;
+  /** As aged0to30, for claims aged 31 to 60 days. */
+  aged31to60: string;
+  /** As aged0to30, for claims aged 61 days or more. */
+  aged61: string;
 }
 
 /** A person's due-total for one period, two decimals. */
