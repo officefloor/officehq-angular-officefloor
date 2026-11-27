@@ -347,6 +347,14 @@ const STANDING: Record<string, string> = {
           (input)="scoreHighText.set(value($event)); scoreHighEdited.set(true); settingsError.set(null)"
           (focus)="scoreHighEdited.set(true)"
         />
+        <label for="setting-score-log">Score log (on or blank; while on, changing the today logs each person's score)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLogText()"
+          (input)="scoreLogText.set(value($event)); scoreLogEdited.set(true); settingsError.set(null)"
+          (focus)="scoreLogEdited.set(true)"
+        />
         <label for="setting-review-sla">Review SLA (days; a claim in review longer than this after its review day is late; blank = none)</label>
         <input
           id="setting-review-sla"
@@ -561,6 +569,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Score log:
+        <span data-testid="setting-score-log-current">{{ scoreLog() }}</span>
+        @if (scoreLog() === '') {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Review SLA:
         <span data-testid="setting-review-sla-current">{{ (reviewSla() ?? '') | figure }}</span>
         @if (reviewSla() === null) {
@@ -650,6 +665,8 @@ export class Settings {
   readonly escalateAfter = input<number | null>(null);
   readonly scoreMid = input<number | null>(null);
   readonly scoreHigh = input<number | null>(null);
+  /** The score log switch ("on" or blank). */
+  readonly scoreLog = input<string>('');
   /** The review SLA (whole days); null when none. */
   readonly reviewSla = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
@@ -709,6 +726,8 @@ export class Settings {
   protected readonly scoreMidEdited = signal(false);
   protected readonly scoreHighText = linkedSignal(() => (this.scoreHigh() === null ? '' : String(this.scoreHigh())));
   protected readonly scoreHighEdited = signal(false);
+  protected readonly scoreLogText = linkedSignal(() => this.scoreLog());
+  protected readonly scoreLogEdited = signal(false);
   protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
   protected readonly slaEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
@@ -761,6 +780,7 @@ export class Settings {
         this.escalateEdited.set(false);
         this.scoreMidEdited.set(false);
         this.scoreHighEdited.set(false);
+        this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -982,6 +1002,8 @@ export class Settings {
           this.scoreHighText().trim() !== (this.scoreHigh() === null ? '' : String(this.scoreHigh()))
             ? this.scoreHighText()
             : undefined,
+        scoreLog:
+          this.scoreLogEdited() || this.scoreLogText().trim() !== this.scoreLog() ? this.scoreLogText() : undefined,
         reviewSla:
           this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
             ? this.slaText()
@@ -1031,6 +1053,7 @@ export class Settings {
         this.escalateEdited.set(false);
         this.scoreMidEdited.set(false);
         this.scoreHighEdited.set(false);
+        this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -1063,6 +1086,7 @@ export class Settings {
         this.escalateText.set(this.escalateAfter() === null ? '' : String(this.escalateAfter()));
         this.scoreMidText.set(this.scoreMid() === null ? '' : String(this.scoreMid()));
         this.scoreHighText.set(this.scoreHigh() === null ? '' : String(this.scoreHigh()));
+        this.scoreLogText.set(this.scoreLog());
         this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');

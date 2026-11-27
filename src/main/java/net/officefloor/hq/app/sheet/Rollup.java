@@ -16,7 +16,7 @@ import net.officefloor.hq.app.Audit;
  */
 final class Rollup {
 
-    private record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    private record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score) {
     }
 
     private final Map<Long, Figures> people = new LinkedHashMap<>();
@@ -26,7 +26,7 @@ final class Rollup {
 
     private Rollup(SheetResponse sheet) {
         for (PersonResponse p : sheet.people()) {
-            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal()));
+            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), p.score()));
         }
         this.claimedTotal = sheet.claimedTotal();
         this.dueTotal = sheet.dueTotal();
@@ -40,9 +40,14 @@ final class Rollup {
 
     /**
      * Record one SNAPSHOT line per person, in list order, with the due-total as it stood in these figures, and keep
-     * each as the person's snapshot line for the day being left.
+     * each as the person's snapshot line for the day being left. While the score log is on, first one SCORE line per person,
+     * in list order, with the score as it stood in these figures.
      */
     void snapshot(String id, String user, Audit audit, SheetStore store, LocalDate left) {
+        if (store.scoreLog(id)) {
+            people.values().forEach(p -> audit.record(AuditLines.line("SCORE", id, user, "name=" + p.name(),
+                    "score=" + p.score())));
+        }
         people.forEach((pid, p) -> store.addPersonSnapshot(id, pid, left, p.dueTotal()));
         people.values().forEach(p -> audit.record(AuditLines.line("SNAPSHOT", id, user, "name=" + p.name(),
                 "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()))));

@@ -59,6 +59,8 @@ import java.util.Map;
  * whose due is above the one in force on its date goes to REVIEW when opened, for a steward to review.
  * scoreMid and scoreHigh are the score thresholds (whole numbers; null = blank; not dated): while both are set each
  * person shows a band (HIGH, MID or LOW).
+ * scoreLog is the score log switch ("on" or blank; not dated): while on, changing the today writes one SCORE line per
+ * person (their score on the day being left) before the SNAPSHOT lines.
  * escalateAfter is the escalation gap (whole days; null = off; not dated): see {@link RemindClaim}.
  * crews holds the sheet's crews in the order added, each with its lead, members and due-total (see {@link CrewResponse}).
  * rateCalendar holds, for each grade with a rate (here or up the parents) and each month of the sheet's today's
@@ -88,7 +90,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
         List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit,
         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
-        Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh) {
+        Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -96,7 +98,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -106,7 +108,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog);
     }
 
     /**
@@ -276,7 +278,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.aged0to30())).toList()).toPlainString(),
                 sum(people.stream().map(p -> new BigDecimal(p.aged31to60())).toList()).toPlainString(),
                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
-                store.scoreMid(id), store.scoreHigh(id));
+                store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "");
     }
 
     /**

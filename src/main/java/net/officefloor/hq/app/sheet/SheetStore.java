@@ -459,6 +459,17 @@ public class SheetStore {
         return d.isEmpty() ? null : d.get(0);
     }
 
+    /** Whether the sheet's score log switch is on. */
+    public boolean scoreLog(String id) {
+        List<Boolean> d = jdbc.queryForList("SELECT score_log FROM sheet WHERE id = ?", Boolean.class, id);
+        return !d.isEmpty() && Boolean.TRUE.equals(d.get(0));
+    }
+
+    /** Turn the sheet's score log switch on or off. */
+    public synchronized void setScoreLog(String id, boolean on) {
+        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, id);
+    }
+
     /** Change the sheet's mid score threshold (null = blank). */
     public synchronized void setScoreMid(String id, Integer value) {
         jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, id);

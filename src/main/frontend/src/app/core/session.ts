@@ -80,6 +80,8 @@ export interface Sheet {
   /** The score thresholds (whole numbers; null = blank; not dated): while both are set each person shows a band. */
   scoreMid?: number | null;
   scoreHigh?: number | null;
+  /** The score log switch ("on" or blank; not dated): while on, changing the today writes a SCORE line per person. */
+  scoreLog?: string;
   /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
    *  today is late for review. */
   reviewSla?: number | null;
@@ -1403,6 +1405,7 @@ export class Session {
     escalateAfter?: string;
     scoreMid?: string;
     scoreHigh?: string;
+    scoreLog?: string;
     reviewSla?: string;
     entryDate?: string;
     pot?: string;
@@ -1441,6 +1444,7 @@ export class Session {
       escalateAfter?: string;
       scoreMid?: string;
       scoreHigh?: string;
+      scoreLog?: string;
       reviewSla?: string;
       entryDate?: string;
       pot?: string;
@@ -1556,6 +1560,11 @@ export class Session {
       if (g && !/^-?\d{1,9}$/.test(g)) return 'The high score threshold must be a whole number, or blank.';
       body.scoreHigh = g;
     }
+    if (changes.scoreLog !== undefined) {
+      const g = changes.scoreLog.trim();
+      if (g && g !== 'on') return 'The score log must be on, or blank.';
+      body.scoreLog = g;
+    }
     if (changes.reviewSla !== undefined) {
       const g = changes.reviewSla.trim();
       if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
@@ -1619,6 +1628,7 @@ export class Session {
       body.escalateAfter === undefined &&
       body.scoreMid === undefined &&
       body.scoreHigh === undefined &&
+      body.scoreLog === undefined &&
       body.reviewSla === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&

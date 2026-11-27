@@ -293,6 +293,10 @@ public class ApplySettings {
             }
             scoreMid = Integer.parseInt(scoreMidText);
         }
+        String scoreLogText = request == null || request.scoreLog() == null ? null : request.scoreLog().trim();
+        if (scoreLogText != null && !scoreLogText.isEmpty() && !scoreLogText.equals("on")) {
+            throw new InvalidSheetException("The score log must be on, or blank.");
+        }
         String scoreHighText = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
         Integer scoreHigh = null;
         if (scoreHighText != null && !scoreHighText.isEmpty()) {
@@ -477,6 +481,10 @@ public class ApplySettings {
             store.setScoreHigh(id, scoreHigh);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-high",
                     "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
+        }
+        if (scoreLogText != null) {
+            store.setScoreLog(id, !scoreLogText.isEmpty());
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-log", "value=" + scoreLogText));
         }
         if (slaText != null) {
             store.setReviewSla(id, sla);
