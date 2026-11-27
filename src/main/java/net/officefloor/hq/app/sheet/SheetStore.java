@@ -1180,6 +1180,41 @@ public class SheetStore {
         }
     }
 
+    /** The sheet's void reasons, in the order added. */
+    public List<String> voidReasons(String id) {
+        return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY seq",
+                String.class, id);
+    }
+
+    /** Add a void reason to the sheet; false (nothing changes) when it is already on the list. */
+    public synchronized boolean addVoidReason(String id, String reason) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_void_reason WHERE sheet_id = ? AND reason = ?",
+                Integer.class, id, reason);
+        if (n != null && n > 0) {
+            return false;
+        }
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM sheet_void_reason WHERE sheet_id = ?",
+                Long.class, id);
+        jdbc.update("INSERT INTO sheet_void_reason (sheet_id, seq, reason) VALUES (?, ?, ?)", id, seq, reason);
+        return true;
+    }
+
+    /** Note the reason a claim was voided with. */
+    public synchronized void setClaimVoidReason(String id, long claimId, String reason) {
+        jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, id);
+    }
+
+    /** Per void reason on the sheet's list, in the order added, the count of VOID claims voided with it. */
+    public List<VoidReasonResponse> voidReasonCounts(String id) {
+        Map<String, Integer> counts = new java.util.HashMap<>();
+        jdbc.query("SELECT void_reason, COUNT(*) FROM claim WHERE sheet_id = ? AND status = 'VOID' "
+                + "AND void_reason IS NOT NULL GROUP BY void_reason",
+                rs -> {
+                    counts.put(rs.getString(1), rs.getInt(2));
+                }, id);
+        return voidReasons(id).stream().map(r -> new VoidReasonResponse(r, counts.getOrDefault(r, 0))).toList();
+    }
+
     /** Every tag ever used on the sheet's claims, sorted. */
     public List<String> tags(String id) {
         return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, id);

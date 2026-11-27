@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { Period, Person } from '../../core/session';
+import { Period, Person, VoidReason } from '../../core/session';
 
 /** Two-decimal money strings added up exactly, in cents. */
 function addMoney(values: readonly (string | null)[]): string {
@@ -29,7 +29,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
 
 // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
 // today (retired people excluded), their due-totals and how many are active; per period, its due-total; per status, the
-// count of claims with it.
+// count of claims with it; per void reason, the count of VOID claims voided with it.
 @Component({
   selector: 'app-summary',
   template: `
@@ -93,12 +93,34 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
           }
         </tbody>
       </table>
+
+      @if (voidReasons().length > 0) {
+        <table>
+          <caption>Voided by reason</caption>
+          <thead>
+            <tr>
+              <th scope="col">Reason</th>
+              <th scope="col">Claims</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (v of voidReasons(); track v.reason) {
+              <tr>
+                <th scope="row">{{ v.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
 export class Summary {
   readonly people = input.required<Person[]>();
   readonly periods = input.required<Period[]>();
+  /** The sheet's void reasons, each with the count of VOID claims voided with it. */
+  readonly voidReasons = input<VoidReason[]>([]);
 
   private readonly grades = ['A', 'B', 'C'] as const;
 

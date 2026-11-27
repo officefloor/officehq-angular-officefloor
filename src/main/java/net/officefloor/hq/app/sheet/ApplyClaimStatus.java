@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
  * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
  * date) by the sheet's today; its frozen figure leaves every total and CLAIM_VOIDED ends with reversed=<figure>.
+ * While the sheet's list of void reasons is not empty, a void needs a reason from it (refused otherwise); the
+ * claim keeps it and CLAIM_VOIDED ends with reason=<reason>.
  */
 public class ApplyClaimStatus {
 
@@ -152,6 +154,20 @@ public class ApplyClaimStatus {
             String frozen = store.claimDue(id, cid, store.rates(id));
             reversed = frozen == null ? "n/a" : frozen;
         }
+        String voidReason = null;
+        if ("VOID".equals(t.to())) {
+            // While the sheet has void reasons, a void needs one of them.
+            java.util.List<String> reasons = store.voidReasons(id);
+            if (!reasons.isEmpty()) {
+                if (reason.isEmpty()) {
+                    throw new InvalidSheetException("A void needs a reason from the sheet's list.");
+                }
+                if (!reasons.contains(reason)) {
+                    throw new InvalidSheetException("\"" + reason + "\" is not a void reason on this sheet.");
+                }
+                voidReason = reason;
+            }
+        }
         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
         if (decision) {
             if (!"steward".equals(store.role(id, by))) {
@@ -206,6 +222,10 @@ public class ApplyClaimStatus {
             line += " reason=" + reason;
         } else if (reversed != null) {
             line += " reversed=" + reversed;
+        }
+        if (voidReason != null) {
+            store.setClaimVoidReason(id, cid, voidReason);
+            line += " reason=" + voidReason;
         }
         audit.record(line);
         if ("SETTLED".equals(t.to())) {

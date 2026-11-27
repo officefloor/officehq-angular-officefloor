@@ -126,6 +126,19 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [value]="rejectReason(c.id)"
               (input)="setRejectReason(c.id, value($event))"
             />
+            @if (voidReasonList().length > 0) {
+              <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+              <select
+                [id]="'claim-void-reason-' + c.id"
+                data-testid="claim-void-reason"
+                (change)="setVoidReason(c.id, value($event))"
+              >
+                <option value="" [selected]="voidReason(c.id) === ''">— choose —</option>
+                @for (r of voidReasonList(); track r) {
+                  <option [value]="r" [selected]="voidReason(c.id) === r">{{ r }}</option>
+                }
+              </select>
+            }
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -291,6 +304,12 @@ export class Claims implements OnInit {
     { action: 'reject', label: 'Reject' },
     { action: 'resettle', label: 'Re-settle' },
   ];
+  /** The reason chosen for voiding each claim, by claim id. */
+  protected readonly voidReasons = signal<ReadonlyMap<number, string>>(new Map());
+  /** The sheet's void reasons, in the order added. */
+  protected readonly voidReasonList = computed(() =>
+    (this.session.sheet()?.voidReasons ?? []).map((v) => v.reason),
+  );
   /** The reason typed for rejecting each pending claim, by claim id. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
 
@@ -474,15 +493,27 @@ export class Claims implements OnInit {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));
   }
 
+  protected voidReason(id: number): string {
+    const r = this.voidReasons().get(id) ?? '';
+    return this.voidReasonList().includes(r) ? r : '';
+  }
+
+  protected setVoidReason(id: number, reason: string): void {
+    this.claimError.set(null);
+    this.voidReasons.update((m) => new Map(m).set(id, reason));
+  }
+
   protected async changeStatus(c: Claim, action: ClaimAction): Promise<void> {
     if (this.busyId() !== null) return;
     this.claimError.set(null);
     this.busyId.set(c.id);
     try {
-      const reason = action === 'reject' ? this.rejectReason(c.id) : '';
+      const reason =
+        action === 'reject' ? this.rejectReason(c.id) : action === 'void' ? this.voidReason(c.id) : '';
       const err = await this.session.changeClaimStatus(c.id, action, reason);
       if (err) this.claimError.set({ id: c.id, message: err });
       else if (action === 'reject') this.setRejectReason(c.id, '');
+      else if (action === 'void') this.setVoidReason(c.id, '');
     } finally {
       this.busyId.set(null);
     }

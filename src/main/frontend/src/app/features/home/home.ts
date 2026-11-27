@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { Delegations } from '../delegations/delegations';
 import { Holidays } from '../holidays/holidays';
+import { VoidReasons } from '../void-reasons/void-reasons';
 import { Header } from '../header/header';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
@@ -12,7 +13,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -93,9 +94,11 @@ import { Summary } from '../summary/summary';
 
         <app-holidays [sheetId]="sheet.id" [holidays]="sheet.holidays" />
 
+        <app-void-reasons [sheetId]="sheet.id" [reasons]="sheet.voidReasons ?? []" />
+
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 
-        <app-summary [people]="sheet.people" [periods]="sheet.periods" />
+        <app-summary [people]="sheet.people" [periods]="sheet.periods" [voidReasons]="sheet.voidReasons ?? []" />
 
         <app-people
           [sheetId]="sheet.id"

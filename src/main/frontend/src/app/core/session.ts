@@ -75,6 +75,15 @@ export interface Sheet {
   holidays: string[];
   /** For every tag ever used on the sheet's claims, sorted, the dues of the counted claims carrying it. */
   tagDues: TagDue[];
+  /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
+   *  list is not empty, voiding a claim needs a reason from it. */
+  voidReasons: VoidReason[];
+}
+
+/** A void reason on the sheet's list and how many VOID claims were voided with it. */
+export interface VoidReason {
+  reason: string;
+  count: number;
 }
 
 /** A tag used on the sheet and the dues (two decimals) of the counted claims that carry it. */
@@ -606,6 +615,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The holiday could not be added.';
+    }
+  }
+
+  /** Add a void reason to the sheet's list. Returns an error, or null once the sheet shows it. */
+  async addVoidReason(reason: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const r = reason.trim();
+    if (!r) return 'A reason is required.';
+    if ((sheet.voidReasons ?? []).some((v) => v.reason === r)) return `"${r}" is already a void reason.`;
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`,
+          { reason: r },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The void reason could not be added.';
     }
   }
 
