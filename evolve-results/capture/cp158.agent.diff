@@ -1,0 +1,276 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 8be9758a..a8c5d58b 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -476,6 +476,13 @@ export interface PersonInput {
+   tags?: string;
+ }
+ 
++/** The people-list columns a user may switch off on their screen. */
++export const PERSON_COLUMNS = [
++  'claimed', 'due-total', 'excess', 'statement-count', 'stated-total', 'statement-date', 'overdue-count',
++  'overdue-total', 'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases',
++] as const;
++export type PersonColumn = (typeof PERSON_COLUMNS)[number];
++
+ /** A locale a user may choose: how figures are shown to them. */
+ export type Locale = 'en' | 'de';
+ 
+@@ -500,6 +507,18 @@ export class Session {
+   /** How the people list is sorted on screen; belongs to the signed-in user's screen, so loading a sheet leaves it
+    *  as it is. Only the order shown changes: list order (positions, rollups, actions) is unaffected. */
+   readonly sortBy = signal<PersonSort>('added');
++  /** The people-list columns switched off on this user's screen; only what is shown changes. */
++  readonly hiddenColumns = signal<ReadonlySet<PersonColumn>>(new Set());
++
++  /** Show or hide a people-list column on this screen. */
++  showColumn(column: PersonColumn, on: boolean): void {
++    this.hiddenColumns.update((s) => {
++      const next = new Set(s);
++      if (on) next.delete(column);
++      else next.add(column);
++      return next;
++    });
++  }
+   /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
+    *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
+   readonly asOf = signal<string | null>(null);
+@@ -717,6 +736,7 @@ export class Session {
+     const n = name.trim();
+     if (!n) return 'Type a name to sign in.';
+     this.user.set(n);
++    this.hiddenColumns.set(new Set());
+     this.locale.set('en');
+     void this.loadLocale(n);
+     return null;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6958ec4c..c4f27c01 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,6 +1,6 @@
+ import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+ import { FigurePipe } from '../../core/figure.pipe';
+-import { MonthDue, Person, PersonSort, Session, TagDue } from '../../core/session';
++import { MonthDue, PERSON_COLUMNS, Person, PersonColumn, PersonSort, Session, TagDue } from '../../core/session';
+ import { Claims } from './claims';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from './paste-claims';
+@@ -208,6 +208,21 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+         }
+       </div>
+ 
++      <fieldset>
++        <legend>Columns shown</legend>
++        @for (c of columns; track c) {
++          <label>
++            <input
++              type="checkbox"
++              [attr.data-testid]="'column-' + c"
++              [checked]="shown(c)"
++              (change)="session.showColumn(c, checked($event))"
++            />
++            {{ c }}
++          </label>
++        }
++      </fieldset>
++
+       <table>
+         <thead>
+           <tr>
+@@ -215,28 +230,28 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+             <th scope="col">Move</th>
+             <th scope="col">Name</th>
+             <th scope="col">Grade</th>
+-            <th scope="col">Terms</th>
+-            <th scope="col">Contact</th>
++            @if (shown('terms')) { <th scope="col">Terms</th> }
++            @if (shown('contact')) { <th scope="col">Contact</th> }
+             <th scope="col">Tags</th>
+             <th scope="col">From sheet</th>
+             <th scope="col">Clashing</th>
+             <th scope="col">Aliases</th>
+-            <th scope="col">Claimed</th>
+-            <th scope="col">Due total</th>
++            @if (shown('claimed')) { <th scope="col">Claimed</th> }
++            @if (shown('due-total')) { <th scope="col">Due total</th> }
+             <th scope="col">Settled / open</th>
+-            <th scope="col">Excess</th>
++            @if (shown('excess')) { <th scope="col">Excess</th> }
+             <th scope="col">Cut total</th>
+             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
+             <th scope="col">Periods</th>
+-            <th scope="col">Statements</th>
++            @if (shown('statement-count') || shown('stated-total') || shown('statement-date')) { <th scope="col">Statements</th> }
+             <th scope="col">Snapshots</th>
+             <th scope="col">Retired</th>
+             <th scope="col">Active</th>
+             <th scope="col">Watched</th>
+-            <th scope="col">On hold</th>
+-            <th scope="col">Overdue</th>
++            @if (shown('hold')) { <th scope="col">On hold</th> }
++            @if (shown('overdue-count') || shown('overdue-total')) { <th scope="col">Overdue</th> }
+             <th scope="col">Patrons</th>
+-            <th scope="col">Backing</th>
++            @if (shown('backing')) { <th scope="col">Backing</th> }
+             <th scope="col">Plans</th>
+             <th scope="col">Claims</th>
+             <th scope="col"><span class="visually-hidden">Actions</span></th>
+@@ -276,13 +291,19 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+               </td>
+               <td data-testid="person-name">{{ p.name | figure }}</td>
+               <td data-testid="person-grade">{{ p.grade | figure }}</td>
+-              <td data-testid="person-terms">{{ (p.terms ?? '') | figure }}</td>
+-              <td data-testid="person-contact">{{ (p.contact ?? '') | figure }}</td>
++              @if (shown('terms')) {
++                <td data-testid="person-terms">{{ (p.terms ?? '') | figure }}</td>
++              }
++              @if (shown('contact')) {
++                <td data-testid="person-contact">{{ (p.contact ?? '') | figure }}</td>
++              }
+               <td data-testid="person-tags">{{ ((p.tags ?? []).join(', ')) | figure }}</td>
+               <td data-testid="person-origin">{{ (p.origin ?? '') | figure }}</td>
+               <td data-testid="person-clashing">{{ (p.clashing ? 'yes' : 'no') | figure }}</td>
+               <td>
+-                <span data-testid="person-aliases">{{ (p.aliases.join(', ')) | figure }}</span>
++                @if (shown('aliases')) {
++                  <span data-testid="person-aliases">{{ (p.aliases.join(', ')) | figure }}</span>
++                }
+                 <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
+                 <input
+                   [id]="'person-alias-input-' + p.id"
+@@ -301,14 +322,20 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   Add alias
+                 </button>
+               </td>
+-              <td data-testid="person-claimed">{{ p.claimed | figure }}</td>
+-              <td data-testid="person-due-total">{{ (p.dueTotal ?? 'n/a') | figure }}</td>
++              @if (shown('claimed')) {
++                <td data-testid="person-claimed">{{ p.claimed | figure }}</td>
++              }
++              @if (shown('due-total')) {
++                <td data-testid="person-due-total">{{ (p.dueTotal ?? 'n/a') | figure }}</td>
++              }
+               <td>
+                 <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span>
+                 /
+                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
+               </td>
+-              <td data-testid="person-excess">{{ p.excess | figure }}</td>
++              @if (shown('excess')) {
++                <td data-testid="person-excess">{{ p.excess | figure }}</td>
++              }
+               <td data-testid="person-cut-total">{{ p.cutTotal | figure }}</td>
+               <td>
+                 <span data-testid="person-aged-0-30">{{ p.aged0to30 | figure }}</span>
+@@ -325,13 +352,21 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   </span>
+                 }
+               </td>
+-              <td>
+-                <span data-testid="person-statement-count">{{ p.statementCount | figure }}</span>
+-                — last
+-                <span data-testid="person-stated-total">{{ (p.statementCount > 0 ? (p.statedTotal ?? 'n/a') : '') | figure }}</span>
+-                on
+-                <span data-testid="person-statement-date">{{ (p.statementDate ?? '') | figure }}</span>
+-              </td>
++              @if (shown('statement-count') || shown('stated-total') || shown('statement-date')) {
++                <td>
++                  @if (shown('statement-count')) {
++                    <span data-testid="person-statement-count">{{ p.statementCount | figure }}</span>
++                  }
++                  @if (shown('stated-total')) {
++                    — last
++                    <span data-testid="person-stated-total">{{ (p.statementCount > 0 ? (p.statedTotal ?? 'n/a') : '') | figure }}</span>
++                  }
++                  @if (shown('statement-date')) {
++                    on
++                    <span data-testid="person-statement-date">{{ (p.statementDate ?? '') | figure }}</span>
++                  }
++                </td>
++              }
+               <td>
+                 @if (p.snapshots.length > 0) {
+                   <ul aria-label="Snapshot lines">
+@@ -342,7 +377,9 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                 }
+               </td>
+               <td>
+-                <span data-testid="person-retired">{{ (p.retired ? 'yes' : 'no') | figure }}</span>
++                @if (shown('retired')) {
++                  <span data-testid="person-retired">{{ (p.retired ? 'yes' : 'no') | figure }}</span>
++                }
+                 from
+                 <span data-testid="person-retired-from">{{ (p.retiredFrom ?? '') | figure }}</span>
+                 @if (p.retirements.length > 0) {
+@@ -367,23 +404,33 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   {{ (watched(p) ? 'Unwatch' : 'Watch') | figure }}
+                 </button>
+               </td>
++              @if (shown('hold')) {
++                <td>
++                  <span data-testid="person-hold">{{ (p.held ? 'yes' : 'no') | figure }}</span>
++                  @if (p.holds.length > 0) {
++                    <ul>
++                      @for (h of p.holds; track $index) {
++                        <li data-testid="person-hold-line">from {{ h.from }}{{ h.to ? ' to ' + h.to : '' }}</li>
++                      }
++                    </ul>
++                  }
++                </td>
++              }
++              @if (shown('overdue-count') || shown('overdue-total')) {
++                <td>
++                  @if (shown('overdue-count')) {
++                    <span data-testid="person-overdue-count">{{ p.overdueCount | figure }}</span>
++                  }
++                  @if (shown('overdue-total')) {
++                    totalling
++                    <span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span>
++                  }
++                </td>
++              }
+               <td>
+-                <span data-testid="person-hold">{{ (p.held ? 'yes' : 'no') | figure }}</span>
+-                @if (p.holds.length > 0) {
+-                  <ul>
+-                    @for (h of p.holds; track $index) {
+-                      <li data-testid="person-hold-line">from {{ h.from }}{{ h.to ? ' to ' + h.to : '' }}</li>
+-                    }
+-                  </ul>
++                @if (shown('patrons')) {
++                  <span data-testid="person-patrons">{{ (p.patrons.join(', ')) | figure }}</span>
+                 }
+-              </td>
+-              <td>
+-                <span data-testid="person-overdue-count">{{ p.overdueCount | figure }}</span>
+-                totalling
+-                <span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span>
+-              </td>
+-              <td>
+-                <span data-testid="person-patrons">{{ (p.patrons.join(', ')) | figure }}</span>
+                 <label class="visually-hidden" [for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
+                 <select
+                   [id]="'person-patron-select-' + p.id"
+@@ -410,7 +457,9 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   }
+                 }
+               </td>
+-              <td data-testid="person-backing">{{ p.backing | figure }}</td>
++              @if (shown('backing')) {
++                <td data-testid="person-backing">{{ p.backing | figure }}</td>
++              }
+               <td><app-person-plans [person]="p" /></td>
+               <td><app-claims [person]="p" /></td>
+               <td>
+@@ -636,6 +685,11 @@ export class People {
+   readonly monthDues = input<MonthDue[]>([]);
+ 
+   protected readonly grades = ['A', 'B', 'C'] as const;
++  protected readonly columns = PERSON_COLUMNS;
++  /** Whether a column is shown on this user's screen. */
++  protected shown(column: PersonColumn): boolean {
++    return !this.session.hiddenColumns().has(column);
++  }
+   protected readonly name = signal('');
+   protected readonly grade = signal<string>('A');
+   /** The date the form's grade applies from (blank = the sheet's today). */

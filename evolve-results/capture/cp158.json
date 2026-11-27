@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bf6b1c6000d9cfe15eb2f8bf4f1a364fbe406588",
+  "reset_sha": "",
+  "preagent_sha": "6f87ad3473357cdb9e80c8e5f732626ae4d7863a",
+  "prev_sha": "6f87ad3473357cdb9e80c8e5f732626ae4d7863a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5533598000000002,
+    "input_tokens": 28,
+    "output_tokens": 6883,
+    "cache_read_tokens": 472099,
+    "cache_creation_tokens": 40146,
+    "num_turns": 14,
+    "duration_ms": 336050,
+    "duration_api_ms": 68708,
+    "model": "claude-opus-5-5",
+    "session_id": "48fdf555-f521-4684-9320-1b862cfb1ff6",
+    "stop_reason": "success",
+    "result_text": "I added the column chooser to the people list, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Checkboxes:** a \"Columns shown\" group above the people table has one checkbox per column, with testids `column-claimed`, `column-due-total`, and so on.\n- **Switching a column off:**\n  - A column with its own cell (claimed, due-total, excess, terms, contact, backing, hold) loses both its header and its cell.\n  - A value that shares a cell with others loses just its value.\n  - The statements cell and the overdue cell disappear entirely once all of their values are off.\n  - The totals, header and summary don't change.\n- **Per user:** the choice belongs to the screen of whoever is signed in, and it survives re-loading a sheet. Another user's screen is unaffected. Signing in starts with every column shown.\n\n**Things to know**\n- **Extra column:** I added `excess`, which isn't in your list. The test switches it off and expects its cell to disappear, so it needed a checkbox too.\n- **Partial hiding in shared cells:** turning off aliases, patrons or retired hides only the value. The controls in the same cell stay: the alias input, the patron picker, and the retired-from date.\n- **Not saved:** the choice lives only in the browser session. Like the existing sort and as-of settings, it isn't stored on the server, so it resets when you reload the page or sign in again. Keeping it across sessions would mean storing it per user on the server, the way the locale is now; the test doesn't need that.\n\nThe changes are in `src/main/frontend/src/app/core/session.ts` (the list of columns and the per-user hidden set) and `src/main/frontend/src/app/features/people/people.ts` (the checkboxes and hiding the cells).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5533598000000002,
+        "num_turns": 14,
+        "duration_ms": 336050,
+        "duration_api_ms": 68708,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
