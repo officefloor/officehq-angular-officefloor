@@ -2202,6 +2202,34 @@ public class SheetStore {
         }
     }
 
+    /**
+     * Refuse changing a person to this name and contact, as {@link #updatePerson} would (without the version check);
+     * refused also when the sheet has no such person.
+     */
+    public synchronized void checkEditPerson(String id, long personId, String name, String contact)
+            throws InvalidSheetException {
+        if (!hasPerson(id, personId)) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        if (nameTaken(id, name, personId)) {
+            throw new InvalidSheetException("The name is already in use on this sheet.");
+        }
+        java.util.Set<String> tree = treeNames(id);
+        if (tree.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) {
+            throw new InvalidSheetException("The name is already in use on a sheet of this sheet's tree.");
+        }
+        for (String alias : jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?",
+                String.class, id, personId)) {
+            if (tree.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) {
+                throw new InvalidSheetException("The alias " + alias.strip()
+                        + " is already in use on a sheet of this sheet's tree.");
+            }
+        }
+        if (contactTaken(id, contact, personId)) {
+            throw new InvalidSheetException("The contact is already in use on this sheet.");
+        }
+    }
+
     /** Add a person to the sheet; refused when the name is already in use on the sheet. */
     public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
             throws InvalidSheetException {

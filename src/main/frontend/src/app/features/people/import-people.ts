@@ -1,7 +1,8 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The import box: lines of name,grade,terms,contact each add a person, as the person form would.
+// The import box: lines of name,grade,terms,contact each add a person, or update the person the name (or alias)
+// matches, as the person form would.
 // Every line is checked first; if any fails, nothing is added.
 @Component({
   selector: 'app-import-people',
@@ -17,7 +18,8 @@ import { Session } from '../../core/session';
       ></textarea>
       <button type="submit" data-testid="import-submit" [disabled]="saving()">Import people</button>
       @if (added(); as a) {
-        <span aria-live="polite">Added <span data-testid="import-added">{{ a.count }}</span></span>
+        <span aria-live="polite">Added <span data-testid="import-added">{{ a.count }}</span>, updated
+          <span data-testid="import-updated">{{ a.updated }}</span></span>
       }
       @if (error(); as err) {
         <p role="alert" data-testid="import-error">{{ err }}</p>
@@ -30,8 +32,8 @@ export class ImportPeople {
   readonly sheetId = input.required<string>();
 
   protected readonly text = signal('');
-  /** How many the last import added; cleared while the next one runs. */
-  protected readonly added = signal<{ count: number } | null>(null);
+  /** How many the last import added and updated; cleared while the next one runs. */
+  protected readonly added = signal<{ count: number; updated: number } | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
 
@@ -61,7 +63,7 @@ export class ImportPeople {
       const result = await this.session.importPeople(this.text());
       if (typeof result === 'string') this.error.set(result);
       else {
-        this.added.set({ count: result });
+        this.added.set({ count: result.added, updated: result.updated });
         this.text.set('');
       }
     } finally {

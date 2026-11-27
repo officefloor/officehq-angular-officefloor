@@ -1471,23 +1471,23 @@ export class Session {
   }
 
   /**
-   * Import people as lines of name,grade,terms,contact. Returns how many were added, or an error (nothing
-   * is added when any line fails).
+   * Import people as lines of name,grade,terms,contact; a line naming a person on the sheet updates them. Returns
+   * how many were added and updated, or an error (nothing is imported when any line fails).
    */
-  async importPeople(text: string): Promise<number | string> {
+  async importPeople(text: string): Promise<{ added: number; updated: number } | string> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     if (!text.trim()) return 'Paste at least one line of name,grade,terms,contact.';
     try {
       const result = await firstValueFrom(
-        this.http.post<{ sheet: Sheet; added: number }>(
+        this.http.post<{ sheet: Sheet; added: number; updated: number }>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/people/import`,
           { text },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
       this.sheet.set(result.sheet);
-      return result.added;
+      return { added: result.added, updated: result.updated };
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The people could not be imported.';
