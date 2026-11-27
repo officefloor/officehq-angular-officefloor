@@ -2494,7 +2494,16 @@ public class SheetStore {
      */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
         // A settled claim keeps the due it has while still open, its late charge frozen in.
-        String settledDue = "SETTLED".equals(to) ? claimDue(id, claimId, rates(id)) : null;
+        return setClaimStatus(id, claimId, from, to, user,
+                "SETTLED".equals(to) ? claimDue(id, claimId, rates(id)) : null);
+    }
+
+    /**
+     * {@link #setClaimStatus(String, long, String, String, String)} with the due a claim moved to SETTLED is frozen
+     * at given ({@code settledDue}; null = none, it stays live).
+     */
+    public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user,
+            String settledDue) {
         if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 to, claimId, id, from) != 1) {
             return false;
@@ -2825,6 +2834,23 @@ public class SheetStore {
                 + "WHERE id = ? AND sheet_id = ?", total, date, personId, id);
         return new CancelledStatement((String) row.get("NAME"),
                 cancelled == null ? null : cancelled.setScale(2).toPlainString());
+    }
+
+    /** A claim's due as it stood at the end of a date: whether the claim existed then, and its due then (null = none). */
+    public record DueAsOf(boolean existed, String due) {
+    }
+
+    /**
+     * A claim's due as it stood at the end of {@code date} (on or before the sheet's today): the sheet as the
+     * as-of view works it out (see {@link #asOf}), with that date standing in for the sheet's today.
+     */
+    public DueAsOf claimDueAsOf(String id, long claimId, LocalDate date) {
+        View view = asOf(id, date);
+        SheetStore store = view.store();
+        if (store.claimStatus(view.id(), claimId) == null) {
+            return new DueAsOf(false, null);
+        }
+        return new DueAsOf(true, store.claimDue(view.id(), claimId, store.rates(view.id())));
     }
 
     /** Who opened a claim on the sheet; null when it was never opened (or there is no such claim). */

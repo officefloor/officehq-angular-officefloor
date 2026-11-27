@@ -2305,14 +2305,14 @@ export class Session {
   }
 
   /** Change a claim's status on the active sheet. Returns an error, or null once the sheet shows it. */
-  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<string | null> {
+  async changeClaimStatus(claimId: number, action: ClaimAction, reason = '', on = ''): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     try {
       const updated = await firstValueFrom(
         this.http.put<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
-          { action, reason },
+          on ? { action, reason, on } : { action, reason },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

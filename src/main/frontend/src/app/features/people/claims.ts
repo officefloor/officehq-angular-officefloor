@@ -226,6 +226,14 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
                 }
               </select>
             }
+            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
+            <input
+              [id]="'claim-settle-date-' + c.id"
+              type="date"
+              data-testid="claim-settle-date"
+              [value]="settleDate(c.id)"
+              (input)="setSettleDate(c.id, value($event))"
+            />
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -787,6 +795,18 @@ export class Claims implements OnInit {
     }
   }
 
+  /** The as-of date typed to settle each claim at (blank = as it stands), by claim id. */
+  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected settleDate(id: number): string {
+    return this.settleDates().get(id) ?? '';
+  }
+
+  protected setSettleDate(id: number, date: string): void {
+    this.claimError.set(null);
+    this.settleDates.update((m) => new Map(m).set(id, date));
+  }
+
   protected rejectReason(id: number): string {
     return this.rejectReasons().get(id) ?? '';
   }
@@ -813,9 +833,11 @@ export class Claims implements OnInit {
     try {
       const reason =
         action === 'reject' ? this.rejectReason(c.id) : action === 'void' ? this.voidReason(c.id) : '';
-      const err = await this.session.changeClaimStatus(c.id, action, reason);
+      const on = action === 'settle' ? this.settleDate(c.id) : '';
+      const err = await this.session.changeClaimStatus(c.id, action, reason, on);
       if (err) this.claimError.set({ id: c.id, message: err });
       else if (action === 'reject') this.setRejectReason(c.id, '');
+      else if (action === 'settle') this.setSettleDate(c.id, '');
       else if (action === 'void') this.setVoidReason(c.id, '');
     } finally {
       this.busyId.set(null);

@@ -76,7 +76,16 @@ public class ApplyClaimStatus {
             return;
         }
         String reason = request.reason() == null ? "" : request.reason().strip();
-        change(id, cid, t, reason, user, store, audit, false, false);
+        java.time.LocalDate on = null;
+        String onText = request.on() == null ? "" : request.on().strip();
+        if ("settle".equals(action) && !onText.isEmpty()) {
+            try {
+                on = java.time.LocalDate.parse(onText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSheetException("The settle date must be a date (yyyy-mm-dd).");
+            }
+        }
+        change(id, cid, t, reason, user, store, audit, false, false, on);
         if ("settle".equals(action)) {
             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
         }
@@ -158,6 +167,16 @@ public class ApplyClaimStatus {
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
             Audit audit, boolean checkOnly, boolean judged) throws InvalidSheetException {
+        change(id, cid, t, reason, user, store, audit, checkOnly, judged, null);
+    }
+
+    /**
+     * {@link #change} settling as of {@code on} (null = as it stands): the frozen figure is the claim's due as it
+     * stood at the end of that date, and CLAIM_SETTLED ends with on=&lt;date&gt;. A date after the sheet's today, or a
+     * claim that did not exist then, is refused.
+     */
+    private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+            Audit audit, boolean checkOnly, boolean judged, java.time.LocalDate on) throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -307,6 +326,16 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        SheetStore.DueAsOf asOf = null;
+        if (on != null && "SETTLED".equals(t.to())) {
+            if (on.isAfter(store.today(id))) {
+                throw new InvalidSheetException("A claim cannot be settled as of a date after the sheet's today.");
+            }
+            asOf = store.claimDueAsOf(id, cid, on);
+            if (!asOf.existed()) {
+                throw new InvalidSheetException("The claim did not yet exist on " + on + ".");
+            }
+        }
         if ("SETTLED".equals(t.to())) {
             BigDecimal limit = store.claimClerkLimit(id, cid);
             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
@@ -320,7 +349,10 @@ public class ApplyClaimStatus {
         if (checkOnly) {
             return;
         }
-        if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
+        boolean settledAsOf = asOf != null && "SETTLED".equals(t.to());
+        boolean moved = settledAsOf ? store.setClaimStatus(id, cid, status, t.to(), by, asOf.due())
+                : store.setClaimStatus(id, cid, status, t.to(), by);
+        if (!moved) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
@@ -335,6 +367,9 @@ public class ApplyClaimStatus {
         if ("SETTLED".equals(t.to())) {
             String due = store.claimDue(id, cid, store.rates(id));
             line += " due=" + (due == null ? "n/a" : due);
+            if (settledAsOf) {
+                line += " on=" + on;
+            }
         } else if ("CLAIM_REJECTED".equals(t.event())) {
             line += " reason=" + reason;
         } else if (reversed != null) {
