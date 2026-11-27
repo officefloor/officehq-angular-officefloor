@@ -1,0 +1,82 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index ac02cf29..4ef0ebe4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -48,7 +48,8 @@ public class ApplyClaim {
+         String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
+         synchronized (store) {
+             Claims.checkRef(id, ref, cid, store);
+-            if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
++            if (!store.updateDraftClaim(id, cid, amount, date, note, corrects,
++                    user == null ? null : user.trim())) {
+                 throw new InvalidSheetException("Only a draft claim can be edited.");
+             }
+             store.setClaimRef(id, cid, ref);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 0f818956..ce93e890 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * VOID), approve (PENDING to SETTLED), reject with a reason (PENDING back to OPEN) or resettle (a steward freezes
+  * a SETTLED claim again at its figure today). A change the claim's
+  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
+- * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
++ * it (four eyes), and neither may the user who last edited it. A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
+  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
+  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
+  * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). A DRAFT claim whose due is above the note
+@@ -188,6 +188,11 @@ public class ApplyClaimStatus {
+                 throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
+                         : "The user who opened a claim cannot settle it.");
+             }
++            String editor = store.claimEditedBy(id, cid);
++            if (editor != null && editor.equals(by)) {
++                throw new InvalidSheetException(decision ? "The user who last edited a claim cannot approve it."
++                        : "The user who last edited a claim cannot settle it.");
++            }
+             // A claim whose due is above the proof threshold in force on its date needs a proof first.
+             BigDecimal threshold = store.proofThreshold(id, store.claimDate(id, cid));
+             if (threshold != null && store.claimProofs(id, cid) == 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 0bb28d22..e9a3a595 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1246,10 +1246,10 @@ public class SheetStore {
+ 
+     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
+     public synchronized boolean updateDraftClaim(String id, long claimId, BigDecimal amount, LocalDate date,
+-            String note, String corrects) {
+-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? "
+-                + "AND sheet_id = ? AND status = 'DRAFT'",
+-                amount, Date.valueOf(date), note, corrects, claimId, id) == 1;
++            String note, String corrects, String editedBy) {
++        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL, "
++                + "edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
++                amount, Date.valueOf(date), note, corrects, editedBy, claimId, id) == 1;
+     }
+ 
+     /** A claim's status on the sheet; null when the sheet has no such claim. */
+@@ -1578,6 +1578,13 @@ public class SheetStore {
+         return o.isEmpty() ? null : o.get(0);
+     }
+ 
++    /** Who last edited a claim on the sheet; null when it was never edited (or there is no such claim). */
++    public String claimEditedBy(String id, long claimId) {
++        List<String> e = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?",
++                String.class, claimId, id);
++        return e.isEmpty() ? null : e.get(0);
++    }
++
+     /** A claim's number on the sheet; null when it has none (or there is no such claim). */
+     public String claimNumber(String id, long claimId) {
+         List<String> n = jdbc.queryForList("SELECT number FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+diff --git a/src/main/resources/db/migration/V57__claim_edited_by.sql b/src/main/resources/db/migration/V57__claim_edited_by.sql
+new file mode 100644
+index 00000000..12620b51
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_edited_by.sql
+@@ -0,0 +1,4 @@
++-- Who last edited a claim (through the claim form or the row's amount entry); NULL for a claim never edited.
++-- Like its opener, that user may not settle or approve it.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(200);
++ALTER TABLE ASOF.claim ADD COLUMN edited_by VARCHAR(200);
