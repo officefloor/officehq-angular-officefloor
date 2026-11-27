@@ -18,6 +18,7 @@ import { Person, Session } from '../../core/session';
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+            — next <span data-testid="plan-next-dates">{{ (pl.nextDates ?? []).join(', ') }}</span>
           </li>
         }
       </ul>

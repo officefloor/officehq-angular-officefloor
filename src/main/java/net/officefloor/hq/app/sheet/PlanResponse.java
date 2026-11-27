@@ -1,14 +1,19 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
+import java.util.List;
+
 /**
- * A plan on the sheet: its person, amount (two decimals), start date, every N days (or day of the month, null otherwise), end date and how many claims it
- * has generated so far.
+ * A plan on the sheet: its person, amount (two decimals), start date, every N days (or day of the month, null otherwise), end date, how many claims it
+ * has generated so far, and its next dates: the first five plan dates after the sheet's today and on or before the end.
  */
 public record PlanResponse(long id, long personId, String amount, String start, int every, String end,
-        int generated, Integer day) {
+        int generated, Integer day, List<String> nextDates) {
 
-    static PlanResponse of(SheetStore.Plan p) {
+    static PlanResponse of(SheetStore.Plan p, LocalDate today) {
+        List<String> next = p.dates(p.end()).stream().filter(d -> d.isAfter(today)).limit(5)
+                .map(LocalDate::toString).toList();
         return new PlanResponse(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                p.end().toString(), p.made().size(), p.day());
+                p.end().toString(), p.made().size(), p.day(), next);
     }
 }

@@ -43,7 +43,7 @@ import java.util.Map;
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
  * cutTotal adds up the people's cut totals (a plain sum, two decimals).
- * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far.
+ * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -153,7 +153,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
                 store.parent(id), 0, null, null,
                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
-                store.plans(id).stream().map(PlanResponse::of).toList());
+                store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList());
     }
 
     /**

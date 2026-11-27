@@ -118,6 +118,8 @@ export interface PersonPlan {
   generated: number;
   /** The day of the month a monthly plan runs on (1 to 31); null for an every-N-days plan. */
   day?: number | null;
+  /** The first five plan dates after the sheet's today and on or before the end. */
+  nextDates?: string[];
 }
 
 /** The plan form's fields, as typed. */
