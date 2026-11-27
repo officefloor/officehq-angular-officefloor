@@ -1,0 +1,360 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 77d4564a..1a5b3fa3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -40,6 +40,9 @@ export interface Sheet {
+   /** Each grade's own proof threshold in force on the sheet's today, two decimals; a grade absent here has none
+    *  and uses the sheet's. A claim's threshold is its person's grade's on its date when set, else the sheet's. */
+   gradeProofThreshold: Record<string, string>;
++  /** Each grade's own clerk limit in force on the sheet's today, two decimals; a grade absent here has none and
++   *  uses the sheet's. A claim's limit is its person's grade's when set, else the sheet's. */
++  gradeClerkLimit?: Record<string, string>;
+   /** The late percent: an overdue claim's due gains this percent of its figure plus earlier charges per full 30 days (compounding), two decimals. */
+   latePct: string;
+   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
+@@ -1349,6 +1352,7 @@ export class Session {
+     gradeTerms?: Record<string, string>;
+     gradeGrace?: Record<string, string>;
+     gradeProofThreshold?: Record<string, string>;
++    gradeClerkLimit?: Record<string, string>;
+     cap?: string;
+     proofThreshold?: string;
+     noteThreshold?: string;
+@@ -1384,6 +1388,7 @@ export class Session {
+       gradeTerms?: Record<string, string>;
+       gradeGrace?: Record<string, string>;
+       gradeProofThreshold?: Record<string, string>;
++    gradeClerkLimit?: Record<string, string>;
+       cap?: string;
+       proofThreshold?: string;
+       noteThreshold?: string;
+@@ -1434,6 +1439,12 @@ export class Session {
+         return `The proof threshold for grade ${grade} must be a number of 0.00 or more with at most two decimals, or blank.`;
+       body.gradeProofThreshold = { ...(body.gradeProofThreshold ?? {}), [grade]: t };
+     }
++    for (const [grade, text] of Object.entries(changes.gradeClerkLimit ?? {})) {
++      const t = text.trim();
++      if (t && !AMOUNT_PATTERN.test(t))
++        return `The clerk limit for grade ${grade} must be a number of 0.00 or more with at most two decimals, or blank.`;
++      body.gradeClerkLimit = { ...(body.gradeClerkLimit ?? {}), [grade]: t };
++    }
+     if (changes.latePct !== undefined) {
+       const p = changes.latePct.trim();
+       if (!/^\d{1,5}(\.\d{1,2})?$/.test(p)) return 'The late percent must be a percent of 0.00 or more with at most two decimals.';
+@@ -1565,6 +1576,7 @@ export class Session {
+       body.gradeTerms === undefined &&
+       body.gradeGrace === undefined &&
+       body.gradeProofThreshold === undefined &&
++      body.gradeClerkLimit === undefined &&
+       body.latePct === undefined &&
+       body.policyDate === undefined &&
+       body.rounding === undefined &&
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 89e87b99..1cbec3de 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -122,7 +122,7 @@ import { Dashboard } from '../dashboard/dashboard';
+ 
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
+ 
+-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [reviewSla]="sheet.reviewSla ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
++        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [reviewSla]="sheet.reviewSla ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
+ 
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 9695fe47..1c916341 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -210,6 +210,24 @@ const STANDING: Record<string, string> = {
+           [value]="fromText()['cap'] ?? ''"
+           (input)="setFrom('cap', value($event))"
+         />
++        @for (g of grades; track g) {
++          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank = none, the grade uses the sheet's)</label>
++          <input
++            [id]="'setting-clerk-limit-' + g"
++            [attr.data-testid]="'setting-clerk-limit-' + g"
++            inputmode="decimal"
++            [value]="gradeLimitText()[g]"
++            (input)="setGradeLimitText(g, value($event)); settingsError.set(null)"
++            (focus)="markGradeLimitEdited(g)"
++          />
++          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit for grade {{ g }} from (yyyy-mm-dd; blank = the sheet's today)</label>
++          <input
++            [id]="'setting-clerk-limit-' + g + '-from'"
++            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
++            [value]="fromText()['clerk-limit-' + g] ?? ''"
++            (input)="setFrom('clerk-limit-' + g, value($event))"
++          />
++        }
+         <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof to be settled; blank = none)</label>
+         <input
+           id="setting-proof-threshold"
+@@ -399,6 +417,15 @@ const STANDING: Record<string, string> = {
+           <span>(no limit)</span>
+         }
+       </p>
++      @for (g of grades; track g) {
++        <p>
++          Clerk limit in force for grade {{ g }}:
++          <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ (gradeClerkLimit()[g] ?? '') | figure }}</span>
++          @if (gradeClerkLimit()[g] === undefined) {
++            <span>(the sheet's)</span>
++          }
++        </p>
++      }
+       <p>
+         Floor in force:
+         <span data-testid="setting-floor-current">{{ floor() | figure }}</span>
+@@ -579,6 +606,8 @@ export class Settings {
+   readonly gradeTerms = input.required<Record<string, number>>();
+   readonly gradeGrace = input.required<Record<string, number>>();
+   readonly gradeProofThreshold = input.required<Record<string, string>>();
++  /** Each grade's own clerk limit in force on the sheet's today (a grade without is absent). */
++  readonly gradeClerkLimit = input<Record<string, string>>({});
+   readonly latePct = input.required<string>();
+   readonly policyDate = input.required<string | null>();
+   readonly rounding = input.required<string | null>();
+@@ -621,6 +650,8 @@ export class Settings {
+   protected readonly gradeGraceEdited = signal<ReadonlySet<string>>(new Set());
+   protected readonly gradeProofText = linkedSignal<Record<string, string>>(() => this.gradeProofTexts());
+   protected readonly gradeProofEdited = signal<ReadonlySet<string>>(new Set());
++  protected readonly gradeLimitText = linkedSignal<Record<string, string>>(() => this.gradeLimitTexts());
++  protected readonly gradeLimitEdited = signal<ReadonlySet<string>>(new Set());
+   protected readonly latePctText = linkedSignal(() => this.latePct());
+   protected readonly latePctEdited = signal(false);
+   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
+@@ -682,6 +713,7 @@ export class Settings {
+         this.gradeTermsEdited.set(new Set());
+         this.gradeGraceEdited.set(new Set());
+         this.gradeProofEdited.set(new Set());
++        this.gradeLimitEdited.set(new Set());
+         this.latePctEdited.set(false);
+         this.policyDateEdited.set(false);
+         this.roundingEdited.set(false);
+@@ -789,6 +821,31 @@ export class Settings {
+     return Object.keys(changed).length ? changed : undefined;
+   }
+ 
++  private gradeLimitTexts(): Record<string, string> {
++    const own = this.gradeClerkLimit() ?? {};
++    return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
++  }
++
++  protected setGradeLimitText(grade: string, text: string): void {
++    this.gradeLimitText.update((t) => ({ ...t, [grade]: text }));
++    this.markGradeLimitEdited(grade);
++  }
++
++  protected markGradeLimitEdited(grade: string): void {
++    this.gradeLimitEdited.update((s) => new Set([...s, grade]));
++  }
++
++  /** The grade clerk limits to save: those whose field was entered, edited or differs from the one in force. */
++  private changedGradeLimit(): Record<string, string> | undefined {
++    const own = this.gradeClerkLimit() ?? {};
++    const text = this.gradeLimitText();
++    const changed: Record<string, string> = {};
++    for (const g of GRADES) {
++      if (this.gradeLimitEdited().has(g) || text[g].trim() !== (own[g] ?? '')) changed[g] = text[g];
++    }
++    return Object.keys(changed).length ? changed : undefined;
++  }
++
+   private gradeProofTexts(): Record<string, string> {
+     const own = this.gradeProofThreshold() ?? {};
+     return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
+@@ -841,6 +898,7 @@ export class Settings {
+         gradeTerms: this.changedGradeTerms(),
+         gradeGrace: this.changedGradeGrace(),
+         gradeProofThreshold: this.changedGradeProof(),
++        gradeClerkLimit: this.changedGradeLimit(),
+         latePct:
+           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
+         policyDate:
+@@ -913,6 +971,7 @@ export class Settings {
+         this.gradeTermsEdited.set(new Set());
+         this.gradeGraceEdited.set(new Set());
+         this.gradeProofEdited.set(new Set());
++        this.gradeLimitEdited.set(new Set());
+         this.latePctEdited.set(false);
+         this.policyDateEdited.set(false);
+         this.roundingEdited.set(false);
+@@ -942,6 +1001,7 @@ export class Settings {
+         );
+         this.gradeGraceText.set(this.gradeGraceTexts());
+         this.gradeProofText.set(this.gradeProofTexts());
++        this.gradeLimitText.set(this.gradeLimitTexts());
+         this.latePctText.set(this.latePct());
+         this.policyDateText.set(this.policyDate() ?? '');
+         this.roundingText.set(this.rounding() ?? '');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 0738c34d..6d53eb78 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -308,7 +308,7 @@ public class ApplyClaimStatus {
+             }
+         }
+         if ("SETTLED".equals(t.to())) {
+-            BigDecimal limit = store.clerkLimit(id);
++            BigDecimal limit = store.claimClerkLimit(id, cid);
+             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
+                 String due = store.claimDue(id, cid, store.rates(id));
+                 if (due != null && new BigDecimal(due).compareTo(limit) > 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 743d4b0b..e27a7602 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * keeping the others. The note threshold (same form) is dated too. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
+  * The proof threshold can be set per grade (proof-threshold-A/B/C; same form; blank = none; dated): a claim's threshold
+  * is its person's grade's in force on the claim's date when one is set, else the sheet's.
++ * The clerk limit can be set per grade (clerk-limit-A/B/C; same form; blank = none; dated): a claim's limit is its
++ * person's grade's in force on the sheet's today when one is set, else the sheet's.
+  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
+  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
+  * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
+@@ -167,6 +169,21 @@ public class ApplySettings {
+                 gradeProof.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
+             }
+         }
++        java.util.Map<String, BigDecimal> gradeLimit = new java.util.TreeMap<>();
++        if (request != null && request.gradeClerkLimit() != null) {
++            for (java.util.Map.Entry<String, String> e : request.gradeClerkLimit().entrySet()) {
++                String grade = e.getKey() == null ? "" : e.getKey().trim();
++                if (!grade.matches("[ABC]")) {
++                    throw new InvalidSheetException("The grade must be A, B or C.");
++                }
++                String text = e.getValue() == null ? "" : e.getValue().trim();
++                if (!text.isEmpty() && !text.matches(AMOUNT)) {
++                    throw new InvalidSheetException("The clerk limit for grade " + grade
++                            + " must be a number of 0.00 or more with at most two decimals, or blank.");
++                }
++                gradeLimit.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
++            }
++        }
+         BigDecimal latePct = null;
+         if (lateText != null) {
+             if (!lateText.matches("\\d{1,5}(\\.\\d{1,2})?")) {
+@@ -345,6 +362,12 @@ public class ApplySettings {
+                     limit == null ? null : limit.toPlainString());
+             audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
+         }
++        for (java.util.Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
++            String key = "clerk-limit-" + e.getKey();
++            String v = e.getValue() == null ? null : e.getValue().toPlainString();
++            store.setDated(id, key, from.getOrDefault(key, today), v);
++            audit.record(changed(id, user, key, v == null ? "" : v, from));
++        }
+         if (floor != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "floor", from.getOrDefault("floor", today), floor.toPlainString());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+index 75b356cf..c81d2df1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+@@ -32,6 +32,8 @@ package net.officefloor.hq.app.sheet;
+  * proofKinds is the proof kinds (a comma separated list of receipt, photo; blank = none; not dated).
+  * defaultGrade is the default grade (A, B or C; blank = A; not dated): the grade a quick-added person and an
+  * import line with a blank grade get.
++ * gradeClerkLimit holds the clerk limit (two decimals; blank = none, the grade uses the sheet's) to set per grade;
++ * dated like the floor (from key clerk-limit-A/B/C).
+  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
+  */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+@@ -40,5 +42,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
+         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
+-        String reviewSla, String proofKinds, String defaultGrade) {
++        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 31e5924c..a1c26789 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -31,6 +31,8 @@ import java.util.Map;
+  * without grace is absent): a claim is overdue only once its due-by plus its grade's grace is before today.
+  * gradeProofThreshold holds each grade's own proof threshold in force on the sheet's today (a grade without is absent):
+  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
++ * gradeClerkLimit holds each grade's own clerk limit in force on the sheet's today (a grade without is absent):
++ * a claim's limit is its person's grade's when set, else the sheet's.
+  * settleBatch is the number of the sheet's last settle batch (null when none).
+  * templates holds the sheet's claim templates by name.
+  * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
+@@ -78,7 +80,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
+         String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
+         List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
+-        List<NoteResponse> notes, String defaultGrade) {
++        List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -86,7 +88,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -95,7 +97,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade);
++                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit);
+     }
+ 
+     /**
+@@ -179,7 +181,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                         .toList()).toPlainString(),
+                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
+                 store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()), store.reviewSla(id),
+-                String.join(",", store.proofKindsSetting(id)), store.notes(id), store.defaultGradeSetting(id));
++                String.join(",", store.proofKindsSetting(id)), store.notes(id), store.defaultGradeSetting(id),
++                store.gradeClerkLimit(id));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 061780b1..dfaab499 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -295,6 +295,33 @@ public class SheetStore {
+         return dated(id).amountOn("clerk-limit", today(id));
+     }
+ 
++    /**
++     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the sheet's
++     * today when one is set, else the sheet's; null when there is none.
++     */
++    public BigDecimal claimClerkLimit(String id, long claimId) {
++        LocalDate today = today(id);
++        Long personId = claimPersonId(id, claimId);
++        String grade = personId == null ? null : gradeOn(id, personId, today);
++        DatedSettings d = dated(id);
++        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, today);
++        return own != null ? own : d.amountOn("clerk-limit", today);
++    }
++
++    /** Each grade's own clerk limit in force on the sheet's today, two decimals (grades without are absent). */
++    public Map<String, String> gradeClerkLimit(String id) {
++        DatedSettings d = dated(id);
++        LocalDate today = today(id);
++        Map<String, String> out = new TreeMap<>();
++        for (String g : List.of("A", "B", "C")) {
++            BigDecimal own = d.amountOn("clerk-limit-" + g, today);
++            if (own != null) {
++                out.put(g, own.toPlainString());
++            }
++        }
++        return out;
++    }
++
+     /** The sheet's rounding mode in force on its today (half-up or half-even); null when there is none. */
+     public String rounding(String id) {
+         return dated(id).roundingTextOn(today(id));
