@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 import { People } from '../people/people';
 import { Delegations } from '../delegations/delegations';
@@ -15,11 +16,12 @@ import { ClassicSummary } from '../summary/classic-summary';
 import { AuditViewer } from '../audit/audit-viewer';
 import { TreeSearch } from '../search/tree-search';
 import { PlanGenerate } from '../plans/plan-generate';
+import { UserLocale } from '../locale/user-locale';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, PlanGenerate],
+  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, PlanGenerate, UserLocale],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -29,7 +31,8 @@ import { PlanGenerate } from '../plans/plan-generate';
 
     @if (session.user(); as user) {
       <section aria-label="Signed in">
-        Signed in as <strong data-testid="current-user">{{ user }}</strong>
+        Signed in as <strong data-testid="current-user">{{ user | figure }}</strong>
+        <app-user-locale />
       </section>
 
       <form aria-label="Load sheet" (submit)="load($event)">
@@ -42,23 +45,23 @@ import { PlanGenerate } from '../plans/plan-generate';
         />
         <button type="submit" data-testid="sheet-load" [disabled]="loading()">Load</button>
         @if (sheetError(); as err) {
-          <p role="alert" data-testid="sheet-load-error">{{ err }}</p>
+          <p role="alert" data-testid="sheet-load-error">{{ err | figure }}</p>
         }
       </form>
 
       @if (session.sheet(); as sheet) {
         <section aria-label="Active sheet">
-          Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong>
-          — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
-          — archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
-          — parent <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong>
+          Sheet <strong data-testid="sheet-current-id">{{ sheet.id | figure }}</strong>
+          — today <strong data-testid="sheet-today">{{ sheet.today | figure }}</strong>
+          — archived <strong data-testid="sheet-archived">{{ (sheet.archived ? 'yes' : 'no') | figure }}</strong>
+          — parent <strong data-testid="sheet-parent">{{ (sheet.parent ?? '') | figure }}</strong>
           <dl class="consolidated" aria-label="Consolidated over this sheet and its descendants">
             <dt>Consolidated people</dt>
-            <dd data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount }}</dd>
+            <dd data-testid="consolidated-people-count">{{ sheet.consolidatedPeopleCount | figure }}</dd>
             <dt>Consolidated due-total</dt>
-            <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal }}</dd>
+            <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal | figure }}</dd>
             <dt>Consolidated overdue-total</dt>
-            <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal }}</dd>
+            <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal | figure }}</dd>
           </dl>
           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
             Archive sheet
@@ -74,7 +77,7 @@ import { PlanGenerate } from '../plans/plan-generate';
             <button type="button" data-testid="sheet-clone" [disabled]="cloning()" (click)="cloneSheet()">
               Clone sheet
             </button>
-            — last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong>
+            — last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() | figure }}</strong>
           </span>
         </section>
 
@@ -91,7 +94,7 @@ import { PlanGenerate } from '../plans/plan-generate';
             Set today
           </button>
           @if (sheetErr(); as err) {
-            <p role="alert" data-testid="sheet-error">{{ err }}</p>
+            <p role="alert" data-testid="sheet-error">{{ err | figure }}</p>
           }
         </form>
 
@@ -108,9 +111,9 @@ import { PlanGenerate } from '../plans/plan-generate';
           <button type="button" data-testid="asof-clear" [disabled]="settingAsOf()" (click)="clearAsOf()">
             Clear as of
           </button>
-          — showing as of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong>
+          — showing as of <strong data-testid="sheet-asof">{{ (session.asOf() ?? '') | figure }}</strong>
           @if (asOfErr(); as err) {
-            <p role="alert" data-testid="asof-error">{{ err }}</p>
+            <p role="alert" data-testid="asof-error">{{ err | figure }}</p>
           }
         </form>
 
@@ -166,7 +169,7 @@ import { PlanGenerate } from '../plans/plan-generate';
         />
         <button type="submit" data-testid="signin-submit">Sign in</button>
         @if (signinError(); as err) {
-          <p role="alert" data-testid="signin-error">{{ err }}</p>
+          <p role="alert" data-testid="signin-error">{{ err | figure }}</p>
         }
       </form>
     }

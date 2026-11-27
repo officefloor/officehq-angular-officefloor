@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { ClaimTemplate, Session } from '../../core/session';
 
 // The sheet's claim templates: a name, an amount and a note. Saving a name again replaces that template. A blank
 // name, or an amount the claim form would refuse, is refused.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-templates',
   template: `
     <section aria-labelledby="templates-heading">
@@ -20,17 +22,17 @@ import { ClaimTemplate, Session } from '../../core/session';
           (input)="note.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="template-form-submit" [disabled]="saving()">Save template</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="template-form-error">{{ err }}</p>
+          <p role="alert" data-testid="template-form-error">{{ err | figure }}</p>
         }
       </form>
       <ul aria-label="Claim templates">
         @for (t of templates(); track t.name) {
           <li [attr.data-testid]="'template-row-' + t.name">
-            <span data-testid="template-name">{{ t.name }}</span>
+            <span data-testid="template-name">{{ t.name | figure }}</span>
             —
-            <span data-testid="template-amount">{{ t.amount }}</span>
+            <span data-testid="template-amount">{{ t.amount | figure }}</span>
             —
-            <span data-testid="template-note">{{ t.note }}</span>
+            <span data-testid="template-note">{{ t.note | figure }}</span>
           </li>
         } @empty {
           <li>No claim templates.</li>

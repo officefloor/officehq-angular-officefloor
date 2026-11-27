@@ -1,24 +1,26 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Person, Session } from '../../core/session';
 
 // A person's plans, each with how many claims it has made, and the form that adds one.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-person-plans',
   template: `
     @if (plans().length > 0) {
       <ul [attr.aria-label]="'Plans of ' + person().name">
         @for (pl of plans(); track pl.id) {
           <li [attr.data-testid]="'plan-row-' + pl.id">
-            <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
-            from <span data-testid="plan-start">{{ pl.start }}</span>
+            <span data-testid="plan-amount-shown">{{ pl.amount | figure }}</span>
+            from <span data-testid="plan-start">{{ pl.start | figure }}</span>
             @if (pl.day) {
-              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+              monthly on day <span data-testid="plan-day">{{ pl.day | figure }}</span>
             } @else {
-              every <span data-testid="plan-every">{{ pl.every }}</span> days
+              every <span data-testid="plan-every">{{ pl.every | figure }}</span> days
             }
-            to <span data-testid="plan-end">{{ pl.end }}</span>
-            — made <span data-testid="plan-generated">{{ pl.generated }}</span>
-            — next <span data-testid="plan-next-dates">{{ (pl.nextDates ?? []).join(', ') }}</span>
+            to <span data-testid="plan-end">{{ pl.end | figure }}</span>
+            — made <span data-testid="plan-generated">{{ pl.generated | figure }}</span>
+            — next <span data-testid="plan-next-dates">{{ ((pl.nextDates ?? []).join(', ')) | figure }}</span>
           </li>
         }
       </ul>
@@ -41,7 +43,7 @@ import { Person, Session } from '../../core/session';
         (input)="end.set(value($event)); error.set(null)" />
       <button type="submit" data-testid="plan-form-submit" [disabled]="saving()">Add plan</button>
       @if (error(); as err) {
-        <p role="alert" data-testid="plan-error">{{ err }}</p>
+        <p role="alert" data-testid="plan-error">{{ err | figure }}</p>
       }
     </form>
   `,

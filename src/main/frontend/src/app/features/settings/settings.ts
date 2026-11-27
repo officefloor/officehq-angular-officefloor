@@ -1,4 +1,5 @@
 import { Component, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Role, Session } from '../../core/session';
 
 /** The grades a person can have; each may have its own terms. */
@@ -24,6 +25,7 @@ const STANDING: Record<string, string> = {
 // sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
 // reopen; blank = the standing rule) is not dated and shows each entry as set.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-settings',
   template: `
     <section aria-labelledby="settings-heading">
@@ -51,7 +53,7 @@ const STANDING: Record<string, string> = {
         </datalist>
         <button type="submit" data-testid="role-form-submit" [disabled]="savingRole()">Set role</button>
         @if (roleError(); as err) {
-          <p role="alert" data-testid="role-form-error">{{ err }}</p>
+          <p role="alert" data-testid="role-form-error">{{ err | figure }}</p>
         }
       </form>
 
@@ -66,8 +68,8 @@ const STANDING: Record<string, string> = {
         <tbody>
           @for (r of roles(); track r.user) {
             <tr [attr.data-testid]="'role-row-' + r.user">
-              <th scope="row" data-testid="role-user">{{ r.user }}</th>
-              <td data-testid="role-value">{{ r.role }}</td>
+              <th scope="row" data-testid="role-user">{{ r.user | figure }}</th>
+              <td data-testid="role-value">{{ r.role | figure }}</td>
             </tr>
           } @empty {
             <tr><td colspan="2">No roles set.</td></tr>
@@ -353,28 +355,28 @@ const STANDING: Record<string, string> = {
         }
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
-          <p role="alert" data-testid="settings-error">{{ err }}</p>
+          <p role="alert" data-testid="settings-error">{{ err | figure }}</p>
         }
       </form>
       <p>
         Clerk limit in force:
-        <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span>
+        <span data-testid="setting-clerk-limit-current">{{ (clerkLimit() ?? '') | figure }}</span>
         @if (clerkLimit() === null) {
           <span>(no limit)</span>
         }
       </p>
       <p>
         Floor in force:
-        <span data-testid="setting-floor-current">{{ floor() }}</span>
+        <span data-testid="setting-floor-current">{{ floor() | figure }}</span>
       </p>
       <p>
         Terms in force:
-        <span data-testid="setting-terms-current">{{ terms() }}</span> days
+        <span data-testid="setting-terms-current">{{ terms() | figure }}</span> days
       </p>
       @for (g of grades; track g) {
         <p>
           Terms in force for grade {{ g }}:
-          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] ?? terms() }}</span> days
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ (gradeTerms()[g] ?? terms()) | figure }}</span> days
           @if (gradeTerms()[g] === undefined) {
             <span>(the sheet's terms)</span>
           }
@@ -383,7 +385,7 @@ const STANDING: Record<string, string> = {
       @for (g of grades; track g) {
         <p>
           Grace in force for grade {{ g }}:
-          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] ?? '' }}</span>
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ (gradeGrace()[g] ?? '') | figure }}</span>
           @if (gradeGrace()[g] === undefined) {
             <span>(none)</span>
           } @else {
@@ -393,11 +395,11 @@ const STANDING: Record<string, string> = {
       }
       <p>
         Late percent in force:
-        <span data-testid="setting-late-pct-current">{{ latePct() }}</span>%
+        <span data-testid="setting-late-pct-current">{{ latePct() | figure }}</span>%
       </p>
       <p>
         Policy date in force:
-        <span data-testid="setting-policy-date-current">{{ policyDate() ?? '' }}</span>
+        <span data-testid="setting-policy-date-current">{{ (policyDate() ?? '') | figure }}</span>
         @if (policyDate() === null) {
           <span>(the sheet's today)</span>
         }
@@ -405,21 +407,21 @@ const STANDING: Record<string, string> = {
       </p>
       <p>
         Period numbering from:
-        <span data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() ?? '' }}</span>
+        <span data-testid="setting-period-numbering-from-current">{{ (periodNumberingFrom() ?? '') | figure }}</span>
         @if (periodNumberingFrom() === null) {
           <span>(off: claims take sheet-wide numbers, restarting each fiscal year)</span>
         }
       </p>
       <p>
         Cap in force:
-        <span data-testid="setting-cap-current">{{ cap() ?? '' }}</span>
+        <span data-testid="setting-cap-current">{{ (cap() ?? '') | figure }}</span>
         @if (cap() === null) {
           <span>(no cap)</span>
         }
       </p>
       <p>
         Proof threshold in force:
-        <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span>
+        <span data-testid="setting-proof-threshold-current">{{ (proofThreshold() ?? '') | figure }}</span>
         @if (proofThreshold() === null) {
           <span>(none)</span>
         }
@@ -427,7 +429,7 @@ const STANDING: Record<string, string> = {
       @for (g of grades; track g) {
         <p>
           Proof threshold in force for grade {{ g }}:
-          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] ?? '' }}</span>
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ (gradeProofThreshold()[g] ?? '') | figure }}</span>
           @if (gradeProofThreshold()[g] === undefined) {
             <span>(the sheet's)</span>
           }
@@ -435,60 +437,60 @@ const STANDING: Record<string, string> = {
       }
       <p>
         Rounding mode in force:
-        <span data-testid="setting-rounding-current">{{ rounding() ?? '' }}</span>
+        <span data-testid="setting-rounding-current">{{ (rounding() ?? '') | figure }}</span>
         @if (rounding() === null) {
           <span>(none: the policy date decides)</span>
         }
       </p>
       <p>
         Note threshold in force:
-        <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span>
+        <span data-testid="setting-note-threshold-current">{{ (noteThreshold() ?? '') | figure }}</span>
         @if (noteThreshold() === null) {
           <span>(none)</span>
         }
       </p>
       <p>
         Review threshold in force:
-        <span data-testid="setting-review-threshold-current">{{ reviewThreshold() ?? '' }}</span>
+        <span data-testid="setting-review-threshold-current">{{ (reviewThreshold() ?? '') | figure }}</span>
         @if (reviewThreshold() === null) {
           <span>(none)</span>
         }
       </p>
       <p>
         Grace days:
-        <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span>
+        <span data-testid="setting-grace-days-current">{{ (graceDays() ?? '') | figure }}</span>
         @if (graceDays() === null) {
           <span>(off: periods close only by hand)</span>
         }
       </p>
       <p>
         Entry date:
-        <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span>
+        <span data-testid="setting-entry-date-current">{{ (entryDate() ?? '') | figure }}</span>
         @if (entryDate() === null) {
           <span>(off: new claims default to the sheet's today)</span>
         }
       </p>
       <p>
         Pot:
-        <span data-testid="setting-pot-current">{{ pot() ?? '' }}</span>
+        <span data-testid="setting-pot-current">{{ (pot() ?? '') | figure }}</span>
         @if (pot() === null) {
           <span>(none)</span>
         }
       </p>
       <p>
         Alert threshold:
-        <span data-testid="setting-alert-threshold-current">{{ alertThreshold() ?? '' }}</span>
+        <span data-testid="setting-alert-threshold-current">{{ (alertThreshold() ?? '') | figure }}</span>
         @if (alertThreshold() === null) {
           <span>(off)</span>
         }
       </p>
       <p>
         Fiscal year start month:
-        <span data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</span>
+        <span data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() | figure }}</span>
       </p>
       <p>
         Parent sheet:
-        <span data-testid="setting-parent-current">{{ parent() ?? '' }}</span>
+        <span data-testid="setting-parent-current">{{ (parent() ?? '') | figure }}</span>
         @if (parent() === null) {
           <span>(none)</span>
         }
@@ -496,7 +498,7 @@ const STANDING: Record<string, string> = {
       @for (a of permActions; track a) {
         <p>
           Roles that may {{ a }}:
-          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</span>
+          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ (permissions()[a] ?? '') | figure }}</span>
           @if (!permissions()[a]) {
             <span>(standing rule: {{ standing[a] }})</span>
           }

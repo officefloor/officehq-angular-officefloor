@@ -476,12 +476,24 @@ export interface PersonInput {
   tags?: string;
 }
 
+/** A locale a user may choose: how figures are shown to them. */
+export type Locale = 'en' | 'de';
+
+/** The locales a user may choose. */
+export const LOCALES: readonly Locale[] = ['en', 'de'];
+
+function isLocale(v: unknown): v is Locale {
+  return v === 'en' || v === 'de';
+}
+
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly http = inject(HttpClient);
 
   readonly user = signal<string | null>(null);
+  /** The signed-in user's locale (en unless chosen); saved per user. Only how figures are shown changes. */
+  readonly locale = signal<Locale>('en');
   readonly sheet = signal<Sheet | null>(null);
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
@@ -705,7 +717,38 @@ export class Session {
     const n = name.trim();
     if (!n) return 'Type a name to sign in.';
     this.user.set(n);
+    this.locale.set('en');
+    void this.loadLocale(n);
     return null;
+  }
+
+  /** Read the user's saved locale (en unless chosen). */
+  private async loadLocale(user: string): Promise<void> {
+    try {
+      const r = await firstValueFrom(
+        this.http.get<{ locale: string }>(`/api/users/${encodeURIComponent(user)}/locale`),
+      );
+      if (this.user() === user && isLocale(r.locale)) this.locale.set(r.locale);
+    } catch {
+      // keep en
+    }
+  }
+
+  /** Save the signed-in user's locale. Returns an error, or null once saved. */
+  async setLocale(locale: string): Promise<string | null> {
+    const user = this.user();
+    if (!user) return 'Sign in first.';
+    if (!isLocale(locale)) return 'The locale must be en or de.';
+    try {
+      const r = await firstValueFrom(
+        this.http.put<{ locale: string }>(`/api/users/${encodeURIComponent(user)}/locale`, { locale }),
+      );
+      if (isLocale(r.locale)) this.locale.set(r.locale);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The locale could not be saved.';
+    }
   }
 
   /** Load a sheet by id; one never loaded before starts empty. Returns an error, or null. */

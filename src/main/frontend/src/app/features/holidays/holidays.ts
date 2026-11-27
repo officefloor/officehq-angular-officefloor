@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The sheet's holidays: a claim's due-by fixed at creation that falls on one moves to the next day that is not
 // a holiday. A date already on the list is refused.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-holidays',
   template: `
     <section aria-labelledby="holidays-heading">
@@ -14,12 +16,12 @@ import { Session } from '../../core/session';
           (input)="date.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="holiday-add" [disabled]="saving()">Add holiday</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="holiday-error">{{ err }}</p>
+          <p role="alert" data-testid="holiday-error">{{ err | figure }}</p>
         }
       </form>
       <ul aria-label="Holidays">
         @for (h of holidays(); track h) {
-          <li [attr.data-testid]="'holiday-row-' + h">{{ h }}</li>
+          <li [attr.data-testid]="'holiday-row-' + h">{{ h | figure }}</li>
         } @empty {
           <li>No holidays.</li>
         }

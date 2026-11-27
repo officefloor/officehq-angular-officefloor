@@ -1,10 +1,12 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The import box: lines of name,grade,terms,contact each add a person, or update the person the name (or alias)
 // matches, as the person form would.
 // Every line is checked first; if any fails, nothing is added.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-import-people',
   template: `
     <form aria-label="Import people" (submit)="submit($event)">
@@ -18,11 +20,11 @@ import { Session } from '../../core/session';
       ></textarea>
       <button type="submit" data-testid="import-submit" [disabled]="saving()">Import people</button>
       @if (added(); as a) {
-        <span aria-live="polite">Added <span data-testid="import-added">{{ a.count }}</span>, updated
-          <span data-testid="import-updated">{{ a.updated }}</span></span>
+        <span aria-live="polite">Added <span data-testid="import-added">{{ a.count | figure }}</span>, updated
+          <span data-testid="import-updated">{{ a.updated | figure }}</span></span>
       }
       @if (error(); as err) {
-        <p role="alert" data-testid="import-error">{{ err }}</p>
+        <p role="alert" data-testid="import-error">{{ err | figure }}</p>
       }
     </form>
   `,

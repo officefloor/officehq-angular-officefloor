@@ -1,8 +1,10 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Period, Session } from '../../core/session';
 
 // The sheet's periods, each with its due-total, and the form that adds one.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-periods',
   template: `
     <section aria-labelledby="periods-heading">
@@ -42,7 +44,7 @@ import { Period, Session } from '../../core/session';
         />
         <button type="submit" data-testid="period-form-submit" [disabled]="saving()">Add period</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="period-form-error">{{ err }}</p>
+          <p role="alert" data-testid="period-form-error">{{ err | figure }}</p>
         }
       </form>
 
@@ -65,10 +67,10 @@ import { Period, Session } from '../../core/session';
         />
         <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
         @if (generated() !== null) {
-          <p role="status">Made: <span data-testid="period-generated">{{ generated() }}</span></p>
+          <p role="status">Made: <span data-testid="period-generated">{{ generated() | figure }}</span></p>
         }
         @if (genError(); as err) {
-          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
+          <p role="alert" data-testid="period-generate-error">{{ err | figure }}</p>
         }
       </form>
 
@@ -101,13 +103,13 @@ import { Period, Session } from '../../core/session';
         <tbody>
           @for (p of periods(); track p.name) {
             <tr [attr.data-testid]="'period-row-' + p.name">
-              <th scope="row" data-testid="period-name">{{ p.name }}</th>
-              <td data-testid="period-from">{{ p.from }}</td>
-              <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ p.dueTotal }}</td>
-              <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
-              <td data-testid="period-fy">{{ p.fy }}</td>
-              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
+              <th scope="row" data-testid="period-name">{{ p.name | figure }}</th>
+              <td data-testid="period-from">{{ p.from | figure }}</td>
+              <td data-testid="period-to">{{ p.to | figure }}</td>
+              <td data-testid="period-due-total">{{ p.dueTotal | figure }}</td>
+              <td data-testid="period-closed">{{ (p.closed ? 'yes' : p.soft ? 'soft' : 'no') | figure }}</td>
+              <td data-testid="period-fy">{{ p.fy | figure }}</td>
+              <td data-testid="period-cap">{{ (p.cap ?? '') | figure }}</td>
               <td>
                 <button
                   type="button"
@@ -137,7 +139,7 @@ import { Period, Session } from '../../core/session';
                   Reopen
                 </button>
                 @if (rowErrors()[p.name]; as err) {
-                  <p role="alert" data-testid="period-error">{{ err }}</p>
+                  <p role="alert" data-testid="period-error">{{ err | figure }}</p>
                 }
               </td>
             </tr>

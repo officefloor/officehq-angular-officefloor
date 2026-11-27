@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session, VoidReason } from '../../core/session';
 
 // The sheet's void reasons: while the list is not empty, voiding a claim needs one of them. A blank reason or
 // one already on the list is refused.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-void-reasons',
   template: `
     <section aria-labelledby="void-reasons-heading">
@@ -14,12 +16,12 @@ import { Session, VoidReason } from '../../core/session';
           (input)="text.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="void-reason-add" [disabled]="saving()">Add void reason</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="void-reason-error">{{ err }}</p>
+          <p role="alert" data-testid="void-reason-error">{{ err | figure }}</p>
         }
       </form>
       <ul aria-label="Void reasons">
         @for (r of reasons(); track r.reason) {
-          <li [attr.data-testid]="'void-reason-row-' + r.reason">{{ r.reason }}</li>
+          <li [attr.data-testid]="'void-reason-row-' + r.reason">{{ r.reason | figure }}</li>
         } @empty {
           <li>No void reasons.</li>
         }

@@ -1,4 +1,5 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first. A name in the
@@ -6,6 +7,7 @@ import { Session } from '../../core/session';
 // in, by the lines about them on the sheet they came from. It reads the file each time
 // Show is pressed; it keeps no record of its own.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-audit-viewer',
   template: `
     <section aria-labelledby="audit-heading">
@@ -16,12 +18,12 @@ import { Session } from '../../core/session';
           (input)="filter.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="audit-show" [disabled]="loading()">Show</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="audit-error">{{ err }}</p>
+          <p role="alert" data-testid="audit-error">{{ err | figure }}</p>
         }
       </form>
       <ol aria-label="Audit lines">
         @for (line of lines(); track $index) {
-          <li data-testid="audit-line">{{ line }}</li>
+          <li data-testid="audit-line">{{ line | figure }}</li>
         }
       </ol>
     </section>

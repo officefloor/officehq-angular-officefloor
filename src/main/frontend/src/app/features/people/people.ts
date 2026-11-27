@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { MonthDue, Person, PersonSort, Session, TagDue } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
@@ -12,7 +13,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 // The sheet's people: one form adds a person, or saves the person whose editor is open.
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
+  imports: [FigurePipe, Claims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -37,7 +38,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           (change)="grade.set(value($event)); error.set(null)"
         >
           @for (g of grades; track g) {
-            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+            <option [value]="g" [selected]="g === grade()">{{ g | figure }}</option>
           }
         </select>
         <label for="person-form-grade-from">Grade from (yyyy-mm-dd, blank = today)</label>
@@ -70,13 +71,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           (input)="tags.set(value($event)); error.set(null)"
         />
         <button type="submit" data-testid="person-form-submit" [disabled]="saving()">
-          {{ editingId() === null ? 'Add person' : 'Save person' }}
+          {{ (editingId() === null ? 'Add person' : 'Save person') | figure }}
         </button>
         @if (editingId() !== null) {
           <button type="button" data-testid="person-form-cancel" (click)="reset()">Cancel</button>
         }
         @if (error(); as err) {
-          <p role="alert" data-testid="person-form-error">{{ err }}</p>
+          <p role="alert" data-testid="person-form-error">{{ err | figure }}</p>
         }
       </form>
 
@@ -113,32 +114,32 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         </button>
         @if (bulkResult(); as r) {
           <span aria-live="polite">
-            Opened <span data-testid="bulk-opened">{{ r.opened }}</span>, refused
-            <span data-testid="bulk-refused">{{ r.refused }}</span>
+            Opened <span data-testid="bulk-opened">{{ r.opened | figure }}</span>, refused
+            <span data-testid="bulk-refused">{{ r.refused | figure }}</span>
           </span>
         }
         @if (bulkError(); as be) {
-          <p role="alert" data-testid="bulk-open-error">{{ be }}</p>
+          <p role="alert" data-testid="bulk-open-error">{{ be | figure }}</p>
         }
         <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
           Settle selected claims
         </button>
-        <span>Last batch <span data-testid="bulk-settle-batch">{{ session.sheet()?.settleBatch ?? '' }}</span></span>
+        <span>Last batch <span data-testid="bulk-settle-batch">{{ (session.sheet()?.settleBatch ?? '') | figure }}</span></span>
         @if (settleResult(); as r) {
           <span aria-live="polite">
-            Settled <span data-testid="bulk-settled">{{ r.settled }}</span>, refused
-            <span data-testid="bulk-settle-refused">{{ r.refused }}</span>
+            Settled <span data-testid="bulk-settled">{{ r.settled | figure }}</span>, refused
+            <span data-testid="bulk-settle-refused">{{ r.refused | figure }}</span>
           </span>
         }
         @if (settleError(); as se) {
-          <p role="alert" data-testid="bulk-settle-error">{{ se }}</p>
+          <p role="alert" data-testid="bulk-settle-error">{{ se | figure }}</p>
         }
         <label for="bulk-reassign-to">Move selected claims to</label>
         <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
           (change)="bulkReassignTo.set(personIdOf(value($event))); reassignError.set(null)">
           <option value="" [selected]="bulkReassignTo() === null">Choose a person</option>
           @for (p of people(); track p.id) {
-            <option [value]="p.id" [selected]="bulkReassignTo() === p.id">{{ p.name }}</option>
+            <option [value]="p.id" [selected]="bulkReassignTo() === p.id">{{ p.name | figure }}</option>
           }
         </select>
         <button type="button" data-testid="bulk-reassign" [disabled]="bulkReassigning()" (click)="bulkReassign()">
@@ -146,12 +147,12 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         </button>
         @if (reassignResult(); as r) {
           <span aria-live="polite">
-            Moved <span data-testid="bulk-reassigned">{{ r.reassigned }}</span>, refused
-            <span data-testid="bulk-reassign-refused">{{ r.refused }}</span>
+            Moved <span data-testid="bulk-reassigned">{{ r.reassigned | figure }}</span>, refused
+            <span data-testid="bulk-reassign-refused">{{ r.refused | figure }}</span>
           </span>
         }
         @if (reassignError(); as re) {
-          <p role="alert" data-testid="bulk-reassign-error">{{ re }}</p>
+          <p role="alert" data-testid="bulk-reassign-error">{{ re | figure }}</p>
         }
         <label for="bulk-redate-date">Re-date selected claims to</label>
         <input id="bulk-redate-date" type="text" placeholder="yyyy-mm-dd" data-testid="bulk-redate-date"
@@ -161,12 +162,12 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         </button>
         @if (redateResult(); as r) {
           <span aria-live="polite">
-            Re-dated <span data-testid="bulk-redated">{{ r.redated }}</span>, refused
-            <span data-testid="bulk-redate-refused">{{ r.refused }}</span>
+            Re-dated <span data-testid="bulk-redated">{{ r.redated | figure }}</span>, refused
+            <span data-testid="bulk-redate-refused">{{ r.refused | figure }}</span>
           </span>
         }
         @if (redateError(); as rde) {
-          <p role="alert" data-testid="bulk-redate-error">{{ rde }}</p>
+          <p role="alert" data-testid="bulk-redate-error">{{ rde | figure }}</p>
         }
       </div>
 
@@ -175,7 +176,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set(value($event)); bulkGradeError.set(null); bulkRetireError.set(null)">
           @for (g of grades; track g) {
-            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g | figure }}</option>
           }
         </select>
         <label for="bulk-grade-from">From (yyyy-mm-dd, blank = today)</label>
@@ -185,10 +186,10 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           Grade selected people
         </button>
         @if (bulkGraded() !== null) {
-          <span aria-live="polite">Changed <span data-testid="bulk-graded">{{ bulkGraded() }}</span></span>
+          <span aria-live="polite">Changed <span data-testid="bulk-graded">{{ bulkGraded() | figure }}</span></span>
         }
         @if (bulkGradeError(); as ge) {
-          <p role="alert" data-testid="person-error">{{ ge }}</p>
+          <p role="alert" data-testid="person-error">{{ ge | figure }}</p>
         }
       </div>
 
@@ -200,10 +201,10 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           Retire selected people
         </button>
         @if (bulkRetired() !== null) {
-          <span aria-live="polite">Retired <span data-testid="bulk-retired">{{ bulkRetired() }}</span></span>
+          <span aria-live="polite">Retired <span data-testid="bulk-retired">{{ bulkRetired() | figure }}</span></span>
         }
         @if (bulkRetireError(); as rte) {
-          <p role="alert" data-testid="person-error">{{ rte }}</p>
+          <p role="alert" data-testid="person-error">{{ rte | figure }}</p>
         }
       </div>
 
@@ -273,15 +274,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   ↓
                 </button>
               </td>
-              <td data-testid="person-name">{{ p.name }}</td>
-              <td data-testid="person-grade">{{ p.grade }}</td>
-              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
-              <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
-              <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
-              <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
-              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+              <td data-testid="person-name">{{ p.name | figure }}</td>
+              <td data-testid="person-grade">{{ p.grade | figure }}</td>
+              <td data-testid="person-terms">{{ (p.terms ?? '') | figure }}</td>
+              <td data-testid="person-contact">{{ (p.contact ?? '') | figure }}</td>
+              <td data-testid="person-tags">{{ ((p.tags ?? []).join(', ')) | figure }}</td>
+              <td data-testid="person-origin">{{ (p.origin ?? '') | figure }}</td>
+              <td data-testid="person-clashing">{{ (p.clashing ? 'yes' : 'no') | figure }}</td>
               <td>
-                <span data-testid="person-aliases">{{ p.aliases.join(', ') }}</span>
+                <span data-testid="person-aliases">{{ (p.aliases.join(', ')) | figure }}</span>
                 <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
                 <input
                   [id]="'person-alias-input-' + p.id"
@@ -300,63 +301,61 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   Add alias
                 </button>
               </td>
-              <td data-testid="person-claimed">{{ p.claimed }}</td>
-              <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
+              <td data-testid="person-claimed">{{ p.claimed | figure }}</td>
+              <td data-testid="person-due-total">{{ (p.dueTotal ?? 'n/a') | figure }}</td>
               <td>
-                <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+                <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span>
                 /
-                <span data-testid="person-open-total">{{ p.openTotal }}</span>
+                <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
               </td>
-              <td data-testid="person-excess">{{ p.excess }}</td>
-              <td data-testid="person-cut-total">{{ p.cutTotal }}</td>
+              <td data-testid="person-excess">{{ p.excess | figure }}</td>
+              <td data-testid="person-cut-total">{{ p.cutTotal | figure }}</td>
               <td>
-                <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>
+                <span data-testid="person-aged-0-30">{{ p.aged0to30 | figure }}</span>
                 /
-                <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span>
+                <span data-testid="person-aged-31-60">{{ p.aged31to60 | figure }}</span>
                 /
-                <span data-testid="person-aged-61">{{ p.aged61 }}</span>
+                <span data-testid="person-aged-61">{{ p.aged61 | figure }}</span>
               </td>
               <td>
                 @for (f of p.periods; track f.name) {
                   <span>
                     {{ f.name }}:
-                    <span [attr.data-testid]="'person-period-' + f.name + '-due-total'">{{ f.dueTotal }}</span>
+                    <span [attr.data-testid]="'person-period-' + f.name + '-due-total'">{{ f.dueTotal | figure }}</span>
                   </span>
                 }
               </td>
               <td>
-                <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+                <span data-testid="person-statement-count">{{ p.statementCount | figure }}</span>
                 — last
-                <span data-testid="person-stated-total">{{
-                  p.statementCount > 0 ? (p.statedTotal ?? 'n/a') : ''
-                }}</span>
+                <span data-testid="person-stated-total">{{ (p.statementCount > 0 ? (p.statedTotal ?? 'n/a') : '') | figure }}</span>
                 on
-                <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+                <span data-testid="person-statement-date">{{ (p.statementDate ?? '') | figure }}</span>
               </td>
               <td>
                 @if (p.snapshots.length > 0) {
                   <ul aria-label="Snapshot lines">
                     @for (line of p.snapshots; track $index) {
-                      <li data-testid="person-snapshot-line">{{ line }}</li>
+                      <li data-testid="person-snapshot-line">{{ line | figure }}</li>
                     }
                   </ul>
                 }
               </td>
               <td>
-                <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
+                <span data-testid="person-retired">{{ (p.retired ? 'yes' : 'no') | figure }}</span>
                 from
-                <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+                <span data-testid="person-retired-from">{{ (p.retiredFrom ?? '') | figure }}</span>
                 @if (p.retirements.length > 0) {
                   <ul aria-label="Past retirements">
                     @for (r of p.retirements; track $index) {
-                      <li data-testid="person-retirement-line">{{ r }}</li>
+                      <li data-testid="person-retirement-line">{{ r | figure }}</li>
                     }
                   </ul>
                 }
               </td>
-              <td data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</td>
+              <td data-testid="person-active">{{ (p.active ? 'yes' : 'no') | figure }}</td>
               <td>
-                <span data-testid="person-watched">{{ watched(p) ? 'yes' : 'no' }}</span>
+                <span data-testid="person-watched">{{ (watched(p) ? 'yes' : 'no') | figure }}</span>
                 <button
                   type="button"
                   data-testid="person-watch"
@@ -365,11 +364,11 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   [disabled]="watchingId() === p.id"
                   (click)="toggleWatch(p)"
                 >
-                  {{ watched(p) ? 'Unwatch' : 'Watch' }}
+                  {{ (watched(p) ? 'Unwatch' : 'Watch') | figure }}
                 </button>
               </td>
               <td>
-                <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                <span data-testid="person-hold">{{ (p.held ? 'yes' : 'no') | figure }}</span>
                 @if (p.holds.length > 0) {
                   <ul>
                     @for (h of p.holds; track $index) {
@@ -379,12 +378,12 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 }
               </td>
               <td>
-                <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
+                <span data-testid="person-overdue-count">{{ p.overdueCount | figure }}</span>
                 totalling
-                <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+                <span data-testid="person-overdue-total">{{ p.overdueTotal | figure }}</span>
               </td>
               <td>
-                <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
+                <span data-testid="person-patrons">{{ (p.patrons.join(', ')) | figure }}</span>
                 <label class="visually-hidden" [for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
                 <select
                   [id]="'person-patron-select-' + p.id"
@@ -393,7 +392,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   <option value="" [selected]="!patronChoices()[p.id]">Choose patron</option>
                   @for (o of people(); track o.id) {
-                    <option [value]="o.id" [selected]="patronChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                    <option [value]="o.id" [selected]="patronChoices()[p.id] === '' + o.id">{{ o.name | figure }}</option>
                   }
                 </select>
                 <button
@@ -407,11 +406,11 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 </button>
                 @if (patronError(); as pe) {
                   @if (pe.id === p.id) {
-                    <p role="alert" data-testid="person-patron-error">{{ pe.message }}</p>
+                    <p role="alert" data-testid="person-patron-error">{{ pe.message | figure }}</p>
                   }
                 }
               </td>
-              <td data-testid="person-backing">{{ p.backing }}</td>
+              <td data-testid="person-backing">{{ p.backing | figure }}</td>
               <td><app-person-plans [person]="p" /></td>
               <td><app-claims [person]="p" /></td>
               <td>
@@ -430,7 +429,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   (change)="setInlineGrade(p.id, value($event))"
                 >
                   @for (g of grades; track g) {
-                    <option [value]="g" [selected]="(inlineGrades()[p.id] ?? p.grade) === g">{{ g }}</option>
+                    <option [value]="g" [selected]="(inlineGrades()[p.id] ?? p.grade) === g">{{ g | figure }}</option>
                   }
                 </select>
                 <button
@@ -502,7 +501,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   <option value="" [selected]="!mergeChoices()[p.id]">Choose person</option>
                   @for (o of people(); track o.id) {
-                    <option [value]="o.id" [selected]="mergeChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                    <option [value]="o.id" [selected]="mergeChoices()[p.id] === '' + o.id">{{ o.name | figure }}</option>
                   }
                 </select>
                 <button
@@ -558,7 +557,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 </button>
                 @if (personError(); as pe) {
                   @if (pe.id === p.id) {
-                    <p role="alert" data-testid="person-error">{{ pe.message }}</p>
+                    <p role="alert" data-testid="person-error">{{ pe.message | figure }}</p>
                   }
                 }
               </td>
@@ -568,22 +567,22 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         <tfoot>
           <tr>
             <th scope="row" colspan="3">Claimed total</th>
-            <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
-            <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
+            <td data-testid="rollup-claimed-total">{{ claimedTotal() | figure }}</td>
+            <td data-testid="rollup-due-total">{{ dueTotal() | figure }}</td>
             <td>
-              <span data-testid="rollup-settled-total">{{ settledTotal() }}</span>
+              <span data-testid="rollup-settled-total">{{ settledTotal() | figure }}</span>
               /
-              <span data-testid="rollup-open-total">{{ openTotal() }}</span>
+              <span data-testid="rollup-open-total">{{ openTotal() | figure }}</span>
             </td>
             <td colspan="4"></td>
             <td>
-              <span data-testid="rollup-overdue-count">{{ overdueCount() }}</span>
+              <span data-testid="rollup-overdue-count">{{ overdueCount() | figure }}</span>
               totalling
-              <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
+              <span data-testid="rollup-overdue-total">{{ overdueTotal() | figure }}</span>
             </td>
             <td>
               Cut total
-              <span data-testid="rollup-cut-total">{{ cutTotal() }}</span>
+              <span data-testid="rollup-cut-total">{{ cutTotal() | figure }}</span>
             </td>
             <td colspan="3"></td>
           </tr>
@@ -597,8 +596,8 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           <tbody>
             @for (t of tagDues(); track t.tag) {
               <tr>
-                <th scope="row">{{ t.tag }}</th>
-                <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal }}</td>
+                <th scope="row">{{ t.tag | figure }}</th>
+                <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal | figure }}</td>
               </tr>
             }
           </tbody>
@@ -612,8 +611,8 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           <tbody>
             @for (m of monthDues(); track m.month) {
               <tr>
-                <th scope="row">{{ m.month }}</th>
-                <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.dueTotal }}</td>
+                <th scope="row">{{ m.month | figure }}</th>
+                <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.dueTotal | figure }}</td>
               </tr>
             }
           </tbody>

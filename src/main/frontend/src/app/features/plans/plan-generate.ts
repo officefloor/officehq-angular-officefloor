@@ -1,8 +1,10 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The button that generates every plan's claims due so far, and how many it made.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-plan-generate',
   template: `
     <section aria-labelledby="plans-heading">
@@ -10,9 +12,9 @@ import { Session } from '../../core/session';
       <button type="button" data-testid="plan-generate" [disabled]="generating()" (click)="generate()">
         Generate plan claims
       </button>
-      <p role="status">Made: <span data-testid="plan-generated-count">{{ generated() ?? '' }}</span></p>
+      <p role="status">Made: <span data-testid="plan-generated-count">{{ (generated() ?? '') | figure }}</span></p>
       @if (error(); as err) {
-        <p role="alert" data-testid="plan-generate-error">{{ err }}</p>
+        <p role="alert" data-testid="plan-generate-error">{{ err | figure }}</p>
       }
     </section>
   `,

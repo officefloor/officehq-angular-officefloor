@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Delegation, Session } from '../../core/session';
 
 // A steward delegates the steward role to a user for a from-date (blank = the sheet's today) to a to-date,
 // inclusive: while the sheet's today is inside the range the user acts as a steward.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-delegations',
   template: `
     <section aria-labelledby="delegations-heading">
@@ -20,7 +22,7 @@ import { Delegation, Session } from '../../core/session';
           (input)="to.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="delegate-submit" [disabled]="saving()">Delegate</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="delegate-error">{{ err }}</p>
+          <p role="alert" data-testid="delegate-error">{{ err | figure }}</p>
         }
       </form>
       <ul aria-label="Delegations of the steward role">

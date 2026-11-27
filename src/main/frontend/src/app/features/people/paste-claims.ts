@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The paste box: lines of name,amount,date,note each add a claim for the named person on the sheet and open it (a line matching a DRAFT by date and note updates and opens that DRAFT instead). A note ending " #<ref>" gives the claim that reference.
 // Every line is checked first; if any fails, nothing is added.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-paste-claims',
   template: `
     <form aria-label="Paste claims" (submit)="submit($event)">
@@ -17,10 +19,10 @@ import { Session } from '../../core/session';
       ></textarea>
       <button type="submit" data-testid="paste-submit" [disabled]="saving()">Add claims</button>
       @if (added(); as a) {
-        <span aria-live="polite">Went through <span data-testid="paste-added">{{ a.count }}</span></span>
+        <span aria-live="polite">Went through <span data-testid="paste-added">{{ a.count | figure }}</span></span>
       }
       @if (error(); as err) {
-        <p role="alert" data-testid="paste-error">{{ err }}</p>
+        <p role="alert" data-testid="paste-error">{{ err | figure }}</p>
       }
     </form>
   `,

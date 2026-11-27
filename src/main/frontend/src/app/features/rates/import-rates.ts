@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The rate import box: lines of grade,rate,from,to each set a rate as the rate form would.
 // Every line is checked first; if any fails, nothing is set.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-import-rates',
   template: `
     <form aria-label="Import rates" (submit)="submit($event)">
@@ -17,10 +19,10 @@ import { Session } from '../../core/session';
       ></textarea>
       <button type="submit" data-testid="import-rates-submit" [disabled]="saving()">Import rates</button>
       @if (set() !== null) {
-        <span aria-live="polite">Set <span data-testid="import-rates-set">{{ set() }}</span></span>
+        <span aria-live="polite">Set <span data-testid="import-rates-set">{{ set() | figure }}</span></span>
       }
       @if (error(); as err) {
-        <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+        <p role="alert" data-testid="import-rates-error">{{ err | figure }}</p>
       }
     </form>
   `,

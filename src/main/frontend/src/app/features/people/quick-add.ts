@@ -1,9 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today for that person,
 // adding the person (grade A) first when the name is not on the sheet.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-quick-add',
   template: `
     <form aria-label="Quick add claim" (submit)="submit($event)">
@@ -24,7 +26,7 @@ import { Session } from '../../core/session';
       />
       <button type="submit" data-testid="quick-submit" [disabled]="saving()">Quick add</button>
       @if (error(); as err) {
-        <p role="alert" data-testid="quick-error">{{ err }}</p>
+        <p role="alert" data-testid="quick-error">{{ err | figure }}</p>
       }
     </form>
   `,

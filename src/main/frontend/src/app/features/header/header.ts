@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Person } from '../../core/session';
 import { countByStatus } from '../summary/summary';
 
@@ -7,35 +8,36 @@ import { countByStatus } from '../summary/summary';
 // own figures: the due-total and overdue-total of the person whose name or alias is the user's name (as names
 // are compared: trimmed, ignoring case); blank when no person has it.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-header',
   template: `
     <header aria-label="Sheet counters">
       <dl class="counters">
         <div>
           <dt>People</dt>
-          <dd data-testid="header-people-count">{{ people().length }}</dd>
+          <dd data-testid="header-people-count">{{ people().length | figure }}</dd>
         </div>
         @for (s of byStatus(); track s.status) {
           <div>
-            <dt>{{ s.status }}</dt>
-            <dd [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</dd>
+            <dt>{{ s.status | figure }}</dt>
+            <dd [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count | figure }}</dd>
           </div>
         }
         <div>
           <dt>Due-total</dt>
-          <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
+          <dd data-testid="header-due-total">{{ dueTotal() | figure }}</dd>
         </div>
         <div>
           <dt>Overdue-total</dt>
-          <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
+          <dd data-testid="header-overdue-total">{{ overdueTotal() | figure }}</dd>
         </div>
         <div>
           <dt>My due-total</dt>
-          <dd data-testid="my-due-total">{{ me() ? (me()!.dueTotal ?? 'n/a') : '' }}</dd>
+          <dd data-testid="my-due-total">{{ (me() ? (me()!.dueTotal ?? 'n/a') : '') | figure }}</dd>
         </div>
         <div>
           <dt>My overdue-total</dt>
-          <dd data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</dd>
+          <dd data-testid="my-overdue-total">{{ (me()?.overdueTotal ?? '') | figure }}</dd>
         </div>
       </dl>
     </header>

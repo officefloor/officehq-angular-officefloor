@@ -1,9 +1,11 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim or saves the claim whose
 // editor is open.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-claims',
   template: `
     <form
@@ -56,10 +58,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         (input)="tags.set(value($event)); error.set(null)"
       />
       <button type="submit" data-testid="claim-form-submit" [disabled]="saving()">
-        {{ editingId() === null ? 'Add claim' : 'Save claim' }}
+        {{ (editingId() === null ? 'Add claim' : 'Save claim') | figure }}
       </button>
       @if (error(); as err) {
-        <p role="alert" data-testid="claim-form-error">{{ err }}</p>
+        <p role="alert" data-testid="claim-form-error">{{ err | figure }}</p>
       }
     </form>
 
@@ -72,7 +74,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
       >
         <option value="" [selected]="template() === ''">— choose —</option>
         @for (t of templateList(); track t.name) {
-          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name | figure }}</option>
         }
       </select>
       <button type="submit" data-testid="claim-template-add" [disabled]="saving()">Add claim from template</button>
@@ -90,47 +92,47 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (change)="session.selectClaim(c.id, checked($event))"
             />
             No.
-            <span data-testid="claim-number">{{ c.number ?? '' }}</span>
+            <span data-testid="claim-number">{{ (c.number ?? '') | figure }}</span>
             —
-            <span data-testid="claim-amount">{{ c.amount }}</span>
+            <span data-testid="claim-amount">{{ c.amount | figure }}</span>
             —
-            <span data-testid="claim-date">{{ c.date }}</span>
+            <span data-testid="claim-date">{{ c.date | figure }}</span>
             —
-            <span data-testid="claim-note">{{ c.note }}</span>
+            <span data-testid="claim-note">{{ c.note | figure }}</span>
             — ref
-            <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
+            <span data-testid="claim-ref">{{ (c.ref ?? '') | figure }}</span>
             — tags
-            <span data-testid="claim-tags">{{ (c.tags ?? []).join(', ') }}</span>
+            <span data-testid="claim-tags">{{ ((c.tags ?? []).join(', ')) | figure }}</span>
             — batch
-            <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
+            <span data-testid="claim-batch">{{ (c.batch ?? '') | figure }}</span>
             — due
-            <span data-testid="claim-due">{{ c.due ?? 'n/a' }}</span>
+            <span data-testid="claim-due">{{ (c.due ?? 'n/a') | figure }}</span>
             — status
-            <span data-testid="claim-status">{{ c.status }}</span>
+            <span data-testid="claim-status">{{ c.status | figure }}</span>
             — opened by
-            <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+            <span data-testid="claim-opened-by">{{ (c.openedBy ?? '') | figure }}</span>
             — stated
-            <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
+            <span data-testid="claim-stated">{{ (c.stated ? 'yes' : 'no') | figure }}</span>
             — period
-            <span data-testid="claim-period">{{ c.period ?? '' }}</span>
+            <span data-testid="claim-period">{{ (c.period ?? '') | figure }}</span>
             — late entry
-            <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
+            <span data-testid="claim-late-entry">{{ (c.lateEntry ? 'yes' : 'no') | figure }}</span>
             — due by
-            <span data-testid="claim-due-by">{{ c.dueBy }}</span>
+            <span data-testid="claim-due-by">{{ c.dueBy | figure }}</span>
             — overdue
-            <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span>
+            <span data-testid="claim-overdue">{{ (c.overdue ? 'yes' : 'no') | figure }}</span>
             — corrects
-            <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
+            <span data-testid="claim-corrects">{{ (c.corrects ?? '') | figure }}</span>
             — deferred
-            <span data-testid="claim-deferred">{{ c.deferred ? 'yes' : 'no' }}</span>
+            <span data-testid="claim-deferred">{{ (c.deferred ? 'yes' : 'no') | figure }}</span>
             — until
-            <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
+            <span data-testid="claim-deferred-until">{{ (c.deferredUntil ?? '') | figure }}</span>
             — proofs
-            <span data-testid="claim-proofs">{{ c.proofs }}</span>
+            <span data-testid="claim-proofs">{{ c.proofs | figure }}</span>
             — split from
-            <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
+            <span data-testid="claim-split-from">{{ (c.splitFrom ?? '') | figure }}</span>
             — reminded
-            <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
+            <span data-testid="claim-reminded">{{ (c.reminded ?? '') | figure }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
@@ -210,7 +212,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               >
                 <option value="" [selected]="voidReason(c.id) === ''">— choose —</option>
                 @for (r of voidReasonList(); track r) {
-                  <option [value]="r" [selected]="voidReason(c.id) === r">{{ r }}</option>
+                  <option [value]="r" [selected]="voidReason(c.id) === r">{{ r | figure }}</option>
                 }
               </select>
             }
@@ -222,7 +224,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 [disabled]="busyId() === c.id"
                 (click)="changeStatus(c, a.action)"
               >
-                {{ a.label }}
+                {{ a.label | figure }}
               </button>
             }
             <button
@@ -302,7 +304,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             >
               <option value="" [selected]="reassignTo(c.id) === null">Choose a person</option>
               @for (o of others(); track o.id) {
-                <option [value]="o.id" [selected]="reassignTo(c.id) === o.id">{{ o.name }}</option>
+                <option [value]="o.id" [selected]="reassignTo(c.id) === o.id">{{ o.name | figure }}</option>
               }
             </select>
             <button
@@ -346,7 +348,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             }
             @if (claimError(); as ce) {
               @if (ce.id === c.id) {
-                <p role="alert" data-testid="claim-error">{{ ce.message }}</p>
+                <p role="alert" data-testid="claim-error">{{ ce.message | figure }}</p>
               }
             }
           </li>

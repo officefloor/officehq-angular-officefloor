@@ -18,7 +18,11 @@ public class GeneratePlans {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             ObjectResponse<GeneratePlansResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
-        Viewers.refuse(id, user, store);
+        if (Viewers.is(id, user, store)) {
+            // a viewer's generate goes through as a bulk action does: nothing made, nothing written
+            response.send(new GeneratePlansResponse(SheetResponse.of(id, store), 0));
+            return;
+        }
         Archives.refuse(id, store);
         store.ensure(id);
         String by = user == null ? null : user.trim();

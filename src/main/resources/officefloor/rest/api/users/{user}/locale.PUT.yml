@@ -1,0 +1,3 @@
+apply:
+  class: net.officefloor.hq.app.user.ApplyUserLocale
+  govern: [ transaction ]

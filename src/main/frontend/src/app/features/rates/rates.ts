@@ -1,11 +1,12 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Rate, Session } from '../../core/session';
 import { ImportRates } from './import-rates';
 
 // The rate in force for each grade on the sheet's today, every rate with its from- and to-date and version count, and the form that sets one.
 @Component({
   selector: 'app-rates',
-  imports: [ImportRates],
+  imports: [FigurePipe, ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -19,7 +20,7 @@ import { ImportRates } from './import-rates';
           (change)="grade.set(value($event)); error.set(null)"
         >
           @for (g of grades; track g) {
-            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+            <option [value]="g" [selected]="g === grade()">{{ g | figure }}</option>
           }
         </select>
         <label for="rate-form-pct">Rate (%)</label>
@@ -48,7 +49,7 @@ import { ImportRates } from './import-rates';
         />
         <button type="submit" data-testid="rate-form-submit" [disabled]="saving()">Set rate</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="rate-form-error">{{ err }}</p>
+          <p role="alert" data-testid="rate-form-error">{{ err | figure }}</p>
         }
       </form>
 
@@ -63,7 +64,7 @@ import { ImportRates } from './import-rates';
           (change)="previewGrade.set(value($event)); clearPreview()"
         >
           @for (g of grades; track g) {
-            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+            <option [value]="g" [selected]="g === previewGrade()">{{ g | figure }}</option>
           }
         </select>
         <label for="rate-preview-pct">Candidate rate (%)</label>
@@ -76,12 +77,12 @@ import { ImportRates } from './import-rates';
         />
         <button type="submit" data-testid="rate-preview" [disabled]="previewing()">Preview</button>
         @if (previewError(); as err) {
-          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+          <p role="alert" data-testid="rate-preview-error">{{ err | figure }}</p>
         }
         @if (previewResult(); as res) {
           <p aria-live="polite">
-            Claims changed: <span data-testid="rate-preview-count">{{ res.count }}</span>;
-            difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
+            Claims changed: <span data-testid="rate-preview-count">{{ res.count | figure }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ res.diff | figure }}</span>
           </p>
         }
       </form>
@@ -97,8 +98,8 @@ import { ImportRates } from './import-rates';
         <tbody>
           @for (r of rows(); track r.grade) {
             <tr>
-              <th scope="row">{{ r.grade }}</th>
-              <td [attr.data-testid]="'rate-current-' + r.grade">{{ r.rate ?? 'n/a' }}</td>
+              <th scope="row">{{ r.grade | figure }}</th>
+              <td [attr.data-testid]="'rate-current-' + r.grade">{{ (r.rate ?? 'n/a') | figure }}</td>
             </tr>
           }
         </tbody>
@@ -118,11 +119,11 @@ import { ImportRates } from './import-rates';
         <tbody>
           @for (r of rateList(); track r.grade + '-' + (r.from ?? 'start')) {
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
-              <th scope="row">{{ r.grade }}</th>
-              <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
-              <td data-testid="rate-to">{{ r.to ?? '' }}</td>
-              <td><span data-testid="rate-pct">{{ r.rate }}</span></td>
-              <td data-testid="rate-version">{{ r.versions ?? 1 }}</td>
+              <th scope="row">{{ r.grade | figure }}</th>
+              <td data-testid="rate-from">{{ (r.from ?? 'start') | figure }}</td>
+              <td data-testid="rate-to">{{ (r.to ?? '') | figure }}</td>
+              <td><span data-testid="rate-pct">{{ r.rate | figure }}</span></td>
+              <td data-testid="rate-version">{{ (r.versions ?? 1) | figure }}</td>
             </tr>
           } @empty {
             <tr><td colspan="5">No rates set.</td></tr>

@@ -1,4 +1,5 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Person, Pool, PoolMember, Session } from '../../core/session';
 
 const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
@@ -11,6 +12,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 // share spread over the others; a pool whose every member is retired shows none); otherwise the cut is empty. A member may be
 // another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-pools',
   template: `
     <section aria-labelledby="pools-heading">
@@ -21,27 +23,27 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           (input)="name.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="pool-form-submit" [disabled]="saving()">Add pool</button>
         @if (error(); as err) {
-          <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+          <p role="alert" data-testid="pool-form-error">{{ err | figure }}</p>
         }
       </form>
       <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools CSV</button>
       <ul aria-label="Pools">
         @for (p of pools(); track p.name) {
           <li [attr.data-testid]="'pool-row-' + p.name">
-            <span data-testid="pool-name">{{ p.name }}</span>
-            — total <span data-testid="pool-total-share">{{ p.totalShare }}</span>
-            — balanced <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
+            <span data-testid="pool-name">{{ p.name | figure }}</span>
+            — total <span data-testid="pool-total-share">{{ p.totalShare | figure }}</span>
+            — balanced <span data-testid="pool-balanced">{{ (p.balanced ? 'yes' : 'no') | figure }}</span>
             <ul [attr.aria-label]="'Members of ' + p.name">
               @for (m of p.members; track memberKey(m)) {
                 <li [attr.data-testid]="'pool-member-' + p.name + '-' + memberKey(m)">
-                  <span data-testid="pool-member-name">{{ m.name }}</span>
-                  <span data-testid="pool-share">{{ m.share }}</span>%
+                  <span data-testid="pool-member-name">{{ m.name | figure }}</span>
+                  <span data-testid="pool-share">{{ m.share | figure }}</span>%
                   @if (m.retired) { (retired) }
                   @if (m.from || m.to) {
                     <span data-testid="pool-member-dates">({{ m.from ?? '…' }} to {{ m.to ?? '…' }})</span>
                   }
                   @if (!m.current) { (not current) }
-                  — cut <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
+                  — cut <span data-testid="pool-cut">{{ (m.cut ?? '') | figure }}</span>
                 </li>
               }
             </ul>
@@ -51,7 +53,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 (change)="setMember(p.name, value($event))">
                 <option value="" [selected]="!memberOf(p.name)">Choose…</option>
                 @for (person of people(); track person.id) {
-                  <option [value]="person.id" [selected]="memberOf(p.name) === '' + person.id">{{ person.name }}</option>
+                  <option [value]="person.id" [selected]="memberOf(p.name) === '' + person.id">{{ person.name | figure }}</option>
                 }
                 @for (other of pools(); track other.name) {
                   <option [value]="'pool:' + other.name" [selected]="memberOf(p.name) === 'pool:' + other.name">pool:{{ other.name }}</option>
@@ -68,7 +70,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 placeholder="yyyy-mm-dd" [value]="toOf(p.name)" (input)="setTo(p.name, value($event))" />
               <button type="submit" data-testid="pool-member-add" [disabled]="saving()">Add member</button>
               @if (rowErrors()[p.name]; as err) {
-                <p role="alert" data-testid="pool-error">{{ err }}</p>
+                <p role="alert" data-testid="pool-error">{{ err | figure }}</p>
               }
             </form>
           </li>

@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { FigurePipe } from '../../core/figure.pipe';
 import { Period, Person, VoidReason } from '../../core/session';
 
 /** Two-decimal money strings added up exactly, in cents. */
@@ -31,6 +32,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
 // today (retired people excluded), their due-totals and how many are active; per period, its due-total and its change from the period before it; per status, the
 // count of claims with it; per void reason, the count of VOID claims voided with it.
 @Component({
+  imports: [FigurePipe],
   selector: 'app-summary',
   template: `
     <section aria-labelledby="summary-heading">
@@ -49,10 +51,10 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
         <tbody>
           @for (g of byGrade(); track g.grade) {
             <tr>
-              <th scope="row">{{ g.grade }}</th>
-              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
-              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
-              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+              <th scope="row">{{ g.grade | figure }}</th>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count | figure }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal | figure }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active | figure }}</td>
             </tr>
           }
         </tbody>
@@ -70,9 +72,9 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
         <tbody>
           @for (p of periods(); track p.name) {
             <tr>
-              <th scope="row">{{ p.name }}</th>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ periodChanges().get(p.name) ?? '' }}</td>
+              <th scope="row">{{ p.name | figure }}</th>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal | figure }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ (periodChanges().get(p.name) ?? '') | figure }}</td>
             </tr>
           }
         </tbody>
@@ -89,8 +91,8 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
         <tbody>
           @for (s of byStatus(); track s.status) {
             <tr>
-              <th scope="row">{{ s.status }}</th>
-              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
+              <th scope="row">{{ s.status | figure }}</th>
+              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count | figure }}</td>
             </tr>
           }
         </tbody>
@@ -108,8 +110,8 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
           <tbody>
             @for (v of voidReasons(); track v.reason) {
               <tr>
-                <th scope="row">{{ v.reason }}</th>
-                <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+                <th scope="row">{{ v.reason | figure }}</th>
+                <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count | figure }}</td>
               </tr>
             }
           </tbody>
