@@ -181,6 +181,7 @@ export class Claims {
 
   /** Open, settle or void a claim; a change its status does not allow is refused on its row. */
   protected async act(c: Claim, action: StatusAction): Promise<void> {
+    if (this.acting() !== null) return;
     this.rowError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
@@ -208,6 +209,8 @@ export class Claims {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    // A second submit while the first is unanswered is dropped, so it never stores a second record.
+    if (this.busy()) return;
     this.error.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();

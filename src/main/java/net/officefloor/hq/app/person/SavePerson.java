@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class SavePerson {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody PersonRequest request, PersonRepository people, Audit audit,
-            ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         String name = PersonFields.name(request);
@@ -22,9 +22,19 @@ public class SavePerson {
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such person.");
         }
+        Long current = people.version(id, pid);
+        if (current == null) throw new InvalidSheetException("No such person.");
+        Long from = request.version();
+        if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
+        if (!from.equals(current)) throw conflict();
         PersonFields.unique(people, id, name, pid);
-        if (!people.update(id, pid, name, grade)) throw new InvalidSheetException("No such person.");
+        if (!people.update(id, pid, from, name, grade)) throw conflict();
         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
-        response.send(new PersonResponse(pid, name, grade));
+        response.send(new PersonResponse(pid, name, grade, from + 1));
+    }
+
+    private static PersonConflictException conflict() {
+        return new PersonConflictException(
+                "Someone else has saved this person since you opened it. The form now shows the current values.");
     }
 }

@@ -19,8 +19,15 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
-                (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)), sheetId);
+    }
+
+    /** The version of a person on the sheet, or null when there is no such person there. */
+    public Long version(String sheetId, long id) {
+        List<Long> found = jdbc.query("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getLong(1), id, sheetId);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     /** Whether another person on the sheet already has this name, ignoring case and surrounding spaces. */
@@ -45,9 +52,12 @@ public class PersonRepository {
         return keys.getKey().longValue();
     }
 
-    /** Change a person on the sheet; returns whether that person exists there. */
-    public boolean update(String sheetId, long id, String name, String grade) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                name, grade, id, sheetId) > 0;
+    /**
+     * Change a person on the sheet if it is still at the given version, moving it to the next one;
+     * returns whether it was changed (false: no such person there, or saved since).
+     */
+    public boolean update(String sheetId, long id, long version, String name, String grade) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, grade, id, sheetId, version) > 0;
     }
 }

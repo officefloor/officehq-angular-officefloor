@@ -79,6 +79,7 @@ export class Home {
 
   protected async load(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.loading()) return;
     this.sheetError.set(null);
     this.loading.set(true);
     try {
@@ -90,6 +91,7 @@ export class Home {
 
   protected async saveToday(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.loading()) return;
     this.sheetError.set(null);
     this.loading.set(true);
     try {

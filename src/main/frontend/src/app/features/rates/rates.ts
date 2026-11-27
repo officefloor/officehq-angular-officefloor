@@ -117,6 +117,8 @@ export class Rates {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    // A second submit while the first is unanswered is dropped, so it never stores a second record.
+    if (this.busy()) return;
     this.error.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();

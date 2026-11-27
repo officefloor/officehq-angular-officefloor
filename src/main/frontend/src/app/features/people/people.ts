@@ -9,6 +9,8 @@ interface Person {
   id: number;
   name: string;
   grade: string;
+  /** The version an edit of this person must name; it goes up on every saved edit. */
+  version: number;
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
@@ -110,6 +112,8 @@ export class People {
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editingId = signal<number | null>(null);
+  /** The version of the person the editor loaded. */
+  private readonly editingVersion = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private fetches = 0;
@@ -172,6 +176,7 @@ export class People {
   protected edit(p: Person): void {
     this.error.set(null);
     this.editingId.set(p.id);
+    this.editingVersion.set(p.version);
     this.name.set(p.name);
     this.grade.set(p.grade);
   }
@@ -182,6 +187,7 @@ export class People {
 
   private reset(): void {
     this.editingId.set(null);
+    this.editingVersion.set(null);
     this.name.set('');
     this.grade.set('A');
     this.error.set(null);
@@ -209,8 +215,29 @@ export class People {
     }
   }
 
+  /** Someone else saved the person being edited: show its current values (and version) in the form. */
+  private async reloadEditing(sheet: string, id: number): Promise<void> {
+    try {
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      const p = list.find((x) => x.id === id);
+      if (this.session.sheet() !== sheet || this.editingId() !== id) return;
+      this.people.set(list);
+      if (p === undefined) {
+        this.reset();
+        return;
+      }
+      this.editingVersion.set(p.version);
+      this.name.set(p.name);
+      this.grade.set(p.grade);
+    } catch {
+      // the form keeps what it has; opening the editor again re-reads the person
+    }
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    // A second submit while the first is unanswered is dropped, so it never stores a second record.
+    if (this.busy()) return;
     this.error.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
@@ -223,8 +250,8 @@ export class People {
       this.error.set('Enter a name.');
       return;
     }
-    const body = { by, name: name.trim(), grade: this.grade() };
     const id = this.editingId();
+    const body = { by, name: name.trim(), grade: this.grade(), version: id === null ? null : this.editingVersion() };
     this.busy.set(true);
     try {
       if (id === null) {
@@ -236,6 +263,7 @@ export class People {
       }
       this.reset();
     } catch (err) {
+      if (id !== null && err instanceof HttpErrorResponse && err.status === 409) await this.reloadEditing(sheet, id);
       this.error.set(
         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
           ? err.error
