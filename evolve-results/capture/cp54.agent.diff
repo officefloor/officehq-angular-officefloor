@@ -1,0 +1,395 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b92222d0..c941fa30 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -378,14 +378,14 @@ export class Session {
+     }
+   }
+ 
+-  /** Assign a role (clerk or steward) to a user name. Returns an error, or null once the sheet shows it. */
++  /** Assign a role (clerk, steward or viewer) to a user name. Returns an error, or null once the sheet shows it. */
+   async setRole(user: string, role: string): Promise<string | null> {
+     const sheet = this.sheet();
+     if (!sheet) return 'Load a sheet first.';
+     const u = user.trim();
+     if (!u) return 'A user name is required.';
+     const r = role.trim();
+-    if (r !== 'clerk' && r !== 'steward') return 'The role must be clerk or steward.';
++    if (r !== 'clerk' && r !== 'steward' && r !== 'viewer') return 'The role must be clerk, steward or viewer.';
+     return this.putSheet('/roles', { user: u, role: r }, 'The role could not be set.');
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 767626dd..8ac0eeef 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -37,7 +37,7 @@ const STANDING: Record<string, string> = {
+           [value]="roleUser()"
+           (input)="roleUser.set(value($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+index 471085c1..9db0a549 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+@@ -16,6 +16,7 @@ public class AddClaim {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         BigDecimal amount = Claims.amount(request);
+         String note = Claims.note(request);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddClaimProof.java b/src/main/java/net/officefloor/hq/app/sheet/AddClaimProof.java
+index c9449248..1993fca0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddClaimProof.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddClaimProof.java
+@@ -15,6 +15,7 @@ public class AddClaimProof {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         store.ensure(id);
+         String status = store.claimStatus(id, cid);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java b/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java
+index e78a462a..368044df 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPatron.java
+@@ -16,6 +16,7 @@ public class AddPatron {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         if (request == null || request.patronId() == null) {
+             throw new InvalidSheetException("Choose a patron.");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPeriod.java b/src/main/java/net/officefloor/hq/app/sheet/AddPeriod.java
+index c67ab7b1..b2d9604b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPeriod.java
+@@ -16,6 +16,7 @@ public class AddPeriod {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String name = Periods.name(request);
+         LocalDate from = Periods.date(request == null ? null : request.from(), "from");
+         LocalDate to = Periods.date(request == null ? null : request.to(), "to");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+index d3fb8340..3a49e93b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPerson.java
+@@ -12,6 +12,7 @@ public class AddPerson {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String name = People.name(request);
+         String grade = People.grade(request);
+         store.ensure(id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index 74d60892..987bd426 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -19,6 +19,7 @@ public class ApplyClaim {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         BigDecimal amount = Claims.amount(request);
+         String note = Claims.note(request);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 6409f1a1..bcbf63a3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -41,6 +41,7 @@ public class ApplyClaimStatus {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         String action = request == null || request.action() == null ? "" : request.action().trim();
+         Transition t = ACTIONS.get(action);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index 3a940779..226316eb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -14,6 +14,7 @@ public class ApplyPerson {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String name = People.name(request);
+         String grade = People.grade(request);
+         java.time.LocalDate from = People.gradeFrom(request);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+index c8168240..096a4eb6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRate.java
+@@ -14,6 +14,7 @@ public class ApplyRate {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String grade = Rates.grade(request);
+         BigDecimal rate = Rates.rate(request);
+         LocalDate from = Rates.from(request);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
+index b4e4024d..d7555a9e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
+@@ -7,15 +7,19 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Assign a role (clerk or steward) to a user name on a sheet. A blank name or another role is refused. */
++/** Assign a role (clerk, steward or viewer) to a user name on a sheet. A blank name or another role is refused. */
+ public class ApplyRole {
+ 
+     static final Set<String> ROLES = Set.of("clerk", "steward");
+ 
++    /** Every role that may be assigned to a user name. */
++    static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", Viewers.VIEWER);
++
+     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String name = request == null || request.user() == null ? "" : request.user().trim();
+         if (name.isEmpty()) {
+             throw new InvalidSheetException("A user name is required.");
+@@ -24,8 +28,8 @@ public class ApplyRole {
+             throw new InvalidSheetException("The user name must be one word of at most 200 characters.");
+         }
+         String role = request.role() == null ? "" : request.role().trim();
+-        if (!ROLES.contains(role)) {
+-            throw new InvalidSheetException("The role must be clerk or steward.");
++        if (!ASSIGNABLE.contains(role)) {
++            throw new InvalidSheetException("The role must be clerk, steward or viewer.");
+         }
+         store.ensure(id);
+         store.setRole(id, name, role);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 881664f0..0b5d51ba 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -29,6 +29,7 @@ public class ApplySettings {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String limitText = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
+         String floorText = request == null || request.floor() == null ? null : request.floor().trim();
+         String termsText = request == null || request.terms() == null ? null : request.terms().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index 12de5f7c..068a3a99 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -14,6 +14,7 @@ public class ApplySheetToday {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+         LocalDate today;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+index f40f26b4..b42052c9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+@@ -27,6 +27,10 @@ public class BulkOpenClaims {
+                 }
+             }
+         }
++        if (Viewers.is(id, user, store)) {
++            response.send(new BulkOpenResponse(SheetResponse.of(id, store), 0, selected.size()));
++            return;
++        }
+         store.ensure(id);
+         int opened = 0;
+         for (PersonResponse p : SheetResponse.of(id, store).people()) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
+index adbd9947..6b9ea733 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkSettleClaims.java
+@@ -27,6 +27,10 @@ public class BulkSettleClaims {
+                 }
+             }
+         }
++        if (Viewers.is(id, user, store)) {
++            response.send(new BulkSettleResponse(SheetResponse.of(id, store), 0, selected.size()));
++            return;
++        }
+         store.ensure(id);
+         int settled = 0;
+         for (PersonResponse p : SheetResponse.of(id, store).people()) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
+index 019814f9..4120e825 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
+@@ -17,6 +17,7 @@ public class ClosePeriod {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String period = name == null ? "" : name.strip();
+         store.ensure(id);
+         SheetResponse before = SheetResponse.of(id, store);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java b/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
+index 6f82e677..eeb99089 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/DeferClaim.java
+@@ -22,6 +22,7 @@ public class DeferClaim {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         String text = request == null || request.until() == null ? "" : request.until().trim();
+         if (text.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HoldPerson.java b/src/main/java/net/officefloor/hq/app/sheet/HoldPerson.java
+index 99b2b743..d6b0b1b3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/HoldPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/HoldPerson.java
+@@ -19,6 +19,7 @@ public class HoldPerson {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         LocalDate fromDate = date(request == null ? null : request.from(), "The hold's from-date");
+         LocalDate toDate = date(request == null ? null : request.to(), "The hold's to-date");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+index bf3c0929..53c985b0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+@@ -24,6 +24,7 @@ public class PasteClaims {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             ObjectResponse<PasteClaimsResponse> response) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String text = request == null || request.text() == null ? "" : request.text();
+         store.ensure(id);
+         synchronized (store) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+index 4d415040..295e1107 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+@@ -20,6 +20,7 @@ public class QuickAdd {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null));
+         ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "");
+         BigDecimal amount = Claims.amount(claim);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ReassignClaim.java
+index ac472310..66d8e979 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ReassignClaim.java
+@@ -23,6 +23,7 @@ public class ReassignClaim {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long cid = Claims.id(claimId, "No such claim on this sheet.");
+         if (request == null || request.personId() == null) {
+             throw new InvalidSheetException("Choose the person to move the claim to.");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java
+index bfe50e6a..a8e4bba0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java
+@@ -15,6 +15,7 @@ public class ReopenPeriod {
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         String period = name == null ? "" : name.strip();
+         store.ensure(id);
+         Period now = store.periods(id).stream().filter(p -> p.name().equals(period)).findFirst().orElse(null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RetirePerson.java b/src/main/java/net/officefloor/hq/app/sheet/RetirePerson.java
+index 0acb6aee..ea49a6b6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RetirePerson.java
+@@ -19,6 +19,7 @@ public class RetirePerson {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+         LocalDate parsed;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+index 8fb90033..cf3b91af 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The body of setting a user's role on a sheet: the user name and the role (clerk or steward). */
++/** The body of setting a user's role on a sheet: the user name and the role (clerk, steward or viewer). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java b/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
+index 6008b490..5f426aa2 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A role set on a sheet for a user name (clerk or steward). Any name with none set is a clerk. */
++/** A role set on a sheet for a user name (clerk, steward or viewer). Any name with none set is a clerk. */
+ public record RoleResponse(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+index b1b71485..5b7452cd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+@@ -15,6 +15,7 @@ public class TakeStatement {
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
+         store.ensure(id);
+         Rollup before = Rollup.of(id, store);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Viewers.java b/src/main/java/net/officefloor/hq/app/sheet/Viewers.java
+new file mode 100644
+index 00000000..df1180c6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/Viewers.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.sheet;
++
++/**
++ * The viewer role: a viewer sees the whole sheet but may change nothing. Every form and action a viewer takes is
++ * refused with its error, writing nothing; a bulk action goes through with nothing done (every selected item
++ * refused).
++ */
++public final class Viewers {
++
++    /** The role name of a viewer. */
++    public static final String VIEWER = "viewer";
++
++    private Viewers() {
++    }
++
++    /** Whether the user is a viewer on the sheet. */
++    static boolean is(String id, String user, SheetStore store) {
++        return user != null && VIEWER.equals(store.role(id, user.trim()));
++    }
++
++    /** Refuse the change, writing nothing, when the user is a viewer on the sheet. */
++    static void refuse(String id, String user, SheetStore store) throws InvalidSheetException {
++        if (is(id, user, store)) {
++            throw new InvalidSheetException("A viewer may not change the sheet.");
++        }
++    }
++}
