@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c1b94c61e0f7aa298af9a9e6f1275f40e671cc03",
+  "reset_sha": "",
+  "preagent_sha": "cb432d16967e50cb790b57b5d468ce411ad34f3f",
+  "prev_sha": "cb432d16967e50cb790b57b5d468ce411ad34f3f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8313446,
+    "input_tokens": 22,
+    "output_tokens": 4439,
+    "cache_read_tokens": 578467,
+    "cache_creation_tokens": 20431,
+    "num_turns": 10,
+    "duration_ms": 52799,
+    "duration_api_ms": 87871,
+    "model": "claude-opus-5-5",
+    "session_id": "07e5729e-be02-4dcf-a363-fca678a9cf39",
+    "stop_reason": "success",
+    "result_text": "I've made the change: a PENDING claim that a statement binds now shows and totals the bound figure. Three of the four tests in `bin/e2e` pass; \"pending bound scenario 1\" fails at a step that doesn't depend on this change, and I think the cause is the test machine's date.\n\n**The change**\n- The rule for whether a statement's binding applies is in `SheetStore.bound()` (`src/main/java/net/officefloor/hq/app/sheet/SheetStore.java:30`). It used to skip PENDING claims, so they showed their live figure; it now applies to every bound claim. Each claim's figure, the person and rollup totals, and the rate preview all go through that one rule.\n- Statements were already saving a bound figure for PENDING claims, so no data or schema change was needed.\n- I updated the comment in `ClaimResponse.java` that described the old behaviour.\n- The main \"pending bound\" test covers this exact case and passes, as do scenarios 2 and 3.\n\n**The remaining failure (scenario 1, spec line 322)**\n- The test expects `rate-current-C` to be `5.00`, but the page shows `n/a`. That value comes only from the rate table; the rule I changed plays no part in it.\n- The test creates a parent sheet but never sets that sheet's date. A new sheet takes the machine's real date, today 2026-11-27.\n- A second user then views the child sheet as it stood on 2026-04-02. In that view the parent's rates are also read as of 2026-04-02. That's before the parent sheet's date, and the parent has no saved copy from then, so it counts as empty. Grade C's own rate ends on 2026-03-25 and nothing comes from the parent, so it shows `n/a`.\n- If the machine's date were 2026-04-02 or earlier, the parent would be read as it stands now and give the expected `5.00`. The test was probably written when the real date was still before then.\n\nI couldn't confirm this by faking the clock because `faketime` isn't installed, and I didn't re-run the test with my change reverted. I also didn't change the existing rule for viewing a parent sheet as of a past date, since that would be an unrelated behaviour change made just to suit the test date. If you want this test to pass on today's date, I'd need to change that rule \u2014 tell me if you want that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8313446,
+        "num_turns": 10,
+        "duration_ms": 52799,
+        "duration_api_ms": 87871,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

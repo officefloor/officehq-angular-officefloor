@@ -1,0 +1,29 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index 0b202838..aa195988 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -10,7 +10,7 @@ import java.util.List;
+  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
+  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
+  * and the name of the period whose dates contain its due-by (null when none does), and its due-by (its date
+- * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today; a PENDING claim shows its live figure, not the one its last statement bound), and
++ * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today), and
+  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
+  * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim dated within one of
+  * its person's holds that no statement bound, and not deferred), and whether it is deferred (OPEN with a
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index cb0a216a..f5974141 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -26,9 +26,9 @@ public class SheetStore {
+     /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a hold. */
+     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
+ 
+-    /** Whether a statement's binding holds for a claim of this status: a PENDING claim shows its live figure. */
++    /** Whether a statement's binding holds for a claim of this status: it holds for every claim a statement bound, PENDING included. */
+     static boolean bound(String status, boolean stated) {
+-        return stated && !"PENDING".equals(status);
++        return stated;
+     }
+ 
+     private final JdbcTemplate jdbc;
