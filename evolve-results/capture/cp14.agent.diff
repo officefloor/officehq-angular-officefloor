@@ -1,0 +1,303 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index e17e4fd3..33bc5308 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -181,6 +181,7 @@ export class Claims {
+ 
+   /** Open, settle or void a claim; a change its status does not allow is refused on its row. */
+   protected async act(c: Claim, action: StatusAction): Promise<void> {
++    if (this.acting() !== null) return;
+     this.rowError.set(null);
+     const sheet = this.session.sheet();
+     const by = this.session.user();
+@@ -208,6 +209,8 @@ export class Claims {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    // A second submit while the first is unanswered is dropped, so it never stores a second record.
++    if (this.busy()) return;
+     this.error.set(null);
+     const sheet = this.session.sheet();
+     const by = this.session.user();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 9f9e0c52..a1c86692 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -79,6 +79,7 @@ export class Home {
+ 
+   protected async load(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.loading()) return;
+     this.sheetError.set(null);
+     this.loading.set(true);
+     try {
+@@ -90,6 +91,7 @@ export class Home {
+ 
+   protected async saveToday(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.loading()) return;
+     this.sheetError.set(null);
+     this.loading.set(true);
+     try {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d0476457..f63488e8 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -9,6 +9,8 @@ interface Person {
+   id: number;
+   name: string;
+   grade: string;
++  /** The version an edit of this person must name; it goes up on every saved edit. */
++  version: number;
+ }
+ 
+ // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
+@@ -110,6 +112,8 @@ export class People {
+   protected readonly name = signal('');
+   protected readonly grade = signal<string>('A');
+   protected readonly editingId = signal<number | null>(null);
++  /** The version of the person the editor loaded. */
++  private readonly editingVersion = signal<number | null>(null);
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+   private fetches = 0;
+@@ -172,6 +176,7 @@ export class People {
+   protected edit(p: Person): void {
+     this.error.set(null);
+     this.editingId.set(p.id);
++    this.editingVersion.set(p.version);
+     this.name.set(p.name);
+     this.grade.set(p.grade);
+   }
+@@ -182,6 +187,7 @@ export class People {
+ 
+   private reset(): void {
+     this.editingId.set(null);
++    this.editingVersion.set(null);
+     this.name.set('');
+     this.grade.set('A');
+     this.error.set(null);
+@@ -209,8 +215,29 @@ export class People {
+     }
+   }
+ 
++  /** Someone else saved the person being edited: show its current values (and version) in the form. */
++  private async reloadEditing(sheet: string, id: number): Promise<void> {
++    try {
++      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++      const p = list.find((x) => x.id === id);
++      if (this.session.sheet() !== sheet || this.editingId() !== id) return;
++      this.people.set(list);
++      if (p === undefined) {
++        this.reset();
++        return;
++      }
++      this.editingVersion.set(p.version);
++      this.name.set(p.name);
++      this.grade.set(p.grade);
++    } catch {
++      // the form keeps what it has; opening the editor again re-reads the person
++    }
++  }
++
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    // A second submit while the first is unanswered is dropped, so it never stores a second record.
++    if (this.busy()) return;
+     this.error.set(null);
+     const sheet = this.session.sheet();
+     const by = this.session.user();
+@@ -223,8 +250,8 @@ export class People {
+       this.error.set('Enter a name.');
+       return;
+     }
+-    const body = { by, name: name.trim(), grade: this.grade() };
+     const id = this.editingId();
++    const body = { by, name: name.trim(), grade: this.grade(), version: id === null ? null : this.editingVersion() };
+     this.busy.set(true);
+     try {
+       if (id === null) {
+@@ -236,6 +263,7 @@ export class People {
+       }
+       this.reset();
+     } catch (err) {
++      if (id !== null && err instanceof HttpErrorResponse && err.status === 409) await this.reloadEditing(sheet, id);
+       this.error.set(
+         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+           ? err.error
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 54262b8b..235c6386 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -117,6 +117,8 @@ export class Rates {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    // A second submit while the first is unanswered is dropped, so it never stores a second record.
++    if (this.busy()) return;
+     this.error.set(null);
+     const sheet = this.session.sheet();
+     const by = this.session.user();
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 2bd311e6..97542775 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -21,6 +21,6 @@ public class AddPerson {
+         PersonFields.unique(people, id, name, null);
+         long personId = people.add(id, name, grade);
+         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+-        response.send(new PersonResponse(personId, name, grade));
++        response.send(new PersonResponse(personId, name, grade, 1));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+new file mode 100644
+index 00000000..31c149e2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** A stale edit of a person is a 409 carrying the reason. */
++public class HandlePersonConflict {
++    public void handle(@Parameter PersonConflictException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.CONFLICT));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+new file mode 100644
+index 00000000..d4b8aa45
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.person;
++
++/** An edit made from a version of the person that someone else has saved over since. */
++public class PersonConflictException extends Exception {
++    public PersonConflictException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index cbe78e38..cc1c48f7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -19,8 +19,15 @@ public class PersonRepository {
+ 
+     /** The sheet's people in the order they were added. */
+     public List<PersonResponse> list(String sheetId) {
+-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+-                (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
++        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
++                (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)), sheetId);
++    }
++
++    /** The version of a person on the sheet, or null when there is no such person there. */
++    public Long version(String sheetId, long id) {
++        List<Long> found = jdbc.query("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
++                (rs, n) -> rs.getLong(1), id, sheetId);
++        return found.isEmpty() ? null : found.get(0);
+     }
+ 
+     /** Whether another person on the sheet already has this name, ignoring case and surrounding spaces. */
+@@ -45,9 +52,12 @@ public class PersonRepository {
+         return keys.getKey().longValue();
+     }
+ 
+-    /** Change a person on the sheet; returns whether that person exists there. */
+-    public boolean update(String sheetId, long id, String name, String grade) {
+-        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
+-                name, grade, id, sheetId) > 0;
++    /**
++     * Change a person on the sheet if it is still at the given version, moving it to the next one;
++     * returns whether it was changed (false: no such person there, or saved since).
++     */
++    public boolean update(String sheetId, long id, long version, String name, String grade) {
++        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
++                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, grade, id, sheetId, version) > 0;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index 167189cb..562a0df7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -1,5 +1,8 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** Who adds or edits a person, and the person's name and grade (A, B or C). */
+-public record PersonRequest(String by, String name, String grade) {
++/**
++ * Who adds or edits a person, and the person's name and grade (A, B or C). An edit carries the
++ * version of the person it was made from.
++ */
++public record PersonRequest(String by, String name, String grade, Long version) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 42ede2d3..fe4d6e74 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A person as the screen reads it. */
+-public record PersonResponse(long id, String name, String grade) {
++/** A person as the screen reads it, with the version an edit of it must name. */
++public record PersonResponse(long id, String name, String grade, long version) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index fcc56060..ffeea1f1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class SavePerson {
+     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody PersonRequest request, PersonRepository people, Audit audit,
+-            ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++            ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+         String name = PersonFields.name(request);
+@@ -22,9 +22,19 @@ public class SavePerson {
+         } catch (NumberFormatException e) {
+             throw new InvalidSheetException("No such person.");
+         }
++        Long current = people.version(id, pid);
++        if (current == null) throw new InvalidSheetException("No such person.");
++        Long from = request.version();
++        if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
++        if (!from.equals(current)) throw conflict();
+         PersonFields.unique(people, id, name, pid);
+-        if (!people.update(id, pid, name, grade)) throw new InvalidSheetException("No such person.");
++        if (!people.update(id, pid, from, name, grade)) throw conflict();
+         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+-        response.send(new PersonResponse(pid, name, grade));
++        response.send(new PersonResponse(pid, name, grade, from + 1));
++    }
++
++    private static PersonConflictException conflict() {
++        return new PersonConflictException(
++                "Someone else has saved this person since you opened it. The form now shows the current values.");
+     }
+ }
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 00000000..048d1a3b
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- The version of each person: starts at 1 and goes up by one on every saved edit. An edit names the
++-- version it was made from, and is refused when the person has been saved since.
++ALTER TABLE person ADD COLUMN version BIGINT NOT NULL DEFAULT 1;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+new file mode 100644
+index 00000000..0fbec973
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.person.HandlePersonConflict
