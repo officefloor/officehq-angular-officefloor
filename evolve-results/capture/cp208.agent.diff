@@ -1,0 +1,113 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 5ed54d75..7404cd3f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -28,8 +28,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * nowhere and cannot be edited, opened or voided; CLAIM_DELETED); restore moves a DELETED claim back to DRAFT
+  * (CLAIM_RESTORED), only on the same sheet-today it was deleted. A DRAFT claim whose due is above the review
+  * threshold in force on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW, no number yet; who opened
+- * it is kept); a steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED with its number), anyone else is
+- * refused. A REVIEW claim counts nowhere and can only be reviewed or voided.
++ * it is kept); a steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED), anyone else is
++ * refused. A REVIEW claim counts nowhere and can only be reviewed or voided. A claim takes its number when it is
++ * settled or approved (the next in its sequence by its date then); an OPEN, PENDING or REVIEW claim has none.
+  */
+ public class ApplyClaimStatus {
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+index c65e9f25..71ec9126 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BulkOpenClaims.java
+@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Open the selected claims together. They are taken in list order (people in their list positions, each
+- * person's claims newest first), so they are numbered in that order. Each one is opened as a single open would
++ * person's claims newest first), so they are opened in that order. Each one is opened as a single open would
+  * be, with its own audit lines; one that cannot be opened (or is not on the sheet) is refused and left as it
+  * is. Responds with the sheet and how many were opened and refused.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+index bb52871c..7033627e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PasteClaims.java
+@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * added. A line whose person, date and note match one of their claims as they stood before the paste (VOID and
+  * DELETED claims never match) updates the newest such DRAFT to the line's amount (CLAIM_EDITED when it changes)
+  * instead of adding a claim; a line whose matches include no DRAFT is refused. Each line's claim is then opened by the
+- * user exactly as the open button would (numbered in paste order, with its rollup lines); any refusal an open would
++ * user exactly as the open button would (in paste order, with its rollup lines); any refusal an open would
+  * give refuses the whole paste, writing nothing to the store or the audit file. Responds with the sheet and how many
+  * lines went through.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 3ace4ce8..b582c29b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1552,7 +1552,7 @@ public class SheetStore {
+     /**
+      * Split {@code amount} off an OPEN claim on the sheet as {@code user}: the claim keeps the rest and loses any
+      * figure a statement bound it to; a new claim with the amount, the same person, date and note, its due-by
+-     * fixed now and split-from the claim's number (a late entry when a soft-closed period contains that due-by), is opened (taking the next number) by {@code user}. Returns
++     * fixed now and split-from the claim's number (a late entry when a soft-closed period contains that due-by), is opened (with no number until settled) by {@code user}. Returns
+      * the new claim's id; null when the claim is no longer OPEN or its amount is no longer above {@code amount}.
+      */
+     public synchronized Long splitClaim(String id, long claimId, BigDecimal amount, String user) {
+@@ -2498,8 +2498,8 @@ public class SheetStore {
+ 
+     /**
+      * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
+-     * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
+-     * its number (never given out again). While period numbering is on (its from-date set and the sheet's
++     * a claim records {@code user} as its opener; settling (or approving) a claim gives it the next number
++     * of its sequence when it has none yet; a voided claim keeps its number (never given out again). While period numbering is on (its from-date set and the sheet's
+      * today on or after it), the number is the next in the claim's period, {@code <period>-<n>}, or
+      * {@code X-<n>} for a claim whose due-by is in no period; otherwise the next sheet-wide number within the fiscal year of its due-by, {@code <FY>-<n>}.
+      */
+@@ -2523,17 +2523,18 @@ public class SheetStore {
+             // Opened into review: who opened it is kept, its number waits for the review.
+             jdbc.update("UPDATE claim SET opened_by = ?, review_day = ? WHERE id = ? AND sheet_id = ?", user,
+                     Date.valueOf(today(id)), claimId, id);
+-        } else if ("OPEN".equals(to) && "REVIEW".equals(from)) {
+-            String number = nextNumber(id, claimId);
+-            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
+         } else if ("OPEN".equals(to) && "DRAFT".equals(from)) {
+-            String number = nextNumber(id, claimId);
+-            jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
+-                    claimId, id);
++            // Its number waits for settlement.
++            jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, id);
+         } else if ("SETTLED".equals(to)) {
+             // Fix the due it had (at its person's grade's rate, with its late charge); with no rate it stays live.
+             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
+                     settledDue == null ? null : new BigDecimal(settledDue), claimId, id);
++            if (claimNumber(id, claimId) == null) {
++                // A claim takes its number when settled (or approved): the next in its sequence by its date then.
++                jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", nextNumber(id, claimId),
++                        claimId, id);
++            }
+         }
+         logStatus(id, claimId, to, user);
+         return true;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java b/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
+index 7783a5e3..286119c4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
+@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Split an OPEN claim: an amount (more than 0.00 and less than the claim's amount) goes to a new OPEN claim with
+- * the same date and note, the next number, opened by the user, its due-by fixed now and split-from the original's
++ * the same date and note, no number (it takes one when settled), opened by the user, its due-by fixed now and split-from the original's
+  * number; the original keeps the rest and loses any figure a statement bound it to. A claim that is not OPEN, is
+  * deferred or whose due-by is in a closed period (the original alone is judged), or a user whose role may not open a claim, is refused and nothing
+  * changes. Writes CLAIM_SPLIT (the original with its remaining amount, ending into=), CLAIM_OPENED for the new
+@@ -74,7 +74,7 @@ public class SplitClaim {
+         String into = store.claimNumber(id, newId);
+         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_SPLIT", id, user,
+                 "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date())
+-                + " into=" + into);
++                + " into=" + (into == null ? "" : into));
+         SheetStore.ClaimFacts added = store.claimFacts(id, newId);
+         audit.record(AuditLines.claimLine(into, "CLAIM_OPENED", id, user, "person=" + added.person(),
+                 "amount=" + added.amount(), "date=" + added.date()));
