@@ -578,20 +578,42 @@ public class SheetStore {
             }
             dueTotals.put(pid, sum.toPlainString());
         });
+        // Each person's patrons in the order they were named: 100.00 split equally among them, each share rounded
+        // half to even to two decimals, the remainder going to the first-named. Backing is the sum of each patron's
+        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> <share>",
+        // sorted by name.
+        record Patron(String name, long patronId) {
+        }
+        Map<Long, List<Patron>> namedPatrons = new LinkedHashMap<>();
+        jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
+                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ? ORDER BY pp.named_seq",
+                rs -> {
+                    namedPatrons.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(new Patron(rs.getString("name"), rs.getLong("patron_id")));
+                }, id);
         Map<Long, List<String>> patronNames = new LinkedHashMap<>();
         Map<Long, BigDecimal> backings = new LinkedHashMap<>();
-        jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
-                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ?",
-                rs -> {
-                    long pid = rs.getLong("person_id");
-                    patronNames.computeIfAbsent(pid, k -> new ArrayList<>()).add(rs.getString("name"));
-                    BigDecimal patronSettled = recentSettled.get(rs.getLong("patron_id"));
-                    if (patronSettled != null) {
-                        backings.merge(pid, patronSettled, BigDecimal::add);
-                    }
-                }, id);
-        patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
-                .thenComparing(java.util.Comparator.naturalOrder())));
+        BigDecimal hundred = new BigDecimal("100.00");
+        namedPatrons.forEach((pid, named) -> {
+            int n = named.size();
+            BigDecimal share = hundred.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+            BigDecimal first = hundred.subtract(share.multiply(BigDecimal.valueOf(n - 1)));
+            BigDecimal backing = BigDecimal.ZERO;
+            List<String[]> shown = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                Patron patron = named.get(i);
+                BigDecimal s = i == 0 ? first : share;
+                shown.add(new String[] { patron.name(), s.toPlainString() });
+                BigDecimal settled = recentSettled.get(patron.patronId());
+                if (settled != null) {
+                    backing = backing.add(settled.multiply(s));
+                }
+            }
+            shown.sort(java.util.Comparator.<String[], String>comparing(e -> e[0].toLowerCase())
+                    .thenComparing(e -> e[0]));
+            patronNames.put(pid, shown.stream().map(e -> e[0] + " " + e[1]).toList());
+            backings.put(pid, backing.divide(hundred, 2, RoundingMode.HALF_EVEN));
+        });
         Map<Long, List<String>> aliases = new LinkedHashMap<>();
         jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?",
                 rs -> {
@@ -2075,18 +2097,26 @@ public class SheetStore {
             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, intoId, alias);
         }
         // patrons of the merged person go to the other
-        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE person_id = ?", Long.class,
-                fromId);
+        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE person_id = ? ORDER BY named_seq",
+                Long.class, fromId);
         jdbc.update("DELETE FROM person_patron WHERE person_id = ?", fromId);
         for (Long patron : patrons) {
             addPatronIfNew(id, intoId, patron);
         }
         // anyone naming the merged person names the other instead
+        // (keeping the place in the order they named their patrons)
         List<Long> named = jdbc.queryForList("SELECT person_id FROM person_patron WHERE patron_id = ?", Long.class,
                 fromId);
-        jdbc.update("DELETE FROM person_patron WHERE patron_id = ?", fromId);
         for (Long person : named) {
-            addPatronIfNew(id, person, intoId);
+            Integer has = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?", Integer.class,
+                    person, intoId);
+            if (person == intoId || (has != null && has > 0)) {
+                jdbc.update("DELETE FROM person_patron WHERE person_id = ? AND patron_id = ?", person, fromId);
+            } else {
+                jdbc.update("UPDATE person_patron SET patron_id = ? WHERE person_id = ? AND patron_id = ?", intoId,
+                        person, fromId);
+            }
         }
         // pool memberships
         for (Map<String, Object> rs : jdbc.queryForList(

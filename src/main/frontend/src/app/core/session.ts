@@ -223,9 +223,9 @@ export interface Person {
   overdueCount: number;
   /** The dues of the person's counted overdue claims added up, two decimals. */
   overdueTotal: string;
-  /** The names of the person's patrons, sorted. */
+  /** The person's patrons as "<name> <share>", sorted by name (shares split 100.00 in the order named). */
   patrons: string[];
-  /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
+  /** Each patron's recent settled figures times their share / 100, summed, two decimals; 0.00 with no patrons. */
   backing: string;
   /** How far the sum of the person's figures is above the sheet's cap (their due-total shows the cap), two
    *  decimals; 0.00 when not above it. */
