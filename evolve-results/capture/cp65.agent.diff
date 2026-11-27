@@ -1,0 +1,76 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 53701466..acf7723e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
+  * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). Open, settle and
+  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
+- * stewards).
++ * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
++ * date) by the sheet's today; its frozen figure leaves every total and CLAIM_VOIDED ends with reversed=<figure>.
+  */
+ public class ApplyClaimStatus {
+ 
+@@ -29,10 +30,13 @@ public class ApplyClaimStatus {
+     private static final Map<String, Transition> ACTIONS = Map.of(
+             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
+             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
+-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED", "void"),
++            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
+             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
+             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED", null));
+ 
++    /** How many days after its settlement a steward may still void a SETTLED claim. */
++    private static final int VOID_SETTLED_DAYS = 7;
++
+     private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING", null);
+ 
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+@@ -122,6 +126,19 @@ public class ApplyClaimStatus {
+         if (t.permission() != null) {
+             Permissions.check(id, t.permission(), by, store, "Your role may not " + t.permission() + " a claim.");
+         }
++        String reversed = null;
++        if ("SETTLED".equals(status)) {
++            if (!"steward".equals(store.role(id, by))) {
++                throw new InvalidSheetException("Only a steward can void a settled claim.");
++            }
++            java.time.LocalDate settledOn = store.claimSettledOn(id, cid);
++            if (settledOn == null || store.today(id).isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                throw new InvalidSheetException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
++                        + " days of its settlement.");
++            }
++            String frozen = store.claimDue(id, cid, store.rates(id));
++            reversed = frozen == null ? "n/a" : frozen;
++        }
+         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
+         if (decision) {
+             if (!"steward".equals(store.role(id, by))) {
+@@ -174,6 +191,8 @@ public class ApplyClaimStatus {
+             line += " due=" + (due == null ? "n/a" : due);
+         } else if ("CLAIM_REJECTED".equals(t.event())) {
+             line += " reason=" + reason;
++        } else if (reversed != null) {
++            line += " reversed=" + reversed;
+         }
+         audit.record(line);
+         if ("SETTLED".equals(t.to())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 37c5eb8c..15ed0d89 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -708,6 +708,13 @@ public class SheetStore {
+                 due == null ? null : new BigDecimal(due));
+     }
+ 
++    /** The sheet's today on the claim's latest SETTLED status-log line; null when it has none. */
++    public LocalDate claimSettledOn(String id, long claimId) {
++        List<Date> d = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
++                + "AND status = 'SETTLED' ORDER BY id DESC", (rs, n) -> rs.getDate(1), id, claimId);
++        return d.isEmpty() ? null : d.get(0).toLocalDate();
++    }
++
+     /** Each claim's status log on the sheet, oldest first, by claim id. */
+     private Map<Long, List<ClaimLogLine>> claimLogs(String id) {
+         Map<Long, List<ClaimLogLine>> logs = new java.util.HashMap<>();
