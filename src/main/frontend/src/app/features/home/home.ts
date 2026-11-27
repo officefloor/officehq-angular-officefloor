@@ -19,7 +19,7 @@ import { AuditViewer } from '../audit/audit-viewer';
   imports: [AuditViewer, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools],
   template: `
     @if (session.sheet(); as sheet) {
-      <app-header [people]="sheet.people" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+      <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
     } @else {
       <app-header [people]="[]" dueTotal="0.00" overdueTotal="0.00" />
     }
