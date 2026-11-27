@@ -1,0 +1,64 @@
+{
+  "checkpoint": 213,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp213_parent-plans",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "717c13d3a0289dc4d5b5b9986a1a68bf3ce8aa40",
+  "reset_sha": "",
+  "preagent_sha": "bae4e0545f1bca525d547c6c2a6900a1d690c3cd",
+  "prev_sha": "bae4e0545f1bca525d547c6c2a6900a1d690c3cd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9219474000000001,
+    "input_tokens": 12,
+    "output_tokens": 1017,
+    "cache_read_tokens": 274790,
+    "cache_creation_tokens": 2191,
+    "num_turns": 4,
+    "duration_ms": 11858,
+    "duration_api_ms": 100658,
+    "model": "claude-opus-5-5",
+    "session_id": "54579b42-3711-49b7-903b-866e7a3b504b",
+    "stop_reason": "success",
+    "result_text": "A plan can now name one of its sheet's descendants, and its claims are made on that sheet. `bin/e2e` passes all 4 tests in the spec.\n\n**Data**\n- New migration `V107__plan_sheet.sql` adds a nullable `target_sheet` column to `person_plan` and to its `ASOF` copy.\n\n**Adding a plan** (`AddPlan.java`, `PlanRequest.java`, `SheetStore.java`)\n- The plan form takes an optional `sheet`. If it's filled in and isn't a descendant of this sheet (the sheet itself doesn't count), the plan is refused with an error. Descendants are found by following each sheet's parent upward.\n- `PLAN_ADDED` gets `sheet=<id>` at the end only when a sheet was given. Plans without one are logged exactly as before.\n\n**Generating** (`GeneratePlans.java`)\n- A plan that names a sheet finds the person with the same name on that sheet. If there isn't one, it makes nothing.\n- The claims are made on that sheet under its rules (open period, not retired, late entry, rollup). Their `CLAIM_ADDED`, `LATE_ENTRY` and `ROLLUP` lines go to that sheet's audit.\n- The plan still records the dates it made and counts them, so \"plan generated\" counts claims made on the other sheet too.\n\n**Front end**\n- The plan form has a new `plan-form-sheet` field.\n- A plan row shows the sheet it targets in a new `plan-sheet` element. The test doesn't check this element.\n\n**Choices I made that the request didn't specify:**\n- **Matching names:** a person matches by name only, ignoring case and surrounding spaces, not by alias. If several people share the name, the first one added is used.\n- **Archived sheet:** a plan whose sheet is archived (or no longer exists) is skipped and makes nothing.\n- **Which today:** claim dates run up to the generating sheet's today, not the other sheet's.\n- **Changed parents:** whether the sheet is a descendant is checked only when the plan is added. If the sheet's parent changes later, the plan keeps making claims there.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9219474000000001,
+        "num_turns": 4,
+        "duration_ms": 11858,
+        "duration_api_ms": 100658,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp213.agent.jsonl",
+  "agent_diff_file": "cp213.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
