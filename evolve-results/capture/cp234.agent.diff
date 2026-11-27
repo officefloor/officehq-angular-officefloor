@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e21ade54..2045d4da 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1054,6 +1054,27 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * The people of the active sheet's tree (this sheet and its ancestors and descendants): rows
++   * `[sheet id, name, grade, due-total]`, this sheet's people first in list order, then the other sheets' by sheet id.
++   * Returns the rows, or an error.
++   */
++  async treePeople(): Promise<string[][] | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-people`, {
++          headers: { 'X-User': this.user() ?? '' },
++        }),
++      );
++      return res.rows;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The tree could not be exported.';
++    }
++  }
++
+   /**
+    * Compare the active sheet with another: lines `<grade> <this due-total> <other due-total>`, one per grade; none
+    * when the other sheet does not exist. Returns the lines, or an error.
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+index d1bbdee5..a25f2fe6 100644
+--- a/src/main/frontend/src/app/features/search/tree-search.ts
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -2,6 +2,8 @@ import { Component, effect, inject, input, signal, untracked } from '@angular/co
+ import { FigurePipe } from '../../core/figure.pipe';
+ import { Session } from '../../core/session';
+ 
++const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++
+ // The tree search: over this sheet and every other sheet of its tree, every person whose name or an alias contains
+ // the typed text (case ignored), one line per person as `<sheet id> <name> <due-total>` — this sheet's people first
+ // in list order, then the other sheets' by sheet id. It reads the store each time Search is pressed.
+@@ -23,6 +25,12 @@ import { Session } from '../../core/session';
+           <p role="alert" data-testid="search-error">{{ err | figure }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-tree" [disabled]="exporting()" (click)="exportTree()">
++        Export tree people CSV
++      </button>
++      @if (exportError(); as ee) {
++        <p role="alert" data-testid="export-tree-error">{{ ee | figure }}</p>
++      }
+       <ol aria-label="Search results">
+         @for (line of lines(); track $index) {
+           <li data-testid="search-line">{{ line | figure }}</li>
+@@ -40,6 +48,8 @@ export class TreeSearch {
+   protected readonly count = signal<number | null>(null);
+   protected readonly error = signal<string | null>(null);
+   protected readonly loading = signal(false);
++  protected readonly exporting = signal(false);
++  protected readonly exportError = signal<string | null>(null);
+ 
+   constructor() {
+     // a different sheet clears the search
+@@ -50,6 +60,7 @@ export class TreeSearch {
+         this.lines.set([]);
+         this.count.set(null);
+         this.error.set(null);
++        this.exportError.set(null);
+       });
+     });
+   }
+@@ -76,4 +87,31 @@ export class TreeSearch {
+       this.loading.set(false);
+     }
+   }
++
++  /** Download the people of the whole tree as CSV: `sheet,name,grade,due-total`, this sheet first in list order,
++   *  then the other sheets of the tree by sheet id. */
++  protected async exportTree(): Promise<void> {
++    if (this.exporting()) return;
++    this.exportError.set(null);
++    this.exporting.set(true);
++    try {
++      const res = await this.session.treePeople();
++      if (typeof res === 'string') {
++        this.exportError.set(res);
++        return;
++      }
++      const lines = ['sheet,name,grade,due-total', ...res.map((r) => r.map(csvField).join(','))];
++      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++      const url = URL.createObjectURL(blob);
++      const a = document.createElement('a');
++      a.href = url;
++      a.download = `tree-${this.sheetId()}.csv`;
++      document.body.appendChild(a);
++      a.click();
++      a.remove();
++      setTimeout(() => URL.revokeObjectURL(url), 1000);
++    } finally {
++      this.exporting.set(false);
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ExportTreePeople.java b/src/main/java/net/officefloor/hq/app/sheet/ExportTreePeople.java
+new file mode 100644
+index 00000000..cdc4406e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ExportTreePeople.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.TreeSet;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The tree export: every person (retired included) of the sheet and of every other sheet of its tree (its ancestors
++ * and descendants), one row per person as {@code [sheet id, name, grade today, due-total]} (blank grade when none,
++ * n/a due-total when none). The sheet's people come first in list order, then the other sheets' (sheets by id, each in
++ * list order). Read as the sheets stand now; nothing is saved and nothing is audited.
++ */
++public class ExportTreePeople {
++
++    public void export(@PathVariable("sheetId") String sheetId, SheetStore store,
++            ObjectResponse<TreePeopleResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        List<List<String>> rows = new ArrayList<>();
++        if (store.exists(id)) {
++            add(rows, id, store);
++        }
++        for (String other : new TreeSet<>(store.treeSheets(id))) {
++            add(rows, other, store);
++        }
++        response.send(new TreePeopleResponse(rows));
++    }
++
++    private static void add(List<List<String>> rows, String id, SheetStore store) {
++        for (PersonResponse p : store.people(id, store.rates(id), store.today(id))) {
++            rows.add(List.of(id, p.name(), p.grade() == null ? "" : p.grade(),
++                    p.dueTotal() == null ? "n/a" : p.dueTotal()));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TreePeopleResponse.java b/src/main/java/net/officefloor/hq/app/sheet/TreePeopleResponse.java
+new file mode 100644
+index 00000000..afa816ec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/TreePeopleResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The people of a sheet's tree, one row per person: {@code [sheet id, name, grade, due-total]}. */
++public record TreePeopleResponse(List<List<String>> rows) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+new file mode 100644
+index 00000000..e1040bf7
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+@@ -0,0 +1,3 @@
++export:
++  class: net.officefloor.hq.app.sheet.ExportTreePeople
++  govern: [ readonly-transaction ]

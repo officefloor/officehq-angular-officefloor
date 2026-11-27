@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "78f2baae8ff31b98dc1479f140c7647428c02d4d",
+  "reset_sha": "",
+  "preagent_sha": "4d9146d602550e995ac9ba35d624c8ce8f2d6e66",
+  "prev_sha": "4d9146d602550e995ac9ba35d624c8ce8f2d6e66",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5668943999999999,
+    "input_tokens": 32,
+    "output_tokens": 6726,
+    "cache_read_tokens": 554232,
+    "cache_creation_tokens": 40175,
+    "num_turns": 17,
+    "duration_ms": 283797,
+    "duration_api_ms": 65010,
+    "model": "claude-opus-5-5",
+    "session_id": "7bd48b99-0823-492c-8a92-ed7908f88d69",
+    "stop_reason": "success",
+    "result_text": "I've added an \"Export tree people CSV\" button (`export-tree`) next to the tree search. It downloads the people of the sheet's tree as CSV, and all 4 tests in `bin/e2e` pass.\n\nThe file starts with the header `sheet,name,grade,due-total`. This sheet's people come first in list order, then each other sheet of the tree in sheet-id order. A person with no due-total shows `n/a` and a person with no grade gets a blank field. Names containing commas or quotes are quoted the same way as the existing people export.\n\n**One thing to decide:** \"the whole tree\" here means what the existing tree search already uses: the sheet, its ancestors and its descendants. Sibling sheets (other children of the same parent) are **not** included. The test only covers a parent with one child, so it doesn't settle this either way. If you want the export to cover everything under the top-level sheet, siblings included, that's a small change to how the sheets are collected.\n\n**Other behaviour:**\n- Retired people are included, as in the tree search.\n- Grades and due-totals are as of each sheet's own today, so a grade with no rate on one sheet shows `n/a` there even if another sheet has a rate for it.\n- The export saves nothing and writes nothing to the audit file.\n- If the request fails, the error shows in a new `export-tree-error` element.\n\n**Changes:**\n- **Server:** a new `GET /api/sheets/{sheetId}/tree-people` endpoint (`ExportTreePeople.java`, `TreePeopleResponse.java` and `tree-people.GET.yml`). It walks the tree the same way the tree search does.\n- **Front end:** a `treePeople()` call in `core/session.ts`, and the button and download in `features/search/tree-search.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5668943999999999,
+        "num_turns": 17,
+        "duration_ms": 283797,
+        "duration_api_ms": 65010,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
