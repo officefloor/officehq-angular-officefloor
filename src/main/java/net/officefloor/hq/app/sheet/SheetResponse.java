@@ -47,6 +47,8 @@ import java.util.Map;
  * from-date falls in.
  * alertThreshold is the alert threshold, two decimals (null = off; not dated).
  * rounding is the rounding mode in force on the sheet's today (half-up or half-even; null = none; dated).
+ * classicDueTotal is the classic sheet due-total: everyone's due-total added up (those with none skipped; not
+ * trimmed), two decimals. Each period also shows its classic due-total (see {@link PeriodResponse}).
  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -61,7 +63,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
-        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding) {
+        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
+        String classicDueTotal) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -69,7 +72,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -78,7 +81,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
     }
 
     /**
@@ -159,7 +162,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
                 store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList(), store.fiscalStartMonth(id),
                 store.alertThreshold(id) == null ? null : store.alertThreshold(id).toPlainString(),
-                store.rounding(id));
+                store.rounding(id),
+                sum(people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
+                        .toList()).toPlainString());
     }
 
     /**
@@ -298,13 +303,23 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return !heldNow && SheetStore.counts(status, false, false);
     }
 
-    /** Each period with the sum of the people's due-totals for it. */
+    /**
+     * Each period with the sum of the people's due-totals for it, and its classic due-total: the dues (as shown now)
+     * of the claims whose due-by falls in it that count by their status now (OPEN, PENDING or SETTLED), or for a
+     * closed period the figure fixed when it was closed.
+     */
     private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people,
             int fiscalStartMonth) {
         Map<String, BigDecimal> sums = new HashMap<>();
+        Map<String, BigDecimal> classic = new HashMap<>();
         for (PersonResponse p : people) {
             for (PersonPeriodResponse f : p.periods()) {
                 sums.merge(f.name(), new BigDecimal(f.dueTotal()), BigDecimal::add);
+            }
+            for (ClaimResponse c : p.claims()) {
+                if (c.period() != null && c.due() != null && c.counted()) {
+                    classic.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
+                }
             }
         }
         List<PeriodResponse> list = new ArrayList<>();
@@ -312,7 +327,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
-                    FiscalYears.name(p.from(), fiscalStartMonth), p.cap()));
+                    FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
+                    (p.closed() && p.closedTotal() != null ? p.closedTotal()
+                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString()));
         }
         return list;
     }

@@ -45,6 +45,8 @@ export interface Sheet {
   /** The rounding mode in force on the sheet's today (half-up or half-even); null when none. Dated: a claim whose
    *  date has one in force rounds its live figures by it, else by the policy date. */
   rounding?: string | null;
+  /** The classic due-total: everyone's due-total added up (those with none skipped; not trimmed), two decimals. */
+  classicDueTotal: string;
   /** The period numbering from-date (yyyy-mm-dd); null when off. While on and the sheet's today is on or after
    *  it, a claim opened is numbered within its period (<period>-<n>, or X-<n> in no period). */
   periodNumberingFrom: string | null;
@@ -219,6 +221,9 @@ export interface Period {
   fy: string;
   /** The cap on OPEN or PENDING claims per person in the period; null when none. */
   cap: number | null;
+  /** The classic due-total: the dues of the claims whose due-by is in the period that count by their status now
+   *  (OPEN, PENDING or SETTLED), two decimals; for a closed period, the figure fixed when it closed. */
+  classicDueTotal: string;
 }
 
 /** The fields of the period form. */
