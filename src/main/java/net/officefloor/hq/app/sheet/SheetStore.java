@@ -1631,6 +1631,85 @@ public class SheetStore {
         return n.isEmpty() ? null : n.get(0);
     }
 
+    /** Add a crew with its lead to the sheet; false (nothing changed) when one of that name is already there. */
+    public synchronized boolean addCrew(String id, String name, long leadId) {
+        if (crewLead(id, name) != null) {
+            return false;
+        }
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM crew WHERE sheet_id = ?", Long.class, id);
+        jdbc.update("INSERT INTO crew (sheet_id, seq, name, lead_id) VALUES (?, ?, ?, ?)", id, seq, name, leadId);
+        return true;
+    }
+
+    /** The lead (person id) of the sheet's crew of that name; null when there is no such crew. */
+    public Long crewLead(String id, String name) {
+        List<Long> l = jdbc.queryForList("SELECT lead_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, id,
+                name);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Add a person to a crew; false (nothing changed) when they are already in it. */
+    public synchronized boolean addCrewMember(String id, String crew, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew_member WHERE sheet_id = ? AND crew_name = ? "
+                + "AND person_id = ?", Integer.class, id, crew, personId);
+        if (n != null && n > 0) {
+            return false;
+        }
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM crew_member WHERE sheet_id = ?",
+                Long.class, id);
+        jdbc.update("INSERT INTO crew_member (sheet_id, crew_name, person_id, seq) VALUES (?, ?, ?, ?)", id, crew,
+                personId, seq);
+        return true;
+    }
+
+    /**
+     * The sheet's crews in the order added, each with its lead and its members in the order added (due-totals not
+     * yet worked out: see {@link SheetResponse}).
+     */
+    public List<CrewResponse> crews(String id) {
+        Map<String, List<CrewMemberResponse>> members = new LinkedHashMap<>();
+        jdbc.query("SELECT m.crew_name, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id "
+                + "AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.seq", rs -> {
+                    members.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                            .add(new CrewMemberResponse(rs.getLong(2), rs.getString(3).strip()));
+                }, id);
+        List<CrewResponse> list = new ArrayList<>();
+        jdbc.query("SELECT c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id "
+                + "AND p.sheet_id = c.sheet_id WHERE c.sheet_id = ? ORDER BY c.seq", rs -> {
+                    String name = rs.getString(1);
+                    list.add(new CrewResponse(name, rs.getLong(2), rs.getString(3).strip(),
+                            members.getOrDefault(name, List.of()), null));
+                }, id);
+        return list;
+    }
+
+    /** A person merged into another: their crew leads and memberships pass to the other (no repeats, never both). */
+    private void mergeCrews(String id, long fromId, long intoId) {
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, id, fromId);
+        for (String crew : jdbc.queryForList("SELECT crew_name FROM crew_member WHERE sheet_id = ? AND person_id = ? "
+                + "ORDER BY seq", String.class, id, fromId)) {
+            Integer has = jdbc.queryForObject("SELECT COUNT(*) FROM crew_member WHERE sheet_id = ? AND crew_name = ? "
+                    + "AND person_id = ?", Integer.class, id, crew, intoId);
+            if (has == null || has == 0) {
+                jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND crew_name = ? "
+                        + "AND person_id = ?", intoId, id, crew, fromId);
+            }
+        }
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        // the other, now the lead of a crew they were a member of, stays only its lead
+        jdbc.update("DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM "
+                + "crew c WHERE c.sheet_id = m.sheet_id AND c.name = m.crew_name AND c.lead_id = m.person_id)", id,
+                intoId);
+    }
+
+    /** A person leaving the sheet: their memberships go, and so does every crew they lead (with its members). */
+    private void dropCrews(String id, long personId) {
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM crew_member m WHERE m.sheet_id = ? AND EXISTS (SELECT 1 FROM crew c WHERE "
+                + "c.sheet_id = m.sheet_id AND c.name = m.crew_name AND c.lead_id = ?)", id, personId);
+        jdbc.update("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?", id, personId);
+    }
+
     /** The next seq for a pool's member (person or pool), shared across both kinds so members list in order. */
     private long nextPoolMemberSeq(String id) {
         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(s), 0) + 1 FROM (SELECT MAX(seq) AS s FROM pool_member "
@@ -2833,6 +2912,7 @@ public class SheetStore {
             }
         }
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        mergeCrews(id, fromId, intoId);
         // closed-period totals follow the claims
         for (Map<String, Object> rs : jdbc.queryForList(
                 "SELECT period_name, total, carried FROM period_person_total WHERE sheet_id = ? AND person_id = ?",
@@ -2996,6 +3076,7 @@ public class SheetStore {
         // the person leaves this sheet entirely
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, personId);
+        dropCrews(id, personId);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, personId);
@@ -3061,6 +3142,9 @@ public class SheetStore {
         copyTable("PERSON_PATRON", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person, "PATRON_ID",
                 r -> people.get(((Number) r.get("PATRON_ID")).longValue())), false, "named_seq");
         copyTable("POOL_MEMBER", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false, "seq");
+        copyTable("CREW", "SHEET_ID", id, to, Set.of(), Map.of("LEAD_ID",
+                r -> people.get(((Number) r.get("LEAD_ID")).longValue())), false, "seq");
+        copyTable("CREW_MEMBER", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false, "seq");
         copyTable("PERSON_PLAN", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
         // the periods, all open
         Map<String, java.util.function.Function<Map<String, Object>, Object>> periodSet = new HashMap<>();

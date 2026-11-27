@@ -120,6 +120,18 @@ export interface Sheet {
   fiscalStartMonth: number;
   /** The alert threshold (two decimals); null when off. Not dated. */
   alertThreshold: string | null;
+  /** The sheet's crews, in the order added. */
+  crews?: Crew[];
+}
+
+/** A crew: its name, its lead, its members in the order added and its due-total (the lead's and the members'
+ *  due-totals added up, n/a skipped; two decimals). */
+export interface Crew {
+  name: string;
+  leadId: number;
+  lead: string;
+  members: { personId: number; name: string }[];
+  dueTotal: string;
 }
 
 /** A person's plan: a claim of the amount every N days from the start to the end, and how many it has made. */
@@ -1140,6 +1152,55 @@ export class Session {
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
           { pool, personId, memberPool, share: s, from: f || null, to: t || null },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The member could not be added.';
+    }
+  }
+
+  /** Add a crew with a lead (a person's id). Returns an error, or null once the sheet shows it. */
+  async addCrew(name: string, leadId: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const n = name.trim();
+    if (!n) return 'A crew name is required.';
+    if (!leadId) return 'Choose a lead.';
+    if ((sheet.crews ?? []).some((c) => c.name === n)) return `"${n}" is already a crew.`;
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/crews`,
+          { name: n, leadId: Number(leadId) },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The crew could not be added.';
+    }
+  }
+
+  /** Add a person (their id) to a crew. Returns an error, or null once the sheet shows it. */
+  async addCrewMember(crew: string, personId: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!personId) return 'Choose a person.';
+    const id = Number(personId);
+    const c = (sheet.crews ?? []).find((x) => x.name === crew);
+    if (c && c.leadId === id) return 'That person is the crew\'s lead.';
+    if (c && c.members.some((m) => m.personId === id)) return 'That person is already in the crew.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/crew-members`,
+          { crew, personId: id },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
