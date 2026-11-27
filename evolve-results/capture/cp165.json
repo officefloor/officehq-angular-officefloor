@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cd80723f4773798b5a2bb7a391642f0de64e8229",
+  "reset_sha": "",
+  "preagent_sha": "79588a8eab6cc5cbc37bf0ae9e2ce6acd4651df1",
+  "prev_sha": "79588a8eab6cc5cbc37bf0ae9e2ce6acd4651df1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8591536000000001,
+    "input_tokens": 6,
+    "output_tokens": 726,
+    "cache_read_tokens": 149853,
+    "cache_creation_tokens": 1405,
+    "num_turns": 2,
+    "duration_ms": 7676,
+    "duration_api_ms": 76108,
+    "model": "claude-opus-5-5",
+    "session_id": "f098685d-8f8a-4646-9b59-36ad783e2d37",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an escalation gap setting, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works**\n- **The setting:** \"Escalation gap\" sits on the settings screen (`setting-escalate-after`, with `setting-escalate-after-current` showing the value in force). It takes whole days, 0 or more; blank means off. It isn't dated. Saving it writes `SETTING_CHANGED key=escalate-after value=<days>`.\n- **Escalation:** when a claim is reminded and its previous reminder was at least that many days before the sheet's today, an `ESCALATE` line naming the claim is written straight after the `REMIND` line. A claim's first reminder never escalates, because there is no previous reminder to measure from.\n- **Once per claim:** each claim now records whether it has been escalated, so it can only escalate once. In the test, reminders on 03-10, 03-11, 03-13 and 03-20 with a gap of 2 escalate only on 03-13.\n\n**Changes by layer**\n- **Stored data:** a new migration, `V86__escalate_after.sql`, adds the gap to `sheet` and an escalated flag to `claim`, plus the same columns in the `ASOF` snapshot copies of both tables.\n- **Server:** `ApplySettings` and `SettingsRequest` accept and check the gap, and `SheetResponse` returns it to the screen. `SheetStore` stores the gap and the flag. `RemindClaim` reads the previous reminder date and writes the `ESCALATE` line.\n- **Front end:** the new field and its current value are in `settings.ts`, passed in from `home.ts`, with the same input check in `session.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8591536000000001,
+        "num_turns": 2,
+        "duration_ms": 7676,
+        "duration_api_ms": 76108,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
