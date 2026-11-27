@@ -1,0 +1,169 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 5f7c3ace..6ac3c00c 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -205,6 +205,9 @@ export interface PoolMember {
+   from: string | null;
+   to: string | null;
+   current: boolean;
++  /** For every period whose to-date is on or before the sheet's today (in date order), the member's cut as it stood
++   *  at the end of that period (null when there was none). */
++  history: { period: string; cut: string | null }[];
+ }
+ 
+ /** A claim template: a name, an amount (two decimals) and a note. */
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 1f8c51d0..55676164 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -6,6 +6,8 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+ 
+ // A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
+ // of the total, the balance and the cuts.
++// Each member also shows its cut as it stood at the end of every period whose to-date is on or before the sheet's
++// today (worked out by the server; empty when there was none).
+ // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
+ // its members' shares (a retired member's counts as given) and whether it is balanced (exactly 100.00). Each member of a
+ // balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
+@@ -45,6 +47,9 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   }
+                   @if (!m.current) { (not current) }
+                   — cut <span data-testid="pool-cut">{{ (m.cut ?? '') | figure }}</span>
++                  @for (h of m.history ?? []; track h.period) {
++                    — {{ h.period }} <span [attr.data-testid]="'pool-cut-' + h.period">{{ (h.cut ?? '') | figure }}</span>
++                  }
+                 </li>
+               }
+             </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolCutResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PoolCutResponse.java
+new file mode 100644
+index 00000000..e13c4cd5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolCutResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A pool member's cut as it stood at the end of a period: the period's name and the cut (null = none). */
++public record PoolCutResponse(String period, String cut) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
+index 3039a71d..574c6461 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolMemberResponse.java
+@@ -1,16 +1,34 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.util.List;
++
+ /**
+  * A member of a pool: a person (personId set, pool null) or another pool (pool its name, personId null); the name
+  * shown, the share percent (two decimals), whether they are retired (never for a pool), their cut of the pool's
+  * pot (two decimals; null when the pool is not balanced or has no pot, or the member is not current), the
+  * membership's from and to dates (null = open) and whether it is current (its dates include the sheet's today; a
+- * member not current is left out of the pool's total, its balance and its cuts).
++ * member not current is left out of the pool's total, its balance and its cuts). history holds, for every period
++ * whose to-date is on or before the sheet's today (in date order), the member's cut as it stood at the end of that
++ * period (null when there was none).
+  */
+ public record PoolMemberResponse(Long personId, String pool, String name, String share, boolean retired, String cut,
+-        String from, String to, boolean current) {
++        String from, String to, boolean current, List<PoolCutResponse> history) {
++
++    public PoolMemberResponse(Long personId, String pool, String name, String share, boolean retired, String cut,
++            String from, String to, boolean current) {
++        this(personId, pool, name, share, retired, cut, from, to, current, List.of());
++    }
+ 
+     PoolMemberResponse withCut(String cut) {
+-        return new PoolMemberResponse(personId, pool, name, share, retired, cut, from, to, current);
++        return new PoolMemberResponse(personId, pool, name, share, retired, cut, from, to, current, history);
++    }
++
++    PoolMemberResponse withHistory(List<PoolCutResponse> history) {
++        return new PoolMemberResponse(personId, pool, name, share, retired, cut, from, to, current, history);
++    }
++
++    /** The member's key within its pool: the person's id, or pool-<name> for a pool. */
++    String key() {
++        return pool != null ? "pool-" + pool : "" + personId;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index bc75d8fe..383d11f7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -141,7 +141,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         BigDecimal limit = store.clerkLimit(id);
+         List<Period> periodList = store.periods(id).stream()
+                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
+-        List<PoolResponse> pools = store.pools(id);
++        List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
+         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
+                 store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools);
+         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
+@@ -181,6 +181,41 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 String.join(",", store.proofKindsSetting(id)), store.notes(id));
+     }
+ 
++    /**
++     * The pools with each member's cut history: for every period whose to-date is on or before the sheet's today, the
++     * member's cut as it stood at the end of that period (null when the member, its pool or a cut was not there).
++     */
++    private static List<PoolResponse> withCutHistory(List<PoolResponse> pools, List<Period> periods, LocalDate today,
++            String id, SheetStore store) {
++        List<Period> ended = periods.stream().filter(p -> !p.to().isAfter(today)).toList();
++        if (ended.isEmpty() || pools.isEmpty()) {
++            return pools;
++        }
++        List<Map<String, String>> then = new ArrayList<>(); // per ended period: "<pool>\n<member key>" -> cut
++        for (Period p : ended) {
++            Map<String, String> cuts = new HashMap<>();
++            for (PoolResponse pool : store.poolsAsOf(id, p.to())) {
++                for (PoolMemberResponse m : pool.members()) {
++                    cuts.put(pool.name() + "\n" + m.key(), m.cut());
++                }
++            }
++            then.add(cuts);
++        }
++        List<PoolResponse> list = new ArrayList<>();
++        for (PoolResponse pool : pools) {
++            List<PoolMemberResponse> members = new ArrayList<>();
++            for (PoolMemberResponse m : pool.members()) {
++                List<PoolCutResponse> history = new ArrayList<>();
++                for (int i = 0; i < ended.size(); i++) {
++                    history.add(new PoolCutResponse(ended.get(i).name(), then.get(i).get(pool.name() + "\n" + m.key())));
++                }
++                members.add(m.withHistory(history));
++            }
++            list.add(new PoolResponse(pool.name(), members, pool.totalShare(), pool.balanced()));
++        }
++        return list;
++    }
++
+     /**
+      * Each crew with its due-total: its lead's and its members' due-totals added up (a person with none, n/a, is
+      * skipped), two decimals.
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index aac60143..ae5224fb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -2047,6 +2047,19 @@ public class SheetStore {
+         return names.stream().map(done::get).toList();
+     }
+ 
++    /**
++     * The sheet's pools as they stood at the end of {@code date}, with that date as the sheet's today (see
++     * {@link #asOf}). In a view read from a snapshot, the sheet is the one the snapshot was taken of.
++     */
++    public List<PoolResponse> poolsAsOf(String id, LocalDate date) {
++        String sheet = id;
++        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
++            sheet = id.substring(0, id.lastIndexOf('~'));
++        }
++        View view = live().asOf(sheet, date);
++        return view.store().pools(view.id());
++    }
++
+     private static String text(Date d) {
+         return d == null ? null : d.toLocalDate().toString();
+     }
