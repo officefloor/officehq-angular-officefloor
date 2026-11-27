@@ -153,6 +153,21 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         @if (reassignError(); as re) {
           <p role="alert" data-testid="bulk-reassign-error">{{ re }}</p>
         }
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input id="bulk-redate-date" type="text" placeholder="yyyy-mm-dd" data-testid="bulk-redate-date"
+          [value]="bulkRedateDate()" (input)="bulkRedateDate.set(value($event)); redateError.set(null)" />
+        <button type="button" data-testid="bulk-redate" [disabled]="bulkRedating()" (click)="bulkRedate()">
+          Re-date selected claims
+        </button>
+        @if (redateResult(); as r) {
+          <span aria-live="polite">
+            Re-dated <span data-testid="bulk-redated">{{ r.redated }}</span>, refused
+            <span data-testid="bulk-redate-refused">{{ r.refused }}</span>
+          </span>
+        }
+        @if (redateError(); as rde) {
+          <p role="alert" data-testid="bulk-redate-error">{{ rde }}</p>
+        }
       </div>
 
       <div role="group" aria-label="Grade selected people">
@@ -847,6 +862,27 @@ export class People {
       else this.reassignResult.set(result);
     } finally {
       this.bulkReassigning.set(false);
+    }
+  }
+
+  /** How many the last bulk re-date re-dated and refused; cleared while the next one runs. */
+  protected readonly redateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly redateError = signal<string | null>(null);
+  protected readonly bulkRedating = signal(false);
+  /** The date the selected claims are re-dated to. */
+  protected readonly bulkRedateDate = signal('');
+
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedating()) return;
+    this.redateResult.set(null);
+    this.redateError.set(null);
+    this.bulkRedating.set(true);
+    try {
+      const result = await this.session.bulkRedate(this.bulkRedateDate());
+      if (typeof result === 'string') this.redateError.set(result);
+      else this.redateResult.set(result);
+    } finally {
+      this.bulkRedating.set(false);
     }
   }
 

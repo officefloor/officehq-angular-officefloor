@@ -25,6 +25,15 @@ public class RedateClaim {
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
+        LocalDate date = date(request);
+        store.ensure(id);
+        Rollup figures = Rollup.of(id, store);
+        redate(id, cid, date, user, store, audit);
+        sheet.set(Rollup.record(figures, id, user, store, audit));
+    }
+
+    /** The new date of a re-dating request; refused when blank or not a date. */
+    static LocalDate date(RedateRequest request) throws InvalidSheetException {
         String text = request == null || request.date() == null ? "" : request.date().trim();
         if (text.isEmpty()) {
             throw new InvalidSheetException("A new date for the claim is required.");
@@ -35,7 +44,15 @@ public class RedateClaim {
         } catch (DateTimeParseException e) {
             throw new InvalidSheetException("The new date must be a date (yyyy-mm-dd).");
         }
-        store.ensure(id);
+        return date;
+    }
+
+    /**
+     * Re-date one claim by the rules above, writing its CLAIM_REDATED line (not the rollup lines); refused with
+     * nothing changed when the user or the claim may not be re-dated.
+     */
+    static void redate(String id, long cid, LocalDate date, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
         String by = user == null ? null : user.trim();
         if (!"steward".equals(store.role(id, by))) {
             throw new InvalidSheetException("Only a steward may re-date a claim.");
@@ -54,7 +71,6 @@ public class RedateClaim {
         if (person != null) {
             store.checkNotRetired(id, person, date);
         }
-        Rollup figures = Rollup.of(id, store);
         if (!store.redateClaim(id, cid, status, date)) {
             throw new InvalidSheetException("The claim changed meanwhile; reload the sheet.");
         }
@@ -62,6 +78,5 @@ public class RedateClaim {
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_REDATED", id, user,
                 "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date())
                 + " old=" + old + " new=" + date);
-        sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 }

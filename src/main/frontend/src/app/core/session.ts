@@ -626,6 +626,35 @@ export class Session {
     }
   }
 
+  /**
+   * Re-date the selected claims together to one date (yyyy-mm-dd), in list order, by the rules of a single
+   * re-date; those that cannot be re-dated are left as they are. Returns how many were re-dated and refused, or
+   * an error. The selection is cleared once done.
+   */
+  async bulkRedate(date: string): Promise<{ redated: number; refused: number } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (d === '') return 'Type the new date for the claims.';
+    const claimIds = [...this.selectedClaims()];
+    if (claimIds.length === 0) return 'Select the claims to re-date.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; redated: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-redate`,
+          { claimIds, date: d },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { redated: result.redated, refused: result.refused };
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be re-dated.';
+    }
+  }
+
   /** Show the active sheet as of a date. Returns an error, or null once the sheet shows it. */
   async setAsOf(date: string): Promise<string | null> {
     const sheet = this.sheet();
