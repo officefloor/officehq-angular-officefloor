@@ -17,11 +17,18 @@ public class ApplyRate {
         String grade = Rates.grade(request);
         BigDecimal rate = Rates.rate(request);
         LocalDate from = Rates.from(request);
+        LocalDate to = Rates.to(request, from);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        store.setRate(id, grade, from, rate);
+        store.setRate(id, grade, from, to, rate);
         String line = AuditLines.line("RATE_SET", id, user, "grade=" + grade, "rate=" + rate.toPlainString());
-        audit.record(from == null ? line : line + " from=" + from);
+        if (from != null) {
+            line += " from=" + from;
+        }
+        if (to != null) {
+            line += " to=" + to;
+        }
+        audit.record(line);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

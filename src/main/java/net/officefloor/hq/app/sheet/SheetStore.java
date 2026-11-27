@@ -194,22 +194,26 @@ public class SheetStore {
     /** The sheet's rates, per grade by from-date. */
     public RateTable rates(String id) {
         RateTable rates = new RateTable();
-        jdbc.query("SELECT grade, rate, from_date FROM grade_rate WHERE sheet_id = ?",
+        jdbc.query("SELECT grade, rate, from_date, to_date FROM grade_rate WHERE sheet_id = ?",
                 rs -> {
                     Date from = rs.getDate("from_date");
+                    Date to = rs.getDate("to_date");
                     rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
-                            rs.getBigDecimal("rate").setScale(2));
+                            to == null ? null : to.toLocalDate(), rs.getBigDecimal("rate").setScale(2));
                 }, id);
         return rates;
     }
 
-    /** Set the rate for a grade and from-date (null = from the beginning of time), replacing any it had. */
-    public synchronized void setRate(String id, String grade, LocalDate from, BigDecimal rate) {
+    /**
+     * Set the rate for a grade and from-date (null = from the beginning of time), through a to-date (null = no
+     * end), replacing any it had for that from-date.
+     */
+    public synchronized void setRate(String id, String grade, LocalDate from, LocalDate to, BigDecimal rate) {
         Date fromDate = from == null ? null : Date.valueOf(from);
         jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
                 id, grade, fromDate);
-        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
-                id, grade, rate, fromDate);
+        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                id, grade, rate, fromDate, to == null ? null : Date.valueOf(to));
     }
 
     /**
@@ -268,9 +272,11 @@ public class SheetStore {
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
                         }
-                        // a claim figured at a grade other than today's keeps its figure too
+                        // a claim figured at a grade other than today's keeps its figure too, as does one
+                        // figured at a rate that has since ended (dated on or before today)
                         if (frozen != null || (binds && bound != null) || (due != null
-                                && !java.util.Objects.equals(grade, gradeOn(grades.get(pid), today)))) {
+                                && (!java.util.Objects.equals(grade, gradeOn(grades.get(pid), today))
+                                        || !date.isAfter(today)))) {
                             keepsFigure.put(pid, true);
                         }
                         if (overdue) {
@@ -283,7 +289,7 @@ public class SheetStore {
                 }, id);
         // Each person's due-total (null = n/a): the sum of the counted claims' (already rounded) figures; n/a
         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
-        // grade, keeps a figure.
+        // grade or at a rate that has since ended, keeps a figure.
         Map<Long, String> dueTotals = new LinkedHashMap<>();
         grades.forEach((pid, graded) -> dueTotals.put(pid,
                 rates.on(gradeOn(graded, today), today) == null && !keepsFigure.containsKey(pid) ? null

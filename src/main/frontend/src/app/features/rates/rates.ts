@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Rate, Session } from '../../core/session';
 
-// The rate in force for each grade on the sheet's today, every rate with its from-date, and the form that sets one.
+// The rate in force for each grade on the sheet's today, every rate with its from- and to-date, and the form that sets one.
 @Component({
   selector: 'app-rates',
   template: `
@@ -36,6 +36,14 @@ import { Rate, Session } from '../../core/session';
           [value]="from()"
           (input)="from.set(value($event)); error.set(null)"
         />
+        <label for="rate-form-to">To (yyyy-mm-dd, blank = no end)</label>
+        <input
+          id="rate-form-to"
+          data-testid="rate-form-to"
+          placeholder="yyyy-mm-dd"
+          [value]="to()"
+          (input)="to.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="saving()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -66,6 +74,7 @@ import { Rate, Session } from '../../core/session';
           <tr>
             <th scope="col">Grade</th>
             <th scope="col">From</th>
+            <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
           </tr>
         </thead>
@@ -74,10 +83,11 @@ import { Rate, Session } from '../../core/session';
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+              <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td><span data-testid="rate-pct">{{ r.rate }}</span></td>
             </tr>
           } @empty {
-            <tr><td colspan="3">No rates set.</td></tr>
+            <tr><td colspan="4">No rates set.</td></tr>
           }
         </tbody>
       </table>
@@ -100,6 +110,7 @@ export class Rates {
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
 
@@ -111,6 +122,7 @@ export class Rates {
         this.grade.set('A');
         this.pct.set('');
         this.from.set('');
+        this.to.set('');
         this.error.set(null);
       });
     });
@@ -126,11 +138,12 @@ export class Rates {
     this.error.set(null);
     this.saving.set(true);
     try {
-      const err = await this.session.setRate(this.grade(), this.pct(), this.from());
+      const err = await this.session.setRate(this.grade(), this.pct(), this.from(), this.to());
       if (err) this.error.set(err);
       else {
         this.pct.set('');
         this.from.set('');
+        this.to.set('');
       }
     } finally {
       this.saving.set(false);

@@ -67,11 +67,13 @@ export interface PeriodInput {
   to: string;
 }
 
-/** A grade's rate: a percent with two decimals, from a date (null = from the beginning of time). */
+/** A grade's rate: a percent with two decimals, from a date (null = from the beginning of time),
+ *  through a date (null = no end). */
 export interface Rate {
   grade: Grade;
   rate: string;
   from: string | null;
+  to: string | null;
 }
 
 /** A percent of 0.00 or more with at most two decimals. */
@@ -294,7 +296,7 @@ export class Session {
   }
 
   /** Set a grade's rate on the active sheet. Returns an error, or null once the sheet shows it. */
-  async setRate(grade: string, rate: string, from: string): Promise<string | null> {
+  async setRate(grade: string, rate: string, from: string, to: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
@@ -303,11 +305,14 @@ export class Session {
     if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
     const f = from.trim();
     if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) return 'The from-date must be a date (yyyy-mm-dd).';
+    const t = to.trim();
+    if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) return 'The to-date must be a date (yyyy-mm-dd).';
+    if (f && t && t < f) return 'The to-date must not be before the from-date.';
     try {
       const updated = await firstValueFrom(
         this.http.put<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/rates`,
-          { grade, rate: r, from: f },
+          { grade, rate: r, from: f, to: t },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

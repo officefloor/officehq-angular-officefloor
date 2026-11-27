@@ -47,6 +47,24 @@ final class Rates {
         }
     }
 
+    /** The to-date, or null (no end) when blank; refused when before {@code from}. */
+    static LocalDate to(RateRequest request, LocalDate from) throws InvalidSheetException {
+        String text = request == null || request.to() == null ? "" : request.to().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        LocalDate to;
+        try {
+            to = LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("The to-date must be a date (yyyy-mm-dd).");
+        }
+        if (from != null && to.isBefore(from)) {
+            throw new InvalidSheetException("The to-date must not be before the from-date.");
+        }
+        return to;
+    }
+
     /**
      * {@code amount} times the grade's rate in force on {@code date}, divided by 100, rounded to two decimals by
      * {@code mode}; null when no rate of the grade is in force on that date.
