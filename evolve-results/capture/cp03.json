@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bd2b79d347ff4fd7a621de16d2fa96df6ab17e0e",
+  "reset_sha": "",
+  "preagent_sha": "a50e16d0f4b7e4a05462bfcb89d2928131a9655b",
+  "prev_sha": "a50e16d0f4b7e4a05462bfcb89d2928131a9655b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.536409,
+    "input_tokens": 16,
+    "output_tokens": 8268,
+    "cache_read_tokens": 231765,
+    "cache_creation_tokens": 40579,
+    "num_turns": 10,
+    "duration_ms": 140796,
+    "duration_api_ms": 64580,
+    "model": "claude-opus-5-5",
+    "session_id": "16bc36bb-3e53-438c-b97a-71b88777f9c6",
+    "stop_reason": "success",
+    "result_text": "I added the people list to the sheet, and the Playwright test passes on the first run of `bin/e2e`.\n\n**What it does**\n- **Stored data:** a new migration, `V3__person.sql`, adds a `person` table with the sheet id, name and grade. The new id assigned to each person keeps them in the order they were added.\n- **Server:** three new routes, each a small class in `net.officefloor.hq.app.person`:\n  - `GET /api/sheets/{sheetId}/people` lists the people in the order they were added.\n  - `POST /api/sheets/{sheetId}/people` adds a person.\n  - `PUT /api/sheets/{sheetId}/people/{personId}` saves an edit.\n  \n  An empty or blank name, or a grade other than A, B or C, is refused with a 400 and nothing is written.\n- **Screen:** a new `People` component sits under the sheet controls. One form both adds and edits: pressing a person's Edit button fills the form with their name and grade and turns the button into Save. The form also gets a Cancel button while editing. An empty name shows the form's error, and the error clears as soon as the form is changed or sent again. The list reloads whenever a sheet is loaded, so a reload shows what another user changed.\n\n**Choices I made that you may want to check**\n- **Names are kept exactly as typed**, including spaces at the ends (the test adds \" ada \"). Only a name that is empty or all spaces is refused.\n- **Audit records the spec doesn't ask for:** each add or edit writes a `PERSON_ADDED` or `PERSON_EDITED` line (`sheet= by= person= grade= name=`). I put the name last because it can contain spaces. Since tests match lines by their start, the field order becomes fixed once a test relies on it, so change it now if you want something different.\n- **Other changes:**\n  - I made `SheetIds` public so the person classes can reuse its sheet-id and user checks.\n  - I added person rows to the delete in the test-only reset endpoint in `TestSupportController`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.536409,
+        "num_turns": 10,
+        "duration_ms": 140796,
+        "duration_api_ms": 64580,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
