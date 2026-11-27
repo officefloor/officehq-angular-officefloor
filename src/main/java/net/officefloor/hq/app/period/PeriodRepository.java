@@ -1,8 +1,12 @@
 package net.officefloor.hq.app.period;
 
+import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -18,10 +22,47 @@ public class PeriodRepository {
 
     /** The sheet's periods, earliest first. */
     public List<PeriodResponse> list(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date",
-                (rs, n) -> new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
-                        rs.getDate(3).toLocalDate().toString()),
+        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date", PeriodRepository::row,
                 sheetId);
+    }
+
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
+
+    private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
+        BigDecimal total = rs.getBigDecimal(5);
+        return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+                rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
+                total == null ? null : total.setScale(2).toPlainString());
+    }
+
+    /** The sheet's period of this name, or null. */
+    public PeriodResponse find(String sheetId, String name) {
+        List<PeriodResponse> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND name = ?",
+                PeriodRepository::row, sheetId, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Mark the period closed, keeping its due-total then. */
+    public void close(String sheetId, String name, BigDecimal total) {
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
+                total, sheetId, name);
+    }
+
+    /**
+     * Refuse a change to a claim dated inside a closed period of the sheet. Holds the sheet's row first,
+     * so a close and a claim change on the sheet never interleave.
+     */
+    public void requireOpen(String sheetId, LocalDate... dates) throws InvalidSheetException {
+        lockSheet(sheetId);
+        for (LocalDate date : dates) {
+            if (date == null) continue;
+            List<String> found = jdbc.query(
+                    "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ? LIMIT 1",
+                    (rs, n) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
+            if (!found.isEmpty())
+                throw new InvalidSheetException(
+                        "Period " + found.get(0) + " is closed: claims dated " + date + " cannot be changed.");
+        }
     }
 
     /** Hold the sheet's row until the transaction ends, so two period checks on a sheet never interleave. */

@@ -10,6 +10,10 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  /** Closed: its due-total is fixed and claims dated inside it cannot change. */
+  closed: boolean;
+  /** The due-total fixed when it was closed (two decimals); null while open. */
+  closedTotal: string | null;
 }
 
 /** The period whose dates (inclusive) contain a date (yyyy-mm-dd), or null when none does. */
@@ -58,7 +62,25 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             <span data-testid="period-name">{{ p.name }}</span>:
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
-            — due <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
+            — due
+            <span data-testid="period-due-total">{{
+              p.closed ? (p.closedTotal ?? '0.00') : (dueTotals().get(p.name) ?? '0.00')
+            }}</span>
+            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
+            @if (!p.closed) {
+              <button
+                type="button"
+                data-testid="period-close"
+                [disabled]="closing() !== null"
+                [attr.aria-label]="'Close period ' + p.name"
+                (click)="close(p)"
+              >
+                Close
+              </button>
+            }
+            @if (rowError()?.name === p.name) {
+              <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
+            }
           </li>
         }
       </ul>
@@ -72,7 +94,7 @@ export class Periods {
   readonly periods = input.required<Period[]>();
   /** Each period's due-total (two decimals), by name. */
   readonly dueTotals = input.required<Map<string, string>>();
-  /** A period was added. */
+  /** A period was added or changed. */
   readonly saved = output<Period>();
 
   protected readonly name = signal('');
@@ -80,9 +102,42 @@ export class Periods {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** The refusal of the last action on a period's row, shown on that row. */
+  protected readonly rowError = signal<{ name: string; message: string } | null>(null);
+  /** The period being closed. */
+  protected readonly closing = signal<string | null>(null);
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  /** Close the period: its due-total now is fixed, and claims dated inside it can no longer change. */
+  protected async close(p: Period): Promise<void> {
+    if (this.closing() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ name: p.name, message: 'Load a sheet first.' });
+      return;
+    }
+    this.closing.set(p.name);
+    try {
+      const closed = await firstValueFrom(
+        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet)}/periods/close`, { by, name: p.name }),
+      );
+      if (this.session.sheet() === sheet) this.saved.emit(closed);
+    } catch (err) {
+      this.rowError.set({
+        name: p.name,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The period could not be closed.',
+      });
+    } finally {
+      this.closing.set(null);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

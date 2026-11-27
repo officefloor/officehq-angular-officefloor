@@ -34,7 +34,7 @@ public class AddPeriod {
         if (clash != null) throw new InvalidSheetException("The dates overlap period " + clash + ".");
         periods.add(id, name, from, to);
         audit.record("PERIOD_ADDED sheet=" + id + " by=" + by + " period=" + name + " from=" + from + " to=" + to);
-        response.send(new PeriodResponse(name, from.toString(), to.toString()));
+        response.send(new PeriodResponse(name, from.toString(), to.toString(), false, null));
     }
 
     private static LocalDate date(String raw, String which) throws InvalidSheetException {

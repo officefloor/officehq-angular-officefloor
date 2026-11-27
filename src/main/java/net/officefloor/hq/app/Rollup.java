@@ -80,6 +80,28 @@ public class Rollup {
         return new Snapshot(figures, claimedTotal, dueTotal);
     }
 
+    /**
+     * The due-total of the claims that count (OPEN or SETTLED) dated from..to (inclusive): each claim's
+     * figure as the screen shows it; a claim with no figure adds nothing.
+     */
+    public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
+        List<RateResponse> rateList = rates.list(sheetId);
+        Map<Long, String> grades = new LinkedHashMap<>();
+        for (PersonResponse p : people.list(sheetId)) grades.put(p.id(), p.grade());
+        String f = from.toString();
+        String t = to.toString();
+        BigDecimal total = ZERO;
+        for (ClaimResponse c : claims.list(sheetId)) {
+            if (!(c.status().equals("OPEN") || c.status().equals("SETTLED"))) continue;
+            if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
+            String grade = grades.get(c.personId());
+            if (grade == null) continue;
+            BigDecimal d = claimDue(c, rateAt(rateList, grade, c.date()));
+            if (d != null) total = total.add(d);
+        }
+        return total.setScale(2);
+    }
+
     /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
     public void report(String sheetId, String by, Snapshot before) {
         Snapshot after = snapshot(sheetId);

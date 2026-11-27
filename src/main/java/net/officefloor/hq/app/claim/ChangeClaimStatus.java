@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -19,7 +20,7 @@ public class ChangeClaimStatus {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit, Rollup rollup,
+            @RequestBody ClaimStatusRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -53,6 +54,7 @@ public class ChangeClaimStatus {
         }
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
+        periods.requireOpen(id, java.time.LocalDate.parse(claim.date()));
         if (!from.contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be " + switch (action) {
                 case "open" -> "opened";

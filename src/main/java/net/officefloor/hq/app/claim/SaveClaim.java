@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Save an edited claim (amount, date, note). A refused save writes nothing. */
 public class SaveClaim {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, Audit audit, Rollup rollup,
+            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -31,6 +32,9 @@ public class SaveClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
+        ClaimResponse current = claims.find(id, cid);
+        if (current == null) throw new InvalidSheetException("No such claim.");
+        periods.requireOpen(id, LocalDate.parse(current.date()), date);
         String personName = claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
