@@ -119,6 +119,27 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
               }
             </ol>
+            <ol class="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+              @for (m of c.comments ?? []; track $index) {
+                <li data-testid="claim-comments-line">{{ m.by ?? '' }} on {{ m.on }}: {{ m.text }}</li>
+              }
+            </ol>
+            <label [for]="'claim-comment-text-' + c.id">Comment</label>
+            <input
+              [id]="'claim-comment-text-' + c.id"
+              data-testid="claim-comment-text"
+              [value]="commentText(c.id)"
+              (input)="setCommentText(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-comment-add"
+              [attr.aria-label]="'Comment claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="comment(c)"
+            >
+              Comment
+            </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
               [id]="'claim-reject-reason-' + c.id"
@@ -382,6 +403,31 @@ export class Claims implements OnInit {
       });
       if (err) this.claimError.set({ id: c.id, message: err });
       else this.setInlineAmount(c.id, '');
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The comment typed on each claim's row, by claim id. */
+  protected readonly commentTexts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected commentText(id: number): string {
+    return this.commentTexts().get(id) ?? '';
+  }
+
+  protected setCommentText(id: number, text: string): void {
+    this.claimError.set(null);
+    this.commentTexts.update((m) => new Map(m).set(id, text));
+  }
+
+  protected async comment(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.commentClaim(c.id, this.commentText(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else this.setCommentText(c.id, '');
     } finally {
       this.busyId.set(null);
     }

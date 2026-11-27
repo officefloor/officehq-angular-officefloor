@@ -267,6 +267,18 @@ export interface Claim {
   ref: string | null;
   /** The claim's tags (trimmed, lower-cased, no repeats), sorted. */
   tags: string[];
+  /** The claim's comments, in the order written. */
+  comments: ClaimComment[];
+}
+
+/** A comment on a claim. */
+export interface ClaimComment {
+  /** The user who wrote it; null when unnamed. */
+  by: string | null;
+  /** The sheet's today when it was written (yyyy-mm-dd). */
+  on: string;
+  /** Its text. */
+  text: string;
 }
 
 /** A line of a claim's status log. */
@@ -1225,6 +1237,27 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be deferred.';
+    }
+  }
+
+  /** Comment a claim. Returns an error, or null once the sheet shows it. */
+  async commentClaim(claimId: number, text: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (text.trim() === '') return 'A comment cannot be empty.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/comments`,
+          { text: text.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The comment could not be added.';
     }
   }
 

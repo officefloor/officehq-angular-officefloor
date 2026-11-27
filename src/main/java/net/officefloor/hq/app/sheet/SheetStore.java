@@ -460,6 +460,7 @@ public class SheetStore {
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
+        Map<Long, List<ClaimComment>> comments = claimComments(id);
         jdbc.query("SELECT id FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
@@ -526,7 +527,8 @@ public class SheetStore {
                             rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
                             rs.getBoolean("late_entry"),
                             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString(),
-                            rs.getString("ref"), tagList(rs.getString("tags"))));
+                            rs.getString("ref"), tagList(rs.getString("tags")),
+                            comments.getOrDefault(rs.getLong("id"), List.of())));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -1058,6 +1060,24 @@ public class SheetStore {
                             due == null ? null : due.setScale(2).toPlainString()));
                 }, id);
         return logs;
+    }
+
+    /** Keep a comment on a claim: its user, the sheet's today when it was written and its text. */
+    public synchronized void addClaimComment(String id, long claimId, String user, LocalDate on, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, user_name, comment_date, text) "
+                + "VALUES (?, ?, ?, ?, ?)", id, claimId, user, Date.valueOf(on), text);
+    }
+
+    /** Each claim's comments on the sheet, in the order written, by claim id. */
+    private Map<Long, List<ClaimComment>> claimComments(String id) {
+        Map<Long, List<ClaimComment>> comments = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, user_name, comment_date, text FROM claim_comment WHERE sheet_id = ? "
+                + "ORDER BY id", rs -> {
+                    comments.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(new ClaimComment(
+                            rs.getString("user_name"), rs.getDate("comment_date").toLocalDate().toString(),
+                            rs.getString("text")));
+                }, id);
+        return comments;
     }
 
     /** The next key in the claims' list order: above every claim's key, so the claim lists newest. */
