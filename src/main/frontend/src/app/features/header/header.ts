@@ -7,7 +7,8 @@ import { addMoney, countByStatus } from '../summary/summary';
 // summary's counts), and the sheet's due-total and overdue-total (the sheet's totals). Also the signed-in user's
 // own figures (and the count of REVIEW claims assigned to them): the due-total and overdue-total of the person whose name or alias is the user's name (as names
 // are compared: trimmed, ignoring case); blank when no person has it. And the user's crew total: the due-totals of
-// the crews that person leads, added up; blank when the person leads no crew.
+// the crews that person leads, added up; blank when the person leads no crew. And the watched total: the
+// due-totals of the people the user watches, added up (0.00 when watching no one).
 @Component({
   imports: [FigurePipe],
   selector: 'app-header',
@@ -47,6 +48,10 @@ import { addMoney, countByStatus } from '../summary/summary';
         <div>
           <dt>My reviews</dt>
           <dd data-testid="my-reviews-count">{{ myReviews() | figure }}</dd>
+        </div>
+        <div>
+          <dt>Watched due-total</dt>
+          <dd data-testid="watched-due-total">{{ watchedDueTotal() | figure }}</dd>
         </div>
       </dl>
     </header>
@@ -92,6 +97,13 @@ export class Header {
       }
     }
     return String(n);
+  });
+
+  /** The due-totals of the people the signed-in user watches, added up; 0.00 when watching no one. */
+  protected readonly watchedDueTotal = computed(() => {
+    const user = (this.user() ?? '').trim();
+    if (user === '') return addMoney([]);
+    return addMoney(this.people().filter((p) => p.watchers.includes(user)).map((p) => p.dueTotal));
   });
 
   protected readonly byStatus = computed(() => countByStatus(this.people()));
