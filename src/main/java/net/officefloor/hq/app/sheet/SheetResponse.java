@@ -42,6 +42,7 @@ import java.util.Map;
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
+ * cutTotal adds up the people's cut totals (a plain sum, two decimals).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -54,7 +55,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
-        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
+        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -62,7 +63,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -71,7 +72,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue);
+                peopleCount, due, overdue, cutTotal);
     }
 
     /**
@@ -120,8 +121,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal limit = store.clerkLimit(id);
         List<Period> periodList = store.periods(id).stream()
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
-        List<PersonResponse> people = withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id), today);
+        List<PoolResponse> pools = store.pools(id);
+        List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
+                store.closedPersonTotals(id), today), pools);
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -146,8 +148,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.holidays(id).stream().map(LocalDate::toString).toList(),
                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
-                store.templates(id), store.pools(id), store.pot(id) == null ? null : store.pot(id).toPlainString(),
-                store.parent(id), 0, null, null);
+                store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
+                store.parent(id), 0, null, null,
+                sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString());
     }
 
     /**
@@ -187,6 +190,23 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         }
         return sums.entrySet().stream()
                 .map(e -> new MonthDueResponse(e.getKey(), e.getValue().setScale(2).toPlainString())).toList();
+    }
+
+    /**
+     * Each person with their cut total: their cuts across every pool they are a member of, added up (a pool that
+     * shows no cut for them adds nothing), two decimals.
+     */
+    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools) {
+        Map<Long, BigDecimal> sums = new HashMap<>();
+        for (PoolResponse pool : pools) {
+            for (PoolMemberResponse m : pool.members()) {
+                if (m.personId() != null && m.cut() != null && !m.cut().isEmpty()) {
+                    sums.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+                }
+            }
+        }
+        return people.stream().map(p -> p.withCutTotal(
+                sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString())).toList();
     }
 
     /** The plain sum of the people's figures (not trimmed), two decimals. */

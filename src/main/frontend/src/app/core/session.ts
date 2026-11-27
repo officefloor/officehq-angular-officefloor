@@ -99,6 +99,8 @@ export interface Sheet {
   consolidatedPeopleCount: number;
   consolidatedDueTotal: string;
   consolidatedOverdueTotal: string;
+  /** The people's cut totals added up (two decimals). */
+  cutTotal: string;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
@@ -263,6 +265,8 @@ export interface Person {
   /** The dues of the person's OPEN and PENDING claims that count, two decimals. With settledTotal, adds up to the
    *  due-total before the cap. */
   openTotal: string;
+  /** Their cuts across every pool they are a member of, added up (two decimals). */
+  cutTotal: string;
 }
 
 /** A person's due-total for one period, two decimals. */

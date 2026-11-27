@@ -725,7 +725,7 @@ public class SheetStore {
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing);
+                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00");
         }, id);
     }
 

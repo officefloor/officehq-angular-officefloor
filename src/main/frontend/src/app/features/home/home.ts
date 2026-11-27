@@ -125,6 +125,7 @@ import { AuditViewer } from '../audit/audit-viewer';
           [overdueTotal]="sheet.overdueTotal"
           [settledTotal]="sheet.settledTotal"
           [openTotal]="sheet.openTotal"
+          [cutTotal]="sheet.cutTotal"
           [tagDues]="sheet.tagDues ?? []"
           [monthDues]="sheet.monthDues ?? []"
         />

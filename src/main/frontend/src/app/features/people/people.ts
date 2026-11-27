@@ -166,6 +166,7 @@ import { ImportPeople } from './import-people';
             <th scope="col">Due total</th>
             <th scope="col">Settled / open</th>
             <th scope="col">Excess</th>
+            <th scope="col">Cut total</th>
             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
             <th scope="col">Periods</th>
             <th scope="col">Statements</th>
@@ -245,6 +246,7 @@ import { ImportPeople } from './import-people';
                 <span data-testid="person-open-total">{{ p.openTotal }}</span>
               </td>
               <td data-testid="person-excess">{{ p.excess }}</td>
+              <td data-testid="person-cut-total">{{ p.cutTotal }}</td>
               <td>
                 <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>
                 /
@@ -472,7 +474,11 @@ import { ImportPeople } from './import-people';
               totalling
               <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
             </td>
-            <td colspan="4"></td>
+            <td>
+              Cut total
+              <span data-testid="rollup-cut-total">{{ cutTotal() }}</span>
+            </td>
+            <td colspan="3"></td>
           </tr>
         </tfoot>
       </table>
@@ -519,6 +525,7 @@ export class People {
   readonly overdueTotal = input.required<string>();
   readonly settledTotal = input.required<string>();
   readonly openTotal = input.required<string>();
+  readonly cutTotal = input.required<string>();
   readonly tagDues = input<TagDue[]>([]);
   readonly monthDues = input<MonthDue[]>([]);
 
