@@ -42,6 +42,10 @@ import { Summary } from '../summary/summary';
         <section aria-label="Active sheet">
           Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong>
           — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
+          — archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+          <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
+            Archive sheet
+          </button>
         </section>
 
         <form aria-label="Sheet today" (submit)="saveToday($event)">
@@ -109,6 +113,7 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly sheetErr = signal<string | null>(null);
   protected readonly savingToday = signal(false);
+  protected readonly archiving = signal(false);
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -140,6 +145,17 @@ export class Home {
       this.sheetErr.set(await this.session.setToday(this.todayInput()));
     } finally {
       this.savingToday.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.archiving()) return;
+    this.sheetErr.set(null);
+    this.archiving.set(true);
+    try {
+      this.sheetErr.set(await this.session.archive());
+    } finally {
+      this.archiving.set(false);
     }
   }
 }

@@ -42,6 +42,17 @@ public class SheetStore {
                 id, Date.valueOf(LocalDate.now()), id);
     }
 
+    /** Whether the sheet is archived (false for a sheet never loaded). */
+    public boolean archived(String id) {
+        List<Boolean> r = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id);
+        return !r.isEmpty() && Boolean.TRUE.equals(r.get(0));
+    }
+
+    /** Archive the sheet. */
+    public synchronized void archive(String id) {
+        jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ?", id);
+    }
+
     /** The sheet's today: the date every date decision and default date in the sheet uses. */
     public LocalDate today(String id) {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, id).toLocalDate();
@@ -680,6 +691,8 @@ public class SheetStore {
         }
         long newId = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
         jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", src.number(), newId, id);
+        // The split-off claim is opened straight away: its log starts at OPEN, not at the DRAFT it passes through.
+        jdbc.update("DELETE FROM claim_log WHERE claim_id = ? AND sheet_id = ?", newId, id);
         setClaimStatus(id, newId, "DRAFT", "OPEN", user);
         return newId;
     }

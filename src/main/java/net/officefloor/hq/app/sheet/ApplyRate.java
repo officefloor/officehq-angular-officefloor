@@ -15,6 +15,7 @@ public class ApplyRate {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String grade = Rates.grade(request);
         BigDecimal rate = Rates.rate(request);
         LocalDate from = Rates.from(request);

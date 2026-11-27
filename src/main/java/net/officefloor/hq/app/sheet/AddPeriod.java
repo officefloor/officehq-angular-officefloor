@@ -17,6 +17,7 @@ public class AddPeriod {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String name = Periods.name(request);
         LocalDate from = Periods.date(request == null ? null : request.from(), "from");
         LocalDate to = Periods.date(request == null ? null : request.to(), "to");

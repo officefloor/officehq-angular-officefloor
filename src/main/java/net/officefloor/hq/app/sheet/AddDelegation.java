@@ -19,6 +19,7 @@ public class AddDelegation {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         store.ensure(id);
+        Archives.refuse(id, store);
         String by = user == null ? null : user.trim();
         if (by == null || by.isEmpty() || !"steward".equals(store.assignedRole(id, by))) {
             throw new InvalidSheetException("Only a steward can delegate the steward role.");

@@ -20,6 +20,7 @@ public class ApplyRole {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String name = request == null || request.user() == null ? "" : request.user().trim();
         if (name.isEmpty()) {
             throw new InvalidSheetException("A user name is required.");

@@ -25,6 +25,7 @@ public class PasteClaims {
             ObjectResponse<PasteClaimsResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String text = request == null || request.text() == null ? "" : request.text();
         store.ensure(id);
         synchronized (store) {

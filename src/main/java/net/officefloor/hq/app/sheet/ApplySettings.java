@@ -30,6 +30,7 @@ public class ApplySettings {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String limitText = request == null || request.clerkLimit() == null ? null : request.clerkLimit().trim();
         String floorText = request == null || request.floor() == null ? null : request.floor().trim();
         String termsText = request == null || request.terms() == null ? null : request.terms().trim();

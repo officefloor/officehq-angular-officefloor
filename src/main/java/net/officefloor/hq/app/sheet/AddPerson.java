@@ -13,6 +13,7 @@ public class AddPerson {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String name = People.name(request);
         String grade = People.grade(request);
         store.ensure(id);

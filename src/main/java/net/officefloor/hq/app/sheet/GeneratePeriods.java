@@ -20,6 +20,7 @@ public class GeneratePeriods {
             ObjectResponse<GeneratePeriodsResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         store.ensure(id);
         LocalDate from = dateOrToday(request == null ? null : request.from(), "from", id, store);
         LocalDate to = dateOrToday(request == null ? null : request.to(), "to", id, store);

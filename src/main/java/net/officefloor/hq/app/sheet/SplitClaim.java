@@ -24,6 +24,7 @@ public class SplitClaim {
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         BigDecimal amount = Claims.amount(new ClaimRequest(request == null ? null : request.amount(), null, null,
                 null));

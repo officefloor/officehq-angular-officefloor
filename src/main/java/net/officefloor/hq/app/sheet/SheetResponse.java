@@ -22,7 +22,7 @@ import java.util.Map;
  * cap a person's due-total is at most, with two decimals (null = no cap); proofThreshold is the proof threshold in
  * force on the sheet's today, with two decimals (null = none); permissions holds each action's roles in the
  * permission matrix (blank = the standing rule); graceDays is the grace days (null = off); delegations holds the
- * delegations of the steward role in the order they were made.
+ * delegations of the steward role in the order they were made; archived is whether the sheet is archived.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -30,7 +30,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold,
         Map<String, String> permissions, Integer graceDays,
-        List<DelegationResponse> delegations) {
+        List<DelegationResponse> delegations, boolean archived) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -55,7 +55,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.periodNumberingFrom(id) == null ? null : store.periodNumberingFrom(id).toString(),
                 store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString(),
                 store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString(),
-                Permissions.of(id, store), store.graceDays(id), store.delegations(id));
+                Permissions.of(id, store), store.graceDays(id), store.delegations(id),
+                store.archived(id));
     }
 
     /**

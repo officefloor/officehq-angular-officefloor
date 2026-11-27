@@ -18,6 +18,7 @@ public class ClosePeriod {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String period = name == null ? "" : name.strip();
         store.ensure(id);
         SheetResponse before = SheetResponse.of(id, store);

@@ -51,6 +51,8 @@ export interface Sheet {
   graceDays: number | null;
   /** The delegations of the steward role, in the order they were made. */
   delegations: Delegation[];
+  /** Whether a steward has archived the sheet: it stays visible but every change to it is refused. */
+  archived: boolean;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -363,6 +365,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'Today could not be changed.';
+    }
+  }
+
+  /** Archive the active sheet (a steward only). Returns an error, or null once the sheet shows it archived. */
+  async archive(): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/archive`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The sheet could not be archived.';
     }
   }
 

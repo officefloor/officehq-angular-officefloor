@@ -21,6 +21,7 @@ public class QuickAdd {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null));
         ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "");
         BigDecimal amount = Claims.amount(claim);

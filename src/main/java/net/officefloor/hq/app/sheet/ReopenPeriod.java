@@ -16,6 +16,7 @@ public class ReopenPeriod {
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
         String period = name == null ? "" : name.strip();
         store.ensure(id);
         Period now = store.periods(id).stream().filter(p -> p.name().equals(period)).findFirst().orElse(null);

@@ -25,6 +25,7 @@ public class WatchPerson {
             throw new InvalidSheetException("Say whether to watch the person.");
         }
         store.ensure(id);
+        Archives.refuse(id, store);
         if (!store.hasPerson(id, pid)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }

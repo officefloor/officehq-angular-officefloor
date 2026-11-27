@@ -27,7 +27,7 @@ public class BulkSettleClaims {
                 }
             }
         }
-        if (Viewers.is(id, user, store)) {
+        if (Viewers.is(id, user, store) || Archives.is(id, store)) {
             response.send(new BulkSettleResponse(SheetResponse.of(id, store), 0, selected.size()));
             return;
         }

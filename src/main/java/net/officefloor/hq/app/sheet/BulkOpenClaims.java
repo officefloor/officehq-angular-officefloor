@@ -27,7 +27,7 @@ public class BulkOpenClaims {
                 }
             }
         }
-        if (Viewers.is(id, user, store)) {
+        if (Viewers.is(id, user, store) || Archives.is(id, store)) {
             response.send(new BulkOpenResponse(SheetResponse.of(id, store), 0, selected.size()));
             return;
         }
