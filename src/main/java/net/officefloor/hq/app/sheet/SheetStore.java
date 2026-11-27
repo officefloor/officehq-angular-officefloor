@@ -1491,6 +1491,27 @@ public class SheetStore {
         return n != null && n > 0;
     }
 
+    /** A claim's amount; null when the sheet has no such claim. */
+    public BigDecimal claimAmountOf(String id, long claimId) {
+        List<BigDecimal> a = jdbc.queryForList("SELECT amount FROM claim WHERE id = ? AND sheet_id = ?",
+                BigDecimal.class, claimId, id);
+        return a.isEmpty() ? null : a.get(0);
+    }
+
+    /**
+     * What remains of claim number {@code number} of the person to be corrected: its amount less the amounts of
+     * the corrections made against it (VOID or DELETED ones, and {@code exceptClaimId}, left out).
+     */
+    public BigDecimal correctableRemaining(String id, long personId, String number, long exceptClaimId) {
+        BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? "
+                + "AND person_id = ? AND number = ? AND status = 'SETTLED'", BigDecimal.class, id, personId, number);
+        BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? "
+                + "AND corrects = ? AND id <> ? AND status NOT IN ('VOID', 'DELETED')", BigDecimal.class, id, number,
+                exceptClaimId);
+        // corrections carry negative amounts, so adding them takes them off the target
+        return (target == null ? BigDecimal.ZERO : target).add(corrected == null ? BigDecimal.ZERO : corrected);
+    }
+
     /** Whether a claim on the sheet other than {@code exceptClaimId} carries the reference, without regard to case. */
     public boolean refUsed(String id, String ref, long exceptClaimId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id <> ? "

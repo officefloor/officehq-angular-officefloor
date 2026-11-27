@@ -28,8 +28,8 @@ public class AddClaim {
         LocalDate date = Claims.date(request, store.claimDefaultDate(id));
         store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
         store.checkNotRetired(id, pid, date);
-        String corrects = Claims.corrects(request, amount, id, pid, store);
         synchronized (store) {
+            String corrects = Claims.corrects(request, amount, id, pid, store);
             Claims.checkRef(id, ref, -1, store);
             if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
                 throw new InvalidSheetException("No such person on this sheet.");

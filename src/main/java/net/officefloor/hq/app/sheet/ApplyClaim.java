@@ -50,8 +50,8 @@ public class ApplyClaim {
         if (pid != null) {
             store.checkNotRetired(id, pid, date);
         }
-        String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
         synchronized (store) {
+            String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store, cid);
             Claims.checkRef(id, ref, cid, store);
             if (!store.updateDraftClaim(id, cid, amount, date, note, corrects,
                     user == null ? null : user.trim())) {

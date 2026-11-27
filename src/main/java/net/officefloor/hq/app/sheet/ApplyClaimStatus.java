@@ -153,6 +153,13 @@ public class ApplyClaimStatus {
             if (deletedOn == null || !deletedOn.equals(store.today(id))) {
                 throw new InvalidSheetException("A deleted claim can be restored only on the day it was deleted.");
             }
+            String corrected = store.claimCorrects(id, cid);
+            Long pid = store.claimPersonId(id, cid);
+            BigDecimal amount = store.claimAmountOf(id, cid);
+            if (corrected != null && pid != null && amount != null
+                    && amount.negate().compareTo(store.correctableRemaining(id, pid, corrected, cid)) > 0) {
+                throw new InvalidSheetException("A correction may not exceed what remains of claim " + corrected + ".");
+            }
         }
         String by = user == null ? null : user.trim();
         if (t.permission() != null) {

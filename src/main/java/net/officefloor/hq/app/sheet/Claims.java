@@ -117,6 +117,15 @@ final class Claims {
      */
     static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store)
             throws InvalidSheetException {
+        return corrects(request, amount, sheetId, personId, store, -1);
+    }
+
+    /**
+     * As {@link #corrects(ClaimRequest, BigDecimal, String, long, SheetStore)}, and a correction may not exceed
+     * what remains of the claim it corrects; {@code exceptClaimId} is the claim being edited (-1 for a new one).
+     */
+    static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store,
+            long exceptClaimId) throws InvalidSheetException {
         String text = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (amount.signum() >= 0) {
             if (!text.isEmpty()) {
@@ -133,6 +142,11 @@ final class Claims {
         }
         if (!store.isSettledClaimOf(sheetId, personId, number)) {
             throw new InvalidSheetException("Claim " + number + " is not a settled claim of this person.");
+        }
+        BigDecimal remaining = store.correctableRemaining(sheetId, personId, number, exceptClaimId);
+        if (amount.negate().compareTo(remaining) > 0) {
+            throw new InvalidSheetException("A correction may not exceed what remains of claim " + number + " ("
+                    + remaining.setScale(2).toPlainString() + ").");
         }
         return number;
     }
