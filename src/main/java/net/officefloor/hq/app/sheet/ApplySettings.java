@@ -37,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The rounding mode (half-up or half-even; blank = none; dated like the floor): a claim whose date has one in force
  * rounds its live figures by it, else by the policy date; anything else is refused. It moves live dues, so its
  * rollup is audited.
+ * The escalation gap (escalate-after; whole days, 0 or more; blank = off; not dated): see {@link RemindClaim}.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -251,6 +252,16 @@ public class ApplySettings {
             }
             grace = Integer.parseInt(graceText);
         }
+        String escalateText = request == null || request.escalateAfter() == null ? null
+                : request.escalateAfter().trim();
+        Integer escalate = null;
+        if (escalateText != null && !escalateText.isEmpty()) {
+            if (!escalateText.matches("\\d{1,4}")) {
+                throw new InvalidSheetException(
+                        "The escalation gap must be a whole number of days, 0 or more, or blank.");
+            }
+            escalate = Integer.parseInt(escalateText);
+        }
         String fiscalText = request == null || request.fiscalStartMonth() == null ? null
                 : request.fiscalStartMonth().trim();
         int fiscal = 0;
@@ -376,6 +387,11 @@ public class ApplySettings {
             store.setGraceDays(id, grace);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=grace-days",
                     "value=" + (grace == null ? "" : grace.toString())));
+        }
+        if (escalateText != null) {
+            store.setEscalateAfter(id, escalate);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=escalate-after",
+                    "value=" + (escalate == null ? "" : escalate.toString())));
         }
         if (entryText != null) {
             store.setEntryDate(id, entry);

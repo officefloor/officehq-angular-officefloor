@@ -68,6 +68,9 @@ export interface Sheet {
   /** The grace days (whole days); null when off. When the sheet's today changes, every open period whose to-date
    *  plus the grace days is before the new today is closed. */
   graceDays: number | null;
+  /** The escalation gap (whole days); null when off. Reminding a claim whose previous reminder was at least this
+   *  many days before the sheet's today escalates it, once per claim ever. */
+  escalateAfter?: number | null;
   /** The entry date (yyyy-mm-dd); null when off. While set, it is the default date of a new claim in place of the
    *  sheet's today. */
   entryDate: string | null;
@@ -1189,6 +1192,7 @@ export class Session {
     noteThreshold?: string;
     reviewThreshold?: string;
     graceDays?: string;
+    escalateAfter?: string;
     entryDate?: string;
     pot?: string;
     alertThreshold?: string;
@@ -1218,6 +1222,7 @@ export class Session {
       noteThreshold?: string;
       reviewThreshold?: string;
       graceDays?: string;
+      escalateAfter?: string;
       entryDate?: string;
       pot?: string;
       alertThreshold?: string;
@@ -1308,6 +1313,12 @@ export class Session {
       if (g && !/^\d{1,4}$/.test(g)) return 'The grace days must be a whole number of days, 0 or more, or blank.';
       body.graceDays = g;
     }
+    if (changes.escalateAfter !== undefined) {
+      const g = changes.escalateAfter.trim();
+      if (g && !/^\d{1,4}$/.test(g))
+        return 'The escalation gap must be a whole number of days, 0 or more, or blank.';
+      body.escalateAfter = g;
+    }
     if (changes.entryDate !== undefined) {
       const d = changes.entryDate.trim();
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
@@ -1351,6 +1362,7 @@ export class Session {
       body.noteThreshold === undefined &&
       body.reviewThreshold === undefined &&
       body.graceDays === undefined &&
+      body.escalateAfter === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
       body.alertThreshold === undefined &&

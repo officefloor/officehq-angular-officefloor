@@ -385,6 +385,17 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, id);
     }
 
+    /** The sheet's escalation gap (whole days); null when off. */
+    public Integer escalateAfter(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT escalate_after FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** Change the sheet's escalation gap (null = off). */
+    public synchronized void setEscalateAfter(String id, Integer days) {
+        jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, id);
+    }
+
     /** The sheet's entry date; null when off. */
     public LocalDate entryDate(String id) {
         List<Date> d = jdbc.queryForList("SELECT entry_date FROM sheet WHERE id = ?", Date.class, id);
@@ -896,6 +907,19 @@ public class SheetStore {
         return jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? "
                 + "AND status IN ('OPEN', 'PENDING') AND (reminded_on IS NULL OR reminded_on <> ?)",
                 Date.valueOf(on), claimId, id, Date.valueOf(on)) == 1;
+    }
+
+    /** The last sheet-today a claim was reminded on; null when never reminded. */
+    public LocalDate claimReminded(String id, long claimId) {
+        List<Date> d = jdbc.queryForList("SELECT reminded_on FROM claim WHERE id = ? AND sheet_id = ?", Date.class,
+                claimId, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** Mark a claim escalated; false when it already was (a claim is escalated once ever). */
+    public synchronized boolean escalateClaim(String id, long claimId) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE",
+                claimId, id) == 1;
     }
 
     /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */

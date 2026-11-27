@@ -300,6 +300,15 @@ const STANDING: Record<string, string> = {
           (input)="graceText.set(value($event)); graceEdited.set(true); settingsError.set(null)"
           (focus)="graceEdited.set(true)"
         />
+        <label for="setting-escalate-after">Escalation gap (days; reminding a claim at least this many days after its previous reminder escalates it, once; blank = off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateText()"
+          (input)="escalateText.set(value($event)); escalateEdited.set(true); settingsError.set(null)"
+          (focus)="escalateEdited.set(true)"
+        />
         <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank = off, the sheet's today)</label>
         <input
           id="setting-entry-date"
@@ -464,6 +473,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Escalation gap:
+        <span data-testid="setting-escalate-after-current">{{ (escalateAfter() ?? '') | figure }}</span>
+        @if (escalateAfter() === null) {
+          <span>(off: reminders never escalate)</span>
+        }
+      </p>
+      <p>
         Entry date:
         <span data-testid="setting-entry-date-current">{{ (entryDate() ?? '') | figure }}</span>
         @if (entryDate() === null) {
@@ -527,6 +543,7 @@ export class Settings {
   readonly reviewThreshold = input<string | null>(null);
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
+  readonly escalateAfter = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
   readonly alertThreshold = input.required<string | null>();
@@ -571,6 +588,10 @@ export class Settings {
   protected readonly reviewEdited = signal(false);
   protected readonly graceText = linkedSignal(() => (this.graceDays() === null ? '' : String(this.graceDays())));
   protected readonly graceEdited = signal(false);
+  protected readonly escalateText = linkedSignal(() =>
+    this.escalateAfter() === null ? '' : String(this.escalateAfter()),
+  );
+  protected readonly escalateEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
   protected readonly entryEdited = signal(false);
   protected readonly potText = linkedSignal(() => this.pot() ?? '');
@@ -613,6 +634,7 @@ export class Settings {
         this.noteEdited.set(false);
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
+        this.escalateEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -790,6 +812,11 @@ export class Settings {
           this.graceEdited() || this.graceText().trim() !== (this.graceDays() === null ? '' : String(this.graceDays()))
             ? this.graceText()
             : undefined,
+        escalateAfter:
+          this.escalateEdited() ||
+          this.escalateText().trim() !== (this.escalateAfter() === null ? '' : String(this.escalateAfter()))
+            ? this.escalateText()
+            : undefined,
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
@@ -823,6 +850,7 @@ export class Settings {
         this.noteEdited.set(false);
         this.reviewEdited.set(false);
         this.graceEdited.set(false);
+        this.escalateEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -848,6 +876,7 @@ export class Settings {
         this.noteText.set(this.noteThreshold() ?? '');
         this.reviewText.set(this.reviewThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
+        this.escalateText.set(this.escalateAfter() === null ? '' : String(this.escalateAfter()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
         this.alertText.set(this.alertThreshold() ?? '');
