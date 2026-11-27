@@ -1,0 +1,397 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+new file mode 100644
+index 00000000..4e8155e2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -0,0 +1,119 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.time.LocalDate;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rate.RateResponse;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import org.springframework.stereotype.Service;
++
++/**
++ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
++ * claimed-total and due-total. A change takes a {@link #snapshot} before it writes, and after its own
++ * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS).
++ */
++@Service
++public class Rollup {
++    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
++    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
++
++    /** A person's figures; due null when n/a. */
++    public record Figures(String name, BigDecimal claimed, BigDecimal due) {
++        boolean sameAs(Figures o) {
++            return o != null && claimed.compareTo(o.claimed) == 0 && Objects.equals(due, o.due);
++        }
++    }
++
++    /** Everyone's figures (by person id, in the order added) and the sheet's totals. */
++    public record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
++    }
++
++    private final SheetRepository sheets;
++    private final PersonRepository people;
++    private final ClaimRepository claims;
++    private final RateRepository rates;
++    private final Audit audit;
++
++    public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
++            Audit audit) {
++        this.sheets = sheets;
++        this.people = people;
++        this.claims = claims;
++        this.rates = rates;
++        this.audit = audit;
++    }
++
++    /** The sheet's figures now. */
++    public Snapshot snapshot(String sheetId) {
++        LocalDate today = sheets.today(sheetId);
++        List<RateResponse> rateList = rates.list(sheetId);
++        List<ClaimResponse> claimList = claims.list(sheetId);
++        Map<Long, Figures> figures = new LinkedHashMap<>();
++        BigDecimal claimedTotal = ZERO;
++        BigDecimal dueTotal = ZERO;
++        for (PersonResponse p : people.list(sheetId)) {
++            BigDecimal claimed = ZERO;
++            BigDecimal due = ZERO;
++            boolean fixed = false;
++            for (ClaimResponse c : claimList) {
++                if (c.personId() != p.id() || !(c.status().equals("OPEN") || c.status().equals("SETTLED"))) continue;
++                claimed = claimed.add(new BigDecimal(c.amount()));
++                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
++                if (d != null) due = due.add(d);
++                if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixed = true;
++            }
++            String rateToday = today == null ? null : rateAt(rateList, p.grade(), today.toString());
++            BigDecimal dueOrNa = rateToday == null && !fixed ? null : due;
++            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa));
++            claimedTotal = claimedTotal.add(claimed);
++            if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
++        }
++        return new Snapshot(figures, claimedTotal, dueTotal);
++    }
++
++    /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
++    public void report(String sheetId, String by, Snapshot before) {
++        Snapshot after = snapshot(sheetId);
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            if (now.sameAs(before.people().get(e.getKey()))) continue;
++            audit.record("ROLLUP sheet=" + sheetId + " by=" + by + " person=" + now.name()
++                    + " claimed=" + now.claimed().toPlainString()
++                    + " due-total=" + (now.due() == null ? "n/a" : now.due().toPlainString()));
++        }
++        if (after.claimedTotal().compareTo(before.claimedTotal()) != 0
++                || after.dueTotal().compareTo(before.dueTotal()) != 0)
++            audit.record("TOTALS sheet=" + sheetId + " by=" + by
++                    + " claimed-total=" + after.claimedTotal().toPlainString()
++                    + " due-total=" + after.dueTotal().toPlainString());
++    }
++
++    /** A claim's figure: settled, else bound by the last statement, else live at its date's rate; null when none. */
++    private static BigDecimal claimDue(ClaimResponse c, String pct) {
++        if (c.settledDue() != null) return new BigDecimal(c.settledDue());
++        if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
++        if (pct == null) return null;
++        return new BigDecimal(c.amount()).multiply(new BigDecimal(pct)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
++    }
++
++    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, or null. */
++    private static String rateAt(List<RateResponse> list, String grade, String date) {
++        RateResponse best = null;
++        for (RateResponse r : list) {
++            if (!r.grade().equals(grade)) continue;
++            if (r.from() != null && (date == null || r.from().compareTo(date) > 0)) continue;
++            if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
++                best = r;
++        }
++        return best == null ? null : best.pct();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+index 1e3c123d..47dd7088 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Add a claim to a person on the sheet. A refused add writes nothing. */
+ public class AddClaim {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
+-            SheetRepository sheets, ClaimRepository claims, Audit audit,
++            SheetRepository sheets, ClaimRepository claims, Audit audit, Rollup rollup,
+             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -25,9 +26,11 @@ public class AddClaim {
+         BigDecimal amount = ClaimFields.amount(request);
+         LocalDate date = ClaimFields.date(request, today);
+         String note = ClaimFields.note(request);
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         long claimId = claims.add(id, personId, amount, date, note);
+         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
+                 + " amount=" + amount.toPlainString() + " date=" + date);
++        rollup.report(id, by, figuresBefore);
+         response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 957f0f84..0b0f3567 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -4,6 +4,7 @@ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+@@ -18,7 +19,7 @@ public class ChangeClaimStatus {
+     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+ 
+     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+-            @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit,
++            @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit, Rollup rollup,
+             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -63,6 +64,7 @@ public class ChangeClaimStatus {
+             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
+         String personName = claims.personName(id, claim.personId());
+         if (personName == null) throw new InvalidSheetException("No such person.");
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!claims.changeStatus(id, cid, from, to))
+             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+         // Settling fixes the due at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
+@@ -91,6 +93,7 @@ public class ChangeClaimStatus {
+                 + " amount=" + claim.amount() + " date=" + claim.date()
+                 + (auditNumber == null ? "" : " number=" + auditNumber)
+                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
++        rollup.report(id, by, figuresBefore);
+         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue()));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index 11eb9244..41e0170a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Save an edited claim (amount, date, note). A refused save writes nothing. */
+ public class SaveClaim {
+     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+-            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, Audit audit,
++            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, Audit audit, Rollup rollup,
+             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -32,9 +33,11 @@ public class SaveClaim {
+         String note = ClaimFields.note(request);
+         String personName = claims.personName(id, personId);
+         if (personName == null) throw new InvalidSheetException("No such person.");
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
+         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
+                 + " amount=" + amount.toPlainString() + " date=" + date);
++        rollup.report(id, by, figuresBefore);
+         ClaimResponse saved = claims.find(id, cid);
+         response.send(saved != null ? saved
+                 : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 97542775..a83ad9eb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -11,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Add a person to the sheet. A refused add writes nothing. */
+ public class AddPerson {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
+-            SheetRepository sheets, PersonRepository people, Audit audit,
++            SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup,
+             ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -19,8 +20,10 @@ public class AddPerson {
+         String grade = PersonFields.grade(request);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         PersonFields.unique(people, id, name, null);
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         long personId = people.add(id, name, grade);
+         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
++        rollup.report(id, by, figuresBefore);
+         response.send(new PersonResponse(personId, name, grade, 1));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index fc37777d..5448c94c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+@@ -10,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Save an edited person. A refused save writes nothing. */
+ public class SavePerson {
+     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @RequestBody PersonRequest request, PersonRepository people, Audit audit,
++            @RequestBody PersonRequest request, PersonRepository people, Audit audit, Rollup rollup,
+             ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -28,8 +29,10 @@ public class SavePerson {
+         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
+         if (!from.equals(current)) throw conflict();
+         PersonFields.unique(people, id, name, pid);
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!people.update(id, pid, from, name, grade)) throw conflict();
+         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
++        rollup.report(id, by, figuresBefore);
+         PersonResponse saved = people.find(id, pid);
+         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index c35fdeba..92e40a0e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -4,6 +4,7 @@ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.claim.ClaimResponse;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+@@ -22,7 +23,7 @@ public class TakeStatement {
+ 
+     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody StatementRequest request, SheetRepository sheets, PersonRepository people,
+-            ClaimRepository claims, Audit audit, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++            ClaimRepository claims, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+         LocalDate today = sheets.today(id);
+@@ -36,6 +37,7 @@ public class TakeStatement {
+         PersonResponse person = people.find(id, pid);
+         if (person == null) throw new InvalidSheetException("No such person.");
+ 
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
+         // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -57,6 +59,7 @@ public class TakeStatement {
+         people.recordStatement(id, pid, dueTotal, today);
+         audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
+                 + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);
++        rollup.report(id, by, figuresBefore);
+         response.send(people.find(id, pid));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/rate/SetRate.java b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+index 63358f53..ddbf8dc8 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/SetRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+@@ -5,6 +5,7 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.Set;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -17,7 +18,7 @@ public class SetRate {
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+ 
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
+-            SheetRepository sheets, RateRepository rates, Audit audit,
++            SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup,
+             ObjectResponse<RateResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -39,11 +40,13 @@ public class SetRate {
+             }
+         }
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         rates.set(id, grade, from, pct);
+         String shown = pct.toPlainString();
+         String fromShown = from == null ? null : from.toString();
+         audit.record("RATE_SET sheet=" + id + " by=" + by + " grade=" + grade + " rate=" + shown
+                 + (fromShown == null ? "" : " from=" + fromShown));
++        rollup.report(id, by, figuresBefore);
+         response.send(new RateResponse(grade, shown, fromShown));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 31be3750..168978b9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.Rollup;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Change a sheet's today. A refused change writes nothing. */
+ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
+-            SheetRepository repository, ObjectResponse<SheetResponse> response)
++            SheetRepository repository, Rollup rollup, ObjectResponse<SheetResponse> response)
+             throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -21,7 +22,11 @@ public class SetSheetToday {
+         } catch (DateTimeParseException e) {
+             throw new InvalidSheetException("Enter a real date.");
+         }
++        if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
++        // No audit line of its own; only the figures the new today moved.
++        rollup.report(id, by, figuresBefore);
+         response.send(new SheetResponse(id, today.toString()));
+     }
+ }
