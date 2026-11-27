@@ -1,0 +1,54 @@
+package net.officefloor.hq.app.sheet;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * A steward transfers a person to another sheet by id. Refused, changing nothing, when the user is not a steward,
+ * the person is not on the sheet or is retired, the other sheet is this sheet (or archived), or the person's name,
+ * an alias or their contact is already in use on the other sheet. This sheet writes PERSON_TRANSFERRED with to=,
+ * the other sheet PERSON_TRANSFERRED with from=, each followed by that sheet's rollup lines.
+ */
+public class TransferPerson {
+    public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @RequestBody TransferRequest request,
+            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+            Out<SheetResponse> sheet) throws InvalidSheetException {
+        String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
+        Archives.refuse(id, store);
+        long pid = Claims.id(personId, "No such person on this sheet.");
+        store.ensure(id);
+        String by = user == null ? null : user.trim();
+        if (by == null || by.isEmpty() || !"steward".equals(store.role(id, by))) {
+            throw new InvalidSheetException("Only a steward can transfer people.");
+        }
+        if (request == null || request.to() == null || request.to().isBlank()) {
+            throw new InvalidSheetException("Enter the id of the sheet to transfer to.");
+        }
+        String to = SheetIds.check(request.to());
+        if (to.equals(id)) {
+            throw new InvalidSheetException("A person cannot be transferred to their own sheet.");
+        }
+        if (!store.hasPerson(id, pid)) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        if (store.isRetired(id, pid)) {
+            throw new InvalidSheetException("A retired person cannot be transferred.");
+        }
+        Archives.refuse(to, store);
+        store.ensure(to);
+        Rollup before = Rollup.of(id, store);
+        Rollup beforeTo = Rollup.of(to, store);
+        String name = store.personName(id, pid);
+        store.transferPerson(id, pid, to);
+        audit.record(AuditLines.line("PERSON_TRANSFERRED", id, user, "name=" + name, "to=" + to));
+        SheetResponse now = Rollup.record(before, id, user, store, audit);
+        audit.record(AuditLines.line("PERSON_TRANSFERRED", to, user, "name=" + name, "from=" + id));
+        Rollup.record(beforeTo, to, user, store, audit);
+        sheet.set(now);
+    }
+}

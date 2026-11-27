@@ -74,10 +74,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 peopleCount, due, overdue);
     }
 
-    /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
+    /**
+     * The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). Its consolidated figures are not
+     * dated: they are those of the sheet and its descendants as they stand.
+     */
     static SheetResponse asOf(String id, SheetStore store, java.time.LocalDate date) {
         SheetStore.View view = store.asOf(id, date);
-        return of(view.id(), view.store()).withId(id);
+        SheetResponse live = of(id, store);
+        return of(view.id(), view.store()).withId(id).consolidated(live.consolidatedPeopleCount(),
+                live.consolidatedDueTotal(), live.consolidatedOverdueTotal());
     }
 
     /** The sheet as the store holds it now. */

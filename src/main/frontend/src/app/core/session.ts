@@ -1228,6 +1228,30 @@ export class Session {
   }
 
   /**
+   * Transfer a person to another sheet by id (a steward's action). Returns an error, or null once the sheet
+   * shows them gone.
+   */
+  async transferPerson(personId: number, to: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (to.trim() === '') return 'Enter the id of the sheet to transfer to.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/transfer`,
+          { to: to.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be transferred.';
+    }
+  }
+
+  /**
    * Start (true) or stop (false) watching a person as the signed-in user. Returns an error, or null once
    * the sheet shows it.
    */

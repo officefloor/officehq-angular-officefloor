@@ -2229,6 +2229,134 @@ public class SheetStore {
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
     }
 
+    /**
+     * Transfer a person to another sheet. Refused, changing nothing, when their name, one of their aliases or their
+     * contact is already in use on the other sheet. They arrive there with every grade they were given (and its
+     * from-date), their terms, contact, aliases, and their claims with their status, dates, notes, tags, frozen
+     * figures, logs and comments; a figure a statement bound is lost, the statement count starts at 0 and a
+     * claim's reference is not carried. Each claim that had a number takes the other sheet's next number, in the
+     * order the claims were opened (by the sheet's today when each was opened, then by the order they were added).
+     * The person then leaves this sheet entirely: patron links, pool memberships, plans, watches, holds and
+     * statements are dropped.
+     */
+    public synchronized void transferPerson(String id, long personId, String to) throws InvalidSheetException {
+        String name = personName(id, personId);
+        if (nameTaken(to, name, -1)) {
+            throw new InvalidSheetException("The name " + name.strip() + " is already in use on sheet " + to + ".");
+        }
+        List<String> aliases = jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? "
+                + "AND person_id = ? ORDER BY id", String.class, id, personId);
+        for (String alias : aliases) {
+            if (nameTaken(to, alias, -1)) {
+                throw new InvalidSheetException("The alias " + alias + " is already in use on sheet " + to + ".");
+            }
+        }
+        String contact = personContact(id, personId);
+        if (contactTaken(to, contact, -1)) {
+            throw new InvalidSheetException("The contact is already in use on sheet " + to + ".");
+        }
+        // the person, a fresh start of their statements
+        Map<String, Object> personSet = new HashMap<>();
+        personSet.put("SHEET_ID", to);
+        personSet.put("VERSION", 0L);
+        personSet.put("STATEMENT_COUNT", 0);
+        personSet.put("STATED_TOTAL", null);
+        personSet.put("STATEMENT_DATE", null);
+        long newPerson = copyRow("PERSON", personId, personSet, to);
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
+                + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
+        for (String alias : aliases) {
+            jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", to, newPerson,
+                    alias);
+        }
+        // the claims, kept in their list order
+        record Moved(long oldId, long newId, String number, LocalDate openedOn) {
+        }
+        List<Moved> moved = new ArrayList<>();
+        List<Map<String, Object>> claims = jdbc.queryForList("SELECT id, number, tags FROM claim WHERE sheet_id = ? "
+                + "AND person_id = ? ORDER BY COALESCE(list_key, id), id", id, personId);
+        for (Map<String, Object> c : claims) {
+            long claimId = ((Number) c.get("ID")).longValue();
+            Map<String, Object> claimSet = new HashMap<>();
+            claimSet.put("SHEET_ID", to);
+            claimSet.put("PERSON_ID", newPerson);
+            claimSet.put("NUMBER", null);
+            claimSet.put("STATED", false);
+            claimSet.put("STATED_DUE", null);
+            claimSet.put("REF", null);
+            claimSet.put("LOCKED_BY", null);
+            claimSet.put("SETTLE_BATCH", null);
+            claimSet.put("LIST_KEY", nextListKey());
+            long newClaim = copyRow("CLAIM", claimId, claimSet, to);
+            jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, user_name, log_date, due) "
+                    + "SELECT ?, ?, status, user_name, log_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
+                    + "ORDER BY id", to, newClaim, id, claimId);
+            jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, user_name, comment_date, text) "
+                    + "SELECT ?, ?, user_name, comment_date, text FROM claim_comment WHERE sheet_id = ? "
+                    + "AND claim_id = ? ORDER BY id", to, newClaim, id, claimId);
+            for (String tag : tagList((String) c.get("TAGS"))) {
+                jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", to, tag);
+            }
+            List<Date> opened = jdbc.queryForList("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
+                    + "AND status = 'OPEN' ORDER BY id LIMIT 1", Date.class, id, claimId);
+            moved.add(new Moved(claimId, newClaim, (String) c.get("NUMBER"),
+                    opened.isEmpty() ? LocalDate.MAX : opened.get(0).toLocalDate()));
+        }
+        // numbered claims take the other sheet's next numbers, in the order they were opened
+        moved.stream().filter(m -> m.number() != null)
+                .sorted(java.util.Comparator.comparing(Moved::openedOn).thenComparingLong(Moved::oldId))
+                .forEach(m -> jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?",
+                        nextNumber(to, m.newId()), m.newId(), to));
+        // the person leaves this sheet entirely
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, personId);
+        for (Moved m : moved) {
+            jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
+            jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
+            jdbc.update("DELETE FROM claim WHERE id = ? AND sheet_id = ?", m.oldId(), id);
+        }
+        jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", personId, id);
+    }
+
+    /**
+     * Copy a row of a per-sheet table (by its id) as a new row, every column kept but its id and those given in
+     * {@code set}; returns the new row's id (the highest on the sheet {@code into} it was copied to).
+     */
+    private long copyRow(String table, long rowId, Map<String, Object> set, String into) {
+        List<String> cols = jdbc.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", String.class, table);
+        List<String> names = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        for (String col : cols) {
+            if ("ID".equals(col)) {
+                continue;
+            }
+            names.add("\"" + col + "\"");
+            if (set.containsKey(col)) {
+                Object v = set.get(col);
+                if (v == null) {
+                    values.add("NULL");
+                } else {
+                    values.add("?");
+                    args.add(v);
+                }
+            } else {
+                values.add("\"" + col + "\"");
+            }
+        }
+        args.add(rowId);
+        jdbc.update("INSERT INTO \"" + table + "\" (" + String.join(", ", names) + ") SELECT "
+                + String.join(", ", values) + " FROM \"" + table + "\" WHERE \"ID\" = ?", args.toArray());
+        return jdbc.queryForObject("SELECT MAX(id) FROM \"" + table + "\" WHERE sheet_id = ?", Long.class, into);
+    }
+
     private void addPatronIfNew(String id, long personId, long patronId) {
         if (personId == patronId) {
             return;

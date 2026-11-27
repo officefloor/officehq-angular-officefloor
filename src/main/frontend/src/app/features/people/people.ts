@@ -380,6 +380,23 @@ import { PasteClaims } from './paste-claims';
                 >
                   Merge
                 </button>
+                <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+                <input
+                  [id]="'person-transfer-to-' + p.id"
+                  type="text"
+                  data-testid="person-transfer-to"
+                  [value]="transferTos()[p.id] ?? ''"
+                  (input)="setTransferTo(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-transfer"
+                  [attr.aria-label]="'Transfer ' + p.name"
+                  [disabled]="transferringId() === p.id"
+                  (click)="transfer(p)"
+                >
+                  Transfer
+                </button>
                 <label [for]="'person-hold-from-' + p.id">Hold from</label>
                 <input
                   [id]="'person-hold-from-' + p.id"
@@ -501,6 +518,10 @@ export class People {
   protected readonly mergingId = signal<number | null>(null);
   /** The person chosen to merge each row into (a person id; blank = none). */
   protected readonly mergeChoices = signal<Record<number, string>>({});
+  /** The row whose transfer is being sent; null when none. */
+  protected readonly transferringId = signal<number | null>(null);
+  /** The sheet id typed on each row to transfer the person to. */
+  protected readonly transferTos = signal<Record<number, string>>({});
   protected readonly holdingId = signal<number | null>(null);
   protected readonly patronAddingId = signal<number | null>(null);
   /** The refusal of the last patron added on a row; cleared by the next action on a row. */
@@ -674,6 +695,26 @@ export class People {
       else this.mergeChoices.update((c) => ({ ...c, [p.id]: '' }));
     } finally {
       this.mergingId.set(null);
+    }
+  }
+
+  protected setTransferTo(id: number, to: string): void {
+    this.transferTos.update((t) => ({ ...t, [id]: to }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async transfer(p: Person): Promise<void> {
+    if (this.transferringId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.patronError.set(null);
+    this.transferringId.set(p.id);
+    try {
+      const err = await this.session.transferPerson(p.id, this.transferTos()[p.id] ?? '');
+      if (err) this.personError.set({ id: p.id, message: err });
+      else this.transferTos.update((t) => ({ ...t, [p.id]: '' }));
+    } finally {
+      this.transferringId.set(null);
     }
   }
 
