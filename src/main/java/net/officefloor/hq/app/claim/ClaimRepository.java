@@ -23,18 +23,19 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 ROW, sheetId);
     }
 
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
             rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
-            rs.getString(5), rs.getString(6), (Long) rs.getObject(7, Long.class));
+            rs.getString(5), rs.getString(6), (Long) rs.getObject(7, Long.class),
+            rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString());
 
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -49,6 +50,20 @@ public class ClaimRepository {
         for (int i = 0; i < from.size(); i++) args[3 + i] = from.get(i);
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
                 args) > 0;
+    }
+
+    /** The rate (percent) of the grade a person on the sheet has now, or null when that grade has none. */
+    public BigDecimal rateOf(String sheetId, long personId) {
+        List<BigDecimal> found = jdbc.query(
+                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                        + " WHERE p.id = ? AND p.sheet_id = ?",
+                (rs, n) -> rs.getBigDecimal(1), personId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Fix (or, with null, leave live) a settled claim's due. */
+    public void setSettledDue(String sheetId, long id, BigDecimal due) {
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, id, sheetId);
     }
 
     /** Take the sheet's next claim number; atomic, so two openings at once never share one. */

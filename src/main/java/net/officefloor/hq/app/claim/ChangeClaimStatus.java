@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.claim;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * OPEN to VOID). A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request, ClaimRepository claims, Audit audit,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
@@ -58,6 +62,14 @@ public class ChangeClaimStatus {
         if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        // Settling fixes the due at the rate in force now; with no rate it stays live (n/a until one is set).
+        BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
+        if (action.equals("settle")) {
+            BigDecimal rate = claims.rateOf(id, claim.personId());
+            settledDue = rate == null ? null
+                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+            claims.setSettledDue(id, cid, settledDue);
+        }
         // Numbered only once the status change went through, so a refused open uses no number.
         Long number = claim.number();
         Long auditNumber = number;
@@ -71,7 +83,9 @@ public class ChangeClaimStatus {
         }
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
-                + (auditNumber == null ? "" : " number=" + auditNumber));
-        response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number));
+                + (auditNumber == null ? "" : " number=" + auditNumber)
+                + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
+        response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+                settledDue == null ? null : settledDue.toPlainString()));
     }
 }

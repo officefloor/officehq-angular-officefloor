@@ -15,6 +15,8 @@ export interface Claim {
   status: ClaimStatus;
   /** Given when opened; null for a draft or a voided claim. */
   number: number | null;
+  /** The due fixed when it was settled (two decimals); null while live (not settled, or settled with no rate). */
+  settledDue: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -44,6 +46,11 @@ export function money(c: number): string {
 export function dueCents(c: number, pct: string | null): number | null {
   if (pct === null) return null;
   return Math.floor((c * cents(pct) + 5000) / 10000);
+}
+
+/** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force; null when no rate. */
+export function claimDueCents(c: Claim, pct: string | null): number | null {
+  return c.settledDue !== null ? cents(c.settledDue) : dueCents(cents(c.amount), pct);
 }
 
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
@@ -143,7 +150,7 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(dueCents(cents(c.amount), this.rate()));
+    return dueText(claimDueCents(c, this.rate()));
   }
 
   protected edit(c: Claim): void {
