@@ -2,7 +2,8 @@ import { Component, effect, inject, input, signal, untracked } from '@angular/co
 import { Person, Pool, Session } from '../../core/session';
 
 // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
-// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00).
+// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
+// balanced pool shows a cut of the sheet's pot (worked out by the server); otherwise the cut is empty.
 @Component({
   selector: 'app-pools',
   template: `
@@ -29,6 +30,7 @@ import { Person, Pool, Session } from '../../core/session';
                   <span data-testid="pool-member-name">{{ m.name }}</span>
                   <span data-testid="pool-share">{{ m.share }}</span>%
                   @if (m.retired) { (retired) }
+                  — cut <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
                 </li>
               }
             </ul>

@@ -275,6 +275,15 @@ const STANDING: Record<string, string> = {
           (input)="entryText.set(value($event)); entryEdited.set(true); settingsError.set(null)"
           (focus)="entryEdited.set(true)"
         />
+        <label for="setting-pot">Pot (split across each balanced pool's members; blank = none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          [value]="potText()"
+          (input)="potText.set(value($event)); potEdited.set(true); settingsError.set(null)"
+          (focus)="potEdited.set(true)"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
           <input
@@ -388,6 +397,13 @@ const STANDING: Record<string, string> = {
           <span>(off: new claims default to the sheet's today)</span>
         }
       </p>
+      <p>
+        Pot:
+        <span data-testid="setting-pot-current">{{ pot() ?? '' }}</span>
+        @if (pot() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (a of permActions; track a) {
         <p>
           Roles that may {{ a }}:
@@ -419,6 +435,7 @@ export class Settings {
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
   readonly entryDate = input.required<string | null>();
+  readonly pot = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -456,6 +473,8 @@ export class Settings {
   protected readonly graceEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
   protected readonly entryEdited = signal(false);
+  protected readonly potText = linkedSignal(() => this.pot() ?? '');
+  protected readonly potEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -487,6 +506,7 @@ export class Settings {
         this.noteEdited.set(false);
         this.graceEdited.set(false);
         this.entryEdited.set(false);
+        this.potEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -653,6 +673,7 @@ export class Settings {
             : undefined,
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
+        pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -672,6 +693,7 @@ export class Settings {
         this.noteEdited.set(false);
         this.graceEdited.set(false);
         this.entryEdited.set(false);
+        this.potEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -691,6 +713,7 @@ export class Settings {
         this.noteText.set(this.noteThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.entryText.set(this.entryDate() ?? '');
+        this.potText.set(this.pot() ?? '');
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

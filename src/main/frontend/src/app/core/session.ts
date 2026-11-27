@@ -90,6 +90,8 @@ export interface Sheet {
   templates: ClaimTemplate[];
   /** The sheet's pools, in the order added. */
   pools: Pool[];
+  /** The pot (two decimals); null when none. Not dated. Split across each balanced pool's members as cuts. */
+  pot: string | null;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
@@ -107,6 +109,8 @@ export interface PoolMember {
   name: string;
   share: string;
   retired: boolean;
+  /** The member's cut of the pot (two decimals); null when the pool is not balanced or there is no pot. */
+  cut: string | null;
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */
@@ -889,6 +893,7 @@ export class Session {
     noteThreshold?: string;
     graceDays?: string;
     entryDate?: string;
+    pot?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -911,6 +916,7 @@ export class Session {
       noteThreshold?: string;
       graceDays?: string;
       entryDate?: string;
+      pot?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -990,6 +996,11 @@ export class Session {
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
       body.entryDate = d;
     }
+    if (changes.pot !== undefined) {
+      const p = changes.pot.trim();
+      if (p && !AMOUNT_PATTERN.test(p)) return 'The pot must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.pot = p;
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -1008,6 +1019,7 @@ export class Session {
       body.noteThreshold === undefined &&
       body.graceDays === undefined &&
       body.entryDate === undefined &&
+      body.pot === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&

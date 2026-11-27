@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * is its person's grade's in force on the claim's date when one is set, else the sheet's.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
- * default date of a new claim in place of the sheet's today); a role other than clerk or steward is refused.
+ * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
+ * none); a role other than clerk or steward is refused.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -198,6 +199,15 @@ public class ApplySettings {
                 throw new InvalidSheetException("The entry date must be a date (yyyy-mm-dd), or blank.");
             }
         }
+        String potText = request == null || request.pot() == null ? null : request.pot().trim();
+        BigDecimal pot = null;
+        if (potText != null && !potText.isEmpty()) {
+            if (!potText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The pot must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            pot = new BigDecimal(potText).setScale(2);
+        }
         String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
         Integer grace = null;
         if (graceText != null && !graceText.isEmpty()) {
@@ -298,6 +308,11 @@ public class ApplySettings {
             store.setEntryDate(id, entry);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=entry-date",
                     "value=" + (entry == null ? "" : entry.toString())));
+        }
+        if (potText != null) {
+            store.setPot(id, pot);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
+                    "value=" + (pot == null ? "" : pot.toPlainString())));
         }
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
             store.setPermission(id, e.getKey(), e.getValue());

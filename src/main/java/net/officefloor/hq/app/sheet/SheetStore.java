@@ -1337,6 +1337,7 @@ public class SheetStore {
      * exactly 100.00.
      */
     public List<PoolResponse> pools(String id) {
+        BigDecimal pot = pot(id);
         Map<String, List<PoolMemberResponse>> members = new LinkedHashMap<>();
         List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
                 id);
@@ -1347,7 +1348,7 @@ public class SheetStore {
                     List<PoolMemberResponse> list = members.get(rs.getString(1));
                     if (list != null) {
                         list.add(new PoolMemberResponse(rs.getLong(2), rs.getString(3),
-                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null));
+                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null, null));
                     }
                 }, id);
         BigDecimal hundred = new BigDecimal("100.00");
@@ -1355,8 +1356,52 @@ public class SheetStore {
             List<PoolMemberResponse> list = members.get(n);
             BigDecimal total = list.stream().filter(m -> !m.retired()).map(m -> new BigDecimal(m.share()))
                     .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
-            return new PoolResponse(n, list, total.toPlainString(), total.compareTo(hundred) == 0);
+            boolean balanced = total.compareTo(hundred) == 0;
+            return new PoolResponse(n, balanced && pot != null ? cuts(list, pot) : list, total.toPlainString(),
+                    balanced);
         }).toList();
+    }
+
+    /**
+     * The members with their cuts of the pot: each the pot times their share divided by 100, rounded half to even to
+     * two decimals (a retired member's is 0.00); the remainder (the pot minus the cuts added up) goes to the member
+     * with the largest share (a retired member's counting 0.00), the earliest added on a tie.
+     */
+    static List<PoolMemberResponse> cuts(List<PoolMemberResponse> members, BigDecimal pot) {
+        BigDecimal hundred = new BigDecimal("100");
+        List<BigDecimal> cuts = new ArrayList<>();
+        int largest = -1;
+        BigDecimal largestShare = null;
+        for (int i = 0; i < members.size(); i++) {
+            PoolMemberResponse m = members.get(i);
+            BigDecimal share = m.retired() ? BigDecimal.ZERO : new BigDecimal(m.share());
+            cuts.add(m.retired() ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(share).divide(hundred).setScale(2, java.math.RoundingMode.HALF_EVEN));
+            if (largestShare == null || share.compareTo(largestShare) > 0) {
+                largest = i;
+                largestShare = share;
+            }
+        }
+        if (largest >= 0) {
+            BigDecimal sum = cuts.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        }
+        List<PoolMemberResponse> out = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) {
+            out.add(members.get(i).withCut(cuts.get(i).setScale(2).toPlainString()));
+        }
+        return out;
+    }
+
+    /** The sheet's pot; null when none. */
+    public BigDecimal pot(String id) {
+        List<BigDecimal> d = jdbc.queryForList("SELECT pot FROM sheet WHERE id = ?", BigDecimal.class, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).setScale(2);
+    }
+
+    /** Change the sheet's pot (null = none). */
+    public synchronized void setPot(String id, BigDecimal pot) {
+        jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, id);
     }
 
     /** The sheet's void reasons, in the order added. */
