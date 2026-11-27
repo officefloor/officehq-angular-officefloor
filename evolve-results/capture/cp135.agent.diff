@@ -1,0 +1,49 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 7e6e4d10..5f5224e9 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,6 +1,8 @@
+ import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+ import { Person, Pool, PoolMember, Session } from '../../core/session';
+ 
++const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++
+ // A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
+ // of the total, the balance and the cuts.
+ // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
+@@ -22,6 +24,7 @@ import { Person, Pool, PoolMember, Session } from '../../core/session';
+           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools CSV</button>
+       <ul aria-label="Pools">
+         @for (p of pools(); track p.name) {
+           <li [attr.data-testid]="'pool-row-' + p.name">
+@@ -116,6 +119,27 @@ export class Pools {
+     return m.pool !== null ? 'pool-' + m.pool : '' + m.personId;
+   }
+ 
++  /** Download the pools as CSV: pools in the order added, members in the order added, a pool member as
++   *  pool:<name>, the cut as shown (empty when none). */
++  protected exportCsv(): void {
++    const lines = ['pool,member,share,cut'];
++    for (const p of this.pools()) {
++      for (const m of p.members) {
++        const member = m.pool !== null ? 'pool:' + m.pool : m.name;
++        lines.push([p.name, member, m.share, m.cut ?? ''].map(csvField).join(','));
++      }
++    }
++    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `pools-${this.sheetId()}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected memberOf(pool: string): string {
+     return this.members()[pool] ?? '';
+   }
