@@ -232,6 +232,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
+  /** The person's tags (trimmed, lower-cased, no repeats), sorted. */
+  tags: string[];
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases: string[];
   /** The sheet the person was transferred from; null when they were not transferred in. */
@@ -426,6 +428,8 @@ export interface PersonInput {
   terms?: string;
   /** The person's contact (blank = none). */
   contact?: string;
+  /** The person's tags, comma separated (each trimmed and lower-cased, repeats dropped). Not given = kept. */
+  tags?: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -1949,7 +1953,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', contact: p.contact ?? '', version: version ?? null },
+          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', contact: p.contact ?? '', tags: p.tags ?? null, version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

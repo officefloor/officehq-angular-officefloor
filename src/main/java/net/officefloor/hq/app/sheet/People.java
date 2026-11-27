@@ -48,6 +48,14 @@ final class People {
         }
     }
 
+    /**
+     * The person's tags: split on commas, each trimmed and lower-cased, blanks and repeats dropped, sorted; null
+     * when the request gives no tags field.
+     */
+    static java.util.List<String> tags(PersonRequest request) throws InvalidSheetException {
+        return Claims.parseTags(request == null ? null : request.tags());
+    }
+
     /** The person's contact without surrounding spaces, lower-cased; null when blank (none). */
     static String contact(PersonRequest request) throws InvalidSheetException {
         String text = request == null || request.contact() == null ? "" : request.contact().strip();

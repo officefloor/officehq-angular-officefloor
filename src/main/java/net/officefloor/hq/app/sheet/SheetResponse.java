@@ -157,15 +157,17 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /**
-     * For every tag ever used on the sheet, sorted, the dues of the claims that count which carry it (a claim
-     * with several tags counts in each), two decimals.
+     * For every tag ever used on the sheet, sorted, the dues of the claims that count which carry it, or whose
+     * person carries it (once per claim; a claim with several tags counts in each), two decimals.
      */
     private static List<TagDueResponse> tagDues(List<String> tags, List<PersonResponse> people) {
         Map<String, BigDecimal> sums = new HashMap<>();
         for (PersonResponse p : people) {
             for (ClaimResponse c : p.claims()) {
                 if (c.counted() && c.due() != null) {
-                    for (String tag : c.tags()) {
+                    java.util.Set<String> carried = new java.util.TreeSet<>(c.tags());
+                    carried.addAll(p.tags());
+                    for (String tag : carried) {
                         sums.merge(tag, new BigDecimal(c.due()), BigDecimal::add);
                     }
                 }

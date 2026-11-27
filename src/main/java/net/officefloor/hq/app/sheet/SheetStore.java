@@ -704,7 +704,7 @@ public class SheetStore {
                 }, id);
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days, contact, origin FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
+                + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
             boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
                     || aliases.getOrDefault(pid, List.of()).stream()
@@ -732,7 +732,7 @@ public class SheetStore {
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
-                    rs.getString("origin"), retirements.getOrDefault(pid, List.of()));
+                    rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")));
         }, id);
     }
 
@@ -1406,6 +1406,21 @@ public class SheetStore {
         setClaimTags(id, newest, tags);
     }
 
+    /** Give the sheet's newest person their tags, and note them as used on the sheet. */
+    public synchronized void setNewestPersonTags(String id, List<String> tags) {
+        long newest = jdbc.queryForObject("SELECT MAX(id) FROM person WHERE sheet_id = ?", Long.class, id);
+        setPersonTags(id, newest, tags);
+    }
+
+    /** Set a person's tags (empty = none), and note them as used on the sheet. */
+    public synchronized void setPersonTags(String id, long personId, List<String> tags) {
+        jdbc.update("UPDATE person SET tags = ? WHERE id = ? AND sheet_id = ?",
+                tags.isEmpty() ? null : String.join(",", tags), personId, id);
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", id, tag);
+        }
+    }
+
     /** Set a claim's tags (empty = none), and note them as used on the sheet. */
     public synchronized void setClaimTags(String id, long claimId, List<String> tags) {
         jdbc.update("UPDATE claim SET tags = ? WHERE id = ? AND sheet_id = ?",
@@ -1735,7 +1750,7 @@ public class SheetStore {
         return voidReasons(id).stream().map(r -> new VoidReasonResponse(r, counts.getOrDefault(r, 0))).toList();
     }
 
-    /** Every tag ever used on the sheet's claims, sorted. */
+    /** Every tag ever used on the sheet's claims and people, sorted. */
     public List<String> tags(String id) {
         return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, id);
     }
@@ -2655,6 +2670,10 @@ public class SheetStore {
         personSet.put("LIST_POS", nextListPos(to));
         personSet.put("ORIGIN", id);
         long newPerson = copyRow("PERSON", personId, personSet, to);
+        for (String tag : tagList(jdbc.queryForObject("SELECT tags FROM person WHERE id = ?", String.class,
+                newPerson))) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", to, tag);
+        }
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
         for (String alias : aliases) {

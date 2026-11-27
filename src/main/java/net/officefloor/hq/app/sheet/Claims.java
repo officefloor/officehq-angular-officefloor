@@ -70,11 +70,16 @@ final class Claims {
      * sorted; null when the request gives no tags field (an edit then keeps the claim's tags).
      */
     static List<String> tags(ClaimRequest request) throws InvalidSheetException {
-        if (request == null || request.tags() == null) {
+        return parseTags(request == null ? null : request.tags());
+    }
+
+    /** Comma separated tags parsed as {@link #tags(ClaimRequest)} does; null when the text is null. */
+    static List<String> parseTags(String text) throws InvalidSheetException {
+        if (text == null) {
             return null;
         }
         java.util.TreeSet<String> tags = new java.util.TreeSet<>();
-        for (String t : request.tags().split(",")) {
+        for (String t : text.split(",")) {
             String tag = t.strip().toLowerCase(java.util.Locale.ROOT);
             if (tag.isEmpty()) {
                 continue;

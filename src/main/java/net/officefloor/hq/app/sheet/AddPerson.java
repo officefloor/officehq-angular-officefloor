@@ -18,9 +18,13 @@ public class AddPerson {
         String grade = People.grade(request);
         Integer terms = People.terms(request);
         String contact = People.contact(request);
+        java.util.List<String> tags = People.tags(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         store.addPerson(id, name, grade, terms, contact);
+        if (tags != null && !tags.isEmpty()) {
+            store.setNewestPersonTags(id, tags);
+        }
         java.util.List<String> fields = new java.util.ArrayList<>(
                 java.util.List.of("name=" + name, "grade=" + grade));
         if (terms != null) {

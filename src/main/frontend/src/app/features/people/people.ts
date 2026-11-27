@@ -62,6 +62,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           [value]="contact()"
           (input)="contact.set(value($event)); error.set(null)"
         />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="tags.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="saving()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -180,6 +187,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">Tags</th>
             <th scope="col">From sheet</th>
             <th scope="col">Clashing</th>
             <th scope="col">Aliases</th>
@@ -239,6 +247,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td>
@@ -576,6 +585,7 @@ export class People {
   protected readonly gradeFrom = signal('');
   protected readonly terms = signal('');
   protected readonly contact = signal('');
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the open editor loaded. */
   private readonly editingVersion = signal(0);
@@ -1014,6 +1024,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.tags.set((p.tags ?? []).join(', '));
     this.error.set(null);
   }
 
@@ -1024,6 +1035,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -1035,7 +1047,7 @@ export class People {
     try {
       const id = this.editingId();
       const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom(), terms: this.terms(),
-        contact: this.contact() };
+        contact: this.contact(), tags: this.tags() };
       const err =
         id === null
           ? await this.session.addPerson(input)

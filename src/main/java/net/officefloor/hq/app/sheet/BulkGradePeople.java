@@ -32,7 +32,7 @@ public class BulkGradePeople {
         if (selected.isEmpty()) {
             throw new InvalidSheetException("Select the people to grade.");
         }
-        PersonRequest form = new PersonRequest("-", request.grade(), null, request.from(), null, null);
+        PersonRequest form = new PersonRequest("-", request.grade(), null, request.from(), null, null, null);
         String grade = People.grade(form);
         LocalDate from = People.gradeFrom(form);
         store.ensure(id);

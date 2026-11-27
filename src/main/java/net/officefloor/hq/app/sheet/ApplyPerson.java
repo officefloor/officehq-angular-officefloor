@@ -21,6 +21,7 @@ public class ApplyPerson {
         java.time.LocalDate from = People.gradeFrom(request);
         Integer terms = People.terms(request);
         String contact = People.contact(request);
+        java.util.List<String> tags = People.tags(request);
         long pid;
         try {
             pid = Long.parseLong(personId == null ? "" : personId.trim());
@@ -34,6 +35,9 @@ public class ApplyPerson {
         String gradeToday = store.updatePerson(id, pid, name, grade, from, terms, contact, request.version());
         if (gradeToday == null) {
             throw new InvalidSheetException("No such person on this sheet.");
+        }
+        if (tags != null) {
+            store.setPersonTags(id, pid, tags);
         }
         // the terms are recorded only when the save changed them (the empty value when cleared)
         // and the contact only when the save changed it (the empty value when cleared)
