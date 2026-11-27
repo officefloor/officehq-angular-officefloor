@@ -35,7 +35,7 @@ import java.util.List;
  * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
  * brought over among them. flag is the reason the person is flagged while the flag is in force (the sheet's today on
  * or before its until date); null otherwise. approver is the user who may approve or reject the person's PENDING
- * claims as a steward may; null when none. score is their settled figures (settledTotal) divided by 100, minus 5 for
+ * claims as a steward may; null when none. score is their settled figures (settledTotal, corrections left out) divided by 100, minus 5 for
  * every overdue claim of theirs that counts (overdueCount), rounded half to even to a whole number.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
