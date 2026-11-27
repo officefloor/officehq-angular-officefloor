@@ -604,8 +604,9 @@ export class Claims implements OnInit {
       // Only a draft can be edited: to change an open claim, void it and add a new one.
       return `A ${c.status} claim cannot be edited; only a draft can.`;
     }
-    const closed = sheet?.periods.find((p) => p.closed && p.from <= c.date && c.date <= p.to);
-    if (closed) return `The claim's date is in the closed period ${closed.name}.`;
+    // As on the server: a claim whose (fixed) due-by falls in a closed period cannot be changed.
+    const closed = sheet?.periods.find((p) => p.closed && p.from <= c.dueBy && c.dueBy <= p.to);
+    if (closed) return `The claim's due-by is in the closed period ${closed.name}.`;
     if (c.lockedBy !== null && c.lockedBy !== me) return `The claim is being edited by ${c.lockedBy}.`;
     return null;
   }

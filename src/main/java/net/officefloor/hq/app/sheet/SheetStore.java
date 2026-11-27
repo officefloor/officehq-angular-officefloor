@@ -679,6 +679,31 @@ public class SheetStore {
         return dated(id).amountOn("proof-threshold", date);
     }
 
+    /**
+     * The proof threshold in force for a claim: its person's grade's (on the claim's date) when one is set, else
+     * the sheet's in force on the claim's date; null when there is none.
+     */
+    public BigDecimal claimProofThreshold(String id, long claimId) {
+        LocalDate date = claimDate(id, claimId);
+        Long personId = claimPersonId(id, claimId);
+        String grade = personId == null || date == null ? null : gradeOn(id, personId, date);
+        return dated(id).proofThresholdFor(grade, date);
+    }
+
+    /** Each grade's own proof threshold in force on the sheet's today, two decimals (grades without are absent). */
+    public Map<String, String> gradeProofThreshold(String id) {
+        DatedSettings d = dated(id);
+        LocalDate today = today(id);
+        Map<String, String> out = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            BigDecimal own = d.gradeProofThresholdOn(g, today);
+            if (own != null) {
+                out.put(g, own.toPlainString());
+            }
+        }
+        return out;
+    }
+
     /** The note threshold in force on a date, two decimals; null when there is none. */
     public BigDecimal noteThreshold(String id, LocalDate date) {
         return dated(id).amountOn("note-threshold", date);

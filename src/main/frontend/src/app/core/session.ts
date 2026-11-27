@@ -32,6 +32,9 @@ export interface Sheet {
   /** Each grade's grace days in force on the sheet's today; a grade absent here has none. A claim is overdue only
    *  once its due-by plus the grace of its person's grade (on the claim's date) is before the sheet's today. */
   gradeGrace: Record<string, number>;
+  /** Each grade's own proof threshold in force on the sheet's today, two decimals; a grade absent here has none
+   *  and uses the sheet's. A claim's threshold is its person's grade's on its date when set, else the sheet's. */
+  gradeProofThreshold: Record<string, string>;
   /** The late percent: an overdue claim's due gains this percent of its figure plus earlier charges per full 30 days (compounding), two decimals. */
   latePct: string;
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
@@ -692,6 +695,7 @@ export class Session {
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
     gradeGrace?: Record<string, string>;
+    gradeProofThreshold?: Record<string, string>;
     cap?: string;
     proofThreshold?: string;
     noteThreshold?: string;
@@ -713,6 +717,7 @@ export class Session {
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
       gradeGrace?: Record<string, string>;
+      gradeProofThreshold?: Record<string, string>;
       cap?: string;
       proofThreshold?: string;
       noteThreshold?: string;
@@ -747,6 +752,12 @@ export class Session {
       if (t && !/^\d{1,4}$/.test(t))
         return `The grace for grade ${grade} must be a whole number of days, 0 or more, or blank.`;
       body.gradeGrace = { ...(body.gradeGrace ?? {}), [grade]: t };
+    }
+    for (const [grade, text] of Object.entries(changes.gradeProofThreshold ?? {})) {
+      const t = text.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return `The proof threshold for grade ${grade} must be a number of 0.00 or more with at most two decimals, or blank.`;
+      body.gradeProofThreshold = { ...(body.gradeProofThreshold ?? {}), [grade]: t };
     }
     if (changes.latePct !== undefined) {
       const p = changes.latePct.trim();
@@ -815,6 +826,7 @@ export class Session {
       body.terms === undefined &&
       body.gradeTerms === undefined &&
       body.gradeGrace === undefined &&
+      body.gradeProofThreshold === undefined &&
       body.latePct === undefined &&
       body.policyDate === undefined &&
       body.periodNumberingFrom === undefined

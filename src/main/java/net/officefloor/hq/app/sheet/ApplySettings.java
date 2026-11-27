@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
  * keeping the others. The note threshold (same form) is dated too. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
+ * The proof threshold can be set per grade (proof-threshold-A/B/C; same form; blank = none; dated): a claim's threshold
+ * is its person's grade's in force on the claim's date when one is set, else the sheet's.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
  * default date of a new claim in place of the sheet's today); a role other than clerk or steward is refused.
@@ -120,6 +122,21 @@ public class ApplySettings {
                             "The grace for grade " + grade + " must be a whole number of days, 0 or more, or blank.");
                 }
                 gradeGrace.put(grade, text.isEmpty() ? null : Integer.parseInt(text));
+            }
+        }
+        java.util.Map<String, BigDecimal> gradeProof = new java.util.TreeMap<>();
+        if (request != null && request.gradeProofThreshold() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeProofThreshold().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!grade.matches("[ABC]")) {
+                    throw new InvalidSheetException("The grade must be A, B or C.");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !text.matches(AMOUNT)) {
+                    throw new InvalidSheetException("The proof threshold for grade " + grade
+                            + " must be a number of 0.00 or more with at most two decimals, or blank.");
+                }
+                gradeProof.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
             }
         }
         BigDecimal latePct = null;
@@ -260,6 +277,12 @@ public class ApplySettings {
             store.setDated(id, "proof-threshold", from.getOrDefault("proof-threshold", today),
                     proof == null ? null : proof.toPlainString());
             audit.record(changed(id, user, "proof-threshold", proof == null ? "" : proof.toPlainString(), from));
+        }
+        for (java.util.Map.Entry<String, BigDecimal> e : gradeProof.entrySet()) {
+            String key = "proof-threshold-" + e.getKey();
+            String v = e.getValue() == null ? null : e.getValue().toPlainString();
+            store.setDated(id, key, from.getOrDefault(key, today), v);
+            audit.record(changed(id, user, key, v == null ? "" : v, from));
         }
         if (noteText != null) {
             store.setDated(id, "note-threshold", from.getOrDefault("note-threshold", today),

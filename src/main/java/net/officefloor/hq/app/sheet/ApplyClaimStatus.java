@@ -193,8 +193,9 @@ public class ApplyClaimStatus {
                 throw new InvalidSheetException(decision ? "The user who last edited a claim cannot approve it."
                         : "The user who last edited a claim cannot settle it.");
             }
-            // A claim whose due is above the proof threshold in force on its date needs a proof first.
-            BigDecimal threshold = store.proofThreshold(id, store.claimDate(id, cid));
+            // A claim whose due is above the proof threshold in force for it (its person's grade's on its date when
+            // one is set, else the sheet's) needs a proof first.
+            BigDecimal threshold = store.claimProofThreshold(id, cid);
             if (threshold != null && store.claimProofs(id, cid) == 0) {
                 String due = store.claimDue(id, cid, store.rates(id));
                 if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {

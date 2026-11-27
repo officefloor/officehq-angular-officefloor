@@ -224,6 +224,24 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', value($event))"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank = none, the grade uses the sheet's)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProofText()[g]"
+            (input)="setGradeProofText(g, value($event)); settingsError.set(null)"
+            (focus)="markGradeProofEdited(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from (yyyy-mm-dd; blank = the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="fromText()['proof-threshold-' + g] ?? ''"
+            (input)="setFrom('proof-threshold-' + g, value($event))"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to be opened; blank = none)</label>
         <input
           id="setting-note-threshold"
@@ -340,6 +358,15 @@ const STANDING: Record<string, string> = {
           <span>(none)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold in force for grade {{ g }}:
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] ?? '' }}</span>
+          @if (gradeProofThreshold()[g] === undefined) {
+            <span>(the sheet's)</span>
+          }
+        </p>
+      }
       <p>
         Note threshold in force:
         <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span>
@@ -382,6 +409,7 @@ export class Settings {
   readonly terms = input.required<number>();
   readonly gradeTerms = input.required<Record<string, number>>();
   readonly gradeGrace = input.required<Record<string, number>>();
+  readonly gradeProofThreshold = input.required<Record<string, string>>();
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
@@ -410,6 +438,8 @@ export class Settings {
   protected readonly gradeTermsEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly gradeGraceText = linkedSignal<Record<string, string>>(() => this.gradeGraceTexts());
   protected readonly gradeGraceEdited = signal<ReadonlySet<string>>(new Set());
+  protected readonly gradeProofText = linkedSignal<Record<string, string>>(() => this.gradeProofTexts());
+  protected readonly gradeProofEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly latePctText = linkedSignal(() => this.latePct());
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
@@ -448,6 +478,7 @@ export class Settings {
         this.termsEdited.set(false);
         this.gradeTermsEdited.set(new Set());
         this.gradeGraceEdited.set(new Set());
+        this.gradeProofEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
@@ -545,6 +576,31 @@ export class Settings {
     return Object.keys(changed).length ? changed : undefined;
   }
 
+  private gradeProofTexts(): Record<string, string> {
+    const own = this.gradeProofThreshold() ?? {};
+    return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
+  }
+
+  protected setGradeProofText(grade: string, text: string): void {
+    this.gradeProofText.update((t) => ({ ...t, [grade]: text }));
+    this.markGradeProofEdited(grade);
+  }
+
+  protected markGradeProofEdited(grade: string): void {
+    this.gradeProofEdited.update((s) => new Set([...s, grade]));
+  }
+
+  /** The grade proof thresholds to save: those whose field was entered, edited or differs from the one in force. */
+  private changedGradeProof(): Record<string, string> | undefined {
+    const own = this.gradeProofThreshold() ?? {};
+    const text = this.gradeProofText();
+    const changed: Record<string, string> = {};
+    for (const g of GRADES) {
+      if (this.gradeProofEdited().has(g) || text[g].trim() !== (own[g] ?? '')) changed[g] = text[g];
+    }
+    return Object.keys(changed).length ? changed : undefined;
+  }
+
   protected async saveRole(e: Event): Promise<void> {
     e.preventDefault();
     if (this.savingRole()) return;
@@ -571,6 +627,7 @@ export class Settings {
           this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
         gradeTerms: this.changedGradeTerms(),
         gradeGrace: this.changedGradeGrace(),
+        gradeProofThreshold: this.changedGradeProof(),
         latePct:
           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
         policyDate:
@@ -606,6 +663,7 @@ export class Settings {
         this.termsEdited.set(false);
         this.gradeTermsEdited.set(new Set());
         this.gradeGraceEdited.set(new Set());
+        this.gradeProofEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
@@ -624,6 +682,7 @@ export class Settings {
           Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])])),
         );
         this.gradeGraceText.set(this.gradeGraceTexts());
+        this.gradeProofText.set(this.gradeProofTexts());
         this.latePctText.set(this.latePct());
         this.policyDateText.set(this.policyDate() ?? '');
         this.numberingText.set(this.periodNumberingFrom() ?? '');

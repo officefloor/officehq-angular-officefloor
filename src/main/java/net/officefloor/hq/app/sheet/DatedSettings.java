@@ -79,6 +79,17 @@ final class DatedSettings {
         return v == null ? null : Integer.parseInt(v);
     }
 
+    /** A grade's own proof threshold in force on a date, two decimals; null when none (blank or never set). */
+    BigDecimal gradeProofThresholdOn(String grade, LocalDate date) {
+        return grade == null ? null : amountOn("proof-threshold-" + grade, date);
+    }
+
+    /** The proof threshold in force for a grade on a date: its own when set, else the sheet's; null when none. */
+    BigDecimal proofThresholdFor(String grade, LocalDate date) {
+        BigDecimal own = gradeProofThresholdOn(grade, date);
+        return own != null ? own : amountOn("proof-threshold", date);
+    }
+
     BigDecimal amountOn(String key, LocalDate date) {
         String v = on(key, date);
         return v == null ? null : new BigDecimal(v).setScale(2);
