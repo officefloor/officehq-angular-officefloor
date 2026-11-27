@@ -360,6 +360,26 @@ import { PasteClaims } from './paste-claims';
                 >
                   Retire
                 </button>
+                <label [for]="'person-merge-into-' + p.id">Merge into</label>
+                <select
+                  [id]="'person-merge-into-' + p.id"
+                  data-testid="person-merge-into"
+                  (change)="setMergeChoice(p.id, value($event))"
+                >
+                  <option value="" [selected]="!mergeChoices()[p.id]">Choose person</option>
+                  @for (o of people(); track o.id) {
+                    <option [value]="o.id" [selected]="mergeChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-merge"
+                  [attr.aria-label]="'Merge ' + p.name"
+                  [disabled]="mergingId() === p.id"
+                  (click)="merge(p)"
+                >
+                  Merge
+                </button>
                 <label [for]="'person-hold-from-' + p.id">Hold from</label>
                 <input
                   [id]="'person-hold-from-' + p.id"
@@ -477,6 +497,10 @@ export class People {
   protected readonly statingId = signal<number | null>(null);
   protected readonly watchingId = signal<number | null>(null);
   protected readonly retiringId = signal<number | null>(null);
+  /** The row whose merge is being sent; null when none. */
+  protected readonly mergingId = signal<number | null>(null);
+  /** The person chosen to merge each row into (a person id; blank = none). */
+  protected readonly mergeChoices = signal<Record<number, string>>({});
   protected readonly holdingId = signal<number | null>(null);
   protected readonly patronAddingId = signal<number | null>(null);
   /** The refusal of the last patron added on a row; cleared by the next action on a row. */
@@ -629,6 +653,27 @@ export class People {
       else this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
     } finally {
       this.retiringId.set(null);
+    }
+  }
+
+  protected setMergeChoice(id: number, choice: string): void {
+    this.mergeChoices.update((c) => ({ ...c, [id]: choice }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async merge(p: Person): Promise<void> {
+    if (this.mergingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.patronError.set(null);
+    this.mergingId.set(p.id);
+    try {
+      const choice = this.mergeChoices()[p.id] ?? '';
+      const err = await this.session.mergePerson(p.id, choice === '' ? null : Number(choice));
+      if (err) this.personError.set({ id: p.id, message: err });
+      else this.mergeChoices.update((c) => ({ ...c, [p.id]: '' }));
+    } finally {
+      this.mergingId.set(null);
     }
   }
 

@@ -1193,6 +1193,27 @@ export class Session {
     }
   }
 
+  /** Merge a person into another (a steward's action). Returns an error, or null once the sheet shows it. */
+  async mergePerson(personId: number, intoId: number | null): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (intoId === null) return 'Choose the person to merge into.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/merge`,
+          { into: intoId },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be merged.';
+    }
+  }
+
   /**
    * Start (true) or stop (false) watching a person as the signed-in user. Returns an error, or null once
    * the sheet shows it.

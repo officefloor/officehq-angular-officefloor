@@ -2038,4 +2038,101 @@ public class SheetStore {
         }
         return gradeOn(id, personId, today);
     }
+
+    /** Whether a person on the sheet has a retirement date set. */
+    public boolean isRetired(String id, long personId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ? AND retired_from IS NOT NULL",
+                Integer.class, personId, id);
+        return n != null && n > 0;
+    }
+
+    /**
+     * Merge a person into another on the sheet. The merged person's claims move to the other (numbers and dates
+     * kept, listed after the other's claims in the order they were added, each losing any figure a statement
+     * bound); their name and aliases become the other's aliases; their patrons are added to the other's (not
+     * the other themselves, no repeats) and anyone naming them as patron names the other instead (no repeats);
+     * their pool memberships move to the other (shares added when the other is already a member) and so do
+     * their closed-period totals. Their statements, holds, watchers and contact are dropped, and they leave the
+     * sheet.
+     */
+    public synchronized void mergePerson(String id, long fromId, long intoId) {
+        // claims: listed after the other's (as newer), in the order they were added
+        List<Long> moved = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "ORDER BY COALESCE(list_key, id), id", Long.class, id, fromId);
+        for (Long claimId : moved) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
+                    + "WHERE id = ? AND sheet_id = ?", intoId, nextListKey(), claimId, id);
+        }
+        // name and aliases
+        String name = personName(id, fromId);
+        List<String> aliases = jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? "
+                + "AND person_id = ? ORDER BY id", String.class, id, fromId);
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, intoId,
+                name.strip());
+        for (String alias : aliases) {
+            jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, intoId, alias);
+        }
+        // patrons of the merged person go to the other
+        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE person_id = ?", Long.class,
+                fromId);
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ?", fromId);
+        for (Long patron : patrons) {
+            addPatronIfNew(id, intoId, patron);
+        }
+        // anyone naming the merged person names the other instead
+        List<Long> named = jdbc.queryForList("SELECT person_id FROM person_patron WHERE patron_id = ?", Long.class,
+                fromId);
+        jdbc.update("DELETE FROM person_patron WHERE patron_id = ?", fromId);
+        for (Long person : named) {
+            addPatronIfNew(id, person, intoId);
+        }
+        // pool memberships
+        for (Map<String, Object> rs : jdbc.queryForList(
+                "SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY seq", id,
+                fromId)) {
+            String pool = (String) rs.get("pool_name");
+            BigDecimal share = (BigDecimal) rs.get("share");
+            if (jdbc.update("UPDATE pool_member SET share = share + ? WHERE sheet_id = ? AND pool_name = ? "
+                    + "AND person_id = ?", share, id, pool, intoId) == 0) {
+                Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool_member WHERE sheet_id = ?",
+                        Long.class, id);
+                jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) "
+                        + "VALUES (?, ?, ?, ?, ?)", id, pool, intoId, seq, share);
+            }
+        }
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        // closed-period totals follow the claims
+        for (Map<String, Object> rs : jdbc.queryForList(
+                "SELECT period_name, total FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id,
+                fromId)) {
+            String period = (String) rs.get("period_name");
+            BigDecimal total = (BigDecimal) rs.get("total");
+            if (jdbc.update("UPDATE period_person_total SET total = total + ? WHERE sheet_id = ? AND period_name = ? "
+                    + "AND person_id = ?", total, id, period, intoId) == 0) {
+                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) "
+                        + "VALUES (?, ?, ?, ?)", id, period, intoId, total);
+            }
+        }
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        // dropped with the person
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
+    }
+
+    private void addPatronIfNew(String id, long personId, long patronId) {
+        if (personId == patronId) {
+            return;
+        }
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?",
+                Integer.class, personId, patronId);
+        if (n == null || n == 0) {
+            jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)", id, personId,
+                    patronId);
+        }
+    }
 }
