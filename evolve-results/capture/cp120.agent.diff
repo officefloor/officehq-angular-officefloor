@@ -1,0 +1,102 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index e2eaa6b3..c1148d44 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1504,10 +1504,17 @@ public class SheetStore {
+      * member (a retirement date set, whatever the date) counts 0.00 toward the total; a pool is balanced when its
+      * total is exactly 100.00. A pool that is a member of none has the sheet's pot; a pool that is a member of
+      * another has its cut in that pool as its pot (none when that pool has no cuts). A balanced pool with a pot
+-     * splits it across its members as cuts.
++     * splits it across its members as cuts; a person with a hold in force on the sheet's today gets no cut.
+      */
+     public List<PoolResponse> pools(String id) {
+         BigDecimal pot = pot(id);
++        LocalDate today = today(id);
++        java.util.Set<Long> heldNow = new java.util.HashSet<>();
++        holds(id).forEach((pid, hs) -> {
++            if (held(hs, today)) {
++                heldNow.add(pid);
++            }
++        });
+         Map<String, List<Object[]>> members = new LinkedHashMap<>(); // [seq, member]
+         List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
+                 id);
+@@ -1536,13 +1543,14 @@ public class SheetStore {
+                 .sorted(java.util.Comparator.comparingLong(o -> (Long) o[0]))
+                 .map(o -> (PoolMemberResponse) o[1]).toList()));
+         Map<String, PoolResponse> done = new LinkedHashMap<>();
+-        names.forEach(n -> poolWithCuts(n, ordered, parents, pot, done, 0));
++        names.forEach(n -> poolWithCuts(n, ordered, parents, pot, heldNow, done, 0));
+         return names.stream().map(done::get).toList();
+     }
+ 
+     /** A pool with its total, balance and (when balanced and it has a pot) its members' cuts; memoised in done. */
+     private static PoolResponse poolWithCuts(String name, Map<String, List<PoolMemberResponse>> members,
+-            Map<String, String> parents, BigDecimal sheetPot, Map<String, PoolResponse> done, int depth) {
++            Map<String, String> parents, BigDecimal sheetPot, java.util.Set<Long> heldNow,
++            Map<String, PoolResponse> done, int depth) {
+         PoolResponse known = done.get(name);
+         if (known != null) {
+             return known;
+@@ -1557,7 +1565,7 @@ public class SheetStore {
+         if (parent != null) {
+             pot = null;
+             if (depth < 64 && members.containsKey(parent)) {
+-                PoolResponse above = poolWithCuts(parent, members, parents, sheetPot, done, depth + 1);
++                PoolResponse above = poolWithCuts(parent, members, parents, sheetPot, heldNow, done, depth + 1);
+                 for (PoolMemberResponse m : above.members()) {
+                     if (name.equals(m.pool()) && m.cut() != null) {
+                         pot = new BigDecimal(m.cut());
+@@ -1565,33 +1573,41 @@ public class SheetStore {
+                 }
+             }
+         }
+-        PoolResponse r = new PoolResponse(name, balanced && pot != null ? cuts(list, pot) : list,
++        PoolResponse r = new PoolResponse(name, balanced && pot != null ? cuts(list, pot, heldNow) : list,
+                 total.toPlainString(), balanced);
+         done.put(name, r);
+         return r;
+     }
+ 
+     /**
+-     * The members with their cuts of the pot: each the pot times their share divided by 100, rounded half to even to
+-     * two decimals (a retired member's is 0.00); the remainder (the pot minus the cuts added up) goes to the member
+-     * with the largest share (a retired member's counting 0.00), the earliest added on a tie.
++     * The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's today,
++     * gets no cut (0.00); each other member's cut is the pot times their share divided by the shares of the members
++     * with a cut added up, rounded half to even to two decimals. The remainder (the pot minus the cuts added up) goes
++     * to the member with the largest share (one without a cut counting 0.00), the earliest added on a tie. When no
++     * member is left with a cut, each shows 0.00.
+      */
+-    static List<PoolMemberResponse> cuts(List<PoolMemberResponse> members, BigDecimal pot) {
+-        BigDecimal hundred = new BigDecimal("100");
++    static List<PoolMemberResponse> cuts(List<PoolMemberResponse> members, BigDecimal pot, java.util.Set<Long> heldNow) {
+         List<BigDecimal> cuts = new ArrayList<>();
++        List<BigDecimal> shares = new ArrayList<>();
++        BigDecimal base = BigDecimal.ZERO;
++        for (PoolMemberResponse m : members) {
++            boolean none = m.retired() || (m.personId() != null && heldNow.contains(m.personId()));
++            BigDecimal share = none ? BigDecimal.ZERO : new BigDecimal(m.share());
++            shares.add(share);
++            base = base.add(share);
++        }
+         int largest = -1;
+         BigDecimal largestShare = null;
+         for (int i = 0; i < members.size(); i++) {
+-            PoolMemberResponse m = members.get(i);
+-            BigDecimal share = m.retired() ? BigDecimal.ZERO : new BigDecimal(m.share());
+-            cuts.add(m.retired() ? BigDecimal.ZERO.setScale(2)
+-                    : pot.multiply(share).divide(hundred).setScale(2, java.math.RoundingMode.HALF_EVEN));
++            BigDecimal share = shares.get(i);
++            cuts.add(share.signum() == 0 || base.signum() == 0 ? BigDecimal.ZERO.setScale(2)
++                    : pot.multiply(share).divide(base, 2, java.math.RoundingMode.HALF_EVEN));
+             if (largestShare == null || share.compareTo(largestShare) > 0) {
+                 largest = i;
+                 largestShare = share;
+             }
+         }
+-        if (largest >= 0) {
++        if (largest >= 0 && base.signum() > 0) {
+             BigDecimal sum = cuts.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+             cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+         }
