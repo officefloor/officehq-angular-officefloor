@@ -4,8 +4,9 @@ import { Person, Pool, PoolMember, Session } from '../../core/session';
 // A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
 // of the total, the balance and the cuts.
 // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
-// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
-// balanced pool shows a cut of the pool's pot (worked out by the server); otherwise the cut is empty. A member may be
+// its members' shares (a retired member's counts as given) and whether it is balanced (exactly 100.00). Each member of a
+// balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
+// share spread over the others; a pool whose every member is retired shows none); otherwise the cut is empty. A member may be
 // another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
 @Component({
   selector: 'app-pools',
