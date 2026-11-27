@@ -398,6 +398,25 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   Edit
                 </button>
+                <label [for]="'person-inline-grade-' + p.id">Grade</label>
+                <select
+                  [id]="'person-inline-grade-' + p.id"
+                  data-testid="person-inline-grade"
+                  (change)="setInlineGrade(p.id, value($event))"
+                >
+                  @for (g of grades; track g) {
+                    <option [value]="g" [selected]="(inlineGrades()[p.id] ?? p.grade) === g">{{ g }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-inline-grade-save"
+                  [attr.aria-label]="'Save grade of ' + p.name"
+                  [disabled]="inlineGradingId() === p.id"
+                  (click)="saveInlineGrade(p)"
+                >
+                  Save grade
+                </button>
                 <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
                 <input
                   [id]="'person-statement-asof-' + p.id"
@@ -634,6 +653,46 @@ export class People {
   protected readonly holdTos = signal<Record<number, string>>({});
   /** The statement as-of date typed on each row (blank = the statement is taken now). */
   protected readonly statementAsOfs = signal<Record<number, string>>({});
+  /** The grade chosen on each row's grade select (not given = the grade the row shows). */
+  protected readonly inlineGrades = signal<Record<number, string>>({});
+  /** The row whose grade save is being sent; null when none. */
+  protected readonly inlineGradingId = signal<number | null>(null);
+
+  protected setInlineGrade(id: number, grade: string): void {
+    this.inlineGrades.update((d) => ({ ...d, [id]: grade }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  /** Save the row's chosen grade from the sheet's today, exactly as the person form would. */
+  protected async saveInlineGrade(p: Person): Promise<void> {
+    if (this.inlineGradingId() !== null) return;
+    this.personError.set(null);
+    this.patronError.set(null);
+    this.inlineGradingId.set(p.id);
+    try {
+      const grade = this.inlineGrades()[p.id] ?? p.grade;
+      const err = await this.session.updatePerson(
+        p.id,
+        {
+          name: p.name,
+          grade,
+          gradeFrom: '',
+          terms: p.terms === null || p.terms === undefined ? '' : String(p.terms),
+          contact: p.contact ?? '',
+        },
+        p.version,
+      );
+      if (err) this.personError.set({ id: p.id, message: err });
+      // the choice is for this one save: the select shows the person's grade again
+      this.inlineGrades.update((d) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      });
+    } finally {
+      this.inlineGradingId.set(null);
+    }
+  }
+
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
