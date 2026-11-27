@@ -1,0 +1,372 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378d..bf1569f7 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,10 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { asOfInterceptor } from './core/as-of.interceptor';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (with the as-of view's interceptor).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/as-of.interceptor.ts b/src/main/frontend/src/app/core/as-of.interceptor.ts
+new file mode 100644
+index 00000000..a2ed368f
+--- /dev/null
++++ b/src/main/frontend/src/app/core/as-of.interceptor.ts
+@@ -0,0 +1,22 @@
++import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
++import { inject } from '@angular/core';
++import { throwError } from 'rxjs';
++import { Session } from './session';
++
++/** The error every change gets while the screen shows the sheet as of a date. */
++export const AS_OF_REFUSAL = 'The sheet is shown as of a date; clear the as-of date to change it.';
++
++/**
++ * While the signed-in user's screen shows the sheet as of a date, every request to the API carries the date
++ * (X-As-Of) and every change is refused with its usual error, before anything reaches the server.
++ */
++export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
++  const asOf = inject(Session).asOf();
++  if (!asOf || !req.url.startsWith('/api/')) return next(req);
++  if (req.method !== 'GET') {
++    return throwError(
++      () => new HttpErrorResponse({ status: 400, statusText: 'Bad Request', url: req.url, error: AS_OF_REFUSAL }),
++    );
++  }
++  return next(req.clone({ setHeaders: { 'X-As-Of': asOf } }));
++};
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index f2433987..1d86d41e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -268,6 +268,9 @@ export class Session {
+   readonly sheet = signal<Sheet | null>(null);
+   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+   readonly showRetired = signal(false);
++  /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
++   *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
++  readonly asOf = signal<string | null>(null);
+   /** The ids of the claims selected for a bulk action; belongs to the screen. */
+   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+ 
+@@ -332,6 +335,30 @@ export class Session {
+     }
+   }
+ 
++  /** Show the active sheet as of a date. Returns an error, or null once the sheet shows it. */
++  async setAsOf(date: string): Promise<string | null> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    const d = date.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) return 'Type a date (yyyy-mm-dd).';
++    const was = this.asOf();
++    this.asOf.set(d);
++    const err = await this.loadSheet(sheet.id);
++    if (err) this.asOf.set(was);
++    return err;
++  }
++
++  /** Show the active sheet as it stands again. Returns an error, or null once the sheet shows it. */
++  async clearAsOf(): Promise<string | null> {
++    const was = this.asOf();
++    this.asOf.set(null);
++    const sheet = this.sheet();
++    if (!sheet) return null;
++    const err = await this.loadSheet(sheet.id);
++    if (err) this.asOf.set(was);
++    return err;
++  }
++
+   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
+   signIn(name: string): string | null {
+     const n = name.trim();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index df32d6e2..35681650 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -65,6 +65,25 @@ import { Summary } from '../summary/summary';
+           }
+         </form>
+ 
++        <form aria-label="As of" (submit)="setAsOf($event)">
++          <label for="asof-date">As of</label>
++          <input
++            id="asof-date"
++            type="date"
++            data-testid="asof-date"
++            [value]="asOfInput()"
++            (input)="asOfInput.set(value($event)); asOfErr.set(null)"
++          />
++          <button type="submit" data-testid="asof-set" [disabled]="settingAsOf()">Show as of</button>
++          <button type="button" data-testid="asof-clear" [disabled]="settingAsOf()" (click)="clearAsOf()">
++            Clear as of
++          </button>
++          — showing as of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong>
++          @if (asOfErr(); as err) {
++            <p role="alert" data-testid="asof-error">{{ err }}</p>
++          }
++        </form>
++
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
+ 
+         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" />
+@@ -114,6 +133,9 @@ export class Home {
+   protected readonly sheetErr = signal<string | null>(null);
+   protected readonly savingToday = signal(false);
+   protected readonly archiving = signal(false);
++  protected readonly asOfInput = signal('');
++  protected readonly asOfErr = signal<string | null>(null);
++  protected readonly settingAsOf = signal(false);
+ 
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+@@ -148,6 +170,29 @@ export class Home {
+     }
+   }
+ 
++  protected async setAsOf(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.settingAsOf()) return;
++    this.asOfErr.set(null);
++    this.settingAsOf.set(true);
++    try {
++      this.asOfErr.set(await this.session.setAsOf(this.asOfInput()));
++    } finally {
++      this.settingAsOf.set(false);
++    }
++  }
++
++  protected async clearAsOf(): Promise<void> {
++    if (this.settingAsOf()) return;
++    this.asOfErr.set(null);
++    this.settingAsOf.set(true);
++    try {
++      this.asOfErr.set(await this.session.clearAsOf());
++    } finally {
++      this.settingAsOf.set(false);
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.archiving()) return;
+     this.sheetErr.set(null);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ff0de469..4d3dd4a9 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -532,7 +532,8 @@ export class People {
+       const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
+       const err = await this.session.takeStatement(p.id, asOf);
+       if (err) this.personError.set({ id: p.id, message: err });
+-      else this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
++      // the as-of date is for this one statement: it never carries into the next
++      this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
+     } finally {
+       this.statingId.set(null);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+new file mode 100644
+index 00000000..440f8efb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import org.springframework.core.Ordered;
++import org.springframework.core.annotation.Order;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * A screen showing a sheet as of a date (it sends the date in X-As-Of) may change nothing: every change it asks
++ * for is refused before it reaches the endpoint, so nothing is written to the store or the audit file.
++ */
++@Component
++@Order(Ordered.HIGHEST_PRECEDENCE)
++public class AsOfGuard extends OncePerRequestFilter {
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        String asOf = request.getHeader("X-As-Of");
++        if (asOf != null && !asOf.isBlank() && request.getRequestURI().startsWith("/api/")
++                && !"GET".equalsIgnoreCase(request.getMethod())) {
++            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
++            response.setContentType("text/plain;charset=UTF-8");
++            response.getOutputStream().write("The sheet is shown as of a date; clear the as-of date to change it."
++                    .getBytes(StandardCharsets.UTF_8));
++            return;
++        }
++        chain.doFilter(request, response);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java b/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java
+index f25d83f0..4d8d1e1a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/LoadSheet.java
+@@ -1,14 +1,32 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Load a sheet by id, starting it empty when it was never loaded before. */
++/**
++ * Load a sheet by id, starting it empty when it was never loaded before. With an as-of date (header X-As-Of,
++ * yyyy-mm-dd) the sheet is shown as it stood at the end of that date, the date standing in for its today.
++ */
+ public class LoadSheet {
+-    public void load(@PathVariable("sheetId") String sheetId, SheetStore store, Out<SheetResponse> sheet)
+-            throws InvalidSheetException {
++    public void load(@PathVariable("sheetId") String sheetId,
++            @RequestHeader(name = "X-As-Of", required = false) String asOf, SheetStore store,
++            Out<SheetResponse> sheet) throws InvalidSheetException {
+         String id = SheetIds.check(sheetId);
+         store.ensure(id);
+-        sheet.set(SheetResponse.of(id, store));
++        String text = asOf == null ? "" : asOf.trim();
++        if (text.isEmpty()) {
++            sheet.set(SheetResponse.of(id, store));
++            return;
++        }
++        LocalDate date;
++        try {
++            date = LocalDate.parse(text);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetException("The as-of date must be a date (yyyy-mm-dd).");
++        }
++        sheet.set(SheetResponse.asOf(id, store, date));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index af43bf3d..7d99b1dc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,6 +32,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         Map<String, String> permissions, Integer graceDays,
+         List<DelegationResponse> delegations, boolean archived) {
+ 
++    /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
++    SheetResponse withId(String sheetId) {
++        return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
++                clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
++                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived);
++    }
++
++    /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
++    static SheetResponse asOf(String id, SheetStore store, java.time.LocalDate date) {
++        SheetStore.View view = store.asOf(id, date);
++        return of(view.id(), view.store()).withId(id);
++    }
++
+     /** The sheet as the store holds it now. */
+     static SheetResponse of(String id, SheetStore store) {
+         return of(id, store, null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 2ee416e3..80607426 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -12,6 +12,7 @@ import java.util.Map;
+ import java.util.NavigableMap;
+ import java.util.Set;
+ import java.util.TreeMap;
++import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ 
+@@ -32,8 +33,35 @@ public class SheetStore {
+ 
+     private final JdbcTemplate jdbc;
+ 
++    /** The date standing in for the sheet's today in a view as of a date (see {@link #asOf}); null = the stored one. */
++    private final LocalDate fixedToday;
++
++    @Autowired
+     public SheetStore(JdbcTemplate jdbc) {
++        this(jdbc, null);
++    }
++
++    private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday) {
+         this.jdbc = jdbc;
++        this.fixedToday = fixedToday;
++    }
++
++    /** A read-only view of a sheet: the store to read it from and the sheet's id in that store. */
++    public record View(SheetStore store, String id) {
++    }
++
++    /**
++     * The sheet as it stood at the end of {@code date}: every change made while the sheet's today was on or before
++     * it, with {@code date} standing in for the sheet's today in every figure. On or after the sheet's today that is
++     * the sheet as it stands; before it, the latest snapshot taken at the end of a today on or before the date
++     * (none = the sheet then held nothing). Only for reading.
++     */
++    public View asOf(String id, LocalDate date) {
++        if (!date.isBefore(today(id))) {
++            return new View(new SheetStore(jdbc, date), id);
++        }
++        String snap = snapshotOn(id, date);
++        return new View(new SheetStore(past().jdbc, date), snap == null ? id + "~0" : snap);
+     }
+ 
+     /** Make sure the sheet exists, creating it empty (today = the real date) when never loaded. */
+@@ -55,6 +83,9 @@ public class SheetStore {
+ 
+     /** The sheet's today: the date every date decision and default date in the sheet uses. */
+     public LocalDate today(String id) {
++        if (fixedToday != null) {
++            return fixedToday;
++        }
+         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, id).toLocalDate();
+     }
+ 
+@@ -293,8 +324,8 @@ public class SheetStore {
+ 
+     /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */
+     public LocalDate policyDateSet(String id) {
+-        Date d = jdbc.queryForObject("SELECT policy_date FROM sheet WHERE id = ?", Date.class, id);
+-        return d == null ? null : d.toLocalDate();
++        List<Date> d = jdbc.queryForList("SELECT policy_date FROM sheet WHERE id = ?", Date.class, id);
++        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+     }
+ 
+     /** The sheet's policy date in force: the one set, else the sheet's today. */
+@@ -315,7 +346,8 @@ public class SheetStore {
+ 
+     /** The sheet's grace days; null when off. */
+     public Integer graceDays(String id) {
+-        return jdbc.queryForObject("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, id);
++        List<Integer> d = jdbc.queryForList("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, id);
++        return d.isEmpty() ? null : d.get(0);
+     }
+ 
+     /** Change the sheet's grace days (null = off). */
+@@ -325,8 +357,8 @@ public class SheetStore {
+ 
+     /** The sheet's period numbering from-date; null when off. */
+     public LocalDate periodNumberingFrom(String id) {
+-        Date d = jdbc.queryForObject("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);
+-        return d == null ? null : d.toLocalDate();
++        List<Date> d = jdbc.queryForList("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);
++        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+     }
+ 
+     /** Change the sheet's period numbering from-date (null = off). */
