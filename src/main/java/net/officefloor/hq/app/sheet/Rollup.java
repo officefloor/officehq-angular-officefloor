@@ -34,6 +34,12 @@ final class Rollup {
         return new Rollup(SheetResponse.of(id, store));
     }
 
+    /** Record one SNAPSHOT line per person, in list order, with the due-total as it stood in these figures. */
+    void snapshot(String id, String user, Audit audit) {
+        people.values().forEach(p -> audit.record(AuditLines.line("SNAPSHOT", id, user, "name=" + p.name(),
+                "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()))));
+    }
+
     /** Record the lines for what moved from {@code before} to the sheet now; returns the sheet now. */
     static SheetResponse record(Rollup before, String id, String user, SheetStore store, Audit audit) {
         SheetResponse sheet = SheetResponse.of(id, store);

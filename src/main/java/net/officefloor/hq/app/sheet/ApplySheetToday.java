@@ -9,7 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Periods past their to-date plus the grace days are then closed
- * (PERIOD_CLOSED auto=yes); figures it moves are audited after. */
+ * (PERIOD_CLOSED auto=yes). Moving the today first writes one SNAPSHOT line per person (due-total on the day left)
+ * before the periods close; figures it moves are audited after. */
 public class ApplySheetToday {
     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody TodayRequest request,
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
@@ -26,6 +27,9 @@ public class ApplySheetToday {
         }
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
+        if (!today.equals(store.today(id))) {
+            before.snapshot(id, user, audit); // each person's due-total on the day being left
+        }
         store.setToday(id, today);
         ClosePeriod.autoClose(id, user, store, audit);
         sheet.set(Rollup.record(before, id, user, store, audit));
