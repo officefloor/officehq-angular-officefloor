@@ -1,0 +1,286 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index bcf7583c..bcff6bf3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1461,6 +1461,30 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Import people as lines of name,grade,terms,contact. Returns how many were added, or an error (nothing
++   * is added when any line fails).
++   */
++  async importPeople(text: string): Promise<number | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    if (!text.trim()) return 'Paste at least one line of name,grade,terms,contact.';
++    try {
++      const result = await firstValueFrom(
++        this.http.post<{ sheet: Sheet; added: number }>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/people/import`,
++          { text },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(result.sheet);
++      return result.added;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The people could not be imported.';
++    }
++  }
++
+   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
+   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
+     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
+diff --git a/src/main/frontend/src/app/features/people/import-people.ts b/src/main/frontend/src/app/features/people/import-people.ts
+new file mode 100644
+index 00000000..32a048a3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/import-people.ts
+@@ -0,0 +1,71 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The import box: lines of name,grade,terms,contact each add a person, as the person form would.
++// Every line is checked first; if any fails, nothing is added.
++@Component({
++  selector: 'app-import-people',
++  template: `
++    <form aria-label="Import people" (submit)="submit($event)">
++      <label for="import-people">Import people (name,grade,terms,contact per line; terms and contact optional)</label>
++      <textarea
++        id="import-people"
++        data-testid="import-people"
++        rows="4"
++        [value]="text()"
++        (input)="text.set(value($event)); error.set(null)"
++      ></textarea>
++      <button type="submit" data-testid="import-submit" [disabled]="saving()">Import people</button>
++      @if (added(); as a) {
++        <span aria-live="polite">Added <span data-testid="import-added">{{ a.count }}</span></span>
++      }
++      @if (error(); as err) {
++        <p role="alert" data-testid="import-error">{{ err }}</p>
++      }
++    </form>
++  `,
++})
++export class ImportPeople {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++
++  protected readonly text = signal('');
++  /** How many the last import added; cleared while the next one runs. */
++  protected readonly added = signal<{ count: number } | null>(null);
++  protected readonly error = signal<string | null>(null);
++  protected readonly saving = signal(false);
++
++  constructor() {
++    // a different sheet clears the box
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.text.set('');
++        this.added.set(null);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLTextAreaElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.saving()) return;
++    this.error.set(null);
++    this.added.set(null);
++    this.saving.set(true);
++    try {
++      const result = await this.session.importPeople(this.text());
++      if (typeof result === 'string') this.error.set(result);
++      else {
++        this.added.set({ count: result });
++        this.text.set('');
++      }
++    } finally {
++      this.saving.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 93a6b5f4..fe856883 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,17 +3,19 @@ import { MonthDue, Person, Session, TagDue } from '../../core/session';
+ import { Claims } from './claims';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from './paste-claims';
++import { ImportPeople } from './import-people';
+ 
+ // The sheet's people: one form adds a person, or saves the person whose editor is open.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims, QuickAdd, PasteClaims],
++  imports: [Claims, QuickAdd, PasteClaims, ImportPeople],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+ 
+       <app-quick-add [sheetId]="sheetId()" />
+       <app-paste-claims [sheetId]="sheetId()" />
++      <app-import-people [sheetId]="sheetId()" />
+ 
+       <form [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'" (submit)="submit($event)">
+         <label for="person-form-name">Name</label>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java b/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java
+new file mode 100644
+index 00000000..16a4505a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportPeople.java
+@@ -0,0 +1,84 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Import lines of name,grade,terms,contact, adding a person per line, in order (terms and contact may be absent
++ * or blank; blank lines are skipped). Every line is checked first with the person form's rules, and a name or
++ * contact repeated within the import is refused: if any line fails, nothing is added. Each person is added as the
++ * person form adds them (PERSON_ADDED, then ROLLUP). Responds with the sheet and how many people were added.
++ */
++public class ImportPeople {
++    private record Line(String name, String grade, Integer terms, String contact) {
++    }
++
++    public void importPeople(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            ObjectResponse<ImportPeopleResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
++        Archives.refuse(id, store);
++        String text = request == null || request.text() == null ? "" : request.text();
++        store.ensure(id);
++        synchronized (store) {
++            List<Line> lines = new ArrayList<>();
++            Set<String> names = new HashSet<>();
++            Set<String> contacts = new HashSet<>();
++            int n = 0;
++            for (String raw : text.split("\\r?\\n", -1)) {
++                n++;
++                if (raw.isBlank()) {
++                    continue;
++                }
++                try {
++                    String[] parts = raw.split(",", 4);
++                    if (parts.length < 2) {
++                        throw new InvalidSheetException("A line must be name,grade,terms,contact.");
++                    }
++                    PersonRequest person = new PersonRequest(parts[0], parts[1], null, null,
++                            parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "");
++                    String name = People.name(person);
++                    String grade = People.grade(person);
++                    Integer terms = People.terms(person);
++                    String contact = People.contact(person);
++                    store.checkNewPerson(id, name, contact);
++                    if (!names.add(name.toLowerCase(Locale.ROOT))) {
++                        throw new InvalidSheetException("The name " + name + " is given twice in this import.");
++                    }
++                    if (contact != null && !contacts.add(contact)) {
++                        throw new InvalidSheetException("The contact " + contact + " is given twice in this import.");
++                    }
++                    lines.add(new Line(name, grade, terms, contact));
++                } catch (InvalidSheetException e) {
++                    throw new InvalidSheetException("Line " + n + ": " + e.getMessage());
++                }
++            }
++            if (lines.isEmpty()) {
++                throw new InvalidSheetException("Paste at least one line of name,grade,terms,contact.");
++            }
++            for (Line l : lines) {
++                Rollup before = Rollup.of(id, store);
++                store.addPerson(id, l.name(), l.grade(), l.terms(), l.contact());
++                List<String> fields = new ArrayList<>(List.of("name=" + l.name(), "grade=" + l.grade()));
++                if (l.terms() != null) {
++                    fields.add("terms=" + l.terms());
++                }
++                if (l.contact() != null) {
++                    fields.add("contact=" + l.contact());
++                }
++                audit.record(AuditLines.line("PERSON_ADDED", id, user, fields.toArray(String[]::new)));
++                Rollup.record(before, id, user, store, audit);
++            }
++            response.send(new ImportPeopleResponse(SheetResponse.of(id, store), lines.size()));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleRequest.java
+new file mode 100644
+index 00000000..b481a4f3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of an import of people: lines of name,grade,terms,contact (terms and contact may be absent or blank). */
++public record ImportPeopleRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleResponse.java
+new file mode 100644
+index 00000000..62af5f0c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ImportPeopleResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The sheet after an import of people, with how many people were added. */
++public record ImportPeopleResponse(SheetResponse sheet, int added) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 109ae661..e2dcffda 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -2084,15 +2084,20 @@ public class SheetStore {
+                 alias.strip());
+     }
+ 
+-    /** Add a person to the sheet; refused when the name is already in use on the sheet. */
+-    public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
+-            throws InvalidSheetException {
++    /** Refuse a new person whose name or contact is already in use, as {@link #addPerson} would. */
++    public synchronized void checkNewPerson(String id, String name, String contact) throws InvalidSheetException {
+         if (nameTaken(id, name, -1) || treeTaken(id, name)) {
+             throw new InvalidSheetException("The name is already in use on this sheet.");
+         }
+         if (contactTaken(id, contact, -1)) {
+             throw new InvalidSheetException("The contact is already in use on this sheet.");
+         }
++    }
++
++    /** Add a person to the sheet; refused when the name is already in use on the sheet. */
++    public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
++            throws InvalidSheetException {
++        checkNewPerson(id, name, contact);
+         jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days, contact) VALUES (?, ?, ?, ?, ?)", id,
+                 name, grade, terms, contact);
+         // The first grade a person is given applies from the beginning of time.
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml
+new file mode 100644
+index 00000000..876ec8f1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml
+@@ -0,0 +1,3 @@
++import:
++  class: net.officefloor.hq.app.sheet.ImportPeople
++  govern: [ transaction ]
