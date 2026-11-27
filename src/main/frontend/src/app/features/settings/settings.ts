@@ -13,13 +13,17 @@ interface SettingsResponse {
   roles: RoleAssignment[];
   /** Two decimals; null when there is no limit. */
   clerkLimit: string | null;
+  /** Two decimals: a claim's live due is at least this. */
+  floor: string;
 }
+
+const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
-// The sheet's settings: each user's role (clerk unless assigned), and the clerk limit.
+// The sheet's settings: each user's role (clerk unless assigned), the clerk limit and the floor.
 @Component({
   selector: 'app-settings',
   template: `
@@ -58,14 +62,22 @@ function errorText(err: unknown, fallback: string): string {
           </li>
         }
       </ul>
-      <form aria-label="Clerk limit" (submit)="saveSetting($event)">
+      <form aria-label="Sheet settings" (submit)="saveSetting($event)">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
           id="setting-clerk-limit"
           data-testid="setting-clerk-limit"
           inputmode="decimal"
           [value]="limitInput()"
-          (input)="limitInput.set(inputValue($event)); settingsError.set(null)"
+          (input)="limitInput.set(inputValue($event)); limitTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-floor">Floor (a claim's live due is at least this)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          [value]="floorInput()"
+          (input)="floorInput.set(inputValue($event)); floorTouched.set(true); settingsError.set(null)"
         />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
@@ -73,12 +85,13 @@ function errorText(err: unknown, fallback: string): string {
         }
       </form>
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span></p>
+      <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
     </section>
   `,
 })
 export class Settings {
   private readonly http = inject(HttpClient);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
 
   protected readonly roles = signal<RoleAssignment[]>([]);
   protected readonly clerkLimit = signal<string | null>(null);
@@ -87,6 +100,10 @@ export class Settings {
   protected readonly roleError = signal<string | null>(null);
   protected readonly roleBusy = signal(false);
   protected readonly limitInput = signal('');
+  /** Whether the clerk limit was typed since the last save (only typed settings are saved). */
+  protected readonly limitTouched = signal(false);
+  protected readonly floorInput = signal('');
+  protected readonly floorTouched = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
@@ -99,6 +116,7 @@ export class Settings {
       untracked(() => {
         this.roles.set([]);
         this.clerkLimit.set(null);
+        this.session.floor.set('1.00');
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -127,6 +145,7 @@ export class Settings {
   private apply(s: SettingsResponse): void {
     this.roles.set(s.roles);
     this.clerkLimit.set(s.clerkLimit);
+    this.session.floor.set(s.floor);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -178,18 +197,39 @@ export class Settings {
       this.settingsError.set('Load a sheet first.');
       return;
     }
-    const value = this.limitInput().trim();
-    if (value !== '' && !/^\d{1,9}(\.\d{1,2})?$/.test(value)) {
-      this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
-      return;
+    // Save the settings typed since the last save; with none typed, the clerk limit as it stands.
+    const changes: { key: string; value: string }[] = [];
+    const floor = this.floorInput().trim();
+    if (this.limitTouched() || !this.floorTouched()) {
+      const value = this.limitInput().trim();
+      if (value !== '' && !AMOUNT.test(value)) {
+        this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'clerk-limit', value });
+    }
+    if (this.floorTouched()) {
+      if (!AMOUNT.test(floor)) {
+        this.settingsError.set('Enter the floor as an amount with at most two decimals.');
+        return;
+      }
+      changes.push({ key: 'floor', value: floor });
     }
     this.settingsBusy.set(true);
     try {
-      const s = await firstValueFrom(
-        this.http.post<SettingsResponse>(`${this.url(sheet)}/settings`, { by, key: 'clerk-limit', value }),
-      );
-      if (this.session.sheet() === sheet) this.apply(s);
-      this.limitInput.set('');
+      for (const { key, value } of changes) {
+        const s = await firstValueFrom(
+          this.http.post<SettingsResponse>(`${this.url(sheet)}/settings`, { by, key, value }),
+        );
+        if (this.session.sheet() === sheet) this.apply(s);
+        if (key === 'clerk-limit') {
+          this.limitInput.set('');
+          this.limitTouched.set(false);
+        } else {
+          this.floorInput.set('');
+          this.floorTouched.set(false);
+        }
+      }
     } catch (err) {
       this.settingsError.set(errorText(err, 'The settings could not be saved.'));
     } finally {

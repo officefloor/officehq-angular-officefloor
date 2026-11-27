@@ -1,12 +1,12 @@
 package net.officefloor.hq.app.person;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -19,11 +19,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * claims that counts to its figure now, and unbind the rest. A refused statement writes nothing.
  */
 public class TakeStatement {
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
-
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetRepository sheets, PersonRepository people,
-            ClaimRepository claims, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            ClaimRepository claims, SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         LocalDate today = sheets.today(id);
@@ -38,6 +36,7 @@ public class TakeStatement {
         if (person == null) throw new InvalidSheetException("No such person.");
 
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+        BigDecimal floor = settings.floor(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
         // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -50,7 +49,7 @@ public class TakeStatement {
                 continue;
             }
             counted++;
-            BigDecimal figure = figure(c, claims, id, pid);
+            BigDecimal figure = figure(c, claims, id, pid, floor);
             if (figure != null) total = total.add(figure);
             if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixedFigure = true;
             claims.setStated(id, c.id(), true, figure);
@@ -63,12 +62,14 @@ public class TakeStatement {
         response.send(people.find(id, pid));
     }
 
-    /** A claim's figure now: settled, else bound by the last statement, else live at its date's rate. */
-    private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId) {
+    /**
+     * A claim's figure now: settled, else bound by the last statement, else live at its date's rate
+     * (at least the floor, so a statement binds the floored figure).
+     */
+    private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
+            BigDecimal floor) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        BigDecimal rate = claims.rateOf(sheetId, personId, LocalDate.parse(c.date()));
-        return rate == null ? null
-                : new BigDecimal(c.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), floor);
     }
 }

@@ -232,7 +232,7 @@ export class People {
         if (!countsLive(c, held.has(c.personId)) || c.date < period.from || c.date > period.to) continue;
         const grade = grades.get(c.personId);
         if (grade === undefined) continue;
-        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date)) ?? 0;
+        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date), this.session.floor()) ?? 0;
       }
       totals.set(period.name, money(sum));
     }
@@ -371,7 +371,7 @@ export class People {
     let settledFigure = false;
     for (const c of this.claims()) {
       if (c.personId !== p.id || !countsLive(c, p.held)) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date));
+      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor());
       if (d !== null) sum += d;
       if (hasFixedFigure(c)) settledFigure = true;
     }

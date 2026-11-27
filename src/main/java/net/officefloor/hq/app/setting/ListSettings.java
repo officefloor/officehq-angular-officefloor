@@ -10,6 +10,7 @@ public class ListSettings {
     public void list(@PathVariable("sheetId") String sheetId, SettingRepository settings,
             ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
-        response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT)));
+        response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
+                settings.floor(id).toPlainString()));
     }
 }

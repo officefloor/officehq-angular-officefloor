@@ -9,6 +9,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class SettingRepository {
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
+    /** The floor of a sheet that never set one. */
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
     private final JdbcTemplate jdbc;
 
@@ -51,5 +54,11 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId) {
         String v = get(sheetId, CLERK_LIMIT);
         return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+
+    /** The floor (two decimals): a claim's live due is at least this. 1.00 until set. */
+    public BigDecimal floor(String sheetId) {
+        String v = get(sheetId, FLOOR);
+        return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
     }
 }

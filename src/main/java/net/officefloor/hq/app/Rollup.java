@@ -13,6 +13,7 @@ import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rate.RateResponse;
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import org.springframework.stereotype.Service;
 
@@ -41,10 +42,12 @@ public class Rollup {
     private final PersonRepository people;
     private final ClaimRepository claims;
     private final RateRepository rates;
+    private final SettingRepository settings;
     private final Audit audit;
 
     public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            Audit audit) {
+            SettingRepository settings, Audit audit) {
+        this.settings = settings;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
@@ -57,6 +60,7 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         List<RateResponse> rateList = rates.list(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
+        BigDecimal floor = settings.floor(sheetId);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
         BigDecimal dueTotal = ZERO;
@@ -67,7 +71,7 @@ public class Rollup {
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id() || !counts(c, p.held())) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
+                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor);
                 if (d != null) due = due.add(d);
                 if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixed = true;
             }
@@ -86,6 +90,7 @@ public class Rollup {
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
+        BigDecimal floor = settings.floor(sheetId);
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
         for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
@@ -95,7 +100,7 @@ public class Rollup {
             PersonResponse p = byId.get(c.personId());
             if (p == null || !counts(c, p.held())) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()));
+            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor);
             if (d != null) total = total.add(d);
         }
         return total.setScale(2);
@@ -123,12 +128,24 @@ public class Rollup {
         return c.status().equals("SETTLED") || (c.status().equals("OPEN") && !held);
     }
 
-    /** A claim's figure: settled, else bound by the last statement, else live at its date's rate; null when none. */
-    private static BigDecimal claimDue(ClaimResponse c, String pct) {
+    /**
+     * A claim's figure: settled, else bound by the last statement, else live at its date's rate (at
+     * least the floor); null when none.
+     */
+    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        return liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floor);
+    }
+
+    /**
+     * A claim's live due: its amount at a percent rate, rounded half to even to two decimals, and at
+     * least the floor; null when there is no rate (n/a is not floored).
+     */
+    public static BigDecimal liveDue(String amount, BigDecimal pct, BigDecimal floor) {
         if (pct == null) return null;
-        return new BigDecimal(c.amount()).multiply(new BigDecimal(pct)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+        BigDecimal due = new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
     /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, or null. */

@@ -61,12 +61,13 @@ export function dueCents(c: number, pct: string | null): number | null {
 
 /**
  * A claim's due in cents: fixed once settled, else the figure its person's last statement bound it to,
- * otherwise its amount at the rate in force on its date; null when no rate.
+ * otherwise its amount at the rate in force on its date, at least the floor ("1.00"); null when no rate.
  */
-export function claimDueCents(c: Claim, pct: string | null): number | null {
+export function claimDueCents(c: Claim, pct: string | null, floor: string): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  return dueCents(cents(c.amount), pct);
+  const live = dueCents(cents(c.amount), pct);
+  return live === null ? null : Math.max(live, cents(floor));
 }
 
 /** Whether a claim keeps a figure whatever the rates: a settled or stated one. */
@@ -182,7 +183,7 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date)));
+    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date), this.session.floor()));
   }
 
   protected edit(c: Claim): void {

@@ -19,6 +19,8 @@ export class Session {
   readonly today = signal<string | null>(null);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** The active sheet's floor (two decimals): a claim's live due is at least this. Kept by the settings. */
+  readonly floor = signal('1.00');
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 

@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
@@ -18,8 +17,6 @@ import org.springframework.web.bind.annotation.RequestBody;
  * OPEN to VOID; a voided claim keeps its number). A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
-
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request, ClaimRepository claims, PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
@@ -71,7 +68,7 @@ public class ChangeClaimStatus {
             BigDecimal rate = limit == null ? null
                     : claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
             if (limit != null && rate != null) {
-                BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                BigDecimal due = Rollup.liveDue(claim.amount(), rate, settings.floor(id));
                 if (due.compareTo(limit) > 0)
                     throw new InvalidSheetException("This claim's due " + due.toPlainString()
                             + " is above the clerk limit " + limit.toPlainString() + "; a steward must settle it.");
@@ -82,12 +79,11 @@ public class ChangeClaimStatus {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
-        // Settling fixes the due at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
+        // Settling fixes the due (at least the floor) at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
         if (action.equals("settle")) {
             BigDecimal rate = claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
-            settledDue = rate == null ? null
-                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+            settledDue = Rollup.liveDue(claim.amount(), rate, settings.floor(id));
             claims.setSettledDue(id, cid, settledDue);
         }
         // Numbered only once the status change went through, so a refused open uses no number.
