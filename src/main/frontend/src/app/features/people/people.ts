@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, cents, counts, dueCents, dueText, money } from '../claims/claims';
-import { GRADES, Rate, Rates } from '../rates/rates';
+import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
 
 interface Person {
   id: number;
@@ -68,7 +68,8 @@ interface Person {
             <app-claims
               [personId]="p.id"
               [personName]="p.name"
-              [rate]="rateOf(p.grade)"
+              [grade]="p.grade"
+              [rates]="rates()"
               [claims]="claimsByPerson().get(p.id) ?? []"
               (saved)="claimSaved($event)"
             />
@@ -99,9 +100,8 @@ export class People {
   protected readonly claimedTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.claimedCents().get(p.id) ?? 0), 0)),
   );
-  /** The sheet's rate per grade; a grade missing here has no rate. */
+  /** The sheet's rates, per grade and from-date; a grade missing here has no rate. */
   protected readonly rates = signal<Rate[]>([]);
-  private readonly rateByGrade = computed(() => new Map(this.rates().map((r) => [r.grade, r.pct])));
   /** Everyone's due-total added up, skipping those whose grade has no rate. */
   protected readonly dueTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
@@ -137,17 +137,18 @@ export class People {
     return money(this.claimedCents().get(personId) ?? 0);
   }
 
+  /** The grade's rate in force on the sheet's today, or null when none applies. */
   protected rateOf(grade: string): string | null {
-    return this.rateByGrade().get(grade) ?? null;
+    return rateAt(this.rates(), grade, this.session.today());
   }
 
-  /** A person's due-total in cents: their claimed times their grade's rate; null when no rate. */
+  /** A person's due-total in cents: their claimed times their grade's rate in force today; null when no rate. */
   protected dueOf(p: Person): number | null {
     return dueCents(this.claimedCents().get(p.id) ?? 0, this.rateOf(p.grade));
   }
 
   protected rateSaved(r: Rate): void {
-    this.rates.update((list) => [...list.filter((x) => x.grade !== r.grade), r]);
+    this.rates.update((list) => [...list.filter((x) => x.grade !== r.grade || x.from !== r.from), r]);
   }
 
   protected claimSaved(c: Claim): void {

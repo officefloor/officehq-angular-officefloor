@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -10,7 +12,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Set a grade's rate on the sheet. A refused set writes nothing. */
+/** Set a grade's rate (from a date, or from the beginning of time) on the sheet. A refused set writes nothing. */
 public class SetRate {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -27,10 +29,21 @@ public class SetRate {
         BigDecimal pct = new BigDecimal(raw).setScale(2);
         if (pct.compareTo(BigDecimal.valueOf(100)) > 0)
             throw new InvalidSheetException("Enter a rate from 0.00 to 100.00, with at most two decimals.");
+        String rawFrom = request.from() == null ? "" : request.from().trim();
+        LocalDate from = null;
+        if (!rawFrom.isEmpty()) {
+            try {
+                from = LocalDate.parse(rawFrom);
+            } catch (DateTimeParseException e) {
+                throw new InvalidSheetException("Enter the from-date as yyyy-mm-dd, or leave it blank.");
+            }
+        }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
-        rates.set(id, grade, pct);
+        rates.set(id, grade, from, pct);
         String shown = pct.toPlainString();
-        audit.record("RATE_SET sheet=" + id + " by=" + by + " grade=" + grade + " rate=" + shown);
-        response.send(new RateResponse(grade, shown));
+        String fromShown = from == null ? null : from.toString();
+        audit.record("RATE_SET sheet=" + id + " by=" + by + " grade=" + grade + " rate=" + shown
+                + (fromShown == null ? "" : " from=" + fromShown));
+        response.send(new RateResponse(grade, shown, fromShown));
     }
 }

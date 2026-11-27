@@ -62,10 +62,10 @@ public class ChangeClaimStatus {
         if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
-        // Settling fixes the due at the rate in force now; with no rate it stays live (n/a until one is set).
+        // Settling fixes the due at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
         if (action.equals("settle")) {
-            BigDecimal rate = claims.rateOf(id, claim.personId());
+            BigDecimal rate = claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
             settledDue = rate == null ? null
                     : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
             claims.setSettledDue(id, cid, settledDue);

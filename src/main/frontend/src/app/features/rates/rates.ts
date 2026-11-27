@@ -7,9 +7,25 @@ export interface Rate {
   grade: string;
   /** Percent with two decimals, e.g. "12.50". */
   pct: string;
+  /** yyyy-mm-dd it applies from; null when it applies from the beginning of time. */
+  from: string | null;
 }
 
 export const GRADES = ['A', 'B', 'C'] as const;
+
+/**
+ * The percent of a grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the
+ * latest on or before it (no from-date: from the beginning of time); null when none applies.
+ */
+export function rateAt(rates: readonly Rate[], grade: string, date: string | null): string | null {
+  let best: Rate | null = null;
+  for (const r of rates) {
+    if (r.grade !== grade) continue;
+    if (r.from !== null && (date === null || r.from > date)) continue;
+    if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.pct ?? null;
+}
 
 // The sheet's rate per grade: a form to set one, and the rate in force for each grade.
 @Component({
@@ -37,6 +53,14 @@ export const GRADES = ['A', 'B', 'C'] as const;
           [value]="pct()"
           (input)="pct.set(inputValue($event)); error.set(null)"
         />
+        <label for="rate-form-from">From (blank: from the start)</label>
+        <input
+          id="rate-form-from"
+          type="date"
+          data-testid="rate-form-from"
+          [value]="from()"
+          (input)="from.set(inputValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -45,12 +69,16 @@ export const GRADES = ['A', 'B', 'C'] as const;
       <ul data-testid="rates-list">
         @for (g of grades; track g) {
           <li>
-            Grade {{ g }}: <span [attr.data-testid]="'rate-current-' + g">{{ byGrade().get(g) ?? 'n/a' }}</span>
-            @if (byGrade().get(g); as pct) {
-              <span [attr.data-testid]="'rate-row-' + g + '-start'">
-                (from start: <span data-testid="rate-pct">{{ pct }}</span>%)
-              </span>
-            }
+            Grade {{ g }}, in force today:
+            <span [attr.data-testid]="'rate-current-' + g">{{ current(g) ?? 'n/a' }}</span>
+            <ul [attr.aria-label]="'Rates of grade ' + g">
+              @for (r of byGrade().get(g) ?? []; track r.from) {
+                <li [attr.data-testid]="'rate-row-' + g + '-' + (r.from ?? 'start')">
+                  from <span data-testid="rate-from">{{ r.from ?? 'start' }}</span>:
+                  <span data-testid="rate-pct">{{ r.pct }}</span>%
+                </li>
+              }
+            </ul>
           </li>
         }
       </ul>
@@ -65,11 +93,23 @@ export class Rates {
   readonly saved = output<Rate>();
 
   protected readonly grades = GRADES;
-  protected readonly byGrade = computed(() => new Map(this.rates().map((r) => [r.grade, r.pct])));
+  /** Each grade's rates, oldest from-date first (no from-date first of all). */
+  protected readonly byGrade = computed(() => {
+    const by = new Map<string, Rate[]>();
+    for (const r of this.rates()) by.set(r.grade, [...(by.get(r.grade) ?? []), r]);
+    for (const list of by.values()) list.sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
+    return by;
+  });
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  /** The grade's rate in force on the sheet's today. */
+  protected current(grade: string): string | null {
+    return rateAt(this.rates(), grade, this.session.today());
+  }
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement | HTMLSelectElement).value;
@@ -89,12 +129,23 @@ export class Rates {
       this.error.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
       return;
     }
+    const from = this.from().trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      this.error.set('Enter the from-date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
     this.busy.set(true);
     try {
       const r = await firstValueFrom(
-        this.http.post<Rate>(`/api/sheets/${encodeURIComponent(sheet)}/rates`, { by, grade: this.grade(), pct }),
+        this.http.post<Rate>(`/api/sheets/${encodeURIComponent(sheet)}/rates`, {
+          by,
+          grade: this.grade(),
+          pct,
+          from: from === '' ? null : from,
+        }),
       );
       this.pct.set('');
+      this.from.set('');
       this.saved.emit(r);
     } catch (err) {
       this.error.set(

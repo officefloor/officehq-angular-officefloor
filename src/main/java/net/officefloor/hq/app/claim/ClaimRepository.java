@@ -52,12 +52,17 @@ public class ClaimRepository {
                 args) > 0;
     }
 
-    /** The rate (percent) of the grade a person on the sheet has now, or null when that grade has none. */
-    public BigDecimal rateOf(String sheetId, long personId) {
+    /**
+     * The rate (percent) of the grade a person on the sheet has now that applies on a date: the one
+     * whose from-date is the latest on or before it (no from-date: from the beginning of time), or null
+     * when there is none.
+     */
+    public BigDecimal rateOf(String sheetId, long personId, LocalDate on) {
         List<BigDecimal> found = jdbc.query(
                 "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                        + " WHERE p.id = ? AND p.sheet_id = ?",
-                (rs, n) -> rs.getBigDecimal(1), personId, sheetId);
+                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
+                (rs, n) -> rs.getBigDecimal(1), personId, sheetId, Date.valueOf(on));
         return found.isEmpty() ? null : found.get(0);
     }
 

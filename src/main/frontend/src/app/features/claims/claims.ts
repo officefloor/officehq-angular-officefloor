@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Rate, rateAt } from '../rates/rates';
 
 export interface Claim {
   id: number;
@@ -48,7 +49,7 @@ export function dueCents(c: number, pct: string | null): number | null {
   return Math.floor((c * cents(pct) + 5000) / 10000);
 }
 
-/** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force; null when no rate. */
+/** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force on its date; null when no rate. */
 export function claimDueCents(c: Claim, pct: string | null): number | null {
   return c.settledDue !== null ? cents(c.settledDue) : dueCents(cents(c.amount), pct);
 }
@@ -129,8 +130,10 @@ export class Claims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** The rate for this person's grade ("12.50"), or null when the grade has none. */
-  readonly rate = input<string | null>(null);
+  /** This person's grade. */
+  readonly grade = input.required<string>();
+  /** The sheet's rates; a claim uses its grade's rate in force on the claim's date. */
+  readonly rates = input<Rate[]>([]);
   /** A claim was added or saved. */
   readonly saved = output<Claim>();
 
@@ -150,7 +153,7 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(claimDueCents(c, this.rate()));
+    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date)));
   }
 
   protected edit(c: Claim): void {
