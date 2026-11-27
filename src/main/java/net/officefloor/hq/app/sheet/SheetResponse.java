@@ -288,12 +288,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      */
     private static List<PoolResponse> withCutHistory(List<PoolResponse> pools, List<Period> periods, LocalDate today,
             String id, SheetStore store) {
-        List<Period> ended = periods.stream().filter(p -> !p.to().isAfter(today)).toList();
+        Map<String, Map<String, String>> fixed = store.fixedPoolCuts(id);
+        // a period whose cuts were fixed (closed or soft-closed) shows them from then on, whatever its to-date
+        List<Period> ended = periods.stream()
+                .filter(p -> !p.to().isAfter(today) || (p.fixed() && fixed.containsKey(p.name()))).toList();
         if (ended.isEmpty() || pools.isEmpty()) {
             return pools;
         }
         List<Map<String, String>> then = new ArrayList<>(); // per ended period: "<pool>\n<member key>" -> cut
         for (Period p : ended) {
+            if (p.fixed() && fixed.containsKey(p.name())) {
+                then.add(fixed.get(p.name()));
+                continue;
+            }
             Map<String, String> cuts = new HashMap<>();
             for (PoolResponse pool : store.poolsAsOf(id, p.to())) {
                 for (PoolMemberResponse m : pool.members()) {

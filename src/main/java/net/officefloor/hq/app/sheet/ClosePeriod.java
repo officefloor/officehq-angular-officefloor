@@ -53,6 +53,7 @@ public class ClosePeriod {
         if (!store.closePeriod(id, period.name(), new BigDecimal(period.dueTotal()), figures(sheet, period.name()))) {
             return false;
         }
+        store.fixPoolCuts(id, period.name(), sheet.pools());
         audit.record(auto
                 ? AuditLines.line("PERIOD_CLOSED", id, user, "period=" + period.name(), "total=" + period.dueTotal(),
                         "auto=yes")

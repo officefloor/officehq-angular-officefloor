@@ -34,6 +34,7 @@ public class SoftClosePeriod {
                 ClosePeriod.figures(before, period))) {
             throw new InvalidSheetException("The period is already soft-closed.");
         }
+        store.fixPoolCuts(id, period, before.pools());
         audit.record(AuditLines.line("PERIOD_SOFT_CLOSED", id, user, "period=" + period,
                 "total=" + now.dueTotal()));
         sheet.set(SheetResponse.of(id, store));

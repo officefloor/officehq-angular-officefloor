@@ -1385,7 +1385,44 @@ public class SheetStore {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", id, name);
+        jdbc.update("UPDATE period SET cuts_fixed = FALSE WHERE sheet_id = ? AND name = ?", id, name);
         return true;
+    }
+
+    /**
+     * Fix every pool member's cut for a closed or soft-closed period of the sheet as {@code pools} show it now (a
+     * member without a cut keeps none), replacing any fixed before.
+     */
+    public synchronized void fixPoolCuts(String id, String name, List<PoolResponse> pools) {
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", id, name);
+        for (PoolResponse pool : pools) {
+            for (PoolMemberResponse m : pool.members()) {
+                jdbc.update("INSERT INTO period_pool_cut (sheet_id, period_name, pool_name, member_key, cut) "
+                        + "VALUES (?, ?, ?, ?, ?)", id, name, pool.name(), m.key(),
+                        m.cut() == null || m.cut().isEmpty() ? null : new BigDecimal(m.cut()));
+            }
+        }
+        jdbc.update("UPDATE period SET cuts_fixed = TRUE WHERE sheet_id = ? AND name = ?", id, name);
+    }
+
+    /**
+     * The fixed pool cuts of the sheet's closed and soft-closed periods whose cuts were fixed: period name to
+     * "&lt;pool&gt;\n&lt;member key&gt;" to cut (null = none). A period not in the map has live cuts.
+     */
+    public Map<String, Map<String, String>> fixedPoolCuts(String id) {
+        Map<String, Map<String, String>> map = new HashMap<>();
+        jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND cuts_fixed = TRUE "
+                + "AND (closed = TRUE OR soft_closed = TRUE)", String.class, id)
+                .forEach(n -> map.put(n, new HashMap<>()));
+        jdbc.query("SELECT period_name, pool_name, member_key, cut FROM period_pool_cut WHERE sheet_id = ?", rs -> {
+            Map<String, String> cuts = map.get(rs.getString(1));
+            if (cuts != null) {
+                BigDecimal cut = rs.getBigDecimal(4);
+                cuts.put(rs.getString(2) + "\n" + rs.getString(3), cut == null ? null : cut.setScale(2).toPlainString());
+            }
+        }, id);
+        return map;
     }
 
     /** Refuse a change to a claim whose due-by is {@code dueBy} when a closed period of the sheet contains it. */
