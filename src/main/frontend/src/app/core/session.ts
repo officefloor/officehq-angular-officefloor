@@ -605,6 +605,30 @@ export class Session {
     }
   }
 
+  /**
+   * Move a DRAFT, OPEN or PENDING claim to another person on the active sheet (a steward's action). Returns an
+   * error, or null once the sheet shows it.
+   */
+  async reassignClaim(claimId: number, personId: number | null): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (personId === null) return 'Choose the person to move the claim to.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/person`,
+          { personId },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be moved.';
+    }
+  }
+
   private async saveClaim(
     method: 'post' | 'put',
     path: string,

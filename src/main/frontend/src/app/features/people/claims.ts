@@ -1,4 +1,4 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim or saves the claim whose
@@ -102,6 +102,26 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 {{ a.label }}
               </button>
             }
+            <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+            <select
+              [id]="'claim-reassign-to-' + c.id"
+              data-testid="claim-reassign-to"
+              (change)="setReassignTo(c.id, value($event))"
+            >
+              <option value="" [selected]="reassignTo(c.id) === null">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="reassignTo(c.id) === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="claim-reassign"
+              [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'"
+              [disabled]="busyId() === c.id"
+              (click)="reassign(c)"
+            >
+              Move
+            </button>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
             } @else {
@@ -148,6 +168,44 @@ export class Claims {
   ];
   /** The reason typed for rejecting each pending claim, by claim id. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
+
+  /** The other people on the sheet, a claim can move to. */
+  protected readonly others = computed(() =>
+    (this.session.sheet()?.people ?? []).filter((p) => p.id !== this.person().id),
+  );
+  /** The person chosen to move each claim to, by claim id. */
+  protected readonly reassignTargets = signal<ReadonlyMap<number, number>>(new Map());
+
+  protected reassignTo(id: number): number | null {
+    return this.reassignTargets().get(id) ?? null;
+  }
+
+  protected setReassignTo(id: number, personId: string): void {
+    this.claimError.set(null);
+    this.reassignTargets.update((m) => {
+      const next = new Map(m);
+      if (personId === '') next.delete(id);
+      else next.set(id, Number(personId));
+      return next;
+    });
+  }
+
+  protected async reassign(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.reassignClaim(c.id, this.reassignTo(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else this.reassignTargets.update((m) => {
+        const next = new Map(m);
+        next.delete(c.id);
+        return next;
+      });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
 
   protected rejectReason(id: number): string {
     return this.rejectReasons().get(id) ?? '';

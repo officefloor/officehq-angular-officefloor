@@ -218,7 +218,7 @@ public class SheetStore {
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
                 + "stated, stated_due, corrects FROM claim "
-                + "WHERE sheet_id = ? ORDER BY id DESC",
+                + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
@@ -428,9 +428,40 @@ public class SheetStore {
     /** Add a claim (a correction of claim number {@code corrects} when not null); false when no such person. */
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects) {
-        return jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) "
-                + "SELECT ?, id, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
-                id, amount, Date.valueOf(date), note, corrects, personId, id) == 1;
+        return jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key) "
+                + "SELECT ?, id, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
+                id, amount, Date.valueOf(date), note, corrects, nextListKey(), personId, id) == 1;
+    }
+
+    /** The next key in the claims' list order: above every claim's key, so the claim lists newest. */
+    private long nextListKey() {
+        Long max = jdbc.queryForObject("SELECT MAX(COALESCE(list_key, id)) FROM claim", Long.class);
+        return (max == null ? 0 : max) + 1;
+    }
+
+    /** Whether the sheet has this person. */
+    public boolean hasPerson(String id, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?", Integer.class,
+                personId, id);
+        return n != null && n > 0;
+    }
+
+    /** The number of the claim a claim on the sheet corrects; null when it is not a correction. */
+    public String claimCorrects(String id, long claimId) {
+        List<String> c = jdbc.queryForList("SELECT corrects FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, claimId, id);
+        return c.isEmpty() ? null : c.get(0);
+    }
+
+    /**
+     * Move a claim still in {@code status} to another person on the sheet: it keeps its number and date, loses
+     * any figure a statement bound it to and lists as the person's newest claim; false when it is no longer in
+     * {@code status}.
+     */
+    public synchronized boolean reassignClaim(String id, long claimId, String status, long personId) {
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
+                + "WHERE id = ? AND sheet_id = ? AND status = ?",
+                personId, nextListKey(), claimId, id, status) == 1;
     }
 
     /** Whether claim number {@code number} on the sheet is a SETTLED claim of the person. */
