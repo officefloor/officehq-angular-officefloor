@@ -8,11 +8,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class LoadSheet {
     public void load(@PathVariable("sheetId") String sheetId, @RequestBody LoadSheetRequest request,
             SheetRepository repository, ObjectResponse<SheetResponse> response) throws InvalidSheetException {
-        String id = sheetId == null ? "" : sheetId.trim();
-        if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
-        String by = request == null || request.by() == null ? "" : request.by().trim();
-        if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
         repository.ensure(id, by);
-        response.send(new SheetResponse(id));
+        response.send(new SheetResponse(id, repository.today(id).toString()));
     }
 }

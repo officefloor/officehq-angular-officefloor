@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 interface SheetResponse {
   id: string;
+  /** The sheet's today, yyyy-mm-dd. */
+  today: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -13,6 +15,8 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<string | null>(null);
+  /** The active sheet's today (yyyy-mm-dd). Every date decision and default date uses this, never the real clock. */
+  readonly today = signal<string | null>(null);
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 
@@ -35,12 +39,37 @@ export class Session {
         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/load`, { by: user }),
       );
       this.sheet.set(res.id);
+      this.today.set(res.today);
       this.loads.update((n) => n + 1);
       return null;
     } catch (e) {
       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
         ? e.error
         : 'The sheet could not be loaded.';
+    }
+  }
+
+  /** Change the active sheet's today (yyyy-mm-dd). Returns an error message, or null. */
+  async setToday(date: string): Promise<string | null> {
+    const sheetId = this.sheet();
+    const user = this.user();
+    if (user === null) return 'Sign in first.';
+    if (sheetId === null) return 'Load a sheet first.';
+    const today = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return 'Enter today as yyyy-mm-dd.';
+    try {
+      const res = await firstValueFrom(
+        this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { by: user, today }),
+      );
+      if (this.sheet() === res.id) {
+        this.today.set(res.today);
+        this.loads.update((n) => n + 1);
+      }
+      return null;
+    } catch (e) {
+      return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
+        ? e.error
+        : 'Today could not be changed.';
     }
   }
 }
