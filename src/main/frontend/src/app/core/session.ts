@@ -918,6 +918,24 @@ export class Session {
     }
   }
 
+  /** The sheet's activity: one line <user> <EVENT> <count> per user and event, sorted by user then event.
+   *  Returns the lines, or an error. */
+  async activityLines(): Promise<string[] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`, {
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      return res.lines;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The activity could not be shown.';
+    }
+  }
+
   /** A claim's timeline: the audit lines about it as the audit file holds them, newest first. Returns the lines,
    *  or an error. */
   async claimTimeline(claimId: number): Promise<string[] | string> {
