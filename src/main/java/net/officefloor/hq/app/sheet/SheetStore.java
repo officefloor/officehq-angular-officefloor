@@ -698,7 +698,7 @@ public class SheetStore {
                 .thenComparing(java.util.Comparator.naturalOrder())));
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
+                + "terms_days, contact, origin FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
             boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
                     || aliases.getOrDefault(pid, List.of()).stream()
@@ -725,7 +725,8 @@ public class SheetStore {
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00");
+                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
+                    rs.getString("origin"));
         }, id);
     }
 
@@ -2503,6 +2504,17 @@ public class SheetStore {
      * The person then leaves this sheet entirely: patron links, pool memberships, plans, watches, holds and
      * statements are dropped.
      */
+    /**
+     * The sheet the person named {@code name} on this sheet (case and surrounding spaces ignored) was transferred
+     * from; null when there is no such person or they were not transferred in.
+     */
+    public synchronized String originOf(String id, String name) {
+        List<String> o = jdbc.queryForList("SELECT origin FROM person WHERE sheet_id = ? AND origin IS NOT NULL "
+                + "AND LOWER(TRIM(name)) = ? ORDER BY id DESC", String.class, id,
+                name.strip().toLowerCase(java.util.Locale.ROOT));
+        return o.isEmpty() ? null : o.get(0);
+    }
+
     public synchronized void transferPerson(String id, long personId, String to) throws InvalidSheetException {
         String name = personName(id, personId);
         if (nameTaken(to, name, -1)) {
@@ -2527,6 +2539,7 @@ public class SheetStore {
         personSet.put("STATED_TOTAL", null);
         personSet.put("STATEMENT_DATE", null);
         personSet.put("LIST_POS", nextListPos(to));
+        personSet.put("ORIGIN", id);
         long newPerson = copyRow("PERSON", personId, personSet, to);
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);

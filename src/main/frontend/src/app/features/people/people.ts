@@ -160,6 +160,7 @@ import { ImportPeople } from './import-people';
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">From sheet</th>
             <th scope="col">Clashing</th>
             <th scope="col">Aliases</th>
             <th scope="col">Claimed</th>
@@ -217,6 +218,7 @@ import { ImportPeople } from './import-people';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td>
                 <span data-testid="person-aliases">{{ p.aliases.join(', ') }}</span>

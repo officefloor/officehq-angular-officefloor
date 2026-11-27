@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first. With a name
  * filter only the lines carrying {@code name=<name>} or {@code person=<name>}, names compared with case and
- * surrounding spaces ignored. Reads the file; nothing is saved and nothing is audited.
+ * surrounding spaces ignored; when
+ * that person was transferred in, followed by the lines about them on the sheet they came from (newest first). Reads the file; nothing is saved and nothing is audited.
  */
 public class ShowAudit {
 
@@ -22,7 +23,7 @@ public class ShowAudit {
     private static final Pattern NAME_FIELD = Pattern.compile("(?<= )(?:name|person)=(.*?)(?= [A-Za-z][A-Za-z0-9_-]*=|$)");
 
     public void show(@PathVariable("sheetId") String sheetId,
-            @RequestParam(name = "filter", required = false) String filter, Audit audit,
+            @RequestParam(name = "filter", required = false) String filter, Audit audit, SheetStore store,
             ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
         String want = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
@@ -33,6 +34,18 @@ public class ShowAudit {
             }
         }
         Collections.reverse(lines);
+        // a person transferred in: after this sheet's lines, the lines about them on the sheet they came from
+        String origin = want.isEmpty() ? null : store.originOf(id, want);
+        if (origin != null && !origin.equals(id)) {
+            List<String> from = new ArrayList<>();
+            for (String line : audit.linesFor(origin)) {
+                if (about(line, want)) {
+                    from.add(line);
+                }
+            }
+            Collections.reverse(from);
+            lines.addAll(from);
+        }
         response.send(new AuditViewResponse(lines));
     }
 

@@ -208,6 +208,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases: string[];
+  /** The sheet the person was transferred from; null when they were not transferred in. */
+  origin: string | null;
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
   clashing: boolean;
   /** The sum of the person's claim amounts, with two decimals. */

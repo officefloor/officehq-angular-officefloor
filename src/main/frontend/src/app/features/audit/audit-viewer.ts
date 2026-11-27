@@ -2,7 +2,8 @@ import { Component, effect, inject, input, signal, untracked } from '@angular/co
 import { Session } from '../../core/session';
 
 // The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first. A name in the
-// filter shows only the lines about that person (name=<name> or person=<name>). It reads the file each time
+// filter shows only the lines about that person (name=<name> or person=<name>), followed, for a person transferred
+// in, by the lines about them on the sheet they came from. It reads the file each time
 // Show is pressed; it keeps no record of its own.
 @Component({
   selector: 'app-audit-viewer',
