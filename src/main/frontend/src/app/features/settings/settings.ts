@@ -361,6 +361,14 @@ const STANDING: Record<string, string> = {
           (input)="proofKindsText.set(value($event)); proofKindsEdited.set(true); settingsError.set(null)"
           (focus)="proofKindsEdited.set(true)"
         />
+        <label for="setting-default-grade">Default grade (A, B or C; a quick-added person and an imported line with no grade get it; blank = A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGradeText()"
+          (input)="defaultGradeText.set(value($event)); defaultGradeEdited.set(true); settingsError.set(null)"
+          (focus)="defaultGradeEdited.set(true)"
+        />
         <label for="setting-parent">Parent sheet (its rates stand in for a grade with no rate here; blank = none)</label>
         <input
           id="setting-parent"
@@ -536,6 +544,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Default grade:
+        <span data-testid="setting-default-grade-current">{{ defaultGrade() }}</span>
+        @if (defaultGrade() === '') {
+          <span>(A)</span>
+        }
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ (parent() ?? '') | figure }}</span>
         @if (parent() === null) {
@@ -583,6 +598,8 @@ export class Settings {
   readonly parent = input.required<string | null>();
   readonly fiscalStartMonth = input.required<number>();
   readonly proofKinds = input.required<string>();
+  /** The default grade as set ('' = not set, A). */
+  readonly defaultGrade = input<string>('');
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -640,6 +657,8 @@ export class Settings {
   protected readonly fiscalEdited = signal(false);
   protected readonly proofKindsText = linkedSignal(() => this.proofKinds());
   protected readonly proofKindsEdited = signal(false);
+  protected readonly defaultGradeText = linkedSignal(() => this.defaultGrade());
+  protected readonly defaultGradeEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -680,6 +699,7 @@ export class Settings {
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
         this.proofKindsEdited.set(false);
+        this.defaultGradeEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -878,6 +898,10 @@ export class Settings {
           this.proofKindsEdited() || this.proofKindsText().trim() !== this.proofKinds()
             ? this.proofKindsText()
             : undefined,
+        defaultGrade:
+          this.defaultGradeEdited() || this.defaultGradeText().trim() !== this.defaultGrade()
+            ? this.defaultGradeText()
+            : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -906,6 +930,7 @@ export class Settings {
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
         this.proofKindsEdited.set(false);
+        this.defaultGradeEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -934,6 +959,7 @@ export class Settings {
         this.parentText.set(this.parent() ?? '');
         this.fiscalText.set(String(this.fiscalStartMonth()));
         this.proofKindsText.set(this.proofKinds());
+        this.defaultGradeText.set(this.defaultGrade());
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

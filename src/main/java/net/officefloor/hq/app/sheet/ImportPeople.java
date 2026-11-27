@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Import lines of name,grade,terms,contact, in order (terms and contact may be absent or blank; blank lines are
+ * Import lines of name,grade,terms,contact, in order (a blank grade is the sheet's default grade; terms and contact may be absent or blank; blank lines are
  * skipped). A line whose name matches a person on the sheet (by name or alias, ignoring case and surrounding
  * spaces) updates that person as the person form would: their grade is recorded from the sheet's today, and their
  * terms and contact are set only when the line gives them (PERSON_EDITED, then ROLLUP). Any other line adds a
@@ -35,6 +35,7 @@ public class ImportPeople {
         String text = request == null || request.text() == null ? "" : request.text();
         store.ensure(id);
         synchronized (store) {
+            String defaultGrade = store.defaultGrade(id);
             List<Line> lines = new ArrayList<>();
             Set<String> names = new HashSet<>();
             Set<String> contacts = new HashSet<>();
@@ -50,7 +51,8 @@ public class ImportPeople {
                     if (parts.length < 2) {
                         throw new InvalidSheetException("A line must be name,grade,terms,contact.");
                     }
-                    PersonRequest person = new PersonRequest(parts[0], parts[1], null, null,
+                    PersonRequest person = new PersonRequest(parts[0],
+                            parts[1].isBlank() ? defaultGrade : parts[1], null, null,
                             parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null);
                     String name = People.name(person);
                     String grade = People.grade(person);

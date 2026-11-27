@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
  * The review threshold (0.00 or more, at most two decimals; blank = none) is dated like the floor: a claim whose
  * due is above the one in force on its date goes to REVIEW when opened (see {@link ApplyClaimStatus}).
+ * The default grade (default-grade; A, B or C; blank = A; not dated): the grade a quick-added person and an
+ * import line with a blank grade get; changing it changes no one.
  * The proof kinds (proof-kinds; a comma separated list of receipt, photo; blank = none; not dated): while set, a
  * claim above the proof threshold needs a proof of each listed kind before it can be settled or approved.
  * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
@@ -291,6 +293,11 @@ public class ApplySettings {
             }
             kinds = String.join(",", listed);
         }
+        String defaultGradeText = request == null || request.defaultGrade() == null ? null
+                : request.defaultGrade().trim();
+        if (defaultGradeText != null && !defaultGradeText.isEmpty() && !People.isGrade(defaultGradeText)) {
+            throw new InvalidSheetException("The default grade must be A, B or C, or blank.");
+        }
         String fiscalText = request == null || request.fiscalStartMonth() == null ? null
                 : request.fiscalStartMonth().trim();
         int fiscal = 0;
@@ -451,6 +458,10 @@ public class ApplySettings {
         if (kindsText != null) {
             store.setProofKinds(id, kinds);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=proof-kinds", "value=" + kinds));
+        }
+        if (defaultGradeText != null) {
+            store.setDefaultGrade(id, defaultGradeText);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=default-grade", "value=" + defaultGradeText));
         }
         if (fiscalText != null) {
             store.setFiscalStartMonth(id, fiscal);

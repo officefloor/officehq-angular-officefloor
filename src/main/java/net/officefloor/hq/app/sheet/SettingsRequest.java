@@ -30,6 +30,8 @@ package net.officefloor.hq.app.sheet;
  * escalateAfter is the escalation gap (whole days; blank = off; not dated).
  * reviewSla is the review SLA (whole days; blank = none; not dated).
  * proofKinds is the proof kinds (a comma separated list of receipt, photo; blank = none; not dated).
+ * defaultGrade is the default grade (A, B or C; blank = A; not dated): the grade a quick-added person and an
+ * import line with a blank grade get.
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -38,5 +40,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
-        String reviewSla, String proofKinds) {
+        String reviewSla, String proofKinds, String defaultGrade) {
 }

@@ -130,6 +130,9 @@ export interface Sheet {
   /** The proof kinds, comma separated ('' = none). Not dated. While set, a claim above the proof threshold needs
    *  a proof of each listed kind before it can be settled or approved. */
   proofKinds?: string;
+  /** The default grade as set ('' = not set, A). Not dated. The grade a quick-added person and an import line
+   *  with a blank grade get. */
+  defaultGrade?: string;
   /** The alert threshold (two decimals); null when off. Not dated. */
   alertThreshold: string | null;
   /** The sheet's crews, in the order added. */
@@ -1334,6 +1337,8 @@ export class Session {
     fiscalStartMonth?: string;
     /** The proof kinds (a comma separated list of receipt, photo; blank = none). */
     proofKinds?: string;
+    /** The default grade (A, B or C; blank = A). */
+    defaultGrade?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -1365,6 +1370,7 @@ export class Session {
       parent?: string;
       fiscalStartMonth?: string;
       proofKinds?: string;
+      defaultGrade?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -1493,6 +1499,11 @@ export class Session {
         return 'The proof kinds must be a comma separated list of receipt, photo, each at most once, or blank.';
       body.proofKinds = kinds.join(',');
     }
+    if (changes.defaultGrade !== undefined) {
+      const g = changes.defaultGrade.trim();
+      if (g !== '' && !['A', 'B', 'C'].includes(g)) return 'The default grade must be A, B or C, or blank.';
+      body.defaultGrade = g;
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -1519,6 +1530,7 @@ export class Session {
       body.parent === undefined &&
       body.fiscalStartMonth === undefined &&
       body.proofKinds === undefined &&
+      body.defaultGrade === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&

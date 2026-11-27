@@ -3,7 +3,7 @@ import { FigurePipe } from '../../core/figure.pipe';
 import { Session } from '../../core/session';
 
 // The quick-add bar: a name and an amount make a DRAFT claim dated the sheet's today for that person,
-// adding the person (grade A) first when the name is not on the sheet.
+// adding the person (with the sheet's default grade) first when the name is not on the sheet.
 @Component({
   imports: [FigurePipe],
   selector: 'app-quick-add',

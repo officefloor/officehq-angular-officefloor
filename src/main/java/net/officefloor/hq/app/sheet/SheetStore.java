@@ -392,6 +392,23 @@ public class SheetStore {
         return d.isEmpty() ? null : d.get(0);
     }
 
+    /** The sheet's default grade (A, B or C): the grade a quick-added person, or an import line with a blank grade, gets. */
+    public String defaultGrade(String id) {
+        List<String> d = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, id);
+        return d.isEmpty() || d.get(0) == null || d.get(0).isBlank() ? "A" : d.get(0);
+    }
+
+    /** The sheet's default grade as set; '' when not set (A). */
+    public String defaultGradeSetting(String id) {
+        List<String> d = jdbc.queryForList("SELECT default_grade FROM sheet WHERE id = ?", String.class, id);
+        return d.isEmpty() || d.get(0) == null ? "" : d.get(0);
+    }
+
+    /** Change the sheet's default grade (null or blank = A). */
+    public synchronized void setDefaultGrade(String id, String grade) {
+        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade == null || grade.isBlank() ? null : grade, id);
+    }
+
     /** The sheet's review SLA (whole days); null when none. */
     public Integer reviewSla(String id) {
         List<Integer> d = jdbc.queryForList("SELECT review_sla FROM sheet WHERE id = ?", Integer.class, id);
