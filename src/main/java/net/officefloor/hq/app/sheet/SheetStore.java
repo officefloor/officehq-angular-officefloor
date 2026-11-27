@@ -470,7 +470,7 @@ public class SheetStore {
         Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -507,7 +507,8 @@ public class SheetStore {
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
                             rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
-                            rs.getBoolean("late_entry")));
+                            rs.getBoolean("late_entry"),
+                            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString()));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -664,6 +665,16 @@ public class SheetStore {
         java.util.List<String> notes = jdbc.queryForList("SELECT note FROM claim WHERE id = ? AND sheet_id = ?",
                 String.class, claimId, id);
         return notes.isEmpty() ? null : notes.get(0);
+    }
+
+    /**
+     * Remind an OPEN or PENDING claim on the sheet's today {@code on}; false when it is in another status or was
+     * already reminded on that day.
+     */
+    public synchronized boolean remindClaim(String id, long claimId, LocalDate on) {
+        return jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? "
+                + "AND status IN ('OPEN', 'PENDING') AND (reminded_on IS NULL OR reminded_on <> ?)",
+                Date.valueOf(on), claimId, id, Date.valueOf(on)) == 1;
     }
 
     /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */

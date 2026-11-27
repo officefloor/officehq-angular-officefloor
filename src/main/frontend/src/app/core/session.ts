@@ -228,6 +228,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Whether the claim was added while its period was soft-closed. */
   lateEntry: boolean;
+  /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
+  reminded: string | null;
 }
 
 /** A line of a claim's status log. */
@@ -1126,6 +1128,28 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be deferred.';
+    }
+  }
+
+  /**
+   * Remind an OPEN or PENDING claim, once per sheet-today. Returns an error, or null once the sheet shows it.
+   */
+  async remindClaim(claimId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/remind`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be reminded.';
     }
   }
 

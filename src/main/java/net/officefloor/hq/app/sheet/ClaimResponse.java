@@ -16,11 +16,12 @@ import java.util.List;
  * its person's holds that no statement bound, and not deferred), and whether it is deferred (OPEN with a
  * deferred-until date the sheet's today has not reached) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
- * it is not locked), and whether it was added while its period was soft-closed (a late entry).
+ * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
+ * sheet-today a reminder was written for it (null when never reminded).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
         String dueBy, boolean overdue, String corrects, List<ClaimLogLine> log,
         boolean counted, boolean deferred, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy, boolean lateEntry) {
+        String splitFrom, String lockedBy, boolean lateEntry, String reminded) {
 }

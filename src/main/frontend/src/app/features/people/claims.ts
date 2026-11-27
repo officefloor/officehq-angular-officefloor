@@ -94,6 +94,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-proofs">{{ c.proofs }}</span>
             — split from
             <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
+            — reminded
+            <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
@@ -125,6 +127,15 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (click)="addProof(c)"
             >
               Add proof
+            </button>
+            <button
+              type="button"
+              data-testid="claim-remind"
+              [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="remind(c)"
+            >
+              Remind
             </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
@@ -279,6 +290,18 @@ export class Claims implements OnInit {
         next.delete(c.id);
         return next;
       });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected async remind(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.remindClaim(c.id);
+      if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);
     }
