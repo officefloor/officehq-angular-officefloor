@@ -1,0 +1,64 @@
+{
+  "checkpoint": 241,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp241_as-of-roles",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "While an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhile an as-of date is set, the roles shown on the screen are those in force at the end of that\nday.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "30bbf3b5237150084c256f1834d3764454fb8671",
+  "reset_sha": "",
+  "preagent_sha": "30bbf3b5237150084c256f1834d3764454fb8671",
+  "prev_sha": "30bbf3b5237150084c256f1834d3764454fb8671",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4828928,
+    "input_tokens": 26,
+    "output_tokens": 3146,
+    "cache_read_tokens": 442224,
+    "cache_creation_tokens": 41428,
+    "num_turns": 14,
+    "duration_ms": 204161,
+    "duration_api_ms": 35765,
+    "model": "claude-opus-5-5",
+    "session_id": "35a81e36-57d9-4e1b-baac-0e554c0c0aa1",
+    "stop_reason": "success",
+    "result_text": "No code change was needed: the app already does this, and `bin/e2e` passes all 4 tests in the spec (\"as of roles\" and scenarios 1\u20133) without my editing anything.\n\n**Why it already works:**\n- **Snapshots include roles.** Each time the sheet's today moves, the store copies every per-sheet table into a snapshot. That includes the table that holds roles (`sheet_role`).\n- **Loading with an as-of date reads the right snapshot.** If the date is before the sheet's today, the server uses the latest snapshot taken at the end of a day on or before that date. If the date is on or after today, it uses the sheet as it stands now. Either way the roles come from that view, which is the state at the end of the day.\n- **The screen uses those roles.** The role table (`role-row-<user>` / `role-value`, in `src/main/frontend/src/app/features/settings/settings.ts`) shows the roles from the sheet the server sent back. So it shows the as-of roles while the date is set and the current roles once it is cleared.\n\nIn the main test, the as-of date 2026-03-01 shows vic as `steward`. The date 2026-03-05 shows vic as `clerk` and wes as `viewer`. Clearing the date shows the current roles again, and the audit lines match what the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4828928,
+        "num_turns": 14,
+        "duration_ms": 204161,
+        "duration_api_ms": 35765,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp241.agent.jsonl",
+  "agent_diff_file": "cp241.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
