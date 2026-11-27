@@ -1142,7 +1142,9 @@ public class SheetStore {
                     flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
                     PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)),
                     timeline(grades.get(pid), claims.getOrDefault(pid, List.of()), holds.getOrDefault(pid, List.of()),
-                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()));
+                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()),
+                    PersonResponse.countStatus(claims.getOrDefault(pid, List.of()), "OPEN"),
+                    PersonResponse.countStatus(claims.getOrDefault(pid, List.of()), "SETTLED"));
         }, id);
     }
 

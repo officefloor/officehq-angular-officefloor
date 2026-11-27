@@ -406,6 +406,10 @@ export interface Person {
   approver: string | null;
   /** Settled figures / 100, minus 5 per overdue counted claim, rounded half to even to a whole number. */
   score: number;
+  /** How many of the person's claims are OPEN. */
+  openCount: number;
+  /** How many of the person's claims are SETTLED. */
+  settledCount: number;
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their claims still count in every total; a hold

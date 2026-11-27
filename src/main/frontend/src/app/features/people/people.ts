@@ -288,6 +288,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             @if (shown('claimed')) { <th scope="col">Claimed</th> }
             @if (shown('due-total')) { <th scope="col">Due total</th> }
             <th scope="col">Settled / open</th>
+            <th scope="col">Claims (open / settled)</th>
             <th scope="col">Score</th>
             <th scope="col">Band</th>
             @if (shown('excess')) { <th scope="col">Excess</th> }
@@ -383,6 +384,10 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 <span data-testid="person-settled-total">{{ p.settledTotal | figure }}</span>
                 /
                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
+              </td>
+              <td>
+                Open <span data-testid="person-claims-OPEN-count">{{ p.openCount }}</span>,
+                settled <span data-testid="person-claims-SETTLED-count">{{ p.settledCount }}</span>
               </td>
               <td data-testid="person-score">{{ p.score }}</td>
               <td data-testid="person-band">{{ band(p.score) }}</td>
