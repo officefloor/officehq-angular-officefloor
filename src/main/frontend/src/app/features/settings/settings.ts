@@ -284,6 +284,14 @@ const STANDING: Record<string, string> = {
           (input)="potText.set(value($event)); potEdited.set(true); settingsError.set(null)"
           (focus)="potEdited.set(true)"
         />
+        <label for="setting-parent">Parent sheet (its rates stand in for a grade with no rate here; blank = none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parentText()"
+          (input)="parentText.set(value($event)); parentEdited.set(true); settingsError.set(null)"
+          (focus)="parentEdited.set(true)"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
           <input
@@ -404,6 +412,13 @@ const STANDING: Record<string, string> = {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Parent sheet:
+        <span data-testid="setting-parent-current">{{ parent() ?? '' }}</span>
+        @if (parent() === null) {
+          <span>(none)</span>
+        }
+      </p>
       @for (a of permActions; track a) {
         <p>
           Roles that may {{ a }}:
@@ -436,6 +451,7 @@ export class Settings {
   readonly graceDays = input.required<number | null>();
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
+  readonly parent = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -475,6 +491,8 @@ export class Settings {
   protected readonly entryEdited = signal(false);
   protected readonly potText = linkedSignal(() => this.pot() ?? '');
   protected readonly potEdited = signal(false);
+  protected readonly parentText = linkedSignal(() => this.parent() ?? '');
+  protected readonly parentEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -507,6 +525,7 @@ export class Settings {
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
+        this.parentEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -674,6 +693,8 @@ export class Settings {
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
+        parent:
+          this.parentEdited() || this.parentText().trim() !== (this.parent() ?? '') ? this.parentText() : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -694,6 +715,7 @@ export class Settings {
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
+        this.parentEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -714,6 +736,7 @@ export class Settings {
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
+        this.parentText.set(this.parent() ?? '');
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

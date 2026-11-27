@@ -48,6 +48,7 @@ import { AuditViewer } from '../audit/audit-viewer';
           Sheet <strong data-testid="sheet-current-id">{{ sheet.id }}</strong>
           — today <strong data-testid="sheet-today">{{ sheet.today }}</strong>
           — archived <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+          — parent <strong data-testid="sheet-parent">{{ sheet.parent ?? '' }}</strong>
           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
             Archive sheet
           </button>
@@ -91,7 +92,7 @@ import { AuditViewer } from '../audit/audit-viewer';
 
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
 
-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [entryDate]="sheet.entryDate" [pot]="sheet.pot" />
+        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [parent]="sheet.parent" />
 
         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
 

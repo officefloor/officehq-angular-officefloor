@@ -26,7 +26,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
  * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
- * none); a role other than clerk or steward is refused.
+ * none); a role other than clerk or steward is refused. The parent sheet (a sheet id; blank = none; not dated) is
+ * refused when it is this sheet, a sheet that has this sheet as an ancestor, or a sheet never loaded; a grade with
+ * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -230,6 +232,22 @@ public class ApplySettings {
                 }
             }
         }
+        String parentText = request == null || request.parent() == null ? null : request.parent().trim();
+        if (parentText != null && !parentText.isEmpty()) {
+            if (parentText.equals(id)) {
+                throw new InvalidSheetException("A sheet cannot be its own parent.");
+            }
+            if (!store.exists(parentText)) {
+                throw new InvalidSheetException("The parent sheet " + parentText + " has never been loaded.");
+            }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (String up = store.parent(parentText); up != null && seen.add(up); up = store.parent(up)) {
+                if (up.equals(id)) {
+                    throw new InvalidSheetException(
+                            "The parent sheet " + parentText + " has this sheet as an ancestor.");
+                }
+            }
+        }
         store.ensure(id);
         java.time.LocalDate today = store.today(id);
         if (limitText != null) {
@@ -313,6 +331,12 @@ public class ApplySettings {
             store.setPot(id, pot);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pot",
                     "value=" + (pot == null ? "" : pot.toPlainString())));
+        }
+        if (parentText != null) {
+            Rollup before = Rollup.of(id, store);
+            store.setParent(id, parentText.isEmpty() ? null : parentText);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=parent", "value=" + parentText));
+            Rollup.record(before, id, user, store, audit);
         }
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
             store.setPermission(id, e.getKey(), e.getValue());

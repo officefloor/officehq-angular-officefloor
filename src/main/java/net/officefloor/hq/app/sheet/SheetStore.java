@@ -36,14 +36,18 @@ public class SheetStore {
     /** The date standing in for the sheet's today in a view as of a date (see {@link #asOf}); null = the stored one. */
     private final LocalDate fixedToday;
 
+    /** The store of the sheets as they stand, which this view (as of a date, or of the snapshots) was made from; null = this one. */
+    private final SheetStore root;
+
     @Autowired
     public SheetStore(JdbcTemplate jdbc) {
-        this(jdbc, null);
+        this(jdbc, null, null);
     }
 
-    private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday) {
+    private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday, SheetStore root) {
         this.jdbc = jdbc;
         this.fixedToday = fixedToday;
+        this.root = root;
     }
 
     /** A read-only view of a sheet: the store to read it from and the sheet's id in that store. */
@@ -58,10 +62,10 @@ public class SheetStore {
      */
     public View asOf(String id, LocalDate date) {
         if (!date.isBefore(today(id))) {
-            return new View(new SheetStore(jdbc, date), id);
+            return new View(new SheetStore(jdbc, date, live()), id);
         }
         String snap = snapshotOn(id, date);
-        return new View(new SheetStore(past().jdbc, date), snap == null ? id + "~0" : snap);
+        return new View(new SheetStore(past().jdbc, date, live()), snap == null ? id + "~0" : snap);
     }
 
     /** Make sure the sheet exists, creating it empty (today = the real date) when never loaded. */
@@ -152,7 +156,8 @@ public class SheetStore {
     /** The store reading the snapshot schema (with its own connections: snapshots are written before). */
     private synchronized SheetStore past() {
         if (past == null) {
-            past = new SheetStore(new JdbcTemplate(SchemaDataSource.of(jdbc.getDataSource(), SNAPSHOT_SCHEMA)));
+            past = new SheetStore(new JdbcTemplate(SchemaDataSource.of(jdbc.getDataSource(), SNAPSHOT_SCHEMA)), null,
+                    live());
         }
         return past;
     }
@@ -422,10 +427,63 @@ public class SheetStore {
         return dates;
     }
 
-    /** The sheet's rates, per grade by from-date. */
+    /** The store of the sheets as they stand. */
+    private SheetStore live() {
+        return root == null ? this : root;
+    }
+
+    /** How many levels of parent sheets a sheet's rates fall back to. */
+    static final int PARENT_LEVELS = 3;
+
+    /**
+     * The sheet's rates, per grade by from-date, falling back to its parent's (then the parent's parent, up to
+     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date each
+     * parent's rates are read as of that date too; otherwise as they stand now.
+     */
     public RateTable rates(String id) {
+        RateTable rates = rates(jdbc, "grade_rate", id);
+        RateTable child = rates;
+        String parent = parent(id);
+        SheetStore live = live();
+        for (int level = 0; level < PARENT_LEVELS && parent != null; level++) {
+            View view = fixedToday == null ? new View(live, parent) : live.asOf(parent, fixedToday);
+            RateTable up = rates(view.store().jdbc, "grade_rate", view.id());
+            child.fallBackTo(up);
+            child = up;
+            List<String> next = jdbc.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class,
+                    parent);
+            parent = next.isEmpty() ? null : next.get(0);
+        }
+        return rates;
+    }
+
+    /**
+     * The parent sheet's id; null when none. Not dated: a view read from a snapshot ({@code <sheet id>~<seq>}) shows
+     * the sheet's parent as it stands now.
+     */
+    public String parent(String id) {
+        String live = id;
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            live = id.substring(0, id.lastIndexOf('~'));
+        }
+        List<String> p = jdbc.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class, live);
+        return p.isEmpty() ? null : p.get(0);
+    }
+
+    /** Change the parent sheet (null = none). */
+    public synchronized void setParent(String id, String parent) {
+        jdbc.update("UPDATE sheet SET parent = ? WHERE id = ?", parent, id);
+    }
+
+    /** Whether the sheet exists (has been loaded). */
+    public boolean exists(String id) {
+        return !jdbc.queryForList("SELECT id FROM sheet WHERE id = ?", String.class, id).isEmpty();
+    }
+
+    /** One sheet's own rates, read from {@code table}. */
+    private static RateTable rates(JdbcTemplate jdbc, String table, String id) {
         RateTable rates = new RateTable();
-        jdbc.query("SELECT grade, rate, from_date, to_date FROM grade_rate WHERE sheet_id = ?",
+        jdbc.query("SELECT grade, rate, from_date, to_date FROM " + table + " WHERE sheet_id = ?",
                 rs -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");

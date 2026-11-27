@@ -92,6 +92,8 @@ export interface Sheet {
   pools: Pool[];
   /** The pot (two decimals); null when none. Not dated. Split across each balanced pool's members as cuts. */
   pot: string | null;
+  /** The parent sheet's id; null when none. Not dated. A grade with no rate in force falls back to its rates. */
+  parent: string | null;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
@@ -894,6 +896,7 @@ export class Session {
     graceDays?: string;
     entryDate?: string;
     pot?: string;
+    parent?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -917,6 +920,7 @@ export class Session {
       graceDays?: string;
       entryDate?: string;
       pot?: string;
+      parent?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -1001,6 +1005,9 @@ export class Session {
       if (p && !AMOUNT_PATTERN.test(p)) return 'The pot must be a number of 0.00 or more with at most two decimals, or blank.';
       body.pot = p;
     }
+    if (changes.parent !== undefined) {
+      body.parent = changes.parent.trim();
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -1020,6 +1027,7 @@ export class Session {
       body.graceDays === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
+      body.parent === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
