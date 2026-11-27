@@ -1,0 +1,374 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b3d5a3f1..b413c9c3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -77,6 +77,9 @@ export interface Sheet {
+   /** The escalation gap (whole days); null when off. Reminding a claim whose previous reminder was at least this
+    *  many days before the sheet's today escalates it, once per claim ever. */
+   escalateAfter?: number | null;
++  /** The score thresholds (whole numbers; null = blank; not dated): while both are set each person shows a band. */
++  scoreMid?: number | null;
++  scoreHigh?: number | null;
+   /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
+    *  today is late for review. */
+   reviewSla?: number | null;
+@@ -1398,6 +1401,8 @@ export class Session {
+     reviewThreshold?: string;
+     graceDays?: string;
+     escalateAfter?: string;
++    scoreMid?: string;
++    scoreHigh?: string;
+     reviewSla?: string;
+     entryDate?: string;
+     pot?: string;
+@@ -1434,6 +1439,8 @@ export class Session {
+       reviewThreshold?: string;
+       graceDays?: string;
+       escalateAfter?: string;
++      scoreMid?: string;
++      scoreHigh?: string;
+       reviewSla?: string;
+       entryDate?: string;
+       pot?: string;
+@@ -1539,6 +1546,16 @@ export class Session {
+         return 'The escalation gap must be a whole number of days, 0 or more, or blank.';
+       body.escalateAfter = g;
+     }
++    if (changes.scoreMid !== undefined) {
++      const g = changes.scoreMid.trim();
++      if (g && !/^-?\d{1,9}$/.test(g)) return 'The mid score threshold must be a whole number, or blank.';
++      body.scoreMid = g;
++    }
++    if (changes.scoreHigh !== undefined) {
++      const g = changes.scoreHigh.trim();
++      if (g && !/^-?\d{1,9}$/.test(g)) return 'The high score threshold must be a whole number, or blank.';
++      body.scoreHigh = g;
++    }
+     if (changes.reviewSla !== undefined) {
+       const g = changes.reviewSla.trim();
+       if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
+@@ -1600,6 +1617,8 @@ export class Session {
+       body.reviewThreshold === undefined &&
+       body.graceDays === undefined &&
+       body.escalateAfter === undefined &&
++      body.scoreMid === undefined &&
++      body.scoreHigh === undefined &&
+       body.reviewSla === undefined &&
+       body.entryDate === undefined &&
+       body.pot === undefined &&
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 98a11b4e..fa78a228 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -133,7 +133,7 @@ import { SnapshotCompare } from '../snapshots/snapshot-compare';
+ 
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
+ 
+-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [reviewSla]="sheet.reviewSla ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
++        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [reviewSla]="sheet.reviewSla ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
+ 
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 96787b1d..51d29ae1 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -270,6 +270,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+             @if (shown('due-total')) { <th scope="col">Due total</th> }
+             <th scope="col">Settled / open</th>
+             <th scope="col">Score</th>
++            <th scope="col">Band</th>
+             @if (shown('excess')) { <th scope="col">Excess</th> }
+             <th scope="col">Cut total</th>
+             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
+@@ -365,6 +366,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
+               </td>
+               <td data-testid="person-score">{{ p.score }}</td>
++              <td data-testid="person-band">{{ band(p.score) }}</td>
+               @if (shown('excess')) {
+                 <td data-testid="person-excess">{{ p.excess | figure }}</td>
+               }
+@@ -781,6 +783,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+ })
+ export class People {
+   protected readonly session = inject(Session);
++
++  /** A score's band: HIGH at or above the high threshold, MID at or above the mid one, else LOW; '' while either is blank. */
++  protected band(score: number): string {
++    const sheet = this.session.sheet();
++    const mid = sheet?.scoreMid ?? null;
++    const high = sheet?.scoreHigh ?? null;
++    if (mid === null || high === null) return '';
++    return score >= high ? 'HIGH' : score >= mid ? 'MID' : 'LOW';
++  }
+   readonly sheetId = input.required<string>();
+   readonly people = input.required<Person[]>();
+   readonly claimedTotal = input.required<string>();
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 9c127c80..f1e6aa16 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -329,6 +329,24 @@ const STANDING: Record<string, string> = {
+           (input)="escalateText.set(value($event)); escalateEdited.set(true); settingsError.set(null)"
+           (focus)="escalateEdited.set(true)"
+         />
++        <label for="setting-score-mid">Mid score threshold (whole number; a score at or above it is MID; blank = no bands)</label>
++        <input
++          id="setting-score-mid"
++          data-testid="setting-score-mid"
++          inputmode="numeric"
++          [value]="scoreMidText()"
++          (input)="scoreMidText.set(value($event)); scoreMidEdited.set(true); settingsError.set(null)"
++          (focus)="scoreMidEdited.set(true)"
++        />
++        <label for="setting-score-high">High score threshold (whole number; a score at or above it is HIGH; blank = no bands)</label>
++        <input
++          id="setting-score-high"
++          data-testid="setting-score-high"
++          inputmode="numeric"
++          [value]="scoreHighText()"
++          (input)="scoreHighText.set(value($event)); scoreHighEdited.set(true); settingsError.set(null)"
++          (focus)="scoreHighEdited.set(true)"
++        />
+         <label for="setting-review-sla">Review SLA (days; a claim in review longer than this after its review day is late; blank = none)</label>
+         <input
+           id="setting-review-sla"
+@@ -533,6 +551,15 @@ const STANDING: Record<string, string> = {
+           <span>(off: reminders never escalate)</span>
+         }
+       </p>
++      <p>
++        Score thresholds: mid
++        <span data-testid="setting-score-mid-current">{{ scoreMid() ?? '' }}</span>,
++        high
++        <span data-testid="setting-score-high-current">{{ scoreHigh() ?? '' }}</span>
++        @if (scoreMid() === null || scoreHigh() === null) {
++          <span>(no bands while either is blank)</span>
++        }
++      </p>
+       <p>
+         Review SLA:
+         <span data-testid="setting-review-sla-current">{{ (reviewSla() ?? '') | figure }}</span>
+@@ -621,6 +648,8 @@ export class Settings {
+   readonly permissions = input.required<Record<string, string>>();
+   readonly graceDays = input.required<number | null>();
+   readonly escalateAfter = input<number | null>(null);
++  readonly scoreMid = input<number | null>(null);
++  readonly scoreHigh = input<number | null>(null);
+   /** The review SLA (whole days); null when none. */
+   readonly reviewSla = input<number | null>(null);
+   readonly entryDate = input.required<string | null>();
+@@ -676,6 +705,10 @@ export class Settings {
+     this.escalateAfter() === null ? '' : String(this.escalateAfter()),
+   );
+   protected readonly escalateEdited = signal(false);
++  protected readonly scoreMidText = linkedSignal(() => (this.scoreMid() === null ? '' : String(this.scoreMid())));
++  protected readonly scoreMidEdited = signal(false);
++  protected readonly scoreHighText = linkedSignal(() => (this.scoreHigh() === null ? '' : String(this.scoreHigh())));
++  protected readonly scoreHighEdited = signal(false);
+   protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
+   protected readonly slaEdited = signal(false);
+   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
+@@ -726,6 +759,8 @@ export class Settings {
+         this.reviewEdited.set(false);
+         this.graceEdited.set(false);
+         this.escalateEdited.set(false);
++        this.scoreMidEdited.set(false);
++        this.scoreHighEdited.set(false);
+         this.slaEdited.set(false);
+         this.entryEdited.set(false);
+         this.potEdited.set(false);
+@@ -937,6 +972,16 @@ export class Settings {
+           this.escalateText().trim() !== (this.escalateAfter() === null ? '' : String(this.escalateAfter()))
+             ? this.escalateText()
+             : undefined,
++        scoreMid:
++          this.scoreMidEdited() ||
++          this.scoreMidText().trim() !== (this.scoreMid() === null ? '' : String(this.scoreMid()))
++            ? this.scoreMidText()
++            : undefined,
++        scoreHigh:
++          this.scoreHighEdited() ||
++          this.scoreHighText().trim() !== (this.scoreHigh() === null ? '' : String(this.scoreHigh()))
++            ? this.scoreHighText()
++            : undefined,
+         reviewSla:
+           this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
+             ? this.slaText()
+@@ -984,6 +1029,8 @@ export class Settings {
+         this.reviewEdited.set(false);
+         this.graceEdited.set(false);
+         this.escalateEdited.set(false);
++        this.scoreMidEdited.set(false);
++        this.scoreHighEdited.set(false);
+         this.slaEdited.set(false);
+         this.entryEdited.set(false);
+         this.potEdited.set(false);
+@@ -1014,6 +1061,8 @@ export class Settings {
+         this.reviewText.set(this.reviewThreshold() ?? '');
+         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
+         this.escalateText.set(this.escalateAfter() === null ? '' : String(this.escalateAfter()));
++        this.scoreMidText.set(this.scoreMid() === null ? '' : String(this.scoreMid()));
++        this.scoreHighText.set(this.scoreHigh() === null ? '' : String(this.scoreHigh()));
+         this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
+         this.entryText.set(this.entryDate() ?? '');
+         this.potText.set(this.pot() ?? '');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index e27a7602..598e199f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -285,6 +285,22 @@ public class ApplySettings {
+             }
+             escalate = Integer.parseInt(escalateText);
+         }
++        String scoreMidText = request == null || request.scoreMid() == null ? null : request.scoreMid().trim();
++        Integer scoreMid = null;
++        if (scoreMidText != null && !scoreMidText.isEmpty()) {
++            if (!scoreMidText.matches("-?\\d{1,9}")) {
++                throw new InvalidSheetException("The mid score threshold must be a whole number, or blank.");
++            }
++            scoreMid = Integer.parseInt(scoreMidText);
++        }
++        String scoreHighText = request == null || request.scoreHigh() == null ? null : request.scoreHigh().trim();
++        Integer scoreHigh = null;
++        if (scoreHighText != null && !scoreHighText.isEmpty()) {
++            if (!scoreHighText.matches("-?\\d{1,9}")) {
++                throw new InvalidSheetException("The high score threshold must be a whole number, or blank.");
++            }
++            scoreHigh = Integer.parseInt(scoreHighText);
++        }
+         String slaText = request == null || request.reviewSla() == null ? null : request.reviewSla().trim();
+         Integer sla = null;
+         if (slaText != null && !slaText.isEmpty()) {
+@@ -452,6 +468,16 @@ public class ApplySettings {
+             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=escalate-after",
+                     "value=" + (escalate == null ? "" : escalate.toString())));
+         }
++        if (scoreMidText != null) {
++            store.setScoreMid(id, scoreMid);
++            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-mid",
++                    "value=" + (scoreMid == null ? "" : scoreMid.toString())));
++        }
++        if (scoreHighText != null) {
++            store.setScoreHigh(id, scoreHigh);
++            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=score-high",
++                    "value=" + (scoreHigh == null ? "" : scoreHigh.toString())));
++        }
+         if (slaText != null) {
+             store.setReviewSla(id, sla);
+             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=review-sla",
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+index c81d2df1..7982b634 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingsRequest.java
+@@ -34,6 +34,7 @@ package net.officefloor.hq.app.sheet;
+  * import line with a blank grade get.
+  * gradeClerkLimit holds the clerk limit (two decimals; blank = none, the grade uses the sheet's) to set per grade;
+  * dated like the floor (from key clerk-limit-A/B/C).
++ * scoreMid and scoreHigh are the score thresholds (whole numbers; blank = off; not dated).
+  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
+  */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+@@ -42,5 +43,6 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
+         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
+-        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit) {
++        String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit,
++        String scoreMid, String scoreHigh) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 345acd95..e5d45eec 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -57,6 +57,8 @@ import java.util.Map;
+  * trimmed), two decimals. Each period also shows its classic due-total (see {@link PeriodResponse}).
+  * reviewThreshold is the review threshold in force on the sheet's today, two decimals (null = none; dated): a claim
+  * whose due is above the one in force on its date goes to REVIEW when opened, for a steward to review.
++ * scoreMid and scoreHigh are the score thresholds (whole numbers; null = blank; not dated): while both are set each
++ * person shows a band (HIGH, MID or LOW).
+  * escalateAfter is the escalation gap (whole days; null = off; not dated): see {@link RemindClaim}.
+  * crews holds the sheet's crews in the order added, each with its lead, members and due-total (see {@link CrewResponse}).
+  * rateCalendar holds, for each grade with a rate (here or up the parents) and each month of the sheet's today's
+@@ -86,7 +88,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
+         List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit,
+         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
+-        Map<String, Integer> consolidatedStatusCounts) {
++        Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -94,7 +96,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -104,7 +106,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts);
++                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh);
+     }
+ 
+     /**
+@@ -273,7 +275,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 store.gradeClerkLimit(id),
+                 sum(people.stream().map(p -> new BigDecimal(p.aged0to30())).toList()).toPlainString(),
+                 sum(people.stream().map(p -> new BigDecimal(p.aged31to60())).toList()).toPlainString(),
+-                sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null);
++                sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
++                store.scoreMid(id), store.scoreHigh(id));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index b903842a..773b6050 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -447,6 +447,28 @@ public class SheetStore {
+         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, id);
+     }
+ 
++    /** The sheet's mid score threshold; null when blank. */
++    public Integer scoreMid(String id) {
++        List<Integer> d = jdbc.queryForList("SELECT score_mid FROM sheet WHERE id = ?", Integer.class, id);
++        return d.isEmpty() ? null : d.get(0);
++    }
++
++    /** The sheet's high score threshold; null when blank. */
++    public Integer scoreHigh(String id) {
++        List<Integer> d = jdbc.queryForList("SELECT score_high FROM sheet WHERE id = ?", Integer.class, id);
++        return d.isEmpty() ? null : d.get(0);
++    }
++
++    /** Change the sheet's mid score threshold (null = blank). */
++    public synchronized void setScoreMid(String id, Integer value) {
++        jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", value, id);
++    }
++
++    /** Change the sheet's high score threshold (null = blank). */
++    public synchronized void setScoreHigh(String id, Integer value) {
++        jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", value, id);
++    }
++
+     /** Change the sheet's escalation gap (null = off). */
+     public synchronized void setEscalateAfter(String id, Integer days) {
+         jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, id);
+diff --git a/src/main/resources/db/migration/V105__score_bands.sql b/src/main/resources/db/migration/V105__score_bands.sql
+new file mode 100644
+index 00000000..aecff40c
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__score_bands.sql
+@@ -0,0 +1,5 @@
++-- The score thresholds (whole numbers; null = blank; not dated): while both are set each person shows a band.
++ALTER TABLE sheet ADD COLUMN score_mid INT;
++ALTER TABLE ASOF.sheet ADD COLUMN score_mid INT;
++ALTER TABLE sheet ADD COLUMN score_high INT;
++ALTER TABLE ASOF.sheet ADD COLUMN score_high INT;
