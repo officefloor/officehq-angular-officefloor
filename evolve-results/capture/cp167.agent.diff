@@ -1,0 +1,81 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 2ca3a9f9..b8f6be12 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -1,12 +1,13 @@
+ import { Component, computed, input } from '@angular/core';
+ import { FigurePipe } from '../../core/figure.pipe';
+-import { Person } from '../../core/session';
+-import { countByStatus } from '../summary/summary';
++import { Crew, Person } from '../../core/session';
++import { addMoney, countByStatus } from '../summary/summary';
+ 
+ // Counters shown at all times: people on the sheet (retired included), claims per status (the
+ // summary's counts), and the sheet's due-total and overdue-total (the sheet's totals). Also the signed-in user's
+ // own figures: the due-total and overdue-total of the person whose name or alias is the user's name (as names
+-// are compared: trimmed, ignoring case); blank when no person has it.
++// are compared: trimmed, ignoring case); blank when no person has it. And the user's crew total: the due-totals of
++// the crews that person leads, added up; blank when the person leads no crew.
+ @Component({
+   imports: [FigurePipe],
+   selector: 'app-header',
+@@ -39,6 +40,10 @@ import { countByStatus } from '../summary/summary';
+           <dt>My overdue-total</dt>
+           <dd data-testid="my-overdue-total">{{ (me()?.overdueTotal ?? '') | figure }}</dd>
+         </div>
++        <div>
++          <dt>My crew due-total</dt>
++          <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd>
++        </div>
+       </dl>
+     </header>
+   `,
+@@ -51,6 +56,7 @@ import { countByStatus } from '../summary/summary';
+ export class Header {
+   readonly people = input.required<Person[]>();
+   readonly user = input<string | null>(null);
++  readonly crews = input<Crew[]>([]);
+   readonly dueTotal = input.required<string>();
+   readonly overdueTotal = input.required<string>();
+ 
+@@ -63,6 +69,14 @@ export class Header {
+     return this.people().find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+   });
+ 
++  /** The due-totals of the crews the user's person leads, added up; blank when they lead none. */
++  protected readonly myCrewDueTotal = computed(() => {
++    const me = this.me();
++    if (me === null) return '';
++    const led = this.crews().filter((c) => c.leadId === me.id);
++    return led.length === 0 ? '' : addMoney(led.map((c) => (/^-?\d+\.\d{2}$/.test(c.dueTotal) ? c.dueTotal : null)));
++  });
++
+   protected readonly byStatus = computed(() => countByStatus(this.people()));
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index bbbdc43a..d6000098 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -25,7 +25,7 @@ import { UserLocale } from '../locale/user-locale';
+   imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale],
+   template: `
+     @if (session.sheet(); as sheet) {
+-      <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
++      <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+     } @else {
+       <app-header [people]="[]" dueTotal="0.00" overdueTotal="0.00" />
+     }
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index bf61e474..404962c3 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -3,7 +3,7 @@ import { FigurePipe } from '../../core/figure.pipe';
+ import { Period, Person, VoidReason } from '../../core/session';
+ 
+ /** Two-decimal money strings added up exactly, in cents. */
+-function addMoney(values: readonly (string | null)[]): string {
++export function addMoney(values: readonly (string | null)[]): string {
+   let cents = 0;
+   for (const v of values) {
+     if (v == null || v === '') continue;
