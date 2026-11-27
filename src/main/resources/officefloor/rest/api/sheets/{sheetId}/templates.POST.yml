@@ -1,0 +1,7 @@
+save:
+  class: net.officefloor.hq.app.sheet.SaveTemplate
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

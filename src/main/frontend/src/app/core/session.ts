@@ -86,6 +86,15 @@ export interface Sheet {
   voidReasons: VoidReason[];
   /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); null when none. */
   settleBatch: number | null;
+  /** The sheet's claim templates, by name. */
+  templates: ClaimTemplate[];
+}
+
+/** A claim template: a name, an amount (two decimals) and a note. */
+export interface ClaimTemplate {
+  name: string;
+  amount: string;
+  note: string;
 }
 
 /** A void reason on the sheet's list and how many VOID claims were voided with it. */
@@ -721,6 +730,53 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The holiday could not be added.';
+    }
+  }
+
+  /** Save a claim template (replacing one of the same name). Returns an error, or null once the sheet shows it. */
+  async saveTemplate(name: string, amount: string, note: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const n = name.trim();
+    if (!n) return 'A template name is required.';
+    const a = amount.trim();
+    if (!a) return 'An amount is required.';
+    if (!CLAIM_AMOUNT_PATTERN.test(a)) return 'The amount must be a number with at most two decimals.';
+    if (a.startsWith('-')) return 'A correction must name, by number, the settled claim it corrects.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/templates`,
+          { name: n, amount: a, note },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The template could not be saved.';
+    }
+  }
+
+  /** Add a DRAFT claim to a person from a template as it is now. Returns an error, or null once the sheet shows it. */
+  async addClaimFromTemplate(personId: number, template: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!template) return 'Choose a template.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims/template`,
+          { template },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be added.';
     }
   }
 

@@ -63,6 +63,21 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
       }
     </form>
 
+    <form [attr.aria-label]="'Add claim from template for ' + person().name" (submit)="addFromTemplate($event)">
+      <label [for]="fieldId('template')">Template</label>
+      <select
+        [id]="fieldId('template')"
+        data-testid="claim-template-select"
+        (change)="template.set(value($event)); error.set(null)"
+      >
+        <option value="" [selected]="template() === ''">— choose —</option>
+        @for (t of templateList(); track t.name) {
+          <option [value]="t.name" [selected]="template() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="submit" data-testid="claim-template-add" [disabled]="saving()">Add claim from template</button>
+    </form>
+
     @if (person().claims.length > 0) {
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
@@ -333,6 +348,11 @@ export class Claims implements OnInit {
   protected readonly voidReasonList = computed(() =>
     (this.session.sheet()?.voidReasons ?? []).map((v) => v.reason),
   );
+  /** The sheet's claim templates. */
+  protected readonly templateList = computed(() => this.session.sheet()?.templates ?? []);
+  /** The template chosen in this person's template select. */
+  protected readonly template = signal('');
+
   /** The reason typed for rejecting each pending claim, by claim id. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
 
@@ -693,6 +713,21 @@ export class Claims implements OnInit {
           : await this.session.updateClaim(id, input);
       if (err) this.error.set(err);
       else this.reset();
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  /** Add a DRAFT claim from the chosen template; a refusal shows on the claim form. */
+  protected async addFromTemplate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.error.set(null);
+    this.claimError.set(null);
+    this.saving.set(true);
+    try {
+      const err = await this.session.addClaimFromTemplate(this.person().id, this.template());
+      if (err) this.error.set(err);
     } finally {
       this.saving.set(false);
     }

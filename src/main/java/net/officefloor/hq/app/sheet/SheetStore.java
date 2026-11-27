@@ -1266,6 +1266,24 @@ public class SheetStore {
         }
     }
 
+    /** The sheet's claim templates, by name. */
+    public List<TemplateResponse> templates(String id) {
+        return jdbc.query("SELECT name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY name",
+                (rs, i) -> new TemplateResponse(rs.getString("name"), rs.getBigDecimal("amount").setScale(2).toPlainString(),
+                        rs.getString("note")), id);
+    }
+
+    /** The sheet's claim template of that name; null when there is none. */
+    public TemplateResponse template(String id, String name) {
+        return templates(id).stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Save a claim template, replacing the one of the same name. */
+    public synchronized void saveTemplate(String id, String name, java.math.BigDecimal amount, String note) {
+        jdbc.update("MERGE INTO claim_template (sheet_id, name, amount, note) KEY (sheet_id, name) VALUES (?, ?, ?, ?)",
+                id, name, amount, note);
+    }
+
     /** The sheet's void reasons, in the order added. */
     public List<String> voidReasons(String id) {
         return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY seq",

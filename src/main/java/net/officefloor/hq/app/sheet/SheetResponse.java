@@ -32,6 +32,7 @@ import java.util.Map;
  * gradeProofThreshold holds each grade's own proof threshold in force on the sheet's today (a grade without is absent):
  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
  * settleBatch is the number of the sheet's last settle batch (null when none).
+ * templates holds the sheet's claim templates by name.
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
@@ -45,14 +46,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<DelegationResponse> delegations, boolean archived, String noteThreshold,
         String entryDate, String settledTotal, String openTotal, List<String> holidays,
         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
-        Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch) {
+        Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
+        List<TemplateResponse> templates) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch);
+                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -98,7 +100,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
                 store.holidays(id).stream().map(LocalDate::toString).toList(),
                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
-                store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id));
+                store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
+                store.templates(id));
     }
 
     /**
