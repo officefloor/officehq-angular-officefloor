@@ -141,6 +141,43 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 <li data-testid="claim-comments-line">{{ m.by ?? '' }} on {{ m.on }}: {{ m.text }}</li>
               }
             </ol>
+            <ol class="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+              @for (l of c.lines ?? []; track $index) {
+                <li data-testid="claim-lines-line">{{ l.label }} {{ l.qty }} x {{ l.unit }}</li>
+              }
+            </ol>
+            <label [for]="'claim-line-label-' + c.id">Line label</label>
+            <input
+              [id]="'claim-line-label-' + c.id"
+              data-testid="claim-line-label"
+              [value]="lineField(c.id, 'label')"
+              (input)="setLineField(c.id, 'label', value($event))"
+            />
+            <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+            <input
+              [id]="'claim-line-qty-' + c.id"
+              data-testid="claim-line-qty"
+              inputmode="numeric"
+              [value]="lineField(c.id, 'qty')"
+              (input)="setLineField(c.id, 'qty', value($event))"
+            />
+            <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+            <input
+              [id]="'claim-line-unit-' + c.id"
+              data-testid="claim-line-unit"
+              inputmode="decimal"
+              [value]="lineField(c.id, 'unit')"
+              (input)="setLineField(c.id, 'unit', value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-line-add"
+              [attr.aria-label]="'Add a line to claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="addLine(c)"
+            >
+              Add line
+            </button>
             <label [for]="'claim-comment-text-' + c.id">Comment</label>
             <input
               [id]="'claim-comment-text-' + c.id"
@@ -427,6 +464,46 @@ export class Claims implements OnInit {
       });
       if (err) this.claimError.set({ id: c.id, message: err });
       else this.setInlineAmount(c.id, '');
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The new line typed on each claim's row, by claim id. */
+  protected readonly lineFields = signal<ReadonlyMap<number, { label: string; qty: string; unit: string }>>(
+    new Map(),
+  );
+
+  protected lineField(id: number, key: 'label' | 'qty' | 'unit'): string {
+    return this.lineFields().get(id)?.[key] ?? '';
+  }
+
+  protected setLineField(id: number, key: 'label' | 'qty' | 'unit', text: string): void {
+    this.claimError.set(null);
+    this.lineFields.update((m) => {
+      const was = m.get(id) ?? { label: '', qty: '', unit: '' };
+      return new Map(m).set(id, { ...was, [key]: text });
+    });
+  }
+
+  protected async addLine(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.addClaimLine(
+        c.id,
+        this.lineField(c.id, 'label'),
+        this.lineField(c.id, 'qty'),
+        this.lineField(c.id, 'unit'),
+      );
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else
+        this.lineFields.update((m) => {
+          const next = new Map(m);
+          next.delete(c.id);
+          return next;
+        });
     } finally {
       this.busyId.set(null);
     }

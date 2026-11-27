@@ -41,6 +41,11 @@ public class ApplyClaim {
             throw new InvalidSheetException("The claim is being edited by " + lockedBy + ".");
         }
         store.checkOpenPeriodOfClaim(id, cid);
+        BigDecimal lineTotal = store.claimLineTotal(id, cid);
+        if (lineTotal != null && lineTotal.compareTo(amount) != 0) {
+            throw new InvalidSheetException("The claim's amount is the sum of its lines (" + lineTotal.toPlainString()
+                    + "); it cannot be typed.");
+        }
         Long pid = store.claimPersonId(id, cid);
         if (pid != null) {
             store.checkNotRetired(id, pid, date);

@@ -372,6 +372,18 @@ export interface Claim {
   comments: ClaimComment[];
   /** The number of the settle batch that settled the claim; null when it was not settled by a bulk settle. */
   batch: number | null;
+  /** The claim's lines, in the order added; with lines, its amount is their quantities times unit amounts. */
+  lines?: ClaimLine[];
+}
+
+/** A line of a claim. */
+export interface ClaimLine {
+  /** Its label. */
+  label: string;
+  /** Its quantity: a whole number, at least 1. */
+  qty: number;
+  /** Its unit amount, with two decimals. */
+  unit: string;
 }
 
 /** A comment on a claim. */
@@ -1795,6 +1807,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be deferred.';
+    }
+  }
+
+  /** Add a line to a draft claim. Returns an error, or null once the sheet shows it. */
+  async addClaimLine(claimId: number, label: string, qty: string, unit: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/lines`,
+          { label, qty, unit },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The line could not be added.';
     }
   }
 

@@ -536,6 +536,7 @@ public class SheetStore {
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
         Map<Long, List<ClaimComment>> comments = claimComments(id);
+        Map<Long, List<ClaimLine>> lines = claimLines(id);
         jdbc.query("SELECT id FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
@@ -604,7 +605,8 @@ public class SheetStore {
                             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString(),
                             rs.getString("ref"), tagList(rs.getString("tags")),
                             comments.getOrDefault(rs.getLong("id"), List.of()),
-                            (Integer) rs.getObject("settle_batch")));
+                            (Integer) rs.getObject("settle_batch"),
+                            lines.getOrDefault(rs.getLong("id"), List.of())));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -1272,6 +1274,39 @@ public class SheetStore {
     public synchronized void addClaimComment(String id, long claimId, String user, LocalDate on, String text) {
         jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, user_name, comment_date, text) "
                 + "VALUES (?, ?, ?, ?, ?)", id, claimId, user, Date.valueOf(on), text);
+    }
+
+    /**
+     * Add a line to a draft claim and make its amount its lines' quantities times unit amounts added up; the
+     * user is kept as the one who last edited it. False when the sheet has no such claim or it is not a draft.
+     */
+    public synchronized boolean addClaimLine(String id, long claimId, String label, int qty, BigDecimal unit,
+            String editedBy) {
+        if (!"DRAFT".equals(claimStatus(id, claimId))) {
+            return false;
+        }
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)", id,
+                claimId, label, qty, unit);
+        return jdbc.update("UPDATE claim SET amount = (SELECT SUM(qty * unit) FROM claim_line l "
+                + "WHERE l.sheet_id = ? AND l.claim_id = ?), edited_by = ? WHERE id = ? AND sheet_id = ? "
+                + "AND status = 'DRAFT'", id, claimId, editedBy, claimId, id) == 1;
+    }
+
+    /** The sum of a claim's lines' quantities times unit amounts; null when the claim has no lines. */
+    public BigDecimal claimLineTotal(String id, long claimId) {
+        BigDecimal total = jdbc.queryForObject("SELECT SUM(qty * unit) FROM claim_line WHERE sheet_id = ? "
+                + "AND claim_id = ?", BigDecimal.class, id, claimId);
+        return total == null ? null : total.setScale(2);
+    }
+
+    /** Each claim's lines on the sheet, in the order added, by claim id. */
+    private Map<Long, List<ClaimLine>> claimLines(String id) {
+        Map<Long, List<ClaimLine>> lines = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id", rs -> {
+            lines.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(new ClaimLine(
+                    rs.getString("label"), rs.getInt("qty"), rs.getBigDecimal("unit").setScale(2).toPlainString()));
+        }, id);
+        return lines;
     }
 
     /** Each claim's comments on the sheet, in the order written, by claim id. */
@@ -2728,6 +2763,9 @@ public class SheetStore {
             jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, user_name, comment_date, text) "
                     + "SELECT ?, ?, user_name, comment_date, text FROM claim_comment WHERE sheet_id = ? "
                     + "AND claim_id = ? ORDER BY id", to, newClaim, id, claimId);
+            jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) "
+                    + "SELECT ?, ?, label, qty, unit FROM claim_line WHERE sheet_id = ? "
+                    + "AND claim_id = ? ORDER BY id", to, newClaim, id, claimId);
             for (String tag : tagList((String) c.get("TAGS"))) {
                 jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", to, tag);
             }
@@ -2755,6 +2793,7 @@ public class SheetStore {
         for (Moved m : moved) {
             jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
             jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
+            jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
             jdbc.update("DELETE FROM claim WHERE id = ? AND sheet_id = ?", m.oldId(), id);
         }
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", personId, id);
@@ -2829,6 +2868,7 @@ public class SheetStore {
                 .get(((Number) r.get("CLAIM_ID")).longValue());
         copyTable("CLAIM_LOG", "SHEET_ID", id, to, Set.of(), Map.of("CLAIM_ID", claim), true, "id");
         copyTable("CLAIM_COMMENT", "SHEET_ID", id, to, Set.of(), Map.of("CLAIM_ID", claim), true, "id");
+        copyTable("CLAIM_LINE", "SHEET_ID", id, to, Set.of(), Map.of("CLAIM_ID", claim), true, "id");
         // numbered claims take the clone's numbers afresh, in the order they were opened
         record Numbered(long newId, String number, LocalDate openedOn) {
         }
