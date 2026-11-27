@@ -1,0 +1,51 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+index da4f3266..f9758bcc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/QuickAdd.java
+@@ -35,7 +35,7 @@ public class QuickAdd {
+             Long pid = store.personIdByName(id, name);
+             // the due-by the claim would be fixed with: a new person has grade A and no terms of their own
+             store.checkOpenPeriod(id, pid != null ? store.dueByFor(id, pid, date)
+-                    : store.businessDays(id, date, store.termsFor(id, GRADE, date)));
++                    : store.businessDays(id, date, store.termsFor(id, GRADE, store.today(id))));
+             if (pid == null) {
+                 Rollup before = Rollup.of(id, store);
+                 store.addPerson(id, name, GRADE, null, null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index ce2f7c90..31a6170e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1245,8 +1245,8 @@ public class SheetStore {
+ 
+     /**
+      * The due-by a claim dated {@code date} added now for the person would be fixed with: the terms-th business
+-     * day after the date, the terms being the person's own, else those of their grade in force on that date, else
+-     * the sheet's terms on it.
++     * day after the date, the terms being those in force on the day the claim is created (the sheet's today): the
++     * person's own, else those of the grade they have that day, else the sheet's.
+      */
+     public LocalDate dueByFor(String id, long personId, LocalDate date) {
+         return businessDays(id, date, dueTermsFor(id, personId, date));
+@@ -1254,8 +1254,9 @@ public class SheetStore {
+ 
+     /** The terms a claim dated {@code date} added now for the person would be fixed with (see {@link #dueByFor}). */
+     private int dueTermsFor(String id, long personId, LocalDate date) {
+-        Integer own = personTermsOn(id, personId, date);
+-        return own != null ? own : termsFor(id, gradeOn(id, personId, date), date);
++        LocalDate created = today(id);
++        Integer own = personTermsOn(id, personId, created);
++        return own != null ? own : termsFor(id, gradeOn(id, personId, created), created);
+     }
+ 
+     /**
+@@ -1415,8 +1416,8 @@ public class SheetStore {
+     /** Add a claim (a correction of claim number {@code corrects} when not null); false when no such person. */
+     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
+             String corrects, String user) {
+-        // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in
+-        // force on that date, else the sheet's terms in force on it
++        // the due-by is fixed now: the claim's date plus the terms in force on the sheet's today (the person's own,
++        // else those of the grade they have today, else the sheet's)
+         int terms = dueTermsFor(id, personId, date);
+         LocalDate dueBy = businessDays(id, date, terms);
+         long listKey = nextListKey();
