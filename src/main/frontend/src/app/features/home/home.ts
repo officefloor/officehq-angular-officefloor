@@ -12,12 +12,13 @@ import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
 import { AuditViewer } from '../audit/audit-viewer';
+import { TreeSearch } from '../search/tree-search';
 import { PlanGenerate } from '../plans/plan-generate';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools, PlanGenerate],
+  imports: [AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools, PlanGenerate],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -145,6 +146,8 @@ import { PlanGenerate } from '../plans/plan-generate';
           [tagDues]="sheet.tagDues ?? []"
           [monthDues]="sheet.monthDues ?? []"
         />
+
+        <app-tree-search [sheetId]="sheet.id" />
 
         <app-audit-viewer [sheetId]="sheet.id" />
       } @else {

@@ -736,6 +736,27 @@ export class Session {
     }
   }
 
+  /**
+   * Search the active sheet's tree (this sheet and its ancestors and descendants) for the people whose name or an
+   * alias contains the text, case ignored: lines `<sheet id> <name> <due-total>`. Returns the lines, or an error.
+   */
+  async searchTree(text: string): Promise<string[] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/search`, {
+          params: { text: text.trim() },
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      return res.lines;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The search could not be run.';
+    }
+  }
+
   /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
   async setToday(date: string): Promise<string | null> {
     const sheet = this.sheet();
