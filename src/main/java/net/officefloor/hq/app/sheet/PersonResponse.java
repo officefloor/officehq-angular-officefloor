@@ -11,7 +11,8 @@ import java.util.List;
  * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
  * them, count in no live total), and how many of their counted claims are
  * overdue and the sum of those claims' dues (two decimals), and their patrons' names (sorted) and backing (their
- * patrons' due-totals added up, skipping n/a; 0.00 with no patrons), and their holds in the order they were added,
+ * patrons' frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
+ * today, added up; 0.00 with none), and their holds in the order they were added,
  * and their excess (how far the sum of their figures is above the sheet's cap, two decimals; 0.00 when not
  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching

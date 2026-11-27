@@ -322,6 +322,8 @@ public class SheetStore {
         Map<Long, Boolean> keepsFigure = new LinkedHashMap<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
+        Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
+        LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
                 + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
@@ -345,6 +347,13 @@ public class SheetStore {
                             frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds, held(holds.get(pid), date));
+                    // settled claims dated within the 90 days up to and including today, at their frozen figure
+                    if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
+                        BigDecimal figure = frozen != null ? frozen : (due == null ? null : new BigDecimal(due));
+                        if (figure != null) {
+                            recentSettled.merge(pid, figure, BigDecimal::add);
+                        }
+                    }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getString("number"),
@@ -398,9 +407,9 @@ public class SheetStore {
                 rs -> {
                     long pid = rs.getLong("person_id");
                     patronNames.computeIfAbsent(pid, k -> new ArrayList<>()).add(rs.getString("name"));
-                    String patronDue = dueTotals.get(rs.getLong("patron_id"));
-                    if (patronDue != null) {
-                        backings.merge(pid, new BigDecimal(patronDue), BigDecimal::add);
+                    BigDecimal patronSettled = recentSettled.get(rs.getLong("patron_id"));
+                    if (patronSettled != null) {
+                        backings.merge(pid, patronSettled, BigDecimal::add);
                     }
                 }, id);
         patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
