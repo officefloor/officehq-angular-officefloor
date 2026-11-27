@@ -705,7 +705,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
               Cut total
               <span data-testid="rollup-cut-total">{{ cutTotal() | figure }}</span>
             </td>
-            <td colspan="3"></td>
+            <td>
+              Aged
+              <span data-testid="rollup-aged-0-30">{{ aged0to30() | figure }}</span>
+              /
+              <span data-testid="rollup-aged-31-60">{{ aged31to60() | figure }}</span>
+              /
+              <span data-testid="rollup-aged-61">{{ aged61() | figure }}</span>
+            </td>
+            <td colspan="2"></td>
           </tr>
         </tfoot>
       </table>
@@ -753,6 +761,9 @@ export class People {
   readonly settledTotal = input.required<string>();
   readonly openTotal = input.required<string>();
   readonly cutTotal = input.required<string>();
+  readonly aged0to30 = input.required<string>();
+  readonly aged31to60 = input.required<string>();
+  readonly aged61 = input.required<string>();
   readonly tagDues = input<TagDue[]>([]);
   readonly monthDues = input<MonthDue[]>([]);
 

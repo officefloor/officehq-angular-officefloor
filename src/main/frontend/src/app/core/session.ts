@@ -126,6 +126,10 @@ export interface Sheet {
   consolidatedOverdueTotal: string;
   /** The people's cut totals added up (two decimals). */
   cutTotal: string;
+  /** The people's age buckets added up (not trimmed, two decimals). */
+  aged0to30: string;
+  aged31to60: string;
+  aged61: string;
   /** The sheet's plans, in the order they were added. */
   plans?: PersonPlan[];
   /** The fiscal year start month (1 to 12; 1 unless set). Not dated. */

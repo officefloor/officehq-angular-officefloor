@@ -157,6 +157,9 @@ import { Dashboard } from '../dashboard/dashboard';
           [settledTotal]="sheet.settledTotal"
           [openTotal]="sheet.openTotal"
           [cutTotal]="sheet.cutTotal"
+          [aged0to30]="sheet.aged0to30"
+          [aged31to60]="sheet.aged31to60"
+          [aged61]="sheet.aged61"
           [tagDues]="sheet.tagDues ?? []"
           [monthDues]="sheet.monthDues ?? []"
         />
