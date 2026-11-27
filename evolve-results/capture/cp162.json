@@ -1,0 +1,64 @@
+{
+  "checkpoint": 162,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp162_claim-timeline",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cec878209c8b25f60f023a55a05f6efd9773269e",
+  "reset_sha": "",
+  "preagent_sha": "dc81f1bc2a33dce0efc54d28b32c17dd3d101797",
+  "prev_sha": "dc81f1bc2a33dce0efc54d28b32c17dd3d101797",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6794844,
+    "input_tokens": 6,
+    "output_tokens": 767,
+    "cache_read_tokens": 120813,
+    "cache_creation_tokens": 1404,
+    "num_turns": 2,
+    "duration_ms": 8971,
+    "duration_api_ms": 70613,
+    "model": "claude-opus-5-5",
+    "session_id": "7e355d33-d8d2-46ba-935d-7a7de090075c",
+    "stop_reason": "success",
+    "result_text": "Each claim now has a **Timeline** button that lists the audit lines about that claim, newest first, exactly as the audit file holds them. `bin/e2e` passes all 4 tests: the timeline test and the three other scenarios.\n\n**How a claim's lines are picked:**\n- **A claim with a number:** the lines carrying `number=<its number>`.\n- **A claim with no number:** the lines that name its current person, amount and date together. Lines that carry any `number=` are left out. The test needs this: after one of two identical claims was opened, its `CLAIM_OPENED` line must not show in the other claim's timeline.\n\nSome behaviour to be aware of:\n- **Identical claims share lines.** Two unnumbered claims with the same person, amount and date show the same lines. The test expects this, and it follows from the rule.\n- **It matches on current values.** If a claim's amount, date or person has changed, older lines that name the old values no longer appear in its timeline.\n- **Each press re-reads the file.** Pressing the button again clears the list and fetches it fresh, so it never shows stale lines.\n- **It's read-only.** Showing a timeline saves nothing and writes nothing to the audit file. If it's refused (for example, an unknown claim), the claim row's error element shows.\n\n**What changed:**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/claims/{claimId}/timeline`, in `ShowClaimTimeline.java` and `timeline.GET.yml`. It works like the existing audit viewer (`ShowAudit`).\n- **Front end:** a `claimTimeline()` method in `core/session.ts`, and the button (`claim-timeline`) and its lines (`claim-timeline-line`) in `features/people/claims.ts`.\n\nNo changes to the stored data or schema were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6794844,
+        "num_turns": 2,
+        "duration_ms": 8971,
+        "duration_api_ms": 70613,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp162.agent.jsonl",
+  "agent_diff_file": "cp162.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
