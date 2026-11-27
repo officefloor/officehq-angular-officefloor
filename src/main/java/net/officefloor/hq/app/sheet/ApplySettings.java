@@ -400,7 +400,8 @@ public class ApplySettings {
         if (limitText != null) {
             store.setDated(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
                     limit == null ? null : limit.toPlainString());
-            store.addPolicyVersion(id, "clerk-limit", from.getOrDefault("clerk-limit", today));
+            store.addPolicyVersion(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
+                    limit == null ? null : limit.toPlainString());
             audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
         }
         for (java.util.Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
@@ -412,13 +413,15 @@ public class ApplySettings {
         if (floor != null) {
             Rollup before = Rollup.of(id, store);
             store.setDated(id, "floor", from.getOrDefault("floor", today), floor.toPlainString());
-            store.addPolicyVersion(id, "floor", from.getOrDefault("floor", today));
+            store.addPolicyVersion(id, "floor", from.getOrDefault("floor", today),
+                    floor.toPlainString());
             audit.record(changed(id, user, "floor", floor.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }
         if (terms != null) {
             store.setDated(id, "terms", from.getOrDefault("terms", today), String.valueOf(terms));
-            store.addPolicyVersion(id, "terms", from.getOrDefault("terms", today));
+            store.addPolicyVersion(id, "terms", from.getOrDefault("terms", today),
+                    String.valueOf(terms));
             audit.record(changed(id, user, "terms", String.valueOf(terms), from));
         }
         for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
@@ -436,7 +439,8 @@ public class ApplySettings {
         if (latePct != null) {
             Rollup before = Rollup.of(id, store);
             store.setDated(id, "late-pct", from.getOrDefault("late-pct", today), latePct.toPlainString());
-            store.addPolicyVersion(id, "late-pct", from.getOrDefault("late-pct", today));
+            store.addPolicyVersion(id, "late-pct", from.getOrDefault("late-pct", today),
+                    latePct.toPlainString());
             audit.record(changed(id, user, "late-pct", latePct.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }
@@ -451,7 +455,8 @@ public class ApplySettings {
             Rollup before = Rollup.of(id, store);
             store.setDated(id, "rounding", from.getOrDefault("rounding", today),
                     roundingText.isEmpty() ? null : roundingText);
-            store.addPolicyVersion(id, "rounding", from.getOrDefault("rounding", today));
+            store.addPolicyVersion(id, "rounding", from.getOrDefault("rounding", today),
+                    roundingText.isEmpty() ? null : roundingText);
             audit.record(changed(id, user, "rounding", roundingText, from));
             Rollup.record(before, id, user, store, audit);
         }
@@ -463,7 +468,8 @@ public class ApplySettings {
         if (capText != null) {
             Rollup before = Rollup.of(id, store);
             store.setDated(id, "cap", from.getOrDefault("cap", today), cap == null ? null : cap.toPlainString());
-            store.addPolicyVersion(id, "cap", from.getOrDefault("cap", today));
+            store.addPolicyVersion(id, "cap", from.getOrDefault("cap", today),
+                    cap == null ? null : cap.toPlainString());
             audit.record(changed(id, user, "cap", cap == null ? "" : cap.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
         }

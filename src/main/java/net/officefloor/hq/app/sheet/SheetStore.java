@@ -310,10 +310,24 @@ public class SheetStore {
     static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
 
     /** Record a new policy version (numbered after the last) for a change to a policy setting from a from-date. */
-    public synchronized void addPolicyVersion(String id, String key, LocalDate from) {
-        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
-                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?",
-                id, key, from == null ? null : Date.valueOf(from), id);
+    public synchronized void addPolicyVersion(String id, String key, LocalDate from, String value) {
+        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value) "
+                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?",
+                id, key, from == null ? null : Date.valueOf(from), value, id);
+    }
+
+    /** A policy version as recorded: its number, from-date (null = always), setting key and value (null = cleared). */
+    public record PolicyVersion(int version, LocalDate from, String key, String value) {
+    }
+
+    /** The sheet's policy versions, oldest first. */
+    public List<PolicyVersion> policyVersions(String id) {
+        return jdbc.query("SELECT version, from_date, setting_key, setting_value FROM policy_version "
+                + "WHERE sheet_id = ? ORDER BY version", (rs, i) -> {
+                    Date d = rs.getDate("from_date");
+                    return new PolicyVersion(rs.getInt("version"), d == null ? null : d.toLocalDate(),
+                            rs.getString("setting_key"), rs.getString("setting_value"));
+                }, id);
     }
 
     /** The sheet's current policy version: how many have been made (0 = none). */

@@ -14,6 +14,7 @@ import { Header } from '../header/header';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { PolicyVersions } from '../settings/policy-versions';
 import { Summary } from '../summary/summary';
 import { ClassicSummary } from '../summary/classic-summary';
 import { AuditViewer } from '../audit/audit-viewer';
@@ -29,7 +30,7 @@ import { SheetCompare } from '../compare/sheet-compare';
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
+  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, PolicyVersions, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -161,6 +162,7 @@ import { SheetCompare } from '../compare/sheet-compare';
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="session.preview() ?? sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
 
         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [scoreLog]="sheet.scoreLog ?? ''" [reviewSla]="sheet.reviewSla ?? null" [pendingSla]="sheet.pendingSla ?? null" [maxOpen]="sheet.maxOpen ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" [policyVersion]="sheet.policyVersion ?? 0" />
+        <app-policy-versions [versions]="sheet.policyVersions ?? []" />
 
         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
 

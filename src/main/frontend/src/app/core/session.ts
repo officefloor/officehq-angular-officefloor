@@ -140,6 +140,8 @@ export interface Sheet {
   /** The sheet's current policy version: every change to the rounding mode, floor, cap, terms, late percent or
    *  clerk limit is a new one, numbered from 1 (0 = none yet). */
   policyVersion?: number;
+  /** The sheet's policy versions, oldest first, each with how many of its claims fall under it. */
+  policyVersions?: PolicyVersionLine[];
   /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
   consolidatedGradeDueTotals: Record<string, string> | null;
   /** Per claim status, the count of claims in it over the sheet and its descendants. */
@@ -3141,4 +3143,14 @@ export class Session {
       return msg || fallback;
     }
   }
+}
+
+/** One policy version: its number, from-date (null = from the start), the setting it changed and its value
+ *  (null = cleared), and how many claims fall under it. */
+export interface PolicyVersionLine {
+  version: number;
+  from: string | null;
+  key: string;
+  value: string | null;
+  claims: number;
 }

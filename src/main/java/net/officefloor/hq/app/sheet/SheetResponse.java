@@ -101,7 +101,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
         int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla,
-        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion) {
+        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion,
+        List<PolicyVersionResponse> policyVersions) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -110,7 +111,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion, policyVersions);
     }
 
     /** The same sheet with another today shown (a preview shows the sheet's real today). */
@@ -120,7 +121,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion, policyVersions);
     }
 
     /**
@@ -141,7 +142,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla,
-                settledTree, openTree, cutTree, policyVersion);
+                settledTree, openTree, cutTree, policyVersion, policyVersions);
     }
 
     /**
@@ -317,7 +318,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id),
-                null, null, null, store.policyVersion(id));
+                null, null, null, store.policyVersion(id), policyVersions(store.policyVersions(id), people));
     }
 
     /**
@@ -635,5 +636,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     added.indexOf(p.name()), counts.getOrDefault(p.name(), 0)));
         }
         return list;
+    }
+
+    /** The policy versions, oldest first, each with how many of the people's claims fall under it. */
+    private static List<PolicyVersionResponse> policyVersions(List<SheetStore.PolicyVersion> versions,
+            List<PersonResponse> people) {
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (PersonResponse p : people) {
+            for (ClaimResponse c : p.claims()) {
+                counts.merge(c.policy(), 1, Integer::sum);
+            }
+        }
+        return versions.stream().map(v -> new PolicyVersionResponse(v.version(),
+                v.from() == null ? null : v.from().toString(), v.key(), v.value(),
+                counts.getOrDefault(v.version(), 0))).toList();
     }
 }
