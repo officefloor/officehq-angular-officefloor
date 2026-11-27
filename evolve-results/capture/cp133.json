@@ -1,0 +1,64 @@
+{
+  "checkpoint": 133,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp133_person-tags",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may carry tags on the person form (comma separated, trimmed, lower-cased, repeats dropped;\nshown sorted, comma and space separated). The tag totals count a claim for a tag when the claim or\nits person carries it, once.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may carry tags on the person form (comma separated, trimmed, lower-cased, repeats dropped;\nshown sorted, comma and space separated). The tag totals count a claim for a tag when the claim or\nits person carries it, once.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "abfd2ed7bd15fc6c59521907185d58eecea15454",
+  "reset_sha": "",
+  "preagent_sha": "a06cd005e56b99de218a81e5c13b627048eed417",
+  "prev_sha": "a06cd005e56b99de218a81e5c13b627048eed417",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7442369999999998,
+    "input_tokens": 34,
+    "output_tokens": 8241,
+    "cache_read_tokens": 727245,
+    "cache_creation_tokens": 54229,
+    "num_turns": 18,
+    "duration_ms": 268298,
+    "duration_api_ms": 78390,
+    "model": "claude-opus-5-5",
+    "session_id": "9c693aba-1aae-46b2-b2bc-4c1dbb2487c3",
+    "stop_reason": "success",
+    "result_text": "People can now carry tags, entered on the person form, and the tag totals count them. All 4 tests in the e2e spec pass via `bin/e2e`.\n\n**What changed**\n- **Stored data:** a new migration, `V74__person_tags.sql`, adds a `tags` column to `person`. It also adds it to the snapshot copy of that table (`ASOF.person`).\n- **Server:**\n  - Person tags are cleaned up the same way claim tags already are: split on commas, trimmed, lower-cased, blanks and repeats dropped, sorted. I moved that logic into one shared function used by both.\n  - Adding or editing a person saves their tags. If an edit request leaves the tags field out, the person keeps their existing tags.\n  - Tags put on a person are added to the sheet's tag list, so a tag that only a person has still gets a total, starting at 0.00.\n  - **Tag totals:** a claim now counts for a tag if the claim or its person has it. A tag on both counts only once.\n  - Tag validation happens before anything is saved, so a refused add or edit writes nothing.\n- **Front end:** the person form has a Tags field, and each person's row shows their tags as `x, y`. Opening the editor fills the field with the person's current tags.\n- **Audit:** person records are unchanged \u2014 tags are not written to `PERSON_ADDED` or `PERSON_EDITED` lines, because the test doesn't expect them there.\n\n**Beyond what the test covers**\n- **Moving a person to another sheet:** their tags go with them and are added to that sheet's tag list. Copying a whole sheet already carried every person field, so it needed no change.\n- **Unchanged:** importing people and changing grades in bulk leave a person's tags as they were.\n\nThe footer row of the people table doesn't line up with the columns above it. It was like that before this change; I added the Tags column and didn't try to fix it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7442369999999998,
+        "num_turns": 18,
+        "duration_ms": 268298,
+        "duration_api_ms": 78390,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp133.agent.jsonl",
+  "agent_diff_file": "cp133.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
