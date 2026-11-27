@@ -4,7 +4,7 @@ import { Role, Session } from '../../core/session';
 
 
 /** The actions of the permission matrix; each lists the roles that may take it (blank = the standing rule). */
-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 
 /** The standing rule for an action whose matrix entry is blank. */
 const STANDING: Record<string, string> = {
@@ -14,14 +14,15 @@ const STANDING: Record<string, string> = {
   close: 'clerk and steward',
   reassign: 'steward',
   reopen: 'steward',
+  today: 'anyone but a viewer',
 };
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
 // floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days and the entry date (not dated; the default date of a new claim), and each grade's grace days (dated; days past a claim's due-by before it is overdue). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
-// sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
-// reopen; blank = the standing rule) is not dated and shows each entry as set.
+// sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close,
+// reopen or change the today; blank = the standing rule) is not dated and shows each entry as set.
 @Component({
   imports: [FigurePipe],
   selector: 'app-settings',
@@ -440,7 +441,7 @@ const STANDING: Record<string, string> = {
           (focus)="parentEdited.set(true)"
         />
         @for (a of permActions; track a) {
-          <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
+          <label [for]="'setting-perm-' + a">Roles that may {{ a === 'today' ? "change the sheet's today" : a }} (comma separated; blank = {{ standing[a] }})</label>
           <input
             [id]="'setting-perm-' + a"
             [attr.data-testid]="'setting-perm-' + a"
@@ -660,7 +661,7 @@ const STANDING: Record<string, string> = {
       </p>
       @for (a of permActions; track a) {
         <p>
-          Roles that may {{ a }}:
+          Roles that may {{ a === 'today' ? "change the sheet's today" : a }}:
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ (permissions()[a] ?? '') | figure }}</span>
           @if (!permissions()[a]) {
             <span>(standing rule: {{ standing[a] }})</span>

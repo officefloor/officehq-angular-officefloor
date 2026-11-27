@@ -67,9 +67,9 @@ export interface Sheet {
   /** The review threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
    *  is above the threshold in force on its date goes to REVIEW when opened, until a steward reviews it. */
   reviewThreshold?: string | null;
-  /** The permission matrix: by action (open, settle, void, reassign, close, reopen), the roles (comma separated)
-   *  that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
-   *  reassign and reopen by steward). */
+  /** The permission matrix: by action (open, settle, void, reassign, close, reopen, today), the roles (comma
+   *  separated) that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
+   *  reassign and reopen by steward; today by anyone but a viewer). */
   permissions: Record<string, string>;
   /** The grace days (whole days); null when off. When the sheet's today changes, every open period whose to-date
    *  plus the grace days is before the new today is closed. */

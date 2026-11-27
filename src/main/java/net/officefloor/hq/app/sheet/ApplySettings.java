@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The clerk limit can be set per grade (clerk-limit-A/B/C; same form; blank = none; dated): a claim's limit is its
  * person's grade's in force on the sheet's today when one is set, else the sheet's.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
- * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
+ * close, reopen or today; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
  * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
  * none); a role other than clerk or steward is refused. The parent sheet (a sheet id; blank = none; not dated) is
  * refused when it is this sheet, a sheet that has this sheet as an ancestor, or a sheet never loaded; a grade with
@@ -373,7 +373,7 @@ public class ApplySettings {
             for (String action : request.permissions().keySet()) {
                 if (action == null || !Permissions.ACTIONS.contains(action)) {
                     throw new InvalidSheetException(
-                            "The permission must be for open, settle, void, reassign, close or reopen.");
+                            "The permission must be for open, settle, void, reassign, close, reopen or today.");
                 }
             }
         }

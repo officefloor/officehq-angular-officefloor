@@ -9,12 +9,12 @@ import java.util.Set;
 /**
  * The permission matrix: for each of open, settle, void, reassign, close and reopen, the roles that may take it.
  * A blank entry keeps the standing rule: open, settle, void and close by clerk and steward; reassign and reopen
- * by steward.
+ * by steward; today (change the sheet's today) by anyone but a viewer.
  */
 public final class Permissions {
 
     /** The actions of the matrix, in the order they are shown. */
-    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     private static final Map<String, Set<String>> STANDING = Map.of(
             "open", Set.of("clerk", "steward"),
@@ -22,7 +22,8 @@ public final class Permissions {
             "void", Set.of("clerk", "steward"),
             "close", Set.of("clerk", "steward"),
             "reassign", Set.of("steward"),
-            "reopen", Set.of("steward"));
+            "reopen", Set.of("steward"),
+            "today", Set.of("clerk", "steward", ApplyRole.RESTRICTED));
 
     private Permissions() {
     }
@@ -61,6 +62,9 @@ public final class Permissions {
     static boolean allows(String id, String action, String user, SheetStore store) {
         String set = store.permissions(id).get(action);
         String role = store.role(id, user == null ? null : user.trim());
+        if ((set == null || set.isBlank()) && "today".equals(action)) {
+            return !Viewers.VIEWER.equals(role); // the standing rule: anyone but a viewer
+        }
         if (ApplyRole.RESTRICTED.equals(role)) {
             role = "clerk"; // a restricted user sees fewer people but may act as a clerk does
         }
