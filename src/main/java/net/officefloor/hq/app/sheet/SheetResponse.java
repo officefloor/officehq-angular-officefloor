@@ -25,7 +25,8 @@ import java.util.Map;
  * delegations of the steward role in the order they were made; archived is whether the sheet is archived;
  * noteThreshold is the note threshold in force on the sheet's today, with two decimals (null = none); entryDate is
  * the entry date (null = off), the default date of a new claim in place of the sheet's today. settledTotal and
- * openTotal add up the people's (not trimmed). holidays holds the
+ * openTotal add up the people's, leaving out the single highest and single lowest figure when three or more people
+ * have one. holidays holds the
  * sheet's holidays in date order. tagDues holds, for every tag ever used on the sheet's claims, sorted, the dues of
  * the claims that count which carry it. gradeGrace holds each grade's grace days in force on the sheet's today (a grade
  * without grace is absent): a claim is overdue only once its due-by plus its grade's grace is before today.
@@ -48,7 +49,9 @@ import java.util.Map;
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
- * cutTotal adds up the people's cut totals (a plain sum, two decimals).
+ * cutTotal adds up the people's cut totals, trimmed the same way, two decimals. consolidatedSettledTotal,
+ * consolidatedOpenTotal and consolidatedCutTotal add up every person's settled-total, open-total and cut total over
+ * the tree, trimmed once over the whole tree.
  * aged0to30, aged31to60 and aged61 add up the people's age buckets (a plain sum, not trimmed, two decimals).
  * fiscalStartMonth is the fiscal year start month (1 to 12; not dated); each period shows the fiscal year its
  * from-date falls in.
@@ -97,7 +100,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit,
         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
-        int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla) {
+        int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla,
+        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -105,7 +109,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
     }
 
     /** The same sheet with another today shown (a preview shows the sheet's real today). */
@@ -114,7 +119,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
     }
 
     /**
@@ -128,12 +134,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /** The same sheet with its consolidated figures. */
     private SheetResponse consolidated(int peopleCount, String due, String overdue, Map<String, String> gradeDues,
-            Map<String, Integer> statusCounts, int overdueCountTree) {
+            Map<String, Integer> statusCounts, int overdueCountTree, String settledTree, String openTree,
+            String cutTree) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla,
+                settledTree, openTree, cutTree);
     }
 
     /**
@@ -185,7 +193,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> gradeDueStrings = new java.util.LinkedHashMap<>();
         gradeDues.forEach((g, v) -> gradeDueStrings.put(g, v.setScale(2).toPlainString()));
         return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
-                gradeDueStrings, statusCounts, overdueCountTree);
+                gradeDueStrings, statusCounts, overdueCountTree,
+                trimmedSum(treePeople.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
+                trimmedSum(treePeople.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
+                trimmedSum(treePeople.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString());
     }
 
     /**
@@ -283,14 +294,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.archived(id),
                 store.noteThreshold(id, today) == null ? null : store.noteThreshold(id, today).toPlainString(),
                 store.entryDate(id) == null ? null : store.entryDate(id).toString(),
-                sum(people.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
-                sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
+                trimmedSum(people.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
+                trimmedSum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
                 store.holidays(id).stream().map(LocalDate::toString).toList(),
                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
                 store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
                 store.parent(id), 0, null, null,
-                sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
+                trimmedSum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
                 store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList(), store.fiscalStartMonth(id),
                 store.alertThreshold(id) == null ? null : store.alertThreshold(id).toPlainString(),
                 store.rounding(id),
@@ -304,7 +315,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.aged31to60())).toList()).toPlainString(),
                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
-                people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id));
+                people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id),
+                null, null, null);
     }
 
     /**

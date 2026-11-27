@@ -100,9 +100,9 @@ export interface Sheet {
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
   overdueTotal: string;
-  /** The people's settled-totals added up (not trimmed), two decimals. */
+  /** The people's settled-totals added up (trimmed), two decimals. */
   settledTotal: string;
-  /** The people's open-totals added up (not trimmed), two decimals. */
+  /** The people's open-totals added up (trimmed), two decimals. */
   openTotal: string;
   /** The sheet's holidays (yyyy-mm-dd), in date order. A claim's due-by fixed at creation is the terms-th
    *  business day after its date, skipping weekends and the holidays on the sheet when it was fixed. */
@@ -133,13 +133,17 @@ export interface Sheet {
   consolidatedPeopleCount: number;
   consolidatedDueTotal: string;
   consolidatedOverdueTotal: string;
+  /** Every person's settled-total, open-total and cut total over the tree, trimmed once over the tree. */
+  consolidatedSettledTotal: string;
+  consolidatedOpenTotal: string;
+  consolidatedCutTotal: string;
   /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
   consolidatedGradeDueTotals: Record<string, string> | null;
   /** Per claim status, the count of claims in it over the sheet and its descendants. */
   consolidatedStatusCounts: Record<string, number> | null;
   /** The count of overdue claims that count over the sheet and its descendants. */
   consolidatedOverdueCount: number;
-  /** The people's cut totals added up (two decimals). */
+  /** The people's cut totals added up, trimmed (two decimals). */
   cutTotal: string;
   /** The people's age buckets added up (not trimmed, two decimals). */
   aged0to30: string;

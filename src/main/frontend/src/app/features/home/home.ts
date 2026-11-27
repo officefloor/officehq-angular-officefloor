@@ -70,6 +70,12 @@ import { SheetCompare } from '../compare/sheet-compare';
             <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal | figure }}</dd>
             <dt>Consolidated overdue-total</dt>
             <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal | figure }}</dd>
+            <dt>Consolidated settled-total</dt>
+            <dd data-testid="consolidated-settled-total">{{ sheet.consolidatedSettledTotal | figure }}</dd>
+            <dt>Consolidated open-total</dt>
+            <dd data-testid="consolidated-open-total">{{ sheet.consolidatedOpenTotal | figure }}</dd>
+            <dt>Consolidated cut total</dt>
+            <dd data-testid="consolidated-cut-total">{{ sheet.consolidatedCutTotal | figure }}</dd>
             @for (g of consolidatedGrades(); track g) {
               <dt>Consolidated grade {{ g }} due-total</dt>
               <dd [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (sheet.consolidatedGradeDueTotals?.[g] ?? '0.00') | figure }}</dd>
