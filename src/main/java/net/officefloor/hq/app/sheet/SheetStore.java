@@ -708,6 +708,13 @@ public class SheetStore {
                 due == null ? null : new BigDecimal(due));
     }
 
+    /** The sheet's today on the claim's latest SETTLED status-log line; null when it has none. */
+    public LocalDate claimSettledOn(String id, long claimId) {
+        List<Date> d = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
+                + "AND status = 'SETTLED' ORDER BY id DESC", (rs, n) -> rs.getDate(1), id, claimId);
+        return d.isEmpty() ? null : d.get(0).toLocalDate();
+    }
+
     /** Each claim's status log on the sheet, oldest first, by claim id. */
     private Map<Long, List<ClaimLogLine>> claimLogs(String id) {
         Map<Long, List<ClaimLogLine>> logs = new java.util.HashMap<>();

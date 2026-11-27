@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
  * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). Open, settle and
  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
- * stewards).
+ * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
+ * date) by the sheet's today; its frozen figure leaves every total and CLAIM_VOIDED ends with reversed=<figure>.
  */
 public class ApplyClaimStatus {
 
@@ -29,9 +30,12 @@ public class ApplyClaimStatus {
     private static final Map<String, Transition> ACTIONS = Map.of(
             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED", "void"),
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
             "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
             "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED", null));
+
+    /** How many days after its settlement a steward may still void a SETTLED claim. */
+    private static final int VOID_SETTLED_DAYS = 7;
 
     private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING", null);
 
@@ -122,6 +126,19 @@ public class ApplyClaimStatus {
         if (t.permission() != null) {
             Permissions.check(id, t.permission(), by, store, "Your role may not " + t.permission() + " a claim.");
         }
+        String reversed = null;
+        if ("SETTLED".equals(status)) {
+            if (!"steward".equals(store.role(id, by))) {
+                throw new InvalidSheetException("Only a steward can void a settled claim.");
+            }
+            java.time.LocalDate settledOn = store.claimSettledOn(id, cid);
+            if (settledOn == null || store.today(id).isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                throw new InvalidSheetException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
+                        + " days of its settlement.");
+            }
+            String frozen = store.claimDue(id, cid, store.rates(id));
+            reversed = frozen == null ? "n/a" : frozen;
+        }
         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
         if (decision) {
             if (!"steward".equals(store.role(id, by))) {
@@ -174,6 +191,8 @@ public class ApplyClaimStatus {
             line += " due=" + (due == null ? "n/a" : due);
         } else if ("CLAIM_REJECTED".equals(t.event())) {
             line += " reason=" + reason;
+        } else if (reversed != null) {
+            line += " reversed=" + reversed;
         }
         audit.record(line);
         if ("SETTLED".equals(t.to())) {
