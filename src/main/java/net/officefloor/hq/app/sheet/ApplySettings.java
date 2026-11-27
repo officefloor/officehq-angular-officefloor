@@ -313,6 +313,14 @@ public class ApplySettings {
             }
             sla = Integer.parseInt(slaText);
         }
+        String maxOpenText = request == null || request.maxOpen() == null ? null : request.maxOpen().trim();
+        Integer maxOpen = null;
+        if (maxOpenText != null && !maxOpenText.isEmpty()) {
+            if (!maxOpenText.matches("\\d{1,6}")) {
+                throw new InvalidSheetException("The maximum of open claims must be a whole number, 0 or more, or blank.");
+            }
+            maxOpen = Integer.parseInt(maxOpenText);
+        }
         String kindsText = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
         String kinds = null;
         if (kindsText != null) {
@@ -490,6 +498,11 @@ public class ApplySettings {
             store.setReviewSla(id, sla);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=review-sla",
                     "value=" + (sla == null ? "" : sla.toString())));
+        }
+        if (maxOpenText != null) {
+            store.setMaxOpen(id, maxOpen);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=max-open",
+                    "value=" + (maxOpen == null ? "" : maxOpen.toString())));
         }
         if (entryText != null) {
             store.setEntryDate(id, entry);

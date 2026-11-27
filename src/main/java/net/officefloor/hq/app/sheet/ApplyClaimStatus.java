@@ -236,6 +236,15 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        if ("OPEN".equals(t.to()) && "DRAFT".equals(status)) {
+            // The sheet's maximum of open claims allows a person at most that many OPEN or PENDING claims.
+            Integer max = store.maxOpen(id);
+            Long pid = store.claimPersonId(id, cid);
+            if (max != null && pid != null && store.openClaimsOf(id, pid) >= max) {
+                throw new InvalidSheetException("The person already has " + max
+                        + " open or pending claims (the sheet's maximum).");
+            }
+        }
         boolean reviewed = "REVIEW".equals(status) && "OPEN".equals(t.to());
         if (reviewed && !"steward".equals(store.role(id, by))) {
             throw new InvalidSheetException("Only a steward can review a claim.");

@@ -364,6 +364,15 @@ const STANDING: Record<string, string> = {
           (input)="slaText.set(value($event)); slaEdited.set(true); settingsError.set(null)"
           (focus)="slaEdited.set(true)"
         />
+        <label for="setting-max-open">Max open claims (per person; opening a claim is refused while they already have this many open or pending; blank = none)</label>
+        <input
+          id="setting-max-open"
+          data-testid="setting-max-open"
+          inputmode="numeric"
+          [value]="maxOpenText()"
+          (input)="maxOpenText.set(value($event)); maxOpenEdited.set(true); settingsError.set(null)"
+          (focus)="maxOpenEdited.set(true)"
+        />
         <label for="setting-entry-date">Entry date (yyyy-mm-dd; the default date of a new claim; blank = off, the sheet's today)</label>
         <input
           id="setting-entry-date"
@@ -583,6 +592,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Max open claims:
+        <span data-testid="setting-max-open-current">{{ (maxOpen() ?? '') | figure }}</span>
+        @if (maxOpen() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Entry date:
         <span data-testid="setting-entry-date-current">{{ (entryDate() ?? '') | figure }}</span>
         @if (entryDate() === null) {
@@ -669,6 +685,7 @@ export class Settings {
   readonly scoreLog = input<string>('');
   /** The review SLA (whole days); null when none. */
   readonly reviewSla = input<number | null>(null);
+  readonly maxOpen = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
   readonly alertThreshold = input.required<string | null>();
@@ -730,6 +747,8 @@ export class Settings {
   protected readonly scoreLogEdited = signal(false);
   protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
   protected readonly slaEdited = signal(false);
+  protected readonly maxOpenText = linkedSignal(() => (this.maxOpen() === null ? '' : String(this.maxOpen())));
+  protected readonly maxOpenEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
   protected readonly entryEdited = signal(false);
   protected readonly potText = linkedSignal(() => this.pot() ?? '');
@@ -782,6 +801,7 @@ export class Settings {
         this.scoreHighEdited.set(false);
         this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
+        this.maxOpenEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -1008,6 +1028,10 @@ export class Settings {
           this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
             ? this.slaText()
             : undefined,
+        maxOpen:
+          this.maxOpenEdited() || this.maxOpenText().trim() !== (this.maxOpen() === null ? '' : String(this.maxOpen()))
+            ? this.maxOpenText()
+            : undefined,
         entryDate:
           this.entryEdited() || this.entryText().trim() !== (this.entryDate() ?? '') ? this.entryText() : undefined,
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
@@ -1055,6 +1079,7 @@ export class Settings {
         this.scoreHighEdited.set(false);
         this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
+        this.maxOpenEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.alertEdited.set(false);
@@ -1088,6 +1113,7 @@ export class Settings {
         this.scoreHighText.set(this.scoreHigh() === null ? '' : String(this.scoreHigh()));
         this.scoreLogText.set(this.scoreLog());
         this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
+        this.maxOpenText.set(this.maxOpen() === null ? '' : String(this.maxOpen()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
         this.alertText.set(this.alertThreshold() ?? '');

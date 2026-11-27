@@ -85,6 +85,8 @@ export interface Sheet {
   /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
    *  today is late for review. */
   reviewSla?: number | null;
+  /** The most OPEN or PENDING claims a person may have; null when none. */
+  maxOpen?: number | null;
   /** The entry date (yyyy-mm-dd); null when off. While set, it is the default date of a new claim in place of the
    *  sheet's today. */
   entryDate: string | null;
@@ -1411,6 +1413,7 @@ export class Session {
     scoreHigh?: string;
     scoreLog?: string;
     reviewSla?: string;
+    maxOpen?: string;
     entryDate?: string;
     pot?: string;
     alertThreshold?: string;
@@ -1450,6 +1453,7 @@ export class Session {
       scoreHigh?: string;
       scoreLog?: string;
       reviewSla?: string;
+      maxOpen?: string;
       entryDate?: string;
       pot?: string;
       alertThreshold?: string;
@@ -1574,6 +1578,11 @@ export class Session {
       if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
       body.reviewSla = g;
     }
+    if (changes.maxOpen !== undefined) {
+      const g = changes.maxOpen.trim();
+      if (g && !/^\d{1,6}$/.test(g)) return 'The maximum of open claims must be a whole number, 0 or more, or blank.';
+      body.maxOpen = g;
+    }
     if (changes.entryDate !== undefined) {
       const d = changes.entryDate.trim();
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The entry date must be a date (yyyy-mm-dd), or blank.';
@@ -1634,6 +1643,7 @@ export class Session {
       body.scoreHigh === undefined &&
       body.scoreLog === undefined &&
       body.reviewSla === undefined &&
+      body.maxOpen === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&
       body.alertThreshold === undefined &&

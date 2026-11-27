@@ -436,6 +436,24 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade == null || grade.isBlank() ? null : grade, id);
     }
 
+    /** The sheet's maximum of OPEN or PENDING claims per person; null when none. */
+    public Integer maxOpen(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT max_open FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** Change the sheet's maximum of open claims per person (null = none). */
+    public synchronized void setMaxOpen(String id, Integer max) {
+        jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, id);
+    }
+
+    /** How many OPEN or PENDING claims the person has on the sheet. */
+    public int openClaimsOf(String id, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
+                + "AND status IN ('OPEN', 'PENDING')", Integer.class, id, personId);
+        return n == null ? 0 : n;
+    }
+
     /** The sheet's review SLA (whole days); null when none. */
     public Integer reviewSla(String id) {
         List<Integer> d = jdbc.queryForList("SELECT review_sla FROM sheet WHERE id = ?", Integer.class, id);
