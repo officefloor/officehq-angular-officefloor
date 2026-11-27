@@ -32,7 +32,7 @@ export interface Sheet {
   /** Each grade's grace days in force on the sheet's today; a grade absent here has none. A claim is overdue only
    *  once its due-by plus the grace of its person's grade (on the claim's date) is before the sheet's today. */
   gradeGrace: Record<string, number>;
-  /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
+  /** The late percent: an overdue claim's due gains this percent of its figure plus earlier charges per full 30 days (compounding), two decimals. */
   latePct: string;
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
    *  dated before it rounds half up, one on or after it half to even. */

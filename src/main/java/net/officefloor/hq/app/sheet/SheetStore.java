@@ -1333,7 +1333,7 @@ public class SheetStore {
     /**
      * A figure with its late charge added when it is overdue: for every full 30 days from its due-by to
      * {@code today}, the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days) of the
-     * figure, rounded to two decimals by the claim's rounding, the charges added up; null stays null.
+     * figure plus the charges of the boundaries before it (compounding), rounded to two decimals by the claim's rounding, the charges added up; null stays null.
      */
     private static String withCharge(String figure, boolean overdue, LocalDate dueBy, LocalDate today,
             DatedSettings dated, RoundingMode mode) {
@@ -1346,7 +1346,8 @@ public class SheetStore {
         for (long k = 1; k <= periods; k++) {
             BigDecimal latePct = dated.latePctOn(dueBy.plusDays(30 * k));
             if (latePct.signum() != 0) {
-                charge = charge.add(base.multiply(latePct).divide(new BigDecimal(100)).setScale(2, mode));
+                // compounds: the percent of the figure plus the charges of the boundaries before it
+                charge = charge.add(base.add(charge).multiply(latePct).divide(new BigDecimal(100)).setScale(2, mode));
             }
         }
         return base.add(charge).setScale(2).toPlainString();
