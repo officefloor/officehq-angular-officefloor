@@ -115,6 +115,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims CSV</button>
+      <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures CSV</button>
 
       <div role="group" aria-label="Selected claims">
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
@@ -962,6 +963,20 @@ export class People {
       }
     }
     this.downloadCsv(lines, `claims-${this.sheetId()}.csv`);
+  }
+
+  /** Download the period figures as CSV: one line per listed person (list order) and period (the order the
+   *  periods were added), with the due-total and carried figures each row shows. */
+  protected exportPeriods(): void {
+    const order = new Map((this.session.sheet()?.periods ?? []).map((p) => [p.name, p.added]));
+    const rank = (name: string) => order.get(name) ?? Number.MAX_SAFE_INTEGER;
+    const lines = ['person,period,figure,carried'];
+    for (const p of this.listed()) {
+      for (const f of [...p.periods].sort((a, b) => rank(a.name) - rank(b.name))) {
+        lines.push([p.name, f.name, f.dueTotal, f.carried].map(csvField).join(','));
+      }
+    }
+    this.downloadCsv(lines, `periods-${this.sheetId()}.csv`);
   }
 
   /** Download a person's statement as CSV: the claims bound by their last statement, oldest

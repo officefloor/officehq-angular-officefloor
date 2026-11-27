@@ -269,7 +269,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
                 .map(p -> new BigDecimal(p.dueTotal())).toList());
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
-                due.toPlainString(), rates.all(), periods(periodList, people, store.fiscalStartMonth(id)),
+                due.toPlainString(), rates.all(), periods(periodList, people, store.fiscalStartMonth(id), store.periodNamesAdded(id)),
                 store.roles(id), limit == null ? null : limit.toPlainString(),
                 store.floor(id).toPlainString(), store.terms(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
@@ -593,7 +593,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      * closed period the figure fixed when it was closed.
      */
     private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people,
-            int fiscalStartMonth) {
+            int fiscalStartMonth, List<String> added) {
         Map<String, BigDecimal> sums = new HashMap<>();
         Map<String, BigDecimal> classic = new HashMap<>();
         for (PersonResponse p : people) {
@@ -613,7 +613,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
                     FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
                     ((p.closed() || p.soft()) && p.closedTotal() != null ? p.closedTotal()
-                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked()));
+                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked(),
+                    added.indexOf(p.name())));
         }
         return list;
     }

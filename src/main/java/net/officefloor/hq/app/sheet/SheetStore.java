@@ -1402,6 +1402,11 @@ public class SheetStore {
                 patronId);
     }
 
+    /** The names of the sheet's periods, in the order they were added. */
+    public List<String> periodNamesAdded(String id) {
+        return jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? ORDER BY id", String.class, id);
+    }
+
     /** The sheet's periods, in date order. */
     public List<Period> periods(String id) {
         return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "

@@ -314,6 +314,8 @@ export interface Period {
   classicDueTotal: string;
   /** Whether a steward locked the period: a locked period cannot be reopened. */
   locked: boolean;
+  /** Its place (0 first) in the order the sheet's periods were added. */
+  added: number;
 }
 
 /** The fields of the period form. */
