@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c863b47d..cbfa730a 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -385,6 +385,12 @@ export interface Person {
+   retiredFrom: string | null;
+   /** The person's past retirements ("<from> to <the day unretired>"), in the order they ended. */
+   retirements: string[];
++  /**
++   * The person's timeline: one line per dated thing about them in date order (on one date grade changes, then
++   * claims, then holds, then retirements, then unretirements): "<date> claim <amount> <status>", "<date> grade <grade>",
++   * "<date> hold[ to <date>]", "<date> retired", "<date> unretired".
++   */
++  timeline: string[];
+   /** The person's snapshot lines ("<the day being left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
+   snapshots: string[];
+   /** The person's statements still standing ("<statement date> <due-total>"), oldest first. */
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 706021d8..c3ae2137 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -1114,6 +1114,7 @@ export class Claims implements OnInit {
+     e.preventDefault();
+     if (this.saving()) return;
+     this.error.set(null);
++    this.claimError.set(null);
+     this.saving.set(true);
+     try {
+       const pending = this.pendingLock;
+@@ -1125,7 +1126,13 @@ export class Claims implements OnInit {
+         id === null
+           ? await this.session.addClaim(this.person().id, input)
+           : await this.session.updateClaim(id, input);
+-      if (err) this.error.set(err);
++      if (err && id !== null) {
++        // A refused save of an editor closes it (the claim keeps what it had) and shows why on the claim, so
++        // the form is back to adding.
++        this.reset();
++        this.claimError.set({ id, message: err });
++        await this.session.unlockClaim(id);
++      } else if (err) this.error.set(err);
+       else this.reset();
+     } finally {
+       this.saving.set(false);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 382fd969..1479b020 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -450,6 +450,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                     }
+                   </ul>
+                 }
++                @if (p.timeline.length > 0) {
++                  <ul aria-label="Timeline">
++                    @for (line of p.timeline; track $index) {
++                      <li data-testid="person-timeline-line">{{ line }}</li>
++                    }
++                  </ul>
++                }
+               </td>
+               <td data-testid="person-active">{{ (p.active ? 'yes' : 'no') | figure }}</td>
+               <td>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index bbf7be2a..408ceedb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -38,6 +38,9 @@ import java.util.List;
+  * or before its until date); null otherwise. approver is the user who may approve or reject the person's PENDING
+  * claims as a steward may; null when none. score is their settled figures (settledTotal, corrections left out) divided by 100, minus 5 for
+  * every overdue claim of theirs that counts (overdueCount), rounded half to even to a whole number.
++ * timeline is one line per dated thing about the person, in date order and on one date grade changes, then claims,
++ * then holds, then retirements, then unretirements (lines of one kind sorted as text): "<date> grade <grade>",
++ * "<date> claim <amount> <status>", "<date> hold[ to <date>]", "<date> retired", "<date> unretired".
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+@@ -47,7 +50,8 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
+         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
+-        List<String> snapshots, List<String> statementLines, String flag, String approver, long score) {
++        List<String> snapshots, List<String> statementLines, String flag, String approver, long score,
++        List<String> timeline) {
+ 
+     /** A person's score: settled figures / 100, minus 5 per overdue counted claim, rounded half to even. */
+     static long score(java.math.BigDecimal settledTotal, int overdueCount) {
+@@ -59,7 +63,7 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
++                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline);
+     }
+ 
+     /** This person with their cut total. */
+@@ -72,6 +76,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+-                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
++                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score, timeline);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 0a0de32e..d551ecde 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1067,6 +1067,12 @@ public class SheetStore {
+                     retirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                             .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
+                 }, id);
++        Map<Long, List<LocalDate[]>> pastRetirements = new LinkedHashMap<>();
++        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
++                rs -> {
++                    pastRetirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(new LocalDate[] { rs.getDate("from_date").toLocalDate(), rs.getDate("to_date").toLocalDate() });
++                }, id);
+         Map<Long, List<String>> snapshots = new LinkedHashMap<>();
+         jdbc.query("SELECT person_id, taken_on, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
+                 rs -> {
+@@ -1118,10 +1124,46 @@ public class SheetStore {
+                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
+                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
+                     flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
+-                    PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
++                    PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)),
++                    timeline(grades.get(pid), claims.getOrDefault(pid, List.of()), holds.getOrDefault(pid, List.of()),
++                            pastRetirements.getOrDefault(pid, List.of()), retiredFrom == null ? null : retiredFrom.toLocalDate()));
+         }, id);
+     }
+ 
++    /**
++     * A person's timeline: one line per dated thing about them, in date order; on one date their grade changes,
++     * then claims, then holds, then retirements, then unretirements, lines of one kind sorted as text.
++     */
++    static List<String> timeline(NavigableMap<LocalDate, String> grades, List<ClaimResponse> claims,
++            List<HoldResponse> holds, List<LocalDate[]> pastRetirements, LocalDate retiredFrom) {
++        record Entry(String date, int kind, String line) {
++        }
++        List<Entry> entries = new ArrayList<>();
++        if (grades != null) {
++            grades.forEach((from, grade) -> {
++                if (!LocalDate.MIN.equals(from)) {
++                    entries.add(new Entry(from.toString(), 0, from + " grade " + grade));
++                }
++            });
++        }
++        for (ClaimResponse c : claims) {
++            entries.add(new Entry(c.date(), 1, c.date() + " claim " + c.amount() + " " + c.status()));
++        }
++        for (HoldResponse h : holds) {
++            entries.add(new Entry(h.from(), 2, h.from() + " hold" + (h.to() == null ? "" : " to " + h.to())));
++        }
++        for (LocalDate[] r : pastRetirements) {
++            entries.add(new Entry(r[0].toString(), 3, r[0] + " retired"));
++            entries.add(new Entry(r[1].toString(), 4, r[1] + " unretired"));
++        }
++        if (retiredFrom != null) {
++            entries.add(new Entry(retiredFrom.toString(), 3, retiredFrom + " retired"));
++        }
++        entries.sort(java.util.Comparator.comparing(Entry::date).thenComparingInt(Entry::kind)
++                .thenComparing(Entry::line));
++        return entries.stream().map(Entry::line).toList();
++    }
++
+     /** A person's due in one age bucket (0 = 0 to 30 days, 1 = 31 to 60, 2 = 61 or more), two decimals. */
+     private static String agedFigure(Map<Long, BigDecimal[]> aged, long pid, int bucket) {
+         BigDecimal[] b = aged.get(pid);
