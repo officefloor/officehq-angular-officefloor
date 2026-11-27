@@ -1,0 +1,64 @@
+{
+  "checkpoint": 183,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp183_period-lock",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "57d8932880ddfc4051c6c31dc8cadf6d50ba26f4",
+  "reset_sha": "",
+  "preagent_sha": "74cbebb219982db434d2784286123cd24213fc66",
+  "prev_sha": "74cbebb219982db434d2784286123cd24213fc66",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6903579999999999,
+    "input_tokens": 36,
+    "output_tokens": 9272,
+    "cache_read_tokens": 674470,
+    "cache_creation_tokens": 46235,
+    "num_turns": 19,
+    "duration_ms": 277338,
+    "duration_api_ms": 85406,
+    "model": "claude-opus-5-5",
+    "session_id": "8c9f7e6f-189a-4dc5-8039-6b4ffdf409c9",
+    "stop_reason": "success",
+    "result_text": "A steward can now lock and unlock a period, a locked period can't be reopened, and each period shows whether it's locked. `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- **Who can lock:** only a user whose role on the sheet is steward, including someone acting as steward through a delegation. Anyone else is refused, as are locking a period that's already locked and unlocking one that isn't. A refusal shows on the period's error element and writes nothing to the store or the audit file.\n- **Audit:** each lock or unlock writes `PERIOD_LOCKED` or `PERIOD_UNLOCKED` with `sheet=`, `by=` and `period=<name>`.\n- **Reopen:** reopening a locked period is refused with \"The period is locked.\" The database update also checks the lock.\n- **Screen:** each period row has Lock and Unlock buttons and a \"Locked\" column showing yes/no.\n\n**Changes**\n- **Stored data:** migration `V99__period_locked.sql` adds a `locked` column, defaulting to false, to `period` and `ASOF.period`.\n- **Server:**\n  - Lock and unlock live in new `LockPeriod.java` and `UnlockPeriod.java`, served at `POST /api/sheets/{sheetId}/periods/{name}/lock` and `/unlock`.\n  - The lock check on reopen is in `ReopenPeriod.java`.\n  - `Period`, `PeriodResponse` and `SheetStore` now read and return the locked flag.\n  - A sheet snapshot copies periods as unlocked, the same way it already copies them as open.\n- **Front end:** `session.ts` has a new `lockPeriod` call, and `periods.ts` has the buttons and the column.\n\n**Choices the request left open**\n- Any period can be locked, open or closed. The request only says a locked period can't be reopened, so I didn't require a period to be closed first.\n- Locking only blocks reopening. A locked period can still be closed or soft-closed.\n\nI also fixed the \"No periods.\" row, which spanned 7 columns when the table already had 8. It now spans all 9.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6903579999999999,
+        "num_turns": 19,
+        "duration_ms": 277338,
+        "duration_api_ms": 85406,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp183.agent.jsonl",
+  "agent_diff_file": "cp183.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
