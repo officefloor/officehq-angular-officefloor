@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Add a holiday to the sheet's list. A blank or bad date, or a date already on the list, is refused and nothing
- * changes. Writes HOLIDAY_ADDED date=. A claim's due-by fixed at creation afterwards moves past it; due-by dates
+ * changes. Writes HOLIDAY_ADDED date=. A claim's due-by fixed at creation afterwards skips it as a non-business day; due-by dates
  * already fixed stay as they are.
  */
 public class AddHoliday {

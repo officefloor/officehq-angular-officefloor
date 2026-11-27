@@ -35,7 +35,7 @@ public class QuickAdd {
             Long pid = store.personIdByName(id, name);
             // the due-by the claim would be fixed with: a new person has grade A and no terms of their own
             store.checkOpenPeriod(id, pid != null ? store.dueByFor(id, pid, date)
-                    : store.pastHolidays(id, date.plusDays(store.termsFor(id, GRADE, date))));
+                    : store.businessDays(id, date, store.termsFor(id, GRADE, date)));
             if (pid == null) {
                 Rollup before = Rollup.of(id, store);
                 store.addPerson(id, name, GRADE, null);

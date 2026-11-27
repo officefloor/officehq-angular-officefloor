@@ -67,8 +67,8 @@ export interface Sheet {
   settledTotal: string;
   /** The people's open-totals added up (not trimmed), two decimals. */
   openTotal: string;
-  /** The sheet's holidays (yyyy-mm-dd), in date order. A claim's due-by fixed at creation that falls on one
-   *  moves to the next day that is not a holiday. */
+  /** The sheet's holidays (yyyy-mm-dd), in date order. A claim's due-by fixed at creation is the terms-th
+   *  business day after its date, skipping weekends and the holidays on the sheet when it was fixed. */
   holidays: string[];
 }
 

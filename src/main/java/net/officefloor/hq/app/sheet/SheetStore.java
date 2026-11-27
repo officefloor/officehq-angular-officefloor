@@ -843,7 +843,7 @@ public class SheetStore {
         checkOpenPeriod(id, claimDueBy(id, claimId));
     }
 
-    /** A claim's due-by as fixed at creation (its date plus the sheet's terms when none was recorded); null when no such claim. */
+    /** A claim's due-by as fixed at creation (the sheet's terms in business days after its date when none was recorded); null when no such claim. */
     public LocalDate claimDueBy(String id, long claimId) {
         List<LocalDate> d = jdbc.query("SELECT claim_date, due_by FROM claim WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> {
@@ -854,21 +854,34 @@ public class SheetStore {
     }
 
     /**
-     * The due-by a claim dated {@code date} added now for the person would be fixed with: the date plus the
-     * person's own terms, else the terms of their grade in force on that date, else the sheet's terms on it.
+     * The due-by a claim dated {@code date} added now for the person would be fixed with: the terms-th business
+     * day after the date, the terms being the person's own, else those of their grade in force on that date, else
+     * the sheet's terms on it.
      */
     public LocalDate dueByFor(String id, long personId, LocalDate date) {
         Integer own = personTerms(id, personId);
-        return pastHolidays(id, date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date)));
+        return businessDays(id, date, own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
     }
 
-    /** {@code date}, or when it is on the sheet's holidays the next day that is not a holiday. */
-    public LocalDate pastHolidays(String id, LocalDate date) {
-        java.util.Set<LocalDate> holidays = new java.util.HashSet<>(holidays(id));
-        while (holidays.contains(date)) {
-            date = date.plusDays(1);
+    /**
+     * The {@code terms}-th business day after {@code date}: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday on the sheet. Terms of 0 is the date itself.
+     */
+    public LocalDate businessDays(String id, LocalDate date, int terms) {
+        return businessDays(new java.util.HashSet<>(holidays(id)), date, terms);
+    }
+
+    /** {@link #businessDays(String, LocalDate, int)} against a given set of holidays. */
+    public static LocalDate businessDays(java.util.Set<LocalDate> holidays, LocalDate date, int terms) {
+        LocalDate d = date;
+        for (int left = terms; left > 0;) {
+            d = d.plusDays(1);
+            java.time.DayOfWeek w = d.getDayOfWeek();
+            if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d)) {
+                left--;
+            }
         }
-        return date;
+        return d;
     }
 
     /** The sheet's holidays, in date order. */
@@ -1276,9 +1289,9 @@ public class SheetStore {
         return new Resettled(old, now);
     }
 
-    /** A claim's fixed due-by; one without (none recorded) falls back to its date plus the sheet's terms. */
+    /** A claim's fixed due-by; one without (none recorded) falls back to its date plus the sheet's terms in business days (weekends only). */
     private static LocalDate dueBy(Date fixed, LocalDate date, int terms) {
-        return fixed != null ? fixed.toLocalDate() : date.plusDays(terms);
+        return fixed != null ? fixed.toLocalDate() : businessDays(java.util.Set.of(), date, terms);
     }
 
     /**
