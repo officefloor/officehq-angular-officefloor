@@ -306,22 +306,71 @@ public class SheetStore {
                 id, key, Date.valueOf(from), value);
     }
 
+    /** The settings versioned together as the sheet's policy: every change to one of them is a new version. */
+    static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
+
+    /** Record a new policy version (numbered after the last) for a change to a policy setting from a from-date. */
+    public synchronized void addPolicyVersion(String id, String key, LocalDate from) {
+        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
+                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?",
+                id, key, from == null ? null : Date.valueOf(from), id);
+    }
+
+    /** The sheet's current policy version: how many have been made (0 = none). */
+    public int policyVersion(String id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM policy_version WHERE sheet_id = ?", Integer.class, id);
+        return n == null ? 0 : n;
+    }
+
+    /** The from-dates of the sheet's policy versions (null = no from-date: in force always). */
+    private List<LocalDate> policyFroms(String id) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ?", (rs, i) -> {
+            Date d = rs.getDate("from_date");
+            return d == null ? null : d.toLocalDate();
+        }, id);
+    }
+
+    /** The policy version in force on a date: how many versions have no from-date or one on or before it. */
+    static int policyVersionOn(List<LocalDate> froms, LocalDate date) {
+        return (int) froms.stream().filter(f -> f == null || !f.isAfter(date)).count();
+    }
+
+    /** The date a person's cap is taken on: the date of their latest claim that counts; null when none counts. */
+    static LocalDate capDate(List<ClaimResponse> claims) {
+        LocalDate latest = null;
+        for (ClaimResponse c : claims) {
+            LocalDate d = LocalDate.parse(c.date());
+            if (c.counted() && (latest == null || d.isAfter(latest))) {
+                latest = d;
+            }
+        }
+        return latest;
+    }
+
+    /** A person's cap: the one in force on the date of their latest claim that counts (else on the sheet's today). */
+    BigDecimal capFor(String id, List<ClaimResponse> claims) {
+        LocalDate on = capDate(claims);
+        return dated(id).amountOn("cap", on == null ? today(id) : on);
+    }
+
     /** The sheet's clerk limit in force on its today; null when there is none. */
     public BigDecimal clerkLimit(String id) {
         return dated(id).amountOn("clerk-limit", today(id));
     }
 
     /**
-     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the sheet's
-     * today when one is set, else the sheet's; null when there is none.
+     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the claim's
+     * date when one is set, else the sheet's on the claim's date; null when there is none.
      */
     public BigDecimal claimClerkLimit(String id, long claimId) {
         LocalDate today = today(id);
+        LocalDate date = claimDate(id, claimId);
+        LocalDate on = date == null ? today : date;
         Long personId = claimPersonId(id, claimId);
         String grade = personId == null ? null : gradeOn(id, personId, today);
         DatedSettings d = dated(id);
-        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, today);
-        return own != null ? own : d.amountOn("clerk-limit", today);
+        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, on);
+        return own != null ? own : d.amountOn("clerk-limit", on);
     }
 
     /** Each grade's own clerk limit in force on the sheet's today, two decimals (grades without are absent). */
@@ -865,6 +914,7 @@ public class SheetStore {
         Map<Long, List<ClaimComment>> comments = claimComments(id);
         Map<Long, List<ClaimLine>> lines = claimLines(id);
         Map<Long, List<ClaimShare>> claimShares = claimShares(id);
+        List<LocalDate> policyFroms = policyFroms(id);
         jdbc.query("SELECT id FROM person WHERE sheet_id = ?",
                 rs -> {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
@@ -951,7 +1001,8 @@ public class SheetStore {
                             String.join(", ", claimShares.getOrDefault(rs.getLong("id"), List.of()).stream()
                                     .map(h -> h.name() + " " + h.share().toPlainString()).toList()),
                             rs.getString("review_assignee"),
-                            pendingLate(status, rs.getDate("pending_day"), pendingSla, today)));
+                            pendingLate(status, rs.getDate("pending_day"), pendingSla, today),
+                            policyVersionOn(policyFroms, date)));
                     if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
                         sums.merge(pid, amount, BigDecimal::add);
                     }
@@ -1017,7 +1068,6 @@ public class SheetStore {
         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
         // grade or at a rate that has since ended, keeps a figure.
         // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
-        BigDecimal cap = dated.amountOn("cap", today);
         Map<Long, String> dueTotals = new LinkedHashMap<>();
         Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
         grades.forEach((pid, graded) -> {
@@ -1026,6 +1076,9 @@ public class SheetStore {
                 return;
             }
             BigDecimal sum = dues.getOrDefault(pid, BigDecimal.ZERO).setScale(2);
+            // the cap in force on the date of the person's latest claim that counts (else on today)
+            LocalDate capOn = capDate(claims.getOrDefault(pid, List.of()));
+            BigDecimal cap = dated.amountOn("cap", capOn == null ? today : capOn);
             if (cap != null && sum.compareTo(cap) > 0) {
                 excesses.put(pid, sum.subtract(cap));
                 sum = cap;

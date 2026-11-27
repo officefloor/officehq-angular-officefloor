@@ -137,6 +137,9 @@ export interface Sheet {
   consolidatedSettledTotal: string;
   consolidatedOpenTotal: string;
   consolidatedCutTotal: string;
+  /** The sheet's current policy version: every change to the rounding mode, floor, cap, terms, late percent or
+   *  clerk limit is a new one, numbered from 1 (0 = none yet). */
+  policyVersion?: number;
   /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
   consolidatedGradeDueTotals: Record<string, string> | null;
   /** Per claim status, the count of claims in it over the sheet and its descendants. */
@@ -525,6 +528,8 @@ export interface Claim {
   reviewLate?: boolean;
   /** Whether a PENDING claim is late: the day it went to PENDING plus the pending SLA is before the sheet's today. */
   pendingLate?: boolean;
+  /** The policy version in force on the claim's date: how many versions have no from-date or one on or before it. */
+  policy?: number;
   /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
   waived?: boolean;
   /** Whether the claim is held: a held claim still counts in every total. */

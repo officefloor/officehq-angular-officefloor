@@ -101,7 +101,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
         int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla,
-        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
+        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -110,7 +110,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
     }
 
     /** The same sheet with another today shown (a preview shows the sheet's real today). */
@@ -120,7 +120,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
+                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
     }
 
     /**
@@ -141,7 +141,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
                 peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla,
-                settledTree, openTree, cutTree);
+                settledTree, openTree, cutTree, policyVersion);
     }
 
     /**
@@ -274,7 +274,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools, store.cap(id));
+                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools,
+                p -> store.capFor(id, p.claims()));
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -316,7 +317,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id),
-                null, null, null);
+                null, null, null, store.policyVersion(id));
     }
 
     /**
@@ -440,7 +441,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      * shows no cut for them adds nothing), two decimals.
      */
     private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools,
-            BigDecimal cap) {
+            java.util.function.Function<PersonResponse, BigDecimal> caps) {
         Map<Long, BigDecimal> sums = new HashMap<>();
         for (PoolResponse pool : pools) {
             for (PoolMemberResponse m : pool.members()) {
@@ -451,6 +452,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         }
         return people.stream().map(p -> {
             BigDecimal cut = sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
+            BigDecimal cap = caps.apply(p); // the cap in force on the date of the person's latest claim that counts
             if (cap == null || p.dueTotal() == null) {
                 return p.withCutTotal(cut.toPlainString());
             }

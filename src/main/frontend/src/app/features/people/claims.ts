@@ -107,6 +107,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             <span data-testid="claim-batch">{{ (c.batch ?? '') | figure }}</span>
             — due
             <span data-testid="claim-due">{{ (c.due ?? 'n/a') | figure }}</span>
+            — policy
+            <span data-testid="claim-policy">{{ c.policy ?? 0 }}</span>
             — status
             <span data-testid="claim-status">{{ c.status | figure }}</span>
             — opened by

@@ -23,7 +23,8 @@ import java.util.List;
  * total; the flag stays when its status moves on), and its shares as "<name> <share>", comma and space separated, in
  * the order shared (blank when none), and the user its review is assigned to (null when never assigned; kept when
  * its status moves on), and whether it is late pending (PENDING, with the sheet's today it last went to PENDING plus
- * the sheet's pending SLA before the sheet's today).
+ * the sheet's pending SLA before the sheet's today), and the policy version in force on its date (how many policy
+ * versions have no from-date or one on or before it).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
@@ -32,5 +33,5 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         List<String> tags, List<ClaimComment> comments, Integer batch, List<ClaimLine> lines,
         boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds, boolean held,
-        String shares, String reviewAssignee, boolean pendingLate) {
+        String shares, String reviewAssignee, boolean pendingLate, int policy) {
 }

@@ -456,6 +456,10 @@ const STANDING: Record<string, string> = {
         }
       </form>
       <p>
+        Policy version:
+        <span data-testid="policy-version">{{ policyVersion() }}</span>
+      </p>
+      <p>
         Clerk limit in force:
         <span data-testid="setting-clerk-limit-current">{{ (clerkLimit() ?? '') | figure }}</span>
         @if (clerkLimit() === null) {
@@ -676,6 +680,8 @@ export class Settings {
   readonly sheetId = input.required<string>();
   readonly roles = input.required<Role[]>();
   readonly clerkLimit = input.required<string | null>();
+  /** The sheet's current policy version: how many changes to its policy settings have been made (0 = none). */
+  readonly policyVersion = input<number>(0);
   readonly floor = input.required<string>();
   readonly terms = input.required<number>();
   readonly gradeTerms = input.required<Record<string, number>>();
