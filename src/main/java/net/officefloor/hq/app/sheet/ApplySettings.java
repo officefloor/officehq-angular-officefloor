@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
  * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
- * keeping the others. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
+ * keeping the others. The note threshold (same form) is dated too. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off); a role other than clerk or steward is refused.
  */
@@ -48,6 +48,16 @@ public class ApplySettings {
                         "The proof threshold must be a number of 0.00 or more with at most two decimals, or blank.");
             }
             proof = new BigDecimal(proofText).setScale(2);
+        }
+        String noteText = request == null || request.noteThreshold() == null ? null
+                : request.noteThreshold().trim();
+        BigDecimal note = null;
+        if (noteText != null && !noteText.isEmpty()) {
+            if (!noteText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The note threshold must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            note = new BigDecimal(noteText).setScale(2);
         }
         BigDecimal cap = null;
         if (capText != null && !capText.isEmpty()) {
@@ -213,6 +223,11 @@ public class ApplySettings {
             store.setDated(id, "proof-threshold", from.getOrDefault("proof-threshold", today),
                     proof == null ? null : proof.toPlainString());
             audit.record(changed(id, user, "proof-threshold", proof == null ? "" : proof.toPlainString(), from));
+        }
+        if (noteText != null) {
+            store.setDated(id, "note-threshold", from.getOrDefault("note-threshold", today),
+                    note == null ? null : note.toPlainString());
+            audit.record(changed(id, user, "note-threshold", note == null ? "" : note.toPlainString(), from));
         }
         if (graceText != null) {
             store.setGraceDays(id, grace);

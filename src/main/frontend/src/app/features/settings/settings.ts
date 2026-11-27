@@ -18,7 +18,7 @@ const STANDING: Record<string, string> = {
 };
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the grace days (not dated). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days (not dated). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
 // sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
@@ -206,6 +206,22 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', value($event))"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to be opened; blank = none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteText()"
+          (input)="noteText.set(value($event)); noteEdited.set(true); settingsError.set(null)"
+          (focus)="noteEdited.set(true)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          [value]="fromText()['note-threshold'] ?? ''"
+          (input)="setFrom('note-threshold', value($event))"
+        />
         <label for="setting-grace-days">Grace days (open periods this many days past their to-date close when today changes; blank = off)</label>
         <input
           id="setting-grace-days"
@@ -288,6 +304,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Note threshold in force:
+        <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span>
+        @if (noteThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Grace days:
         <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span>
         @if (graceDays() === null) {
@@ -319,6 +342,7 @@ export class Settings {
   readonly periodNumberingFrom = input.required<string | null>();
   readonly cap = input.required<string | null>();
   readonly proofThreshold = input.required<string | null>();
+  readonly noteThreshold = input.required<string | null>();
   readonly permissions = input.required<Record<string, string>>();
   readonly graceDays = input.required<number | null>();
 
@@ -348,6 +372,8 @@ export class Settings {
   protected readonly capEdited = signal(false);
   protected readonly proofText = linkedSignal(() => this.proofThreshold() ?? '');
   protected readonly proofEdited = signal(false);
+  protected readonly noteText = linkedSignal(() => this.noteThreshold() ?? '');
+  protected readonly noteEdited = signal(false);
   protected readonly graceText = linkedSignal(() => (this.graceDays() === null ? '' : String(this.graceDays())));
   protected readonly graceEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
@@ -376,6 +402,7 @@ export class Settings {
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
+        this.noteEdited.set(false);
         this.graceEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
@@ -480,6 +507,10 @@ export class Settings {
           this.proofEdited() || this.proofText().trim() !== (this.proofThreshold() ?? '')
             ? this.proofText()
             : undefined,
+        noteThreshold:
+          this.noteEdited() || this.noteText().trim() !== (this.noteThreshold() ?? '')
+            ? this.noteText()
+            : undefined,
         graceDays:
           this.graceEdited() || this.graceText().trim() !== (this.graceDays() === null ? '' : String(this.graceDays()))
             ? this.graceText()
@@ -498,6 +529,7 @@ export class Settings {
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
+        this.noteEdited.set(false);
         this.graceEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
@@ -513,6 +545,7 @@ export class Settings {
         this.numberingText.set(this.periodNumberingFrom() ?? '');
         this.capText.set(this.cap() ?? '');
         this.proofText.set(this.proofThreshold() ?? '');
+        this.noteText.set(this.noteThreshold() ?? '');
         this.graceText.set(this.graceDays() === null ? '' : String(this.graceDays()));
         this.permText.set(this.permissionTexts());
         this.fromText.set({});

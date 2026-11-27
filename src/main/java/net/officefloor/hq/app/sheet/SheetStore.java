@@ -622,6 +622,18 @@ public class SheetStore {
         return dated(id).amountOn("proof-threshold", date);
     }
 
+    /** The note threshold in force on a date, two decimals; null when there is none. */
+    public BigDecimal noteThreshold(String id, LocalDate date) {
+        return dated(id).amountOn("note-threshold", date);
+    }
+
+    /** A claim's note; null when it has none or is not on the sheet. */
+    public String claimNote(String id, long claimId) {
+        java.util.List<String> notes = jdbc.queryForList("SELECT note FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, claimId, id);
+        return notes.isEmpty() ? null : notes.get(0);
+    }
+
     /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */
     public synchronized boolean deferClaim(String id, long claimId, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",

@@ -42,6 +42,9 @@ export interface Sheet {
   /** The proof threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
    *  is above the threshold in force on its date cannot be settled or approved while its proofs count is 0. */
   proofThreshold: string | null;
+  /** The note threshold in force on the sheet's today, two decimals; null when there is none. A DRAFT claim whose
+   *  due is above the threshold in force on its date cannot be opened while its note is empty. */
+  noteThreshold: string | null;
   /** The permission matrix: by action (open, settle, void, reassign, close, reopen), the roles (comma separated)
    *  that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
    *  reassign and reopen by steward). */
@@ -550,6 +553,7 @@ export class Session {
     gradeTerms?: Record<string, string>;
     cap?: string;
     proofThreshold?: string;
+    noteThreshold?: string;
     graceDays?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
@@ -568,6 +572,7 @@ export class Session {
       gradeTerms?: Record<string, string>;
       cap?: string;
       proofThreshold?: string;
+      noteThreshold?: string;
       graceDays?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
@@ -620,6 +625,12 @@ export class Session {
         return 'The proof threshold must be a number of 0.00 or more with at most two decimals, or blank.';
       body.proofThreshold = t;
     }
+    if (changes.noteThreshold !== undefined) {
+      const t = changes.noteThreshold.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return 'The note threshold must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.noteThreshold = t;
+    }
     if (changes.graceDays !== undefined) {
       const g = changes.graceDays.trim();
       if (g && !/^\d{1,4}$/.test(g)) return 'The grace days must be a whole number of days, 0 or more, or blank.';
@@ -640,6 +651,7 @@ export class Session {
     if (
       body.cap === undefined &&
       body.proofThreshold === undefined &&
+      body.noteThreshold === undefined &&
       body.graceDays === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&

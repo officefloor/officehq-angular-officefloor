@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
- * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). Open, settle and
+ * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). A DRAFT claim whose due is above the note
+ * threshold in force on its date cannot be opened while its note is empty. Open, settle and
  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
  * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
  * date) by the sheet's today; its frozen figure leaves every total and CLAIM_VOIDED ends with reversed=<figure>.
@@ -125,6 +126,18 @@ public class ApplyClaimStatus {
         String by = user == null ? null : user.trim();
         if (t.permission() != null) {
             Permissions.check(id, t.permission(), by, store, "Your role may not " + t.permission() + " a claim.");
+        }
+        if ("OPEN".equals(t.to()) && "DRAFT".equals(status)) {
+            // A claim whose due is above the note threshold in force on its date needs a note to be opened.
+            BigDecimal threshold = store.noteThreshold(id, store.claimDate(id, cid));
+            String note = store.claimNote(id, cid);
+            if (threshold != null && (note == null || note.isBlank())) {
+                String due = store.claimDue(id, cid, store.rates(id));
+                if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {
+                    throw new InvalidSheetException("A claim whose due is above the note threshold ("
+                            + threshold.toPlainString() + ") needs a note before it can be opened.");
+                }
+            }
         }
         String reversed = null;
         if ("SETTLED".equals(status)) {
