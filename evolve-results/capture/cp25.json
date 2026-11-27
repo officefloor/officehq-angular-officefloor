@@ -1,0 +1,64 @@
+{
+  "checkpoint": 25,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp25_due-by-and-overdue",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "002c6ddbfdf5402964ea2ffd92fb1280bed46e1c",
+  "reset_sha": "",
+  "preagent_sha": "2ace4da7108edfb5c802d9c6ce0ca542d586fa1e",
+  "prev_sha": "2ace4da7108edfb5c802d9c6ce0ca542d586fa1e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.890996,
+    "input_tokens": 32,
+    "output_tokens": 8632,
+    "cache_read_tokens": 740620,
+    "cache_creation_tokens": 71263,
+    "num_turns": 17,
+    "duration_ms": 189686,
+    "duration_api_ms": 79555,
+    "model": "claude-opus-5-5",
+    "session_id": "d55d9690-63a8-4423-a982-98e7791befd3",
+    "stop_reason": "success",
+    "result_text": "Claims now have payment terms, and all 4 Playwright tests pass on the first `bin/e2e` run.\n\n**What it does**\n- **Terms setting:** each sheet has a \"terms\" setting, a whole number of days, 14 until someone changes it. A change writes `SETTING_CHANGED key=terms value=<days>` to the audit file. A value that isn't a whole number is refused with the settings error and nothing is saved.\n- **On each claim:** a due-by date (its date plus the terms) and overdue yes/no. A claim is overdue when it is OPEN and its due-by is before the sheet's today.\n- **Per person and for the sheet:** an overdue count and overdue total. These only include claims that already count towards the due total, so OPEN claims of a person on hold are left out. Retired people still count, which matches the due total. A claim with no due figure (no rate) adds nothing to the overdue total.\n\n**Where the changes are**\n- **Server:** `SettingRepository` stores and reads the terms. `ChangeSetting` accepts and validates them, and the settings responses now include them.\n- **Front end:** `session.ts` holds the terms. `settings.ts` has the new `setting-terms` input and `setting-terms-current` display. `claims.ts` shows due-by and overdue. `people.ts` adds the overdue count and total per person and for the sheet.\n- No database change was needed, because the terms are stored with the other settings.\n\n**Behaviour you should know about**\n- **Settings save:** I changed the save button's logic. Before, saving any setting other than the floor also re-saved the clerk limit, which would have added an unwanted clerk-limit line to the audit file. Now it saves only the fields you typed in, and saves the clerk limit when nothing was typed (as before).\n- **Changing terms writes no ROLLUP or TOTALS lines.** Those lines record only the claimed and due totals, which the terms don't affect.\n- **A claim of a person on hold can show overdue \"yes\"** while being left out of the overdue counts. The test doesn't check this case, so say if you'd rather it showed \"no\".",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.890996,
+        "num_turns": 17,
+        "duration_ms": 189686,
+        "duration_api_ms": 79555,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp25.agent.jsonl",
+  "agent_diff_file": "cp25.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
