@@ -376,6 +376,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                     }
                   </ul>
                 }
+                @if (p.statementLines.length > 0) {
+                  <ul aria-label="Statement lines">
+                    @for (line of p.statementLines; track $index) {
+                      <li data-testid="person-statement-line-line">{{ line | figure }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td>
                 @if (shown('retired')) {

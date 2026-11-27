@@ -31,6 +31,8 @@ import java.util.List;
  * were transferred from (null when they were not transferred in). retirements are the person's past retirements
  * (each "<from> to <the day unretired>"), in the order they ended. snapshots are the person's snapshot lines (each
  * "<the day being left> <due-total>", n/a for none), one per SNAPSHOT written for them, oldest first.
+ * statementLines are the person's statements still standing (each "<statement date> <due-total>", n/a for none),
+ * oldest first by date (in the order taken on the same date), those a merge or transfer brought over among them.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
@@ -40,13 +42,13 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
-        List<String> snapshots) {
+        List<String> snapshots, List<String> statementLines) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots);
+                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines);
     }
 
     /** This person with their cut total. */
@@ -54,6 +56,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
-                clashing, total, origin, retirements, tags, snapshots);
+                clashing, total, origin, retirements, tags, snapshots, statementLines);
     }
 }

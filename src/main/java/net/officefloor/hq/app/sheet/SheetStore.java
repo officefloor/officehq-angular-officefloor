@@ -740,6 +740,14 @@ public class SheetStore {
                             .add(rs.getDate("taken_on").toLocalDate() + " "
                                     + (due == null ? "n/a" : due.setScale(2).toPlainString()));
                 }, id);
+        Map<Long, List<String>> statementLines = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ? "
+                + "ORDER BY statement_date, seq", rs -> {
+                    BigDecimal due = rs.getBigDecimal("due_total");
+                    statementLines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("statement_date").toLocalDate() + " "
+                                    + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+                }, id);
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
@@ -771,7 +779,7 @@ public class SheetStore {
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
-                    snapshots.getOrDefault(pid, List.of()));
+                    snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()));
         }, id);
     }
 
