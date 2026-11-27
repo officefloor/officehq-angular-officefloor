@@ -209,6 +209,8 @@ export interface Claim {
   proofs: number;
   /** For a claim split off another, the number of the claim it was split from; null otherwise. */
   splitFrom: string | null;
+  /** The user whose open editor locks the claim; null when it is not locked. */
+  lockedBy: string | null;
 }
 
 /** A line of a claim's status log. */
@@ -882,6 +884,38 @@ export class Session {
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
+  }
+
+  /**
+   * Open a claim's editor: lock the claim for the signed-in user. Returns an error (the claim cannot be edited,
+   * or another user holds its lock), or null once the lock is taken.
+   */
+  lockClaim(claimId: number): Promise<string | null> {
+    return this.postClaim(claimId, 'lock', 'The claim could not be opened for editing.');
+  }
+
+  /** Cancel a claim's editor: release the signed-in user's lock on the claim. */
+  unlockClaim(claimId: number): Promise<string | null> {
+    return this.postClaim(claimId, 'unlock', 'The claim editor could not be closed.');
+  }
+
+  private async postClaim(claimId: number, path: string, fallback: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/${path}`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || fallback;
+    }
   }
 
   /** Change a claim's status on the active sheet. Returns an error, or null once the sheet shows it. */

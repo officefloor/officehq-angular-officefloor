@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim or saves the claim whose
@@ -196,13 +196,14 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               Move
             </button>
             @if (editingId() === c.id) {
-              <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+              <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
             } @else {
               <button
                 type="button"
                 data-testid="claim-edit"
                 [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date"
-                (click)="claimError.set(null); edit(c)"
+                [disabled]="busyId() === c.id"
+                (click)="edit(c)"
               >
                 Edit
               </button>
@@ -218,7 +219,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
     }
   `,
 })
-export class Claims {
+export class Claims implements OnInit {
   protected readonly session = inject(Session);
   readonly person = input.required<Person>();
 
@@ -401,12 +402,81 @@ export class Claims {
     return (e.target as HTMLInputElement).value;
   }
 
-  protected edit(c: Claim): void {
+  /** Re-open the editor of a claim the signed-in user still holds the lock on (after a re-load of the sheet). */
+  ngOnInit(): void {
+    const me = this.session.user();
+    const mine = me === null ? undefined : this.person().claims.find((c) => c.lockedBy === me && c.status === 'DRAFT');
+    if (mine) this.fill(mine);
+  }
+
+  /** The lock request of the editor just opened, while it runs: a save waits for it. */
+  private pendingLock: Promise<boolean> | null = null;
+
+  /**
+   * Why the signed-in user may not edit the claim, as far as the loaded sheet tells (the server decides in the
+   * end); null when nothing on screen stands in the way.
+   */
+  private editRefusal(c: Claim): string | null {
+    const sheet = this.session.sheet();
+    const me = this.session.user();
+    if (sheet?.archived) return 'This sheet is archived; it may not be changed.';
+    if (sheet && me !== null) {
+      const role = sheet.roles.find((r) => r.user === me)?.role;
+      const delegated = sheet.delegations.some((d) => d.user === me && d.from <= sheet.today && d.to >= sheet.today);
+      if (role === 'viewer' && !delegated) return 'A viewer may not change the sheet.';
+    }
     if (c.status !== 'DRAFT') {
       // Only a draft can be edited: to change an open claim, void it and add a new one.
-      this.claimError.set({ id: c.id, message: `A ${c.status} claim cannot be edited; only a draft can.` });
+      return `A ${c.status} claim cannot be edited; only a draft can.`;
+    }
+    const closed = sheet?.periods.find((p) => p.closed && p.from <= c.date && c.date <= p.to);
+    if (closed) return `The claim's date is in the closed period ${closed.name}.`;
+    if (c.lockedBy !== null && c.lockedBy !== me) return `The claim is being edited by ${c.lockedBy}.`;
+    return null;
+  }
+
+  /**
+   * The edit button: open the claim's editor and lock the claim on the server. A claim that cannot be edited
+   * (or is locked by another user) is refused with an error on the claim, and the editor does not open.
+   */
+  protected async edit(c: Claim): Promise<void> {
+    if (this.busyId() !== null || this.pendingLock !== null) return;
+    this.claimError.set(null);
+    const refusal = this.editRefusal(c);
+    if (refusal) {
+      this.claimError.set({ id: c.id, message: refusal });
       return;
     }
+    const was = this.editingId();
+    this.fill(c);
+    this.busyId.set(c.id);
+    const lock = this.session.lockClaim(c.id).then(async (err) => {
+      if (err) {
+        if (this.editingId() === c.id) this.reset();
+        this.claimError.set({ id: c.id, message: err });
+        return false;
+      }
+      if (was !== null && was !== c.id) await this.session.unlockClaim(was);
+      return true;
+    });
+    this.pendingLock = lock;
+    try {
+      await lock;
+    } finally {
+      this.pendingLock = null;
+      this.busyId.set(null);
+    }
+  }
+
+  /** The cancel button: close the editor and release the claim's lock. */
+  protected async cancel(): Promise<void> {
+    const id = this.editingId();
+    this.reset();
+    this.claimError.set(null);
+    if (id !== null) await this.session.unlockClaim(id);
+  }
+
+  private fill(c: Claim): void {
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
@@ -430,6 +500,9 @@ export class Claims {
     this.error.set(null);
     this.saving.set(true);
     try {
+      const pending = this.pendingLock;
+      // A save of an editor whose lock was refused saves nothing: the refusal shows on the claim.
+      if (pending !== null && this.editingId() !== null && !(await pending)) return;
       const id = this.editingId();
       const input = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects() };
       const err =

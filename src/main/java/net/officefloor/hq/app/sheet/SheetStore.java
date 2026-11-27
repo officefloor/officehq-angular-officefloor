@@ -60,7 +60,29 @@ public class SheetStore {
 
     /** Change the sheet's today. */
     public synchronized void setToday(String id, LocalDate today) {
+        if (!today.equals(today(id))) {
+            jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ?", id); // a new today frees every lock
+        }
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+    }
+
+    /** The user whose open editor locks a claim; null when it is not locked (or there is no such claim). */
+    public String claimLockedBy(String id, long claimId) {
+        List<String> s = jdbc.queryForList("SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?",
+                String.class, claimId, id);
+        return s.isEmpty() ? null : s.get(0);
+    }
+
+    /** Lock a claim for the user; false when another user holds its lock. */
+    public synchronized boolean lockClaim(String id, long claimId, String user) {
+        return jdbc.update("UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ? "
+                + "AND (locked_by IS NULL OR locked_by = ?)", user, claimId, id, user) == 1;
+    }
+
+    /** Release the user's lock on a claim; a lock held by another user is kept. */
+    public synchronized void unlockClaim(String id, long claimId, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?",
+                claimId, id, user);
     }
 
     /** The roles set on the sheet, by user name. A name with none is a clerk. */
@@ -325,7 +347,7 @@ public class SheetStore {
         Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -360,7 +382,7 @@ public class SheetStore {
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
-                            rs.getInt("proofs"), rs.getString("split_from")));
+                            rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -860,7 +882,7 @@ public class SheetStore {
     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */
     public synchronized boolean updateDraftClaim(String id, long claimId, BigDecimal amount, LocalDate date,
             String note, String corrects) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? "
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? "
                 + "AND sheet_id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, claimId, id) == 1;
     }

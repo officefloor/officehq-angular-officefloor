@@ -34,6 +34,10 @@ public class ApplyClaim {
         if (!"DRAFT".equals(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot be edited; only a draft can.");
         }
+        String lockedBy = store.claimLockedBy(id, cid);
+        if (lockedBy != null && !lockedBy.equals(user == null ? "" : user.trim())) {
+            throw new InvalidSheetException("The claim is being edited by " + lockedBy + ".");
+        }
         store.checkOpenPeriod(id, store.claimDate(id, cid));
         store.checkOpenPeriod(id, date);
         Long pid = store.claimPersonId(id, cid);
