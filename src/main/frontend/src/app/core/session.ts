@@ -84,6 +84,8 @@ export interface Sheet {
   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
    *  list is not empty, voiding a claim needs a reason from it. */
   voidReasons: VoidReason[];
+  /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); null when none. */
+  settleBatch: number | null;
 }
 
 /** A void reason on the sheet's list and how many VOID claims were voided with it. */
@@ -281,6 +283,8 @@ export interface Claim {
   tags: string[];
   /** The claim's comments, in the order written. */
   comments: ClaimComment[];
+  /** The number of the settle batch that settled the claim; null when it was not settled by a bulk settle. */
+  batch: number | null;
 }
 
 /** A comment on a claim. */

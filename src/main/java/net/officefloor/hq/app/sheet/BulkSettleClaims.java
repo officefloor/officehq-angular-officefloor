@@ -9,10 +9,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Open the selected claims together. They are taken in list order (people in the order they were added, each
+ * Settle the selected claims together. They are taken in list order (people in the order they were added, each
  * person's claims newest first), so they are numbered in that order. Each one is settled as a single open would
  * be, with its own audit lines; one that cannot be settled (or is not on the sheet) is refused and left as it
- * is. Responds with the sheet and how many were settled and refused.
+ * is. A bulk settle that settles at least one claim
+ * (one sent to PENDING counts) is the sheet's next batch, and each claim it settled keeps the batch number.
+ * Responds with the sheet and how many were settled and refused.
  */
 public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request,
@@ -33,6 +35,7 @@ public class BulkSettleClaims {
         }
         store.ensure(id);
         int settled = 0;
+        Integer batch = null;
         for (PersonResponse p : SheetResponse.of(id, store).people()) {
             for (ClaimResponse c : p.claims()) {
                 if (!selected.contains(c.id())) {
@@ -45,6 +48,10 @@ public class BulkSettleClaims {
                     continue;
                 }
                 settled++;
+                if (batch == null) {
+                    batch = store.nextSettleBatch(id);
+                }
+                store.setClaimSettleBatch(id, c.id(), batch);
                 Rollup.record(before, id, user, store, audit);
             }
         }

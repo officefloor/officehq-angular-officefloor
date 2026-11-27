@@ -88,6 +88,7 @@ import { PasteClaims } from './paste-claims';
         <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
           Settle selected claims
         </button>
+        <span>Last batch <span data-testid="bulk-settle-batch">{{ session.sheet()?.settleBatch ?? '' }}</span></span>
         @if (settleResult(); as r) {
           <span aria-live="polite">
             Settled <span data-testid="bulk-settled">{{ r.settled }}</span>, refused

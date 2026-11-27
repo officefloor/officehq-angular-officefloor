@@ -487,7 +487,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -528,7 +528,8 @@ public class SheetStore {
                             rs.getBoolean("late_entry"),
                             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString(),
                             rs.getString("ref"), tagList(rs.getString("tags")),
-                            comments.getOrDefault(rs.getLong("id"), List.of())));
+                            comments.getOrDefault(rs.getLong("id"), List.of()),
+                            (Integer) rs.getObject("settle_batch")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -1274,6 +1275,23 @@ public class SheetStore {
     }
 
     /** Note the reason a claim was voided with. */
+    /** The number of the sheet's last settle batch; null when there has been none. */
+    public Integer lastSettleBatch(String id) {
+        List<Integer> r = jdbc.queryForList("SELECT settle_batch FROM sheet WHERE id = ?", Integer.class, id);
+        return r.isEmpty() || r.get(0) == null || r.get(0) == 0 ? null : r.get(0);
+    }
+
+    /** Start the sheet's next settle batch and return its number (1, 2, ...). */
+    public synchronized int nextSettleBatch(String id) {
+        jdbc.update("UPDATE sheet SET settle_batch = settle_batch + 1 WHERE id = ?", id);
+        return jdbc.queryForObject("SELECT settle_batch FROM sheet WHERE id = ?", Integer.class, id);
+    }
+
+    /** Mark a claim as settled by a batch ({@code batch} null = settled one at a time). */
+    public synchronized void setClaimSettleBatch(String id, long claimId, Integer batch) {
+        jdbc.update("UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?", batch, claimId, id);
+    }
+
     public synchronized void setClaimVoidReason(String id, long claimId, String reason) {
         jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, id);
     }

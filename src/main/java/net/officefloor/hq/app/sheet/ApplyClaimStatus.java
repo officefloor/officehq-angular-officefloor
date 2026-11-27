@@ -65,6 +65,9 @@ public class ApplyClaimStatus {
         }
         String reason = request.reason() == null ? "" : request.reason().strip();
         change(id, cid, t, reason, user, store, audit);
+        if ("settle".equals(action)) {
+            store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
+        }
         sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 

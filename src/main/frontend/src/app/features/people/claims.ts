@@ -86,6 +86,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
             — tags
             <span data-testid="claim-tags">{{ (c.tags ?? []).join(', ') }}</span>
+            — batch
+            <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
             — due
             <span data-testid="claim-due">{{ c.due ?? 'n/a' }}</span>
             — status
