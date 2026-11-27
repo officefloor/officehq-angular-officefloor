@@ -170,6 +170,7 @@ export class Claims {
     { action: 'void', label: 'Void' },
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
+    { action: 'resettle', label: 'Re-settle' },
   ];
   /** The reason typed for rejecting each pending claim, by claim id. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());

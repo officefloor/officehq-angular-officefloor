@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Change a claim's status: open (DRAFT to OPEN), settle (OPEN to SETTLED), void (DRAFT, OPEN or PENDING to
- * VOID), approve (PENDING to SETTLED) or reject with a reason (PENDING back to OPEN). A change the claim's
+ * VOID), approve (PENDING to SETTLED), reject with a reason (PENDING back to OPEN) or resettle (a steward freezes
+ * a SETTLED claim again at its figure today). A change the claim's
  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
  * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
@@ -40,11 +41,16 @@ public class ApplyClaimStatus {
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         String action = request == null || request.action() == null ? "" : request.action().trim();
         Transition t = ACTIONS.get(action);
-        if (t == null) {
-            throw new InvalidSheetException("The action must be open, settle, void, approve or reject.");
+        if (t == null && !"resettle".equals(action)) {
+            throw new InvalidSheetException("The action must be open, settle, void, approve, reject or resettle.");
         }
         store.ensure(id);
         Rollup figures = Rollup.of(id, store);
+        if (t == null) {
+            resettle(id, cid, user, store, audit);
+            sheet.set(Rollup.record(figures, id, user, store, audit));
+            return;
+        }
         String reason = request.reason() == null ? "" : request.reason().strip();
         change(id, cid, t, reason, user, store, audit);
         sheet.set(Rollup.record(figures, id, user, store, audit));
@@ -61,6 +67,35 @@ public class ApplyClaimStatus {
      */
     static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
         change(id, cid, ACTIONS.get("settle"), "", user, store, audit);
+    }
+
+    /**
+     * Re-settle a SETTLED claim (a steward's action, refused in a closed period): freeze it again at the
+     * figure it would have today as an open claim bound by no statement, and audit CLAIM_RESETTLED.
+     */
+    private static void resettle(String id, long cid, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
+        String status = store.claimStatus(id, cid);
+        if (status == null) {
+            throw new InvalidSheetException("No such claim on this sheet.");
+        }
+        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        if (!"SETTLED".equals(status)) {
+            throw new InvalidSheetException("Only a SETTLED claim can be re-settled; this one is " + status + ".");
+        }
+        String by = user == null ? null : user.trim();
+        if (!"steward".equals(store.role(id, by))) {
+            throw new InvalidSheetException("Only a steward can re-settle a claim.");
+        }
+        SheetStore.Resettled r = store.resettleClaim(id, cid, by);
+        if (r == null) {
+            throw new InvalidSheetException("Only a SETTLED claim can be re-settled.");
+        }
+        SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
+        String line = AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_RESETTLED", id, user,
+                "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date());
+        audit.record(line + " old=" + (r.old() == null ? "n/a" : r.old()) + " new="
+                + (r.now() == null ? "n/a" : r.now()));
     }
 
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */

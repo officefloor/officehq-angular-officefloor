@@ -696,6 +696,57 @@ public class SheetStore {
         return due.isEmpty() ? null : due.get(0);
     }
 
+    /**
+     * The figure a claim would have today as an open claim bound by no statement: today's rates, grades and
+     * floor, with the late charge it would bear today; null when there is none.
+     */
+    private String liveOpenDue(String id, long claimId) {
+        RateTable rates = rates(id);
+        BigDecimal floor = floor(id);
+        int terms = terms(id);
+        LocalDate today = today(id);
+        BigDecimal latePct = latePct(id);
+        LocalDate policy = policyDate(id);
+        Map<String, LocalDate> numberDates = numberDates(id);
+        Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by "
+                + "FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, n) -> {
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    LocalDate dueBy = dueBy(rs.getDate("due_by"), date, terms);
+                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
+                    String fig = figure(null, false, null, amount,
+                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, floor, mode);
+                    boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
+                    return withCharge(fig, overdue, dueBy, today, latePct, mode);
+                },
+                claimId, id);
+        return due.isEmpty() ? null : due.get(0);
+    }
+
+    /** A claim's figure before and after re-settling (null = none). */
+    public record Resettled(String old, String now) {
+    }
+
+    /**
+     * Re-settle a SETTLED claim: freeze it again at the figure it would have today as an open claim bound by no
+     * statement, and log a SETTLED line by {@code user}; null when it is not (or no longer) SETTLED.
+     */
+    public synchronized Resettled resettleClaim(String id, long claimId, String user) {
+        if (!"SETTLED".equals(claimStatus(id, claimId))) {
+            return null;
+        }
+        String old = claimDue(id, claimId, rates(id));
+        String now = liveOpenDue(id, claimId);
+        if (jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'",
+                now == null ? null : new BigDecimal(now), claimId, id) != 1) {
+            return null;
+        }
+        logStatus(id, claimId, "SETTLED", user);
+        return new Resettled(old, now);
+    }
+
     /** A claim's fixed due-by; one without (none recorded) falls back to its date plus the sheet's terms. */
     private static LocalDate dueBy(Date fixed, LocalDate date, int terms) {
         return fixed != null ? fixed.toLocalDate() : date.plusDays(terms);
