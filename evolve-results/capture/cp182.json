@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "145f6897674d0898ba1d7081b3649d71db401f2c",
+  "reset_sha": "",
+  "preagent_sha": "f04eef26fbc505e701428a57d2f39b44cc133243",
+  "prev_sha": "f04eef26fbc505e701428a57d2f39b44cc133243",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8343401999999999,
+    "input_tokens": 38,
+    "output_tokens": 8732,
+    "cache_read_tokens": 898861,
+    "cache_creation_tokens": 59972,
+    "num_turns": 20,
+    "duration_ms": 260466,
+    "duration_api_ms": 86068,
+    "model": "claude-opus-5-5",
+    "session_id": "7f8aa511-c54b-4bb4-8478-dbe8019afafa",
+    "stop_reason": "success",
+    "result_text": "I added a hold/release toggle to claims, and all 4 tests in the `bin/e2e` spec pass.\n\n**How it works now**\n- Each claim has a **Hold/Release** button (`claim-hold`) and shows `claim-held` as yes/no.\n- Pressing the button on an OPEN or PENDING claim holds it and writes `CLAIM_HELD`. Pressing it again releases it and writes `CLAIM_RELEASED`. Both lines name the claim the same way the waive line does: person, amount, date, then number. If any figures change, the usual ROLLUP/TOTALS lines follow.\n- Any other status is refused: an error shows in `claim-error`, and nothing is stored or written to the audit file.\n- A held claim drops out of the live totals the same way a held person's claims do, using the same rule. A figure bound by a statement stays in, and a settled claim keeps counting. The period figures follow the same rule.\n- The held flag stays on the claim after its status moves on. For example, a claim held and then settled still shows \"yes\", which is what the test expects.\n\n**Changes**\n- **Stored data:** a new migration, `V98__claim_held.sql`, adds a `held` column to `claim` and to the snapshot copy of it (`ASOF.claim`).\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/claims/{claimId}/hold`, in `HoldClaim.java`.\n  - `SheetStore` reads and sets the flag and leaves held claims out of the totals.\n  - `ClaimResponse` now carries `held`, and `SheetResponse` treats a held claim like a held person's claim when working out period figures.\n- **Front end:** `holdClaim()` in `session.ts`, and the button and yes/no field in `claims.ts`.\n\nUnlike waiving, holding a claim isn't limited to stewards: the request didn't ask for a role limit, so anyone who can edit the sheet can do it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8343401999999999,
+        "num_turns": 20,
+        "duration_ms": 260466,
+        "duration_api_ms": 86068,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
