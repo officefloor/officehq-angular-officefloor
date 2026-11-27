@@ -353,6 +353,14 @@ const STANDING: Record<string, string> = {
           (input)="fiscalText.set(value($event)); fiscalEdited.set(true); settingsError.set(null)"
           (focus)="fiscalEdited.set(true)"
         />
+        <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank = none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKindsText()"
+          (input)="proofKindsText.set(value($event)); proofKindsEdited.set(true); settingsError.set(null)"
+          (focus)="proofKindsEdited.set(true)"
+        />
         <label for="setting-parent">Parent sheet (its rates stand in for a grade with no rate here; blank = none)</label>
         <input
           id="setting-parent"
@@ -521,6 +529,13 @@ const STANDING: Record<string, string> = {
         <span data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() | figure }}</span>
       </p>
       <p>
+        Proof kinds:
+        <span data-testid="setting-proof-kinds-current">{{ proofKinds() | figure }}</span>
+        @if (proofKinds() === '') {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ (parent() ?? '') | figure }}</span>
         @if (parent() === null) {
@@ -567,6 +582,7 @@ export class Settings {
   readonly alertThreshold = input.required<string | null>();
   readonly parent = input.required<string | null>();
   readonly fiscalStartMonth = input.required<number>();
+  readonly proofKinds = input.required<string>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -622,6 +638,8 @@ export class Settings {
   protected readonly parentEdited = signal(false);
   protected readonly fiscalText = linkedSignal(() => String(this.fiscalStartMonth()));
   protected readonly fiscalEdited = signal(false);
+  protected readonly proofKindsText = linkedSignal(() => this.proofKinds());
+  protected readonly proofKindsEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -661,6 +679,7 @@ export class Settings {
         this.alertEdited.set(false);
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
+        this.proofKindsEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -855,6 +874,10 @@ export class Settings {
           this.fiscalEdited() || this.fiscalText().trim() !== String(this.fiscalStartMonth())
             ? this.fiscalText()
             : undefined,
+        proofKinds:
+          this.proofKindsEdited() || this.proofKindsText().trim() !== this.proofKinds()
+            ? this.proofKindsText()
+            : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -882,6 +905,7 @@ export class Settings {
         this.alertEdited.set(false);
         this.parentEdited.set(false);
         this.fiscalEdited.set(false);
+        this.proofKindsEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -909,6 +933,7 @@ export class Settings {
         this.alertText.set(this.alertThreshold() ?? '');
         this.parentText.set(this.parent() ?? '');
         this.fiscalText.set(String(this.fiscalStartMonth()));
+        this.proofKindsText.set(this.proofKinds());
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

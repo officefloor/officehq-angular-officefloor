@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
  * The review threshold (0.00 or more, at most two decimals; blank = none) is dated like the floor: a claim whose
  * due is above the one in force on its date goes to REVIEW when opened (see {@link ApplyClaimStatus}).
+ * The proof kinds (proof-kinds; a comma separated list of receipt, photo; blank = none; not dated): while set, a
+ * claim above the proof threshold needs a proof of each listed kind before it can be settled or approved.
  * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
  * fiscal year (see {@link FiscalYears}).
  * The alert threshold (0.00 or more, at most two decimals; blank = off; not dated): see {@link Rollup}.
@@ -272,6 +274,23 @@ public class ApplySettings {
             }
             sla = Integer.parseInt(slaText);
         }
+        String kindsText = request == null || request.proofKinds() == null ? null : request.proofKinds().trim();
+        String kinds = null;
+        if (kindsText != null) {
+            java.util.List<String> listed = new java.util.ArrayList<>();
+            for (String k : kindsText.split(",", -1)) {
+                String t = k.trim();
+                if (t.isEmpty() && kindsText.isEmpty()) {
+                    continue;
+                }
+                if (!SheetStore.PROOF_KINDS.contains(t) || listed.contains(t)) {
+                    throw new InvalidSheetException("The proof kinds must be a comma separated list of "
+                            + String.join(", ", SheetStore.PROOF_KINDS) + ", each at most once, or blank.");
+                }
+                listed.add(t);
+            }
+            kinds = String.join(",", listed);
+        }
         String fiscalText = request == null || request.fiscalStartMonth() == null ? null
                 : request.fiscalStartMonth().trim();
         int fiscal = 0;
@@ -428,6 +447,10 @@ public class ApplySettings {
             store.setParent(id, parentText.isEmpty() ? null : parentText);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=parent", "value=" + parentText));
             Rollup.record(before, id, user, store, audit);
+        }
+        if (kindsText != null) {
+            store.setProofKinds(id, kinds);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=proof-kinds", "value=" + kinds));
         }
         if (fiscalText != null) {
             store.setFiscalStartMonth(id, fiscal);

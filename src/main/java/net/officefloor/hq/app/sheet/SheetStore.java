@@ -617,7 +617,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -666,7 +666,8 @@ public class SheetStore {
                             comments.getOrDefault(rs.getLong("id"), List.of()),
                             (Integer) rs.getObject("settle_batch"),
                             lines.getOrDefault(rs.getLong("id"), List.of()),
-                            reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived));
+                            reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived,
+                            proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo"))));
                     if (counted) {
                         if (rs.getString("corrects") == null) { // a correction does not count toward claimed
                             sums.merge(pid, amount, BigDecimal::add);
@@ -865,13 +866,46 @@ public class SheetStore {
         return n.isEmpty() || n.get(0) == null ? 0 : n.get(0);
     }
 
+    /** The proof kinds, in the order shown. */
+    public static final List<String> PROOF_KINDS = List.of("receipt", "photo");
+
+    /** A claim's proofs count per kind, from its total and its photo count (the rest are receipts). */
+    static Map<String, Integer> proofKinds(int proofs, int photos) {
+        Map<String, Integer> kinds = new LinkedHashMap<>();
+        kinds.put("receipt", Math.max(0, proofs - photos));
+        kinds.put("photo", photos);
+        return kinds;
+    }
+
+    /** A claim's proofs count per kind (all 0 when there is no such claim). */
+    public Map<String, Integer> claimProofKinds(String id, long claimId) {
+        List<Map<String, Integer>> k = jdbc.query("SELECT proofs, proofs_photo FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> proofKinds(rs.getInt(1), rs.getInt(2)), claimId, id);
+        return k.isEmpty() ? proofKinds(0, 0) : k.get(0);
+    }
+
+    /** The sheet's proof kinds, in the order set; empty when none. */
+    public List<String> proofKindsSetting(String id) {
+        List<String> d = jdbc.queryForList("SELECT proof_kinds FROM sheet WHERE id = ?", String.class, id);
+        if (d.isEmpty() || d.get(0) == null || d.get(0).isBlank()) {
+            return List.of();
+        }
+        return List.of(d.get(0).split(","));
+    }
+
+    /** Change the sheet's proof kinds (a comma separated list; null or blank = none). */
+    public synchronized void setProofKinds(String id, String kinds) {
+        jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds == null || kinds.isBlank() ? null : kinds, id);
+    }
+
     /**
-     * Raise a claim's proofs count by one, unless it is SETTLED or VOID (or was meanwhile changed from the status
-     * the caller saw); returns the new count, or null when nothing changed.
+     * Raise a claim's proofs count by one, of a kind (receipt or photo), unless it is SETTLED or VOID (or was
+     * meanwhile changed from the status the caller saw); returns the new count, or null when nothing changed.
      */
-    public synchronized Integer addClaimProof(String id, long claimId, String status) {
-        if (jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? "
-                + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED')", claimId, id, status) != 1) {
+    public synchronized Integer addClaimProof(String id, long claimId, String status, String kind) {
+        int photo = "photo".equals(kind) ? 1 : 0;
+        if (jdbc.update("UPDATE claim SET proofs = proofs + 1, proofs_photo = proofs_photo + ? WHERE id = ? AND sheet_id = ? AND status = ? "
+                + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED')", photo, claimId, id, status) != 1) {
             return null;
         }
         return claimProofs(id, claimId);

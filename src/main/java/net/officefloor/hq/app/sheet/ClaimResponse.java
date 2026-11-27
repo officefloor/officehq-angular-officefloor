@@ -18,7 +18,8 @@ import java.util.List;
  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
  * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
- * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none).
+ * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none),
+ * and its proofs count per kind (receipt, photo).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
@@ -26,5 +27,5 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         boolean counted, boolean deferred, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         List<String> tags, List<ClaimComment> comments, Integer batch, List<ClaimLine> lines,
-        boolean reviewLate, boolean waived) {
+        boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds) {
 }

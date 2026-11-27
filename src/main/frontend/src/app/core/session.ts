@@ -5,6 +5,9 @@ import { firstValueFrom } from 'rxjs';
 /** A sheet as the server returns it. Later features add their collections here. */
 export type PersonSort = 'added' | 'name' | 'grade' | 'due-total';
 
+/** The kinds a proof can have, in the order shown; a proof added without one is a receipt. */
+export const PROOF_KINDS: readonly string[] = ['receipt', 'photo'];
+
 export interface Sheet {
   id: string;
   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
@@ -122,6 +125,9 @@ export interface Sheet {
   plans?: PersonPlan[];
   /** The fiscal year start month (1 to 12; 1 unless set). Not dated. */
   fiscalStartMonth: number;
+  /** The proof kinds, comma separated ('' = none). Not dated. While set, a claim above the proof threshold needs
+   *  a proof of each listed kind before it can be settled or approved. */
+  proofKinds?: string;
   /** The alert threshold (two decimals); null when off. Not dated. */
   alertThreshold: string | null;
   /** The sheet's crews, in the order added. */
@@ -421,6 +427,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs the claim has. */
   proofs: number;
+  /** How many proofs the claim has of each kind (receipt, photo). */
+  proofKinds?: Record<string, number>;
   /** For a claim split off another, the number of the claim it was split from; null otherwise. */
   splitFrom: string | null;
   /** The user whose open editor locks the claim; null when it is not locked. */
@@ -1283,6 +1291,8 @@ export class Session {
     parent?: string;
     /** The fiscal year start month (1 to 12). */
     fiscalStartMonth?: string;
+    /** The proof kinds (a comma separated list of receipt, photo; blank = none). */
+    proofKinds?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -1313,6 +1323,7 @@ export class Session {
       alertThreshold?: string;
       parent?: string;
       fiscalStartMonth?: string;
+      proofKinds?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -1434,6 +1445,13 @@ export class Session {
         return 'The fiscal year start month must be a whole number from 1 to 12.';
       body.fiscalStartMonth = m;
     }
+    if (changes.proofKinds !== undefined) {
+      const t = changes.proofKinds.trim();
+      const kinds = t === '' ? [] : t.split(',').map((k) => k.trim());
+      if (kinds.some((k, i) => !PROOF_KINDS.includes(k) || kinds.indexOf(k) !== i))
+        return 'The proof kinds must be a comma separated list of receipt, photo, each at most once, or blank.';
+      body.proofKinds = kinds.join(',');
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -1459,6 +1477,7 @@ export class Session {
       body.alertThreshold === undefined &&
       body.parent === undefined &&
       body.fiscalStartMonth === undefined &&
+      body.proofKinds === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
@@ -2145,15 +2164,16 @@ export class Session {
     }
   }
 
-  /** Raise a claim's proofs count by one. Returns an error, or null once the sheet shows it. */
-  async addClaimProof(claimId: number): Promise<string | null> {
+  /** Raise a claim's proofs count by one, of a kind (receipt when none is chosen). Returns an error, or null once
+   *  the sheet shows it. */
+  async addClaimProof(claimId: number, kind = ''): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/proof`,
-          {},
+          kind === '' ? {} : { kind },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

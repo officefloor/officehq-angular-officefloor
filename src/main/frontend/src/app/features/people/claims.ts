@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
-import { Claim, ClaimAction, Person, Session } from '../../core/session';
+import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim or saves the claim whose
 // editor is open.
@@ -131,6 +131,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-deferred-until">{{ (c.deferredUntil ?? '') | figure }}</span>
             — proofs
             <span data-testid="claim-proofs">{{ c.proofs | figure }}</span>
+            @for (k of proofKinds; track k) {
+              — {{ k }}
+              <span [attr.data-testid]="'claim-proofs-' + k">{{ (c.proofKinds?.[k] ?? 0) | figure }}</span>
+            }
             — split from
             <span data-testid="claim-split-from">{{ (c.splitFrom ?? '') | figure }}</span>
             — reminded
@@ -231,6 +235,17 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 {{ a.label | figure }}
               </button>
             }
+            <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
+            <select
+              [id]="'claim-proof-kind-' + c.id"
+              data-testid="claim-proof-kind"
+              (change)="setProofKind(c.id, value($event))"
+            >
+              <option value="" [selected]="proofKind(c.id) === ''">— receipt (default) —</option>
+              @for (k of proofKinds; track k) {
+                <option [value]="k" [selected]="proofKind(c.id) === k">{{ k | figure }}</option>
+              }
+            </select>
             <button
               type="button"
               data-testid="claim-proof"
@@ -680,13 +695,27 @@ export class Claims implements OnInit {
     }
   }
 
+  protected readonly proofKinds = PROOF_KINDS;
+  /** The proof kind chosen per claim ('' = none chosen: a receipt). */
+  protected readonly proofKindChoices = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected proofKind(id: number): string {
+    return this.proofKindChoices().get(id) ?? '';
+  }
+
+  protected setProofKind(id: number, kind: string): void {
+    this.claimError.set(null);
+    this.proofKindChoices.update((m) => new Map(m).set(id, kind));
+  }
+
   protected async addProof(c: Claim): Promise<void> {
     if (this.busyId() !== null) return;
     this.claimError.set(null);
     this.busyId.set(c.id);
     try {
-      const err = await this.session.addClaimProof(c.id);
+      const err = await this.session.addClaimProof(c.id, this.proofKind(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
+      else this.setProofKind(c.id, '');
     } finally {
       this.busyId.set(null);
     }

@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.officefloor.hq.app.Audit;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * it (four eyes), and neither may the user who last edited it. A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
- * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). A DRAFT claim whose due is above the note
+ * date cannot be settled or approved while its proofs count is 0, nor, while the sheet's proof kinds are set, without a proof of each listed kind (checked before the clerk limit). A DRAFT claim whose due is above the note
  * threshold in force on its date cannot be opened while its note is empty. Open, settle and
  * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
  * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
@@ -258,13 +259,26 @@ public class ApplyClaimStatus {
             }
             // A claim whose due is above the proof threshold in force for it (its person's grade's on its date when
             // one is set, else the sheet's) needs a proof first.
+            // While the sheet's proof kinds are set, it needs at least one proof of each listed kind.
             BigDecimal threshold = store.claimProofThreshold(id, cid);
-            if (threshold != null && store.claimProofs(id, cid) == 0) {
-                String due = store.claimDue(id, cid, store.rates(id));
-                if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {
-                    throw new InvalidSheetException("A claim whose due is above the proof threshold ("
-                            + threshold.toPlainString() + ") needs a proof before it can be "
-                            + (decision ? "approved." : "settled."));
+            if (threshold != null) {
+                List<String> kinds = store.proofKindsSetting(id);
+                int proofs = store.claimProofs(id, cid);
+                Map<String, Integer> byKind = kinds.isEmpty() ? Map.of() : store.claimProofKinds(id, cid);
+                List<String> missing = kinds.stream().filter(k -> byKind.getOrDefault(k, 0) == 0).toList();
+                if (proofs == 0 || !missing.isEmpty()) {
+                    String due = store.claimDue(id, cid, store.rates(id));
+                    if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {
+                        if (proofs == 0) {
+                            throw new InvalidSheetException("A claim whose due is above the proof threshold ("
+                                    + threshold.toPlainString() + ") needs a proof before it can be "
+                                    + (decision ? "approved." : "settled."));
+                        }
+                        throw new InvalidSheetException("A claim whose due is above the proof threshold ("
+                                + threshold.toPlainString() + ") needs a proof of each kind ("
+                                + String.join(", ", kinds) + ") before it can be "
+                                + (decision ? "approved." : "settled."));
+                    }
                 }
             }
             BigDecimal limit = store.clerkLimit(id);
