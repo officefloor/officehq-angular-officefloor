@@ -208,6 +208,23 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             >
               Move
             </button>
+            <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+            <input
+              [id]="'claim-inline-amount-' + c.id"
+              data-testid="claim-inline-amount"
+              inputmode="decimal"
+              [value]="inlineAmount(c.id)"
+              (input)="setInlineAmount(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-inline-save"
+              [attr.aria-label]="'Save the new amount of claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="saveInline(c)"
+            >
+              Save amount
+            </button>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
             } @else {
@@ -290,6 +307,40 @@ export class Claims implements OnInit {
         next.delete(c.id);
         return next;
       });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The amount typed in each claim's row, by claim id. */
+  protected readonly inlineAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected inlineAmount(id: number): string {
+    return this.inlineAmounts().get(id) ?? '';
+  }
+
+  protected setInlineAmount(id: number, amount: string): void {
+    this.claimError.set(null);
+    this.inlineAmounts.update((m) => new Map(m).set(id, amount));
+  }
+
+  /**
+   * The row's save-amount button: save the draft with the typed amount, keeping its date, note and correction,
+   * under exactly the claim form's rules (the server decides); a refusal shows on the claim.
+   */
+  protected async saveInline(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.updateClaim(c.id, {
+        amount: this.inlineAmount(c.id),
+        date: c.date,
+        note: c.note,
+        corrects: c.corrects ?? '',
+      });
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else this.setInlineAmount(c.id, '');
     } finally {
       this.busyId.set(null);
     }
