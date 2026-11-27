@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 9b93929d..9973c1c4 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -41,12 +41,15 @@ export function money(c: number): string {
+ }
+ 
+ /**
+- * What is due on an amount of `c` cents at a percent rate ("12.50"), rounded half up to two
++ * What is due on an amount of `c` cents at a percent rate ("12.50"), rounded half to even to two
+  * decimals; "n/a" when there is no rate. Whole-number math (cents × basis points), so it never drifts.
+  */
+ export function dueCents(c: number, pct: string | null): number | null {
+   if (pct === null) return null;
+-  return Math.floor((c * cents(pct) + 5000) / 10000);
++  const n = c * cents(pct);
++  const q = Math.floor(n / 10000);
++  const r = n - q * 10000;
++  return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
+ }
+ 
+ /** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force on its date; null when no rate. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4ceaf0d1..d0476457 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { Claim, Claims, cents, counts, dueCents, dueText, money } from '../claims/claims';
++import { Claim, Claims, cents, claimDueCents, counts, dueText, money } from '../claims/claims';
+ import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
+ 
+ interface Person {
+@@ -142,9 +142,21 @@ export class People {
+     return rateAt(this.rates(), grade, this.session.today());
+   }
+ 
+-  /** A person's due-total in cents: their claimed times their grade's rate in force today; null when no rate. */
++  /**
++   * A person's due-total in cents: the sum of the figures of their claims that count (each already
++   * rounded; a claim with no figure adds nothing). Null ("n/a") when their grade has no rate today,
++   * unless a settled claim that counts keeps a figure.
++   */
+   protected dueOf(p: Person): number | null {
+-    return dueCents(this.claimedCents().get(p.id) ?? 0, this.rateOf(p.grade));
++    let sum = 0;
++    let settledFigure = false;
++    for (const c of this.claims()) {
++      if (c.personId !== p.id || !counts(c)) continue;
++      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date));
++      if (d !== null) sum += d;
++      if (c.settledDue !== null) settledFigure = true;
++    }
++    return this.rateOf(p.grade) === null && !settledFigure ? null : sum;
+   }
+ 
+   protected rateSaved(r: Rate): void {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index ffd64ffe..6bd002f4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -67,7 +67,7 @@ public class ChangeClaimStatus {
+         if (action.equals("settle")) {
+             BigDecimal rate = claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
+             settledDue = rate == null ? null
+-                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
++                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+             claims.setSettledDue(id, cid, settledDue);
+         }
+         // Numbered only once the status change went through, so a refused open uses no number.
