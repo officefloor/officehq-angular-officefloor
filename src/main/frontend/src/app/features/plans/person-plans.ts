@@ -19,6 +19,9 @@ import { Person, Session } from '../../core/session';
               every <span data-testid="plan-every">{{ pl.every | figure }}</span> days
             }
             to <span data-testid="plan-end">{{ pl.end | figure }}</span>
+            @if (pl.sheet) {
+              on sheet <span data-testid="plan-sheet">{{ pl.sheet | figure }}</span>
+            }
             — made <span data-testid="plan-generated">{{ pl.generated | figure }}</span>
             — next <span data-testid="plan-next-dates">{{ ((pl.nextDates ?? []).join(', ')) | figure }}</span>
             — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
@@ -61,6 +64,9 @@ import { Person, Session } from '../../core/session';
       <label [for]="fieldId('end')">End (yyyy-mm-dd)</label>
       <input [id]="fieldId('end')" data-testid="plan-form-end" placeholder="yyyy-mm-dd" [value]="end()"
         (input)="end.set(value($event)); error.set(null)" />
+      <label [for]="fieldId('sheet')">For descendant sheet (optional)</label>
+      <input [id]="fieldId('sheet')" data-testid="plan-form-sheet" [value]="sheet()"
+        (input)="sheet.set(value($event)); error.set(null)" />
       <button type="submit" data-testid="plan-form-submit" [disabled]="saving()">Add plan</button>
       @if (error(); as err) {
         <p role="alert" data-testid="plan-error">{{ err | figure }}</p>
@@ -82,6 +88,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly rowErrors = signal<Record<number, string>>({});
@@ -98,6 +105,7 @@ export class PersonPlans {
         this.every.set('');
         this.day.set('');
         this.end.set('');
+        this.sheet.set('');
         this.error.set(null);
         this.rowErrors.set({});
         this.newAmounts.set({});
@@ -164,6 +172,7 @@ export class PersonPlans {
         every: this.every(),
         day: this.day(),
         end: this.end(),
+        sheet: this.sheet(),
       });
       if (err) {
         this.error.set(err);
@@ -173,6 +182,7 @@ export class PersonPlans {
         this.every.set('');
         this.day.set('');
         this.end.set('');
+        this.sheet.set('');
       }
     } finally {
       this.saving.set(false);

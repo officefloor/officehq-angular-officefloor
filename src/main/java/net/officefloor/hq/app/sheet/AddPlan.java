@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Add a plan to a person: an amount (above zero, at most two decimals), a start date (blank = the sheet's today),
- * every N days (a whole number, at least 1) or a day of the month (1 to 31, not both) and an end date (on or after the start). Anything else is refused and
+ * every N days (a whole number, at least 1) or a day of the month (1 to 31, not both) and an end date (on or after the start), and optionally one of the sheet's descendants
+ * (a sheet id) whose person of the same name the claims are generated for. Anything else is refused and
  * nothing changes. Audited as PLAN_ADDED.
  */
 public class AddPlan {
@@ -66,11 +67,15 @@ public class AddPlan {
         if (end.isBefore(start)) {
             throw new InvalidSheetException("The end date must be on or after the start date.");
         }
-        if (!store.addPlan(id, pid, amount, start, every, day, end)) {
+        String target = request.sheet() == null || request.sheet().isBlank() ? null : request.sheet().trim();
+        if (target != null && !store.isDescendant(id, target)) {
+            throw new InvalidSheetException("Sheet " + target + " is not a descendant of this sheet.");
+        }
+        if (!store.addPlan(id, pid, amount, start, every, day, end, target)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
         audit.record(AuditLines.line("PLAN_ADDED", id, user, "name=" + store.personName(id, pid),
-                "amount=" + amount.toPlainString(), "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end));
+                "amount=" + amount.toPlainString(), "start=" + start, day != null ? "day=" + day : "every=" + every, "end=" + end) + (target == null ? "" : " sheet=" + target));
         sheet.set(SheetResponse.of(id, store));
     }
 

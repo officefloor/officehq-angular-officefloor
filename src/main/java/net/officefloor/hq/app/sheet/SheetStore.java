@@ -3774,7 +3774,8 @@ public class SheetStore {
 
     /** A plan on the sheet, with the plan dates a claim was generated for (in the order made). */
     public record Plan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end,
-            List<LocalDate> made, Integer day, LocalDate pausedOn, List<LocalDate[]> pauses, List<String> changes) {
+            List<LocalDate> made, Integer day, LocalDate pausedOn, List<LocalDate[]> pauses, List<String> changes,
+            String targetSheet) {
 
         /** Whether this plan date is skipped: on or after a pause's day and before its resume day (or still paused). */
         public boolean skipped(LocalDate d) {
@@ -3817,7 +3818,7 @@ public class SheetStore {
 
     /** The sheet's plans, in the order they were added. */
     public List<Plan> plans(String id) {
-        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates, month_day, paused_on, pauses, changes FROM person_plan"
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates, month_day, paused_on, pauses, changes, target_sheet FROM person_plan"
                 + " WHERE sheet_id = ? ORDER BY id", (rs, i) -> {
                     List<LocalDate> made = new ArrayList<>();
                     for (String d : rs.getString("made_dates").split(",")) {
@@ -3842,16 +3843,41 @@ public class SheetStore {
                     return new Plan(rs.getLong("id"), rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2),
                             rs.getDate("start_date").toLocalDate(), rs.getInt("every_days"),
                             rs.getDate("end_date").toLocalDate(), made, (Integer) rs.getObject("month_day"),
-                            pausedOn == null ? null : pausedOn.toLocalDate(), pauses, changes);
+                            pausedOn == null ? null : pausedOn.toLocalDate(), pauses, changes,
+                            rs.getString("target_sheet"));
                 }, id);
     }
 
     /** Add a plan to a person on the sheet; false (nothing changed) when there is no such person. */
     public synchronized boolean addPlan(String id, long personId, BigDecimal amount, LocalDate start, int every,
-            Integer day, LocalDate end) {
+            Integer day, LocalDate end, String targetSheet) {
         return jdbc.update("INSERT INTO person_plan (sheet_id, person_id, amount, start_date, every_days, end_date, "
-                + "month_day) SELECT ?, id, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
-                Date.valueOf(start), every, Date.valueOf(end), day, personId, id) == 1;
+                + "month_day, target_sheet) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
+                Date.valueOf(start), every, Date.valueOf(end), day, targetSheet, personId, id) == 1;
+    }
+
+    /** Whether {@code other} is a descendant of the sheet (a sheet naming it as parent, or theirs), as sheets stand now. */
+    public boolean isDescendant(String id, String other) {
+        JdbcTemplate db = live().jdbc;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> p = db.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class, other);
+        String parent = p.isEmpty() ? null : p.get(0);
+        while (parent != null && seen.add(parent)) {
+            if (parent.equals(id)) {
+                return !other.equals(id);
+            }
+            p = db.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class, parent);
+            parent = p.isEmpty() ? null : p.get(0);
+        }
+        return false;
+    }
+
+    /** The id of the first person on the sheet with exactly this name (ignoring case and surrounding spaces); null when none. */
+    public Long personIdByExactName(String id, String name) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(?) ORDER BY id",
+                Long.class, id, name.strip());
+        return ids.isEmpty() ? null : ids.get(0);
     }
 
     /** Pause a running plan from this day. */

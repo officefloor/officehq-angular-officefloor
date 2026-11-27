@@ -192,6 +192,8 @@ export interface PersonPlan {
   paused?: boolean;
   /** The plan's amount changes, oldest first, as `<date> amount=<amount>`. */
   changes?: string[];
+  /** The descendant sheet the plan's claims go to; null for this sheet. */
+  sheet?: string | null;
 }
 
 /** The plan form's fields, as typed. */
@@ -201,6 +203,8 @@ export interface PlanInput {
   every: string;
   day: string;
   end: string;
+  /** A descendant sheet's id, or blank for this sheet. */
+  sheet: string;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
@@ -2100,7 +2104,7 @@ export class Session {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`,
-          { amount: f.amount, start: f.start, every: f.every, day: f.day, end: f.end },
+          { amount: f.amount, start: f.start, every: f.every, day: f.day, end: f.end, sheet: f.sheet },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
