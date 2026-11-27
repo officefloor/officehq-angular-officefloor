@@ -1055,6 +1055,27 @@ export class Session {
   }
 
   /**
+   * The people of the active sheet's tree (this sheet and its ancestors and descendants): rows
+   * `[sheet id, name, grade, due-total]`, this sheet's people first in list order, then the other sheets' by sheet id.
+   * Returns the rows, or an error.
+   */
+  async treePeople(): Promise<string[][] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-people`, {
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      return res.rows;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The tree could not be exported.';
+    }
+  }
+
+  /**
    * Compare the active sheet with another: lines `<grade> <this due-total> <other due-total>`, one per grade; none
    * when the other sheet does not exist. Returns the lines, or an error.
    */

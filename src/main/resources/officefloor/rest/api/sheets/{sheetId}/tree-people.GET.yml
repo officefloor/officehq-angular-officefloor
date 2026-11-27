@@ -1,0 +1,3 @@
+export:
+  class: net.officefloor.hq.app.sheet.ExportTreePeople
+  govern: [ readonly-transaction ]
