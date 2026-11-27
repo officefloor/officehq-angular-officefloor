@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d753557571462c6eaca561f7d3f8c30649f7be28",
+  "reset_sha": "",
+  "preagent_sha": "884225440a5ba563c87966d810597fd064dbfd41",
+  "prev_sha": "884225440a5ba563c87966d810597fd064dbfd41",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8450812,
+    "input_tokens": 46,
+    "output_tokens": 11182,
+    "cache_read_tokens": 978166,
+    "cache_creation_tokens": 53203,
+    "num_turns": 24,
+    "duration_ms": 307275,
+    "duration_api_ms": 104206,
+    "model": "claude-opus-5-5",
+    "session_id": "a80450b7-7c9d-4944-842d-4b6267f4df02",
+    "stop_reason": "success",
+    "result_text": "I added review assignment: a steward can assign a REVIEW claim to a user, and `bin/e2e` now passes all 4 acceptance tests.\n\n**What it does**\n- **Assigning:** each claim row has a \"user\" entry and an \"Assign review\" button. The assignment goes through only when:\n  - the signed-in user is a steward, including someone acting as steward through a delegation;\n  - the claim's status is REVIEW;\n  - the user entered isn't blank once spaces are trimmed.\n- **Refusals:** anything else shows the claim's error and changes nothing. Viewers and archived sheets are refused, as with the other claim actions.\n- **Audit:** a successful assignment writes `REVIEW_ASSIGNED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 user=<user>`. When the steward role came from a delegation, the line also ends with `for=<steward>`, the same as other delegated actions.\n- **Display:** the claim shows the assigned user (`claim-review-assigned`). The name stays on the claim after its status moves on (the test expects this).\n- **Header:** a new count (`my-reviews-count`) shows how many REVIEW claims are assigned to the signed-in user. It's worked out in the browser from the loaded sheet. Names must match exactly apart from surrounding spaces, so a different capitalisation won't count.\n\n**Changes**\n- **Stored data:** migration `V111__claim_review_assignee.sql` adds the column to `claim` and to its snapshot copy.\n- **Server:** a new endpoint `POST /api/sheets/{sheetId}/claims/{claimId}/review-assign`, a new step `AssignReviewClaim` with its request body `ReviewAssignRequest`, a store method `SheetStore.assignReview`, and a new field on the claim response.\n- **Front end:** `session.ts`, the claim rows (`claims.ts`), the header (`header.ts`), and `home.ts` so the header also gets the user before a sheet is loaded.\n\n**Things to know**\n- If a REVIEW claim already has a number, I put `number=` before `user=` so the line still ends with `user=` as the request says. Other claim lines put `number=` last. The tests never cover this case; say if you'd rather follow the usual order.\n- Cloning a sheet or splitting a claim does not carry the assigned user over to the copy.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8450812,
+        "num_turns": 24,
+        "duration_ms": 307275,
+        "duration_api_ms": 104206,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
