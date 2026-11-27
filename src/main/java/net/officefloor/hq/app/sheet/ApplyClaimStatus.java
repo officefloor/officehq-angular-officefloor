@@ -28,8 +28,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * nowhere and cannot be edited, opened or voided; CLAIM_DELETED); restore moves a DELETED claim back to DRAFT
  * (CLAIM_RESTORED), only on the same sheet-today it was deleted. A DRAFT claim whose due is above the review
  * threshold in force on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW, no number yet; who opened
- * it is kept); a steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED with its number), anyone else is
- * refused. A REVIEW claim counts nowhere and can only be reviewed or voided.
+ * it is kept); a steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED), anyone else is
+ * refused. A REVIEW claim counts nowhere and can only be reviewed or voided. A claim takes its number when it is
+ * settled or approved (the next in its sequence by its date then); an OPEN, PENDING or REVIEW claim has none.
  */
 public class ApplyClaimStatus {
 

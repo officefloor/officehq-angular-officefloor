@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Split an OPEN claim: an amount (more than 0.00 and less than the claim's amount) goes to a new OPEN claim with
- * the same date and note, the next number, opened by the user, its due-by fixed now and split-from the original's
+ * the same date and note, no number (it takes one when settled), opened by the user, its due-by fixed now and split-from the original's
  * number; the original keeps the rest and loses any figure a statement bound it to. A claim that is not OPEN, is
  * deferred or whose due-by is in a closed period (the original alone is judged), or a user whose role may not open a claim, is refused and nothing
  * changes. Writes CLAIM_SPLIT (the original with its remaining amount, ending into=), CLAIM_OPENED for the new
@@ -74,7 +74,7 @@ public class SplitClaim {
         String into = store.claimNumber(id, newId);
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_SPLIT", id, user,
                 "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date())
-                + " into=" + into);
+                + " into=" + (into == null ? "" : into));
         SheetStore.ClaimFacts added = store.claimFacts(id, newId);
         audit.record(AuditLines.claimLine(into, "CLAIM_OPENED", id, user, "person=" + added.person(),
                 "amount=" + added.amount(), "date=" + added.date()));

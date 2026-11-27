@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * added. A line whose person, date and note match one of their claims as they stood before the paste (VOID and
  * DELETED claims never match) updates the newest such DRAFT to the line's amount (CLAIM_EDITED when it changes)
  * instead of adding a claim; a line whose matches include no DRAFT is refused. Each line's claim is then opened by the
- * user exactly as the open button would (numbered in paste order, with its rollup lines); any refusal an open would
+ * user exactly as the open button would (in paste order, with its rollup lines); any refusal an open would
  * give refuses the whole paste, writing nothing to the store or the audit file. Responds with the sheet and how many
  * lines went through.
  */

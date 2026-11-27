@@ -1552,7 +1552,7 @@ public class SheetStore {
     /**
      * Split {@code amount} off an OPEN claim on the sheet as {@code user}: the claim keeps the rest and loses any
      * figure a statement bound it to; a new claim with the amount, the same person, date and note, its due-by
-     * fixed now and split-from the claim's number (a late entry when a soft-closed period contains that due-by), is opened (taking the next number) by {@code user}. Returns
+     * fixed now and split-from the claim's number (a late entry when a soft-closed period contains that due-by), is opened (with no number until settled) by {@code user}. Returns
      * the new claim's id; null when the claim is no longer OPEN or its amount is no longer above {@code amount}.
      */
     public synchronized Long splitClaim(String id, long claimId, BigDecimal amount, String user) {
@@ -2498,8 +2498,8 @@ public class SheetStore {
 
     /**
      * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
-     * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
-     * its number (never given out again). While period numbering is on (its from-date set and the sheet's
+     * a claim records {@code user} as its opener; settling (or approving) a claim gives it the next number
+     * of its sequence when it has none yet; a voided claim keeps its number (never given out again). While period numbering is on (its from-date set and the sheet's
      * today on or after it), the number is the next in the claim's period, {@code <period>-<n>}, or
      * {@code X-<n>} for a claim whose due-by is in no period; otherwise the next sheet-wide number within the fiscal year of its due-by, {@code <FY>-<n>}.
      */
@@ -2523,17 +2523,18 @@ public class SheetStore {
             // Opened into review: who opened it is kept, its number waits for the review.
             jdbc.update("UPDATE claim SET opened_by = ?, review_day = ? WHERE id = ? AND sheet_id = ?", user,
                     Date.valueOf(today(id)), claimId, id);
-        } else if ("OPEN".equals(to) && "REVIEW".equals(from)) {
-            String number = nextNumber(id, claimId);
-            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, id);
         } else if ("OPEN".equals(to) && "DRAFT".equals(from)) {
-            String number = nextNumber(id, claimId);
-            jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
-                    claimId, id);
+            // Its number waits for settlement.
+            jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, id);
         } else if ("SETTLED".equals(to)) {
             // Fix the due it had (at its person's grade's rate, with its late charge); with no rate it stays live.
             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",
                     settledDue == null ? null : new BigDecimal(settledDue), claimId, id);
+            if (claimNumber(id, claimId) == null) {
+                // A claim takes its number when settled (or approved): the next in its sequence by its date then.
+                jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", nextNumber(id, claimId),
+                        claimId, id);
+            }
         }
         logStatus(id, claimId, to, user);
         return true;
