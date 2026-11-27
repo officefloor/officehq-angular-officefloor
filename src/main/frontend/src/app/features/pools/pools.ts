@@ -1,6 +1,8 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Person, Pool, PoolMember, Session } from '../../core/session';
 
+// A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
+// of the total, the balance and the cuts.
 // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
 // its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00). Each member of a
 // balanced pool shows a cut of the pool's pot (worked out by the server); otherwise the cut is empty. A member may be
@@ -31,6 +33,10 @@ import { Person, Pool, PoolMember, Session } from '../../core/session';
                   <span data-testid="pool-member-name">{{ m.name }}</span>
                   <span data-testid="pool-share">{{ m.share }}</span>%
                   @if (m.retired) { (retired) }
+                  @if (m.from || m.to) {
+                    <span data-testid="pool-member-dates">({{ m.from ?? '…' }} to {{ m.to ?? '…' }})</span>
+                  }
+                  @if (!m.current) { (not current) }
                   — cut <span data-testid="pool-cut">{{ m.cut ?? '' }}</span>
                 </li>
               }
@@ -50,6 +56,12 @@ import { Person, Pool, PoolMember, Session } from '../../core/session';
               <label [for]="'pool-member-share-' + $index">Share %</label>
               <input [id]="'pool-member-share-' + $index" data-testid="pool-member-share" inputmode="decimal"
                 [value]="shareOf(p.name)" (input)="setShare(p.name, value($event))" />
+              <label [for]="'pool-member-from-' + $index">From</label>
+              <input [id]="'pool-member-from-' + $index" data-testid="pool-member-from" type="text"
+                placeholder="yyyy-mm-dd" [value]="fromOf(p.name)" (input)="setFrom(p.name, value($event))" />
+              <label [for]="'pool-member-to-' + $index">To</label>
+              <input [id]="'pool-member-to-' + $index" data-testid="pool-member-to" type="text"
+                placeholder="yyyy-mm-dd" [value]="toOf(p.name)" (input)="setTo(p.name, value($event))" />
               <button type="submit" data-testid="pool-member-add" [disabled]="saving()">Add member</button>
               @if (rowErrors()[p.name]; as err) {
                 <p role="alert" data-testid="pool-error">{{ err }}</p>
@@ -74,6 +86,8 @@ export class Pools {
   protected readonly saving = signal(false);
   protected readonly members = signal<Record<string, string>>({});
   protected readonly shares = signal<Record<string, string>>({});
+  protected readonly froms = signal<Record<string, string>>({});
+  protected readonly tos = signal<Record<string, string>>({});
   protected readonly rowErrors = signal<Record<string, string | null>>({});
 
   constructor() {
@@ -85,6 +99,8 @@ export class Pools {
         this.error.set(null);
         this.members.set({});
         this.shares.set({});
+        this.froms.set({});
+        this.tos.set({});
         this.rowErrors.set({});
       });
     });
@@ -117,6 +133,24 @@ export class Pools {
     this.clearRow(pool);
   }
 
+  protected fromOf(pool: string): string {
+    return this.froms()[pool] ?? '';
+  }
+
+  protected toOf(pool: string): string {
+    return this.tos()[pool] ?? '';
+  }
+
+  protected setFrom(pool: string, v: string): void {
+    this.froms.update((s) => ({ ...s, [pool]: v }));
+    this.clearRow(pool);
+  }
+
+  protected setTo(pool: string, v: string): void {
+    this.tos.update((s) => ({ ...s, [pool]: v }));
+    this.clearRow(pool);
+  }
+
   private clearRow(pool: string): void {
     this.rowErrors.update((r) => ({ ...r, [pool]: null }));
   }
@@ -141,7 +175,8 @@ export class Pools {
     this.saving.set(true);
     try {
       const m = this.memberOf(pool);
-      const err = await this.session.addPoolMember(pool, m, this.shareOf(pool));
+      const err = await this.session.addPoolMember(pool, m, this.shareOf(pool), this.fromOf(pool),
+        this.toOf(pool));
       this.rowErrors.update((r) => ({ ...r, [pool]: err }));
     } finally {
       this.saving.set(false);

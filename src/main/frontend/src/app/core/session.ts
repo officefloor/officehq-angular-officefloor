@@ -123,6 +123,11 @@ export interface PoolMember {
   /** The member's cut of the pool's pot (two decimals); null when the pool is not balanced or has no pot (a pool
    *  that is a member of another has its cut there as its pot; one that is a member of none, the sheet's pot). */
   cut: string | null;
+  /** The membership's from and to dates (null = open); a member not current (its dates leave out the sheet's today)
+   *  counts toward neither the pool's total nor its balance, and has no cut. */
+  from: string | null;
+  to: string | null;
+  current: boolean;
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */
@@ -847,7 +852,7 @@ export class Session {
 
   /** Add a person (their id) or another pool ("pool:<name>") to a pool with a share percent. Returns an error,
    *  or null once the sheet shows it. */
-  async addPoolMember(pool: string, member: string, share: string): Promise<string | null> {
+  async addPoolMember(pool: string, member: string, share: string, from = '', to = ''): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     if (!member) return 'Choose a member.';
@@ -857,6 +862,12 @@ export class Session {
     if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return 'The share must be a number with at most two decimals.';
     const v = Number(s);
     if (!(v > 0) || v > 100) return 'The share must be more than 0.00 and at most 100.00.';
+    const f = from.trim();
+    const t = to.trim();
+    const date = /^\d{4}-\d{2}-\d{2}$/;
+    if (f && !date.test(f)) return 'The from-date must be a date (yyyy-mm-dd).';
+    if (t && !date.test(t)) return 'The to-date must be a date (yyyy-mm-dd).';
+    if (f && t && t < f) return 'The to-date cannot be before the from-date.';
     const p = (sheet.pools ?? []).find((x) => x.name === pool);
     if (personId !== null && p?.members.some((m) => m.personId === personId)) {
       return 'That person is already in the pool.';
@@ -865,7 +876,7 @@ export class Session {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
-          { pool, personId, memberPool, share: s },
+          { pool, personId, memberPool, share: s, from: f || null, to: t || null },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );
