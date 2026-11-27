@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2759496ed76d5980d62d7e335b3a4f10bd58cef3",
+  "reset_sha": "",
+  "preagent_sha": "8adfbe91052a97c355203285944f1b7f2dad526d",
+  "prev_sha": "8adfbe91052a97c355203285944f1b7f2dad526d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5920751999999996,
+    "input_tokens": 88,
+    "output_tokens": 14724,
+    "cache_read_tokens": 3064616,
+    "cache_creation_tokens": 85540,
+    "num_turns": 45,
+    "duration_ms": 680688,
+    "duration_api_ms": 155078,
+    "model": "claude-opus-5-5",
+    "session_id": "eb5d9608-c146-4892-8764-8c0c27731233",
+    "stop_reason": "success",
+    "result_text": "People now have a position in the list, with up and down buttons on each row, and all 4 Playwright tests in `bin/e2e` pass. The first run failed only because the server didn't start, probably because I had stopped a baseline build partway through. I started the same build by hand without problems, and the clean re-run passed.\n\n**How it behaves**\n- Up or down swaps the person with the one directly above or below. It writes `PERSON_MOVED name=<name> position=<new position>`, counting from 1.\n- Moving the top person up or the bottom person down is refused: the error shows on that person's row (`person-error`) and nothing is saved or written to the audit file. Viewers, archived sheets and unknown people are refused the same way.\n- The server returns people in position order, so the list, the rollup and totals lines and the bulk open, settle, reassign and grade actions all follow it.\n- New people go to the end, including people transferred in from another sheet.\n\n**What changed**\n- **Stored data:** a new migration, `V69__person_list_pos.sql`, adds a position column to the person table and to its copy in the as-of snapshot schema. Existing people keep the order they were added in.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/move`, handled by `MovePerson` and `SheetStore.movePerson`.\n- **Front end:** `movePerson` in `session.ts`, and the `person-move-up` / `person-move-down` buttons in a new \"Move\" column in `people.ts`. I also updated the comments that described the order as \"the order they were added\".\n\n**One edge case:** retired people are hidden from the list by default, but moves count them. If the person next in line is hidden and retired, a move swaps with them, and the visible list may look unchanged. If moves should skip people who aren't shown, that's a small change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5920751999999996,
+        "num_turns": 45,
+        "duration_ms": 680688,
+        "duration_api_ms": 155078,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
