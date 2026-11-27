@@ -27,8 +27,9 @@ public class ApplySheetToday {
         }
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        if (!today.equals(store.today(id))) {
-            before.snapshot(id, user, audit); // each person's due-total on the day being left
+        LocalDate left = store.today(id);
+        if (!today.equals(left)) {
+            before.snapshot(id, user, audit, store, left); // each person's due-total on the day being left
         }
         store.setToday(id, today);
         ClosePeriod.autoClose(id, user, store, audit);

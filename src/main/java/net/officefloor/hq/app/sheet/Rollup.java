@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -37,8 +38,12 @@ final class Rollup {
         return new Rollup(SheetResponse.of(id, store));
     }
 
-    /** Record one SNAPSHOT line per person, in list order, with the due-total as it stood in these figures. */
-    void snapshot(String id, String user, Audit audit) {
+    /**
+     * Record one SNAPSHOT line per person, in list order, with the due-total as it stood in these figures, and keep
+     * each as the person's snapshot line for the day being left.
+     */
+    void snapshot(String id, String user, Audit audit, SheetStore store, LocalDate left) {
+        people.forEach((pid, p) -> store.addPersonSnapshot(id, pid, left, p.dueTotal()));
         people.values().forEach(p -> audit.record(AuditLines.line("SNAPSHOT", id, user, "name=" + p.name(),
                 "due-total=" + (p.dueTotal() == null ? "n/a" : p.dueTotal()))));
     }

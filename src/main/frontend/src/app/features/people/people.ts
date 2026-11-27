@@ -228,6 +228,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
             <th scope="col">Periods</th>
             <th scope="col">Statements</th>
+            <th scope="col">Snapshots</th>
             <th scope="col">Retired</th>
             <th scope="col">Active</th>
             <th scope="col">Watched</th>
@@ -331,6 +332,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 }}</span>
                 on
                 <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+              </td>
+              <td>
+                @if (p.snapshots.length > 0) {
+                  <ul aria-label="Snapshot lines">
+                    @for (line of p.snapshots; track $index) {
+                      <li data-testid="person-snapshot-line">{{ line }}</li>
+                    }
+                  </ul>
+                }
               </td>
               <td>
                 <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>

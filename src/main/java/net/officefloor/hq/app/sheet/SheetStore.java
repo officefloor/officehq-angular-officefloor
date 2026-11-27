@@ -106,6 +106,12 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
+    /** Keep a snapshot line for a person: their due-total (null = n/a) on the day being left. */
+    public synchronized void addPersonSnapshot(String id, long personId, LocalDate takenOn, String dueTotal) {
+        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, taken_on, due_total) VALUES (?, ?, ?, ?)", id,
+                personId, Date.valueOf(takenOn), dueTotal == null ? null : new BigDecimal(dueTotal));
+    }
+
     /** The schema holding the snapshots (see migration V48): it mirrors every table kept per sheet. */
     private static final String SNAPSHOT_SCHEMA = "ASOF";
 
@@ -704,6 +710,14 @@ public class SheetStore {
                     retirements.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
                             .add(rs.getDate("from_date").toLocalDate() + " to " + rs.getDate("to_date").toLocalDate());
                 }, id);
+        Map<Long, List<String>> snapshots = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, taken_on, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    BigDecimal due = rs.getBigDecimal("due_total");
+                    snapshots.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getDate("taken_on").toLocalDate() + " "
+                                    + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+                }, id);
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
@@ -734,7 +748,8 @@ public class SheetStore {
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
-                    rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")));
+                    rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
+                    snapshots.getOrDefault(pid, List.of()));
         }, id);
     }
 
@@ -2709,6 +2724,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
         // their plans move to the other
         jdbc.update("UPDATE person_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, id, fromId);
@@ -2833,6 +2849,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_plan WHERE sheet_id = ? AND person_id = ?", id, personId);

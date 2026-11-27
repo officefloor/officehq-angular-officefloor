@@ -273,6 +273,8 @@ export interface Person {
   retiredFrom: string | null;
   /** The person's past retirements ("<from> to <the day unretired>"), in the order they ended. */
   retirements: string[];
+  /** The person's snapshot lines ("<the day being left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
+  snapshots: string[];
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
