@@ -1,0 +1,134 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 303911b0..c7b9efb7 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -223,9 +223,9 @@ export interface Person {
+   overdueCount: number;
+   /** The dues of the person's counted overdue claims added up, two decimals. */
+   overdueTotal: string;
+-  /** The names of the person's patrons, sorted. */
++  /** The person's patrons as "<name> <share>", sorted by name (shares split 100.00 in the order named). */
+   patrons: string[];
+-  /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
++  /** Each patron's recent settled figures times their share / 100, summed, two decimals; 0.00 with no patrons. */
+   backing: string;
+   /** How far the sum of the person's figures is above the sheet's cap (their due-total shows the cap), two
+    *  decimals; 0.00 when not above it. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 497ca62c..0046159d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -10,9 +10,10 @@ import java.util.List;
+  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
+  * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
+  * them, count in no live total), and how many of their counted claims are
+- * overdue and the sum of those claims' dues (two decimals), and their patrons' names (sorted) and backing (their
+- * patrons' frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
+- * today, added up; 0.00 with none), and their holds in the order they were added,
++ * overdue and the sum of those claims' dues (two decimals), and their patrons as "<name> <share>" (sorted by name; 100.00 split
++ * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
++ * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
++ * today, added up, times their share / 100, summed and rounded half to even; 0.00 with none), and their holds in the order they were added,
+  * and their excess (how far the sum of their figures is above the sheet's cap, two decimals; 0.00 when not
+  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
+  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 278b3f8d..07494238 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -578,20 +578,42 @@ public class SheetStore {
+             }
+             dueTotals.put(pid, sum.toPlainString());
+         });
+-        Map<Long, List<String>> patronNames = new LinkedHashMap<>();
+-        Map<Long, BigDecimal> backings = new LinkedHashMap<>();
++        // Each person's patrons in the order they were named: 100.00 split equally among them, each share rounded
++        // half to even to two decimals, the remainder going to the first-named. Backing is the sum of each patron's
++        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> <share>",
++        // sorted by name.
++        record Patron(String name, long patronId) {
++        }
++        Map<Long, List<Patron>> namedPatrons = new LinkedHashMap<>();
+         jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
+-                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ?",
++                + "JOIN person p ON p.id = pp.patron_id WHERE pp.sheet_id = ? ORDER BY pp.named_seq",
+                 rs -> {
+-                    long pid = rs.getLong("person_id");
+-                    patronNames.computeIfAbsent(pid, k -> new ArrayList<>()).add(rs.getString("name"));
+-                    BigDecimal patronSettled = recentSettled.get(rs.getLong("patron_id"));
+-                    if (patronSettled != null) {
+-                        backings.merge(pid, patronSettled, BigDecimal::add);
+-                    }
++                    namedPatrons.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(new Patron(rs.getString("name"), rs.getLong("patron_id")));
+                 }, id);
+-        patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
+-                .thenComparing(java.util.Comparator.naturalOrder())));
++        Map<Long, List<String>> patronNames = new LinkedHashMap<>();
++        Map<Long, BigDecimal> backings = new LinkedHashMap<>();
++        BigDecimal hundred = new BigDecimal("100.00");
++        namedPatrons.forEach((pid, named) -> {
++            int n = named.size();
++            BigDecimal share = hundred.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
++            BigDecimal first = hundred.subtract(share.multiply(BigDecimal.valueOf(n - 1)));
++            BigDecimal backing = BigDecimal.ZERO;
++            List<String[]> shown = new ArrayList<>();
++            for (int i = 0; i < n; i++) {
++                Patron patron = named.get(i);
++                BigDecimal s = i == 0 ? first : share;
++                shown.add(new String[] { patron.name(), s.toPlainString() });
++                BigDecimal settled = recentSettled.get(patron.patronId());
++                if (settled != null) {
++                    backing = backing.add(settled.multiply(s));
++                }
++            }
++            shown.sort(java.util.Comparator.<String[], String>comparing(e -> e[0].toLowerCase())
++                    .thenComparing(e -> e[0]));
++            patronNames.put(pid, shown.stream().map(e -> e[0] + " " + e[1]).toList());
++            backings.put(pid, backing.divide(hundred, 2, RoundingMode.HALF_EVEN));
++        });
+         Map<Long, List<String>> aliases = new LinkedHashMap<>();
+         jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?",
+                 rs -> {
+@@ -2075,18 +2097,26 @@ public class SheetStore {
+             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, intoId, alias);
+         }
+         // patrons of the merged person go to the other
+-        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE person_id = ?", Long.class,
+-                fromId);
++        List<Long> patrons = jdbc.queryForList("SELECT patron_id FROM person_patron WHERE person_id = ? ORDER BY named_seq",
++                Long.class, fromId);
+         jdbc.update("DELETE FROM person_patron WHERE person_id = ?", fromId);
+         for (Long patron : patrons) {
+             addPatronIfNew(id, intoId, patron);
+         }
+         // anyone naming the merged person names the other instead
++        // (keeping the place in the order they named their patrons)
+         List<Long> named = jdbc.queryForList("SELECT person_id FROM person_patron WHERE patron_id = ?", Long.class,
+                 fromId);
+-        jdbc.update("DELETE FROM person_patron WHERE patron_id = ?", fromId);
+         for (Long person : named) {
+-            addPatronIfNew(id, person, intoId);
++            Integer has = jdbc.queryForObject(
++                    "SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?", Integer.class,
++                    person, intoId);
++            if (person == intoId || (has != null && has > 0)) {
++                jdbc.update("DELETE FROM person_patron WHERE person_id = ? AND patron_id = ?", person, fromId);
++            } else {
++                jdbc.update("UPDATE person_patron SET patron_id = ? WHERE person_id = ? AND patron_id = ?", intoId,
++                        person, fromId);
++            }
+         }
+         // pool memberships
+         for (Map<String, Object> rs : jdbc.queryForList(
+diff --git a/src/main/resources/db/migration/V65__person_patron_order.sql b/src/main/resources/db/migration/V65__person_patron_order.sql
+new file mode 100644
+index 00000000..c758f771
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__person_patron_order.sql
+@@ -0,0 +1,5 @@
++-- The order a person's patrons were named in (ascending named_seq): the first-named patron takes the remainder
++-- of the 100.00 split equally among the patrons. Existing patrons are numbered in the order they are stored.
++CREATE SEQUENCE person_patron_seq;
++ALTER TABLE person_patron ADD COLUMN named_seq BIGINT DEFAULT NEXT VALUE FOR person_patron_seq NOT NULL;
++ALTER TABLE ASOF.person_patron ADD COLUMN named_seq BIGINT;
