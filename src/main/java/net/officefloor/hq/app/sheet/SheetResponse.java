@@ -45,7 +45,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<Period> periodList = store.periods(id).stream()
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PersonResponse> people = withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id));
+                store.closedPersonTotals(id), today);
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -84,7 +84,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
      */
     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
-            Map<String, Map<Long, BigDecimal>> fixed) {
+            Map<String, Map<Long, BigDecimal>> fixed, LocalDate today) {
         List<PersonResponse> list = new ArrayList<>();
         for (PersonResponse p : people) {
             Map<String, BigDecimal> sums = new HashMap<>();
@@ -93,7 +93,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     continue;
                 }
                 Period period = periods.stream().filter(x -> x.name().equals(c.period())).findFirst().orElse(null);
-                if (period != null && countedAtEnd(c, p, period.to())) {
+                if (period != null && countedAtEnd(c, p, period.to(), today)) {
                     sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
@@ -112,9 +112,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /**
      * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
      * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
-     * left out when deferred now or held now as the live rules say (by its status now).
+     * left out when deferred now or held now (by a hold, or a retirement today has reached) as the live rules say
+     * (by its status now).
      */
-    private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end) {
+    private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
         if (c.log().isEmpty()) {
             return c.counted();
         }
@@ -129,7 +130,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         }
         // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
         // PENDING is not held back by a hold).
-        boolean heldNow = SheetStore.held(p.holds(), LocalDate.parse(c.date()))
+        // A person whose retirement date today has reached is held over every claim.
+        boolean heldNow = (SheetStore.held(p.holds(), LocalDate.parse(c.date()))
+                || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
         return !heldNow && SheetStore.counts(status, false, false);

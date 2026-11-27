@@ -337,6 +337,14 @@ public class SheetStore {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
                 }, id);
         Map<Long, List<HoldResponse>> holds = holds(id);
+        // people whose retirement date the sheet's today has reached: their open claims leave the totals, as a hold's
+        java.util.Set<Long> retiredNow = new java.util.HashSet<>();
+        jdbc.query("SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL",
+                rs -> {
+                    if (retiredBy(rs.getDate("retired_from").toLocalDate(), today)) {
+                        retiredNow.add(rs.getLong("id"));
+                    }
+                }, id);
         Map<Long, List<String>> watchers = allWatchers(id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
@@ -368,7 +376,8 @@ public class SheetStore {
                     String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, rates, mode),
                             frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
-                    boolean counted = !deferred && counts(status, binds, held(holds.get(pid), date));
+                    boolean counted = !deferred && counts(status, binds,
+                            retiredNow.contains(pid) || held(holds.get(pid), date));
                     // settled claims dated within the 90 days up to and including today, at their frozen figure
                     if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
                         BigDecimal figure = frozen != null ? frozen : (due == null ? null : new BigDecimal(due));
@@ -520,6 +529,11 @@ public class SheetStore {
     public synchronized boolean deferClaim(String id, long claimId, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
                 Date.valueOf(until), claimId, id) == 1;
+    }
+
+    /** Whether a retirement from {@code from} (null = not retired) has been reached by {@code today}. */
+    static boolean retiredBy(LocalDate from, LocalDate today) {
+        return from != null && !today.isBefore(from);
     }
 
     /** Whether a date falls within any of the holds (both ends inclusive; a hold with no to-date never ends). */
