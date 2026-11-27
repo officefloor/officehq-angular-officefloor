@@ -1,0 +1,132 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index f60cd1be..885d64a1 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -61,10 +61,8 @@ export class Session {
+       const res = await firstValueFrom(
+         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { by: user, today }),
+       );
+-      if (this.sheet() === res.id) {
+-        this.today.set(res.today);
+-        this.loads.update((n) => n + 1);
+-      }
++      // Only today changes: the people and claims on screen stay as they are (no re-read).
++      if (this.sheet() === res.id) this.today.set(res.today);
+       return null;
+     } catch (e) {
+       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+index f6ac0f69..c2430a38 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+@@ -20,13 +20,14 @@ public class AddClaim {
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         Long personId = request == null ? null : request.personId();
+-        if (personId == null || !claims.personOnSheet(id, personId)) throw new InvalidSheetException("No such person.");
++        String personName = personId == null ? null : claims.personName(id, personId);
++        if (personName == null) throw new InvalidSheetException("No such person.");
+         BigDecimal amount = ClaimFields.amount(request);
+         LocalDate date = ClaimFields.date(request, today);
+         String note = ClaimFields.note(request);
+         long claimId = claims.add(id, personId, amount, date, note);
+-        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " claim=" + claimId + " person=" + personId
+-                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
++        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + amount.toPlainString() + " date=" + date);
+         response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 1279422c..c8b94ed5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -36,6 +36,13 @@ public class ClaimRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** The name of a person on the sheet, or null when there is no such person there. */
++    public String personName(String sheetId, long personId) {
++        List<String> found = jdbc.query("SELECT name FROM person WHERE id = ? AND sheet_id = ?",
++                (rs, n) -> rs.getString(1), personId, sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     /** The person a claim on the sheet belongs to, or null when there is no such claim there. */
+     public Long personOf(String sheetId, long claimId) {
+         List<Long> found = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index 9510e0f1..3f90f85c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -30,9 +30,11 @@ public class SaveClaim {
+         BigDecimal amount = ClaimFields.amount(request);
+         LocalDate date = ClaimFields.date(request, today);
+         String note = ClaimFields.note(request);
++        String personName = claims.personName(id, personId);
++        if (personName == null) throw new InvalidSheetException("No such person.");
+         if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
+-        audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " claim=" + cid + " person=" + personId
+-                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
++        audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + amount.toPlainString() + " date=" + date);
+         response.send(new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 18b40bae..2bd311e6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -20,8 +20,7 @@ public class AddPerson {
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         PersonFields.unique(people, id, name, null);
+         long personId = people.add(id, name, grade);
+-        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " person=" + personId + " grade=" + grade
+-                + " name=" + name);
++        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+         response.send(new PersonResponse(personId, name, grade));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index 2c98b02a..fcc56060 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -24,8 +24,7 @@ public class SavePerson {
+         }
+         PersonFields.unique(people, id, name, pid);
+         if (!people.update(id, pid, name, grade)) throw new InvalidSheetException("No such person.");
+-        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " person=" + pid + " grade=" + grade
+-                + " name=" + name);
++        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+         response.send(new PersonResponse(pid, name, grade));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index de228102..31be3750 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -2,7 +2,6 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+-import net.officefloor.hq.app.Audit;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -10,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Change a sheet's today. A refused change writes nothing. */
+ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
+-            SheetRepository repository, Audit audit, ObjectResponse<SheetResponse> response)
++            SheetRepository repository, ObjectResponse<SheetResponse> response)
+             throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -23,7 +22,6 @@ public class SetSheetToday {
+             throw new InvalidSheetException("Enter a real date.");
+         }
+         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
+-        audit.record("SHEET_TODAY_SET sheet=" + id + " by=" + by + " today=" + today);
+         response.send(new SheetResponse(id, today.toString()));
+     }
+ }
