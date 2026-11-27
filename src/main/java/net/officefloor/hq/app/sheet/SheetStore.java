@@ -295,6 +295,33 @@ public class SheetStore {
         return dated(id).amountOn("clerk-limit", today(id));
     }
 
+    /**
+     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the sheet's
+     * today when one is set, else the sheet's; null when there is none.
+     */
+    public BigDecimal claimClerkLimit(String id, long claimId) {
+        LocalDate today = today(id);
+        Long personId = claimPersonId(id, claimId);
+        String grade = personId == null ? null : gradeOn(id, personId, today);
+        DatedSettings d = dated(id);
+        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, today);
+        return own != null ? own : d.amountOn("clerk-limit", today);
+    }
+
+    /** Each grade's own clerk limit in force on the sheet's today, two decimals (grades without are absent). */
+    public Map<String, String> gradeClerkLimit(String id) {
+        DatedSettings d = dated(id);
+        LocalDate today = today(id);
+        Map<String, String> out = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            BigDecimal own = d.amountOn("clerk-limit-" + g, today);
+            if (own != null) {
+                out.put(g, own.toPlainString());
+            }
+        }
+        return out;
+    }
+
     /** The sheet's rounding mode in force on its today (half-up or half-even); null when there is none. */
     public String rounding(String id) {
         return dated(id).roundingTextOn(today(id));

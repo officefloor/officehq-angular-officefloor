@@ -40,6 +40,9 @@ export interface Sheet {
   /** Each grade's own proof threshold in force on the sheet's today, two decimals; a grade absent here has none
    *  and uses the sheet's. A claim's threshold is its person's grade's on its date when set, else the sheet's. */
   gradeProofThreshold: Record<string, string>;
+  /** Each grade's own clerk limit in force on the sheet's today, two decimals; a grade absent here has none and
+   *  uses the sheet's. A claim's limit is its person's grade's when set, else the sheet's. */
+  gradeClerkLimit?: Record<string, string>;
   /** The late percent: an overdue claim's due gains this percent of its figure plus earlier charges per full 30 days (compounding), two decimals. */
   latePct: string;
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
@@ -1349,6 +1352,7 @@ export class Session {
     gradeTerms?: Record<string, string>;
     gradeGrace?: Record<string, string>;
     gradeProofThreshold?: Record<string, string>;
+    gradeClerkLimit?: Record<string, string>;
     cap?: string;
     proofThreshold?: string;
     noteThreshold?: string;
@@ -1384,6 +1388,7 @@ export class Session {
       gradeTerms?: Record<string, string>;
       gradeGrace?: Record<string, string>;
       gradeProofThreshold?: Record<string, string>;
+    gradeClerkLimit?: Record<string, string>;
       cap?: string;
       proofThreshold?: string;
       noteThreshold?: string;
@@ -1433,6 +1438,12 @@ export class Session {
       if (t && !AMOUNT_PATTERN.test(t))
         return `The proof threshold for grade ${grade} must be a number of 0.00 or more with at most two decimals, or blank.`;
       body.gradeProofThreshold = { ...(body.gradeProofThreshold ?? {}), [grade]: t };
+    }
+    for (const [grade, text] of Object.entries(changes.gradeClerkLimit ?? {})) {
+      const t = text.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return `The clerk limit for grade ${grade} must be a number of 0.00 or more with at most two decimals, or blank.`;
+      body.gradeClerkLimit = { ...(body.gradeClerkLimit ?? {}), [grade]: t };
     }
     if (changes.latePct !== undefined) {
       const p = changes.latePct.trim();
@@ -1565,6 +1576,7 @@ export class Session {
       body.gradeTerms === undefined &&
       body.gradeGrace === undefined &&
       body.gradeProofThreshold === undefined &&
+      body.gradeClerkLimit === undefined &&
       body.latePct === undefined &&
       body.policyDate === undefined &&
       body.rounding === undefined &&

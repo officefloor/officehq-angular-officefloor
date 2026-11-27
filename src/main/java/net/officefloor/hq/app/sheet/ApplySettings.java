@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * keeping the others. The note threshold (same form) is dated too. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  * The proof threshold can be set per grade (proof-threshold-A/B/C; same form; blank = none; dated): a claim's threshold
  * is its person's grade's in force on the claim's date when one is set, else the sheet's.
+ * The clerk limit can be set per grade (clerk-limit-A/B/C; same form; blank = none; dated): a claim's limit is its
+ * person's grade's in force on the sheet's today when one is set, else the sheet's.
  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
  * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
  * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
@@ -165,6 +167,21 @@ public class ApplySettings {
                             + " must be a number of 0.00 or more with at most two decimals, or blank.");
                 }
                 gradeProof.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
+            }
+        }
+        java.util.Map<String, BigDecimal> gradeLimit = new java.util.TreeMap<>();
+        if (request != null && request.gradeClerkLimit() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeClerkLimit().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!grade.matches("[ABC]")) {
+                    throw new InvalidSheetException("The grade must be A, B or C.");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !text.matches(AMOUNT)) {
+                    throw new InvalidSheetException("The clerk limit for grade " + grade
+                            + " must be a number of 0.00 or more with at most two decimals, or blank.");
+                }
+                gradeLimit.put(grade, text.isEmpty() ? null : new BigDecimal(text).setScale(2));
             }
         }
         BigDecimal latePct = null;
@@ -344,6 +361,12 @@ public class ApplySettings {
             store.setDated(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
                     limit == null ? null : limit.toPlainString());
             audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
+        }
+        for (java.util.Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
+            String key = "clerk-limit-" + e.getKey();
+            String v = e.getValue() == null ? null : e.getValue().toPlainString();
+            store.setDated(id, key, from.getOrDefault(key, today), v);
+            audit.record(changed(id, user, key, v == null ? "" : v, from));
         }
         if (floor != null) {
             Rollup before = Rollup.of(id, store);

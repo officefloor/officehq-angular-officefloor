@@ -210,6 +210,24 @@ const STANDING: Record<string, string> = {
           [value]="fromText()['cap'] ?? ''"
           (input)="setFrom('cap', value($event))"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank = none, the grade uses the sheet's)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            [value]="gradeLimitText()[g]"
+            (input)="setGradeLimitText(g, value($event)); settingsError.set(null)"
+            (focus)="markGradeLimitEdited(g)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit for grade {{ g }} from (yyyy-mm-dd; blank = the sheet's today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            [value]="fromText()['clerk-limit-' + g] ?? ''"
+            (input)="setFrom('clerk-limit-' + g, value($event))"
+          />
+        }
         <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof to be settled; blank = none)</label>
         <input
           id="setting-proof-threshold"
@@ -399,6 +417,15 @@ const STANDING: Record<string, string> = {
           <span>(no limit)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Clerk limit in force for grade {{ g }}:
+          <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ (gradeClerkLimit()[g] ?? '') | figure }}</span>
+          @if (gradeClerkLimit()[g] === undefined) {
+            <span>(the sheet's)</span>
+          }
+        </p>
+      }
       <p>
         Floor in force:
         <span data-testid="setting-floor-current">{{ floor() | figure }}</span>
@@ -579,6 +606,8 @@ export class Settings {
   readonly gradeTerms = input.required<Record<string, number>>();
   readonly gradeGrace = input.required<Record<string, number>>();
   readonly gradeProofThreshold = input.required<Record<string, string>>();
+  /** Each grade's own clerk limit in force on the sheet's today (a grade without is absent). */
+  readonly gradeClerkLimit = input<Record<string, string>>({});
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
   readonly rounding = input.required<string | null>();
@@ -621,6 +650,8 @@ export class Settings {
   protected readonly gradeGraceEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly gradeProofText = linkedSignal<Record<string, string>>(() => this.gradeProofTexts());
   protected readonly gradeProofEdited = signal<ReadonlySet<string>>(new Set());
+  protected readonly gradeLimitText = linkedSignal<Record<string, string>>(() => this.gradeLimitTexts());
+  protected readonly gradeLimitEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly latePctText = linkedSignal(() => this.latePct());
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
@@ -682,6 +713,7 @@ export class Settings {
         this.gradeTermsEdited.set(new Set());
         this.gradeGraceEdited.set(new Set());
         this.gradeProofEdited.set(new Set());
+        this.gradeLimitEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.roundingEdited.set(false);
@@ -789,6 +821,31 @@ export class Settings {
     return Object.keys(changed).length ? changed : undefined;
   }
 
+  private gradeLimitTexts(): Record<string, string> {
+    const own = this.gradeClerkLimit() ?? {};
+    return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
+  }
+
+  protected setGradeLimitText(grade: string, text: string): void {
+    this.gradeLimitText.update((t) => ({ ...t, [grade]: text }));
+    this.markGradeLimitEdited(grade);
+  }
+
+  protected markGradeLimitEdited(grade: string): void {
+    this.gradeLimitEdited.update((s) => new Set([...s, grade]));
+  }
+
+  /** The grade clerk limits to save: those whose field was entered, edited or differs from the one in force. */
+  private changedGradeLimit(): Record<string, string> | undefined {
+    const own = this.gradeClerkLimit() ?? {};
+    const text = this.gradeLimitText();
+    const changed: Record<string, string> = {};
+    for (const g of GRADES) {
+      if (this.gradeLimitEdited().has(g) || text[g].trim() !== (own[g] ?? '')) changed[g] = text[g];
+    }
+    return Object.keys(changed).length ? changed : undefined;
+  }
+
   private gradeProofTexts(): Record<string, string> {
     const own = this.gradeProofThreshold() ?? {};
     return Object.fromEntries(GRADES.map((g) => [g, own[g] ?? '']));
@@ -841,6 +898,7 @@ export class Settings {
         gradeTerms: this.changedGradeTerms(),
         gradeGrace: this.changedGradeGrace(),
         gradeProofThreshold: this.changedGradeProof(),
+        gradeClerkLimit: this.changedGradeLimit(),
         latePct:
           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
         policyDate:
@@ -913,6 +971,7 @@ export class Settings {
         this.gradeTermsEdited.set(new Set());
         this.gradeGraceEdited.set(new Set());
         this.gradeProofEdited.set(new Set());
+        this.gradeLimitEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.roundingEdited.set(false);
@@ -942,6 +1001,7 @@ export class Settings {
         );
         this.gradeGraceText.set(this.gradeGraceTexts());
         this.gradeProofText.set(this.gradeProofTexts());
+        this.gradeLimitText.set(this.gradeLimitTexts());
         this.latePctText.set(this.latePct());
         this.policyDateText.set(this.policyDate() ?? '');
         this.roundingText.set(this.rounding() ?? '');

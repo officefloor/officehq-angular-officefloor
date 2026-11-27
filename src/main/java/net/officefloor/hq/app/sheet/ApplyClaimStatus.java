@@ -308,7 +308,7 @@ public class ApplyClaimStatus {
             }
         }
         if ("SETTLED".equals(t.to())) {
-            BigDecimal limit = store.clerkLimit(id);
+            BigDecimal limit = store.claimClerkLimit(id, cid);
             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
                 String due = store.claimDue(id, cid, store.rates(id));
                 if (due != null && new BigDecimal(due).compareTo(limit) > 0) {

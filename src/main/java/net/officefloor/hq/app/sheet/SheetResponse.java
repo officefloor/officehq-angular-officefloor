@@ -31,6 +31,8 @@ import java.util.Map;
  * without grace is absent): a claim is overdue only once its due-by plus its grade's grace is before today.
  * gradeProofThreshold holds each grade's own proof threshold in force on the sheet's today (a grade without is absent):
  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
+ * gradeClerkLimit holds each grade's own clerk limit in force on the sheet's today (a grade without is absent):
+ * a claim's limit is its person's grade's when set, else the sheet's.
  * settleBatch is the number of the sheet's last settle batch (null when none).
  * templates holds the sheet's claim templates by name.
  * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
@@ -78,7 +80,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
         String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
         List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
-        List<NoteResponse> notes, String defaultGrade) {
+        List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -86,7 +88,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -95,7 +97,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit);
     }
 
     /**
@@ -179,7 +181,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         .toList()).toPlainString(),
                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
                 store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()), store.reviewSla(id),
-                String.join(",", store.proofKindsSetting(id)), store.notes(id), store.defaultGradeSetting(id));
+                String.join(",", store.proofKindsSetting(id)), store.notes(id), store.defaultGradeSetting(id),
+                store.gradeClerkLimit(id));
     }
 
     /**
