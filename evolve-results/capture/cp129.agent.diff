@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 9c00536a..b6be1628 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -5,6 +5,9 @@ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from './paste-claims';
+ import { ImportPeople } from './import-people';
+ 
++/** A CSV field, quoted (inner quotes doubled) when it holds a comma, quote or line end. */
++const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++
+ // The sheet's people: one form adds a person, or saves the person whose editor is open.
+ @Component({
+   selector: 'app-people',
+@@ -80,6 +83,7 @@ import { ImportPeople } from './import-people';
+       </label>
+ 
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
++      <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims CSV</button>
+ 
+       <div role="group" aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -612,16 +616,35 @@ export class People {
+ 
+   /** Download every person (retired included, list order) as CSV. */
+   protected exportCsv(): void {
+-    const field = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of this.people()) {
+-      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal ?? 'n/a'].map(field).join(','));
++      lines.push([p.name, p.grade, p.retiredFrom ?? '', p.dueTotal ?? 'n/a'].map(csvField).join(','));
++    }
++    this.downloadCsv(lines, `people-${this.sheetId()}.csv`);
++  }
++
++  /** Download every claim as CSV: people in list order (retired included), each person's claims
++   *  oldest first, the figures as the screen shows them. */
++  protected exportClaims(): void {
++    const lines = ['person,number,date,amount,due,status,period'];
++    for (const p of this.people()) {
++      for (const c of [...p.claims].reverse()) {
++        lines.push(
++          [p.name, c.number ?? '', c.date, c.amount, c.due ?? 'n/a', c.status, c.period ?? '']
++            .map(csvField)
++            .join(','),
++        );
++      }
+     }
++    this.downloadCsv(lines, `claims-${this.sheetId()}.csv`);
++  }
++
++  private downloadCsv(lines: string[], fileName: string): void {
+     const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+     const url = URL.createObjectURL(blob);
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${this.sheetId()}.csv`;
++    a.download = fileName;
+     document.body.appendChild(a);
+     a.click();
+     a.remove();
