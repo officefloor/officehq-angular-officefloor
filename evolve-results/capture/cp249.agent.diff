@@ -1,0 +1,286 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 5e07ad74..b4dc2638 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -140,6 +140,8 @@ export interface Sheet {
+   /** The sheet's current policy version: every change to the rounding mode, floor, cap, terms, late percent or
+    *  clerk limit is a new one, numbered from 1 (0 = none yet). */
+   policyVersion?: number;
++  /** The sheet's policy versions, oldest first, each with how many of its claims fall under it. */
++  policyVersions?: PolicyVersionLine[];
+   /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
+   consolidatedGradeDueTotals: Record<string, string> | null;
+   /** Per claim status, the count of claims in it over the sheet and its descendants. */
+@@ -3142,3 +3144,13 @@ export class Session {
+     }
+   }
+ }
++
++/** One policy version: its number, from-date (null = from the start), the setting it changed and its value
++ *  (null = cleared), and how many claims fall under it. */
++export interface PolicyVersionLine {
++  version: number;
++  from: string | null;
++  key: string;
++  value: string | null;
++  claims: number;
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index fe6bdadf..0e43b371 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -14,6 +14,7 @@ import { Header } from '../header/header';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
++import { PolicyVersions } from '../settings/policy-versions';
+ import { Summary } from '../summary/summary';
+ import { ClassicSummary } from '../summary/classic-summary';
+ import { AuditViewer } from '../audit/audit-viewer';
+@@ -29,7 +30,7 @@ import { SheetCompare } from '../compare/sheet-compare';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
++  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Grades, Header, People, Periods, Rates, Settings, PolicyVersions, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -161,6 +162,7 @@ import { SheetCompare } from '../compare/sheet-compare';
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="session.preview() ?? sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
+ 
+         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [scoreLog]="sheet.scoreLog ?? ''" [reviewSla]="sheet.reviewSla ?? null" [pendingSla]="sheet.pendingSla ?? null" [maxOpen]="sheet.maxOpen ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" [policyVersion]="sheet.policyVersion ?? 0" />
++        <app-policy-versions [versions]="sheet.policyVersions ?? []" />
+ 
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+diff --git a/src/main/frontend/src/app/features/settings/policy-versions.ts b/src/main/frontend/src/app/features/settings/policy-versions.ts
+new file mode 100644
+index 00000000..a003f0af
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/policy-versions.ts
+@@ -0,0 +1,33 @@
++import { Component, input, signal } from '@angular/core';
++import { PolicyVersionLine } from '../../core/session';
++
++/** The sheet's policy versions, oldest first: one line per version with how many claims fall under it. */
++@Component({
++  selector: 'app-policy-versions',
++  template: `
++    <section aria-labelledby="policy-versions-heading">
++      <h3 id="policy-versions-heading">Policy versions</h3>
++      <button type="button" data-testid="policy-show" (click)="shown.set(true)">Show policy versions</button>
++      @if (shown()) {
++        @if (versions().length === 0) {
++          <p>No policy versions yet.</p>
++        } @else {
++          <ul>
++            @for (v of versions(); track v.version) {
++              <li data-testid="policy-line">{{ line(v) }}</li>
++            }
++          </ul>
++        }
++      }
++    </section>
++  `,
++})
++export class PolicyVersions {
++  readonly versions = input<PolicyVersionLine[]>([]);
++  protected readonly shown = signal(false);
++
++  /** <version> <from or start> <key>=<value> <claim count> */
++  protected line(v: PolicyVersionLine): string {
++    return `${v.version} ${v.from ?? 'start'} ${v.key}=${v.value ?? ''} ${v.claims}`;
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 3b72b09b..4a557afa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -400,7 +400,8 @@ public class ApplySettings {
+         if (limitText != null) {
+             store.setDated(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
+                     limit == null ? null : limit.toPlainString());
+-            store.addPolicyVersion(id, "clerk-limit", from.getOrDefault("clerk-limit", today));
++            store.addPolicyVersion(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
++                    limit == null ? null : limit.toPlainString());
+             audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
+         }
+         for (java.util.Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
+@@ -412,13 +413,15 @@ public class ApplySettings {
+         if (floor != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "floor", from.getOrDefault("floor", today), floor.toPlainString());
+-            store.addPolicyVersion(id, "floor", from.getOrDefault("floor", today));
++            store.addPolicyVersion(id, "floor", from.getOrDefault("floor", today),
++                    floor.toPlainString());
+             audit.record(changed(id, user, "floor", floor.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+         if (terms != null) {
+             store.setDated(id, "terms", from.getOrDefault("terms", today), String.valueOf(terms));
+-            store.addPolicyVersion(id, "terms", from.getOrDefault("terms", today));
++            store.addPolicyVersion(id, "terms", from.getOrDefault("terms", today),
++                    String.valueOf(terms));
+             audit.record(changed(id, user, "terms", String.valueOf(terms), from));
+         }
+         for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+@@ -436,7 +439,8 @@ public class ApplySettings {
+         if (latePct != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "late-pct", from.getOrDefault("late-pct", today), latePct.toPlainString());
+-            store.addPolicyVersion(id, "late-pct", from.getOrDefault("late-pct", today));
++            store.addPolicyVersion(id, "late-pct", from.getOrDefault("late-pct", today),
++                    latePct.toPlainString());
+             audit.record(changed(id, user, "late-pct", latePct.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+@@ -451,7 +455,8 @@ public class ApplySettings {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "rounding", from.getOrDefault("rounding", today),
+                     roundingText.isEmpty() ? null : roundingText);
+-            store.addPolicyVersion(id, "rounding", from.getOrDefault("rounding", today));
++            store.addPolicyVersion(id, "rounding", from.getOrDefault("rounding", today),
++                    roundingText.isEmpty() ? null : roundingText);
+             audit.record(changed(id, user, "rounding", roundingText, from));
+             Rollup.record(before, id, user, store, audit);
+         }
+@@ -463,7 +468,8 @@ public class ApplySettings {
+         if (capText != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "cap", from.getOrDefault("cap", today), cap == null ? null : cap.toPlainString());
+-            store.addPolicyVersion(id, "cap", from.getOrDefault("cap", today));
++            store.addPolicyVersion(id, "cap", from.getOrDefault("cap", today),
++                    cap == null ? null : cap.toPlainString());
+             audit.record(changed(id, user, "cap", cap == null ? "" : cap.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PolicyVersionResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PolicyVersionResponse.java
+new file mode 100644
+index 00000000..c92b14a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PolicyVersionResponse.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++/**
++ * One policy version: its number, its from-date (null = in force from the start), the policy setting its change set
++ * and the value it set (null = cleared), and how many of the sheet's claims fall under it.
++ */
++public record PolicyVersionResponse(int version, String from, String key, String value, int claims) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 81ea0473..ddfb476a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -101,7 +101,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
+         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
+         int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla,
+-        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion) {
++        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion,
++        List<PolicyVersionResponse> policyVersions) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -110,7 +111,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
++                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion, policyVersions);
+     }
+ 
+     /** The same sheet with another today shown (a preview shows the sheet's real today). */
+@@ -120,7 +121,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
++                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion, policyVersions);
+     }
+ 
+     /**
+@@ -141,7 +142,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla,
+-                settledTree, openTree, cutTree, policyVersion);
++                settledTree, openTree, cutTree, policyVersion, policyVersions);
+     }
+ 
+     /**
+@@ -317,7 +318,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
+                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
+                 people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id),
+-                null, null, null, store.policyVersion(id));
++                null, null, null, store.policyVersion(id), policyVersions(store.policyVersions(id), people));
+     }
+ 
+     /**
+@@ -636,4 +637,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         }
+         return list;
+     }
++
++    /** The policy versions, oldest first, each with how many of the people's claims fall under it. */
++    private static List<PolicyVersionResponse> policyVersions(List<SheetStore.PolicyVersion> versions,
++            List<PersonResponse> people) {
++        Map<Integer, Integer> counts = new HashMap<>();
++        for (PersonResponse p : people) {
++            for (ClaimResponse c : p.claims()) {
++                counts.merge(c.policy(), 1, Integer::sum);
++            }
++        }
++        return versions.stream().map(v -> new PolicyVersionResponse(v.version(),
++                v.from() == null ? null : v.from().toString(), v.key(), v.value(),
++                counts.getOrDefault(v.version(), 0))).toList();
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 06973e71..2bb215df 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -310,10 +310,24 @@ public class SheetStore {
+     static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
+ 
+     /** Record a new policy version (numbered after the last) for a change to a policy setting from a from-date. */
+-    public synchronized void addPolicyVersion(String id, String key, LocalDate from) {
+-        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
+-                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?",
+-                id, key, from == null ? null : Date.valueOf(from), id);
++    public synchronized void addPolicyVersion(String id, String key, LocalDate from, String value) {
++        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value) "
++                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?",
++                id, key, from == null ? null : Date.valueOf(from), value, id);
++    }
++
++    /** A policy version as recorded: its number, from-date (null = always), setting key and value (null = cleared). */
++    public record PolicyVersion(int version, LocalDate from, String key, String value) {
++    }
++
++    /** The sheet's policy versions, oldest first. */
++    public List<PolicyVersion> policyVersions(String id) {
++        return jdbc.query("SELECT version, from_date, setting_key, setting_value FROM policy_version "
++                + "WHERE sheet_id = ? ORDER BY version", (rs, i) -> {
++                    Date d = rs.getDate("from_date");
++                    return new PolicyVersion(rs.getInt("version"), d == null ? null : d.toLocalDate(),
++                            rs.getString("setting_key"), rs.getString("setting_value"));
++                }, id);
+     }
+ 
+     /** The sheet's current policy version: how many have been made (0 = none). */
+diff --git a/src/main/resources/db/migration/V119__policy_version_value.sql b/src/main/resources/db/migration/V119__policy_version_value.sql
+new file mode 100644
+index 00000000..d4adb532
+--- /dev/null
++++ b/src/main/resources/db/migration/V119__policy_version_value.sql
+@@ -0,0 +1,7 @@
++-- Each policy version keeps the value its change set (NULL = cleared), so the versions can be listed as
++-- <version> <from> <key>=<value>. Kept per sheet, so mirrored in the ASOF snapshot schema (see V48).
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(200);
++ALTER TABLE ASOF.policy_version ADD COLUMN setting_value VARCHAR(200);
++-- versions already made take the value their setting holds for their from-date
++UPDATE policy_version pv SET setting_value = (SELECT s.setting_value FROM sheet_setting s
++    WHERE s.sheet_id = pv.sheet_id AND s.setting_key = pv.setting_key AND s.from_date = pv.from_date);
