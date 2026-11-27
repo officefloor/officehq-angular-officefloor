@@ -92,6 +92,6 @@ public class ChangeClaimStatus {
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
-                settledDue == null ? null : settledDue.toPlainString(), openedBy));
+                settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue()));
     }
 }

@@ -30,7 +30,8 @@ public class SavePerson {
         PersonFields.unique(people, id, name, pid);
         if (!people.update(id, pid, from, name, grade)) throw conflict();
         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
-        response.send(new PersonResponse(pid, name, grade, from + 1));
+        PersonResponse saved = people.find(id, pid);
+        response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
     }
 
     private static PersonConflictException conflict() {

@@ -20,6 +20,10 @@ export interface Claim {
   settledDue: string | null;
   /** Who opened it; null until opened. */
   openedBy: string | null;
+  /** Whether its person's last statement bound its figure. */
+  stated: boolean;
+  /** The figure the last statement bound it to (two decimals); null when it was n/a then or it is not bound. */
+  statedDue: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -54,9 +58,19 @@ export function dueCents(c: number, pct: string | null): number | null {
   return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
 }
 
-/** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force on its date; null when no rate. */
+/**
+ * A claim's due in cents: fixed once settled, else the figure its person's last statement bound it to,
+ * otherwise its amount at the rate in force on its date; null when no rate.
+ */
 export function claimDueCents(c: Claim, pct: string | null): number | null {
-  return c.settledDue !== null ? cents(c.settledDue) : dueCents(cents(c.amount), pct);
+  if (c.settledDue !== null) return cents(c.settledDue);
+  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+  return dueCents(cents(c.amount), pct);
+}
+
+/** Whether a claim keeps a figure whatever the rates: a settled or stated one. */
+export function hasFixedFigure(c: Claim): boolean {
+  return c.settledDue !== null || (c.stated && c.statedDue !== null);
 }
 
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
@@ -108,6 +122,7 @@ export function dueText(d: number | null): string {
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           <button type="button" data-testid="claim-open" [attr.aria-label]="'Open claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>

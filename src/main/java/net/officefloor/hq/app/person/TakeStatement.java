@@ -1,0 +1,71 @@
+package net.officefloor.hq.app.person;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * Take a person's statement: record their due-total now (on the sheet's today), bind each of their
+ * claims that counts to its figure now, and unbind the rest. A refused statement writes nothing.
+ */
+public class TakeStatement {
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
+    public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @RequestBody StatementRequest request, SheetRepository sheets, PersonRepository people,
+            ClaimRepository claims, Audit audit, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        long pid;
+        try {
+            pid = Long.parseLong(personId);
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such person.");
+        }
+        PersonResponse person = people.find(id, pid);
+        if (person == null) throw new InvalidSheetException("No such person.");
+
+        // The due-total as the screen shows it: the figures of the claims that count; n/a when the
+        // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        boolean fixedFigure = false;
+        int counted = 0;
+        for (ClaimResponse c : claims.ofPerson(id, pid)) {
+            boolean counts = c.status().equals("OPEN") || c.status().equals("SETTLED");
+            if (!counts) {
+                claims.setStated(id, c.id(), false, null);
+                continue;
+            }
+            counted++;
+            BigDecimal figure = figure(c, claims, id, pid);
+            if (figure != null) total = total.add(figure);
+            if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixedFigure = true;
+            claims.setStated(id, c.id(), true, figure);
+        }
+        BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !fixedFigure ? null : total;
+        people.recordStatement(id, pid, dueTotal, today);
+        audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
+                + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);
+        response.send(people.find(id, pid));
+    }
+
+    /** A claim's figure now: settled, else bound by the last statement, else live at its date's rate. */
+    private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId) {
+        if (c.settledDue() != null) return new BigDecimal(c.settledDue());
+        if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        BigDecimal rate = claims.rateOf(sheetId, personId, LocalDate.parse(c.date()));
+        return rate == null ? null
+                : new BigDecimal(c.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+}

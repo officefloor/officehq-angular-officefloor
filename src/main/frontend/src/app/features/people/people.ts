@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, money } from '../claims/claims';
 import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
 
 interface Person {
@@ -11,6 +11,12 @@ interface Person {
   grade: string;
   /** The version an edit of this person must name; it goes up on every saved edit. */
   version: number;
+  /** How many statements were taken for this person. */
+  statementCount: number;
+  /** The last statement's due-total ("n/a" when it had none); null before the first. */
+  statedTotal: string | null;
+  /** The last statement's date (the sheet's today then); null before the first. */
+  statementDate: string | null;
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
@@ -67,6 +73,21 @@ interface Person {
             </button>
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+            — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+            — last stated <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
+            on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+            <button
+              type="button"
+              data-testid="person-statement"
+              [attr.aria-label]="'Take statement for ' + p.name"
+              [disabled]="stating() === p.id"
+              (click)="statement(p)"
+            >
+              Statement
+            </button>
+            @if (rowError()?.id === p.id) {
+              <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
+            }
             <app-claims
               [personId]="p.id"
               [personName]="p.name"
@@ -116,6 +137,10 @@ export class People {
   private readonly editingVersion = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** The refusal of the last action on a person's row, shown on that row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The person whose statement is being taken. */
+  protected readonly stating = signal<number | null>(null);
   private fetches = 0;
 
   constructor() {
@@ -127,6 +152,7 @@ export class People {
         this.people.set([]);
         this.claims.set([]);
         this.rates.set([]);
+        this.rowError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -158,7 +184,7 @@ export class People {
       if (c.personId !== p.id || !counts(c)) continue;
       const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date));
       if (d !== null) sum += d;
-      if (c.settledDue !== null) settledFigure = true;
+      if (hasFixedFigure(c)) settledFigure = true;
     }
     return this.rateOf(p.grade) === null && !settledFigure ? null : sum;
   }
@@ -173,7 +199,39 @@ export class People {
     );
   }
 
+  /** Take the person's statement, then re-read the sheet so their claims show what it bound. */
+  protected async statement(p: Person): Promise<void> {
+    if (this.stating() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.stating.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/statement`, { by }));
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The statement could not be taken.',
+      });
+    } finally {
+      this.stating.set(null);
+    }
+  }
+
   protected edit(p: Person): void {
+    this.rowError.set(null);
     this.error.set(null);
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);

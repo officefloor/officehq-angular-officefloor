@@ -1,9 +1,13 @@
 package net.officefloor.hq.app.person;
 
+import java.math.BigDecimal;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
@@ -19,8 +23,28 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
-                (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4)), sheetId);
+        return jdbc.query(SELECT + " WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+    }
+
+    private static final String SELECT =
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person";
+
+    private static final RowMapper<PersonResponse> ROW = (rs, n) -> new PersonResponse(rs.getLong(1),
+            rs.getString(2), rs.getString(3), rs.getLong(4), rs.getInt(5),
+            rs.getDate(7) == null ? null
+                    : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
+            rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString());
+
+    /** A person on the sheet, or null when there is no such person there. */
+    public PersonResponse find(String sheetId, long id) {
+        List<PersonResponse> found = jdbc.query(SELECT + " WHERE id = ? AND sheet_id = ?", ROW, id, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Record a statement taken for a person: one more, with its due-total (null: n/a) and date. */
+    public void recordStatement(String sheetId, long id, BigDecimal total, LocalDate date) {
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                + " WHERE id = ? AND sheet_id = ?", total, Date.valueOf(date), id, sheetId);
     }
 
     /** The version of a person on the sheet, or null when there is no such person there. */
