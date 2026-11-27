@@ -1084,6 +1084,25 @@ public class SheetStore {
         return map;
     }
 
+    /** Add an opening balance to a person's carried figure for a period of the sheet. */
+    public synchronized void addOpening(String id, long personId, String period, BigDecimal amount) {
+        if (jdbc.update("UPDATE person_opening SET amount = amount + ? WHERE sheet_id = ? AND person_id = ? "
+                + "AND period_name = ?", amount, id, personId, period) == 0) {
+            jdbc.update("INSERT INTO person_opening (sheet_id, person_id, period_name, amount) VALUES (?, ?, ?, ?)",
+                    id, personId, period, amount);
+        }
+    }
+
+    /** The opening balances of the sheet: period name to person id to amount. */
+    public Map<String, Map<Long, BigDecimal>> openings(String id) {
+        Map<String, Map<Long, BigDecimal>> map = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, amount FROM person_opening WHERE sheet_id = ?", rs -> {
+            map.computeIfAbsent(rs.getString("period_name"), k -> new HashMap<>())
+                    .merge(rs.getLong("person_id"), rs.getBigDecimal("amount"), BigDecimal::add);
+        }, id);
+        return map;
+    }
+
     /** The fixed per-person due-totals of the sheet's closed periods: period name to person id to total. */
     public Map<String, Map<Long, BigDecimal>> closedPersonTotals(String id) {
         Map<String, Map<Long, BigDecimal>> map = new HashMap<>();
@@ -3054,6 +3073,11 @@ public class SheetStore {
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        for (Map<String, Object> rs : jdbc.queryForList(
+                "SELECT period_name, amount FROM person_opening WHERE sheet_id = ? AND person_id = ?", id, fromId)) {
+            addOpening(id, intoId, (String) rs.get("period_name"), (BigDecimal) rs.get("amount"));
+        }
+        jdbc.update("DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", id, fromId);
         // statements: the other's count becomes their own plus the merged person's; the merged person's
         // statements come before the other's in the history, so the other's last statement stays theirs
         // (or, having none, becomes the merged person's)
@@ -3207,6 +3231,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, personId);
         dropCrews(id, personId);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, personId);
@@ -3277,6 +3302,7 @@ public class SheetStore {
                 r -> people.get(((Number) r.get("LEAD_ID")).longValue())), false, "seq");
         copyTable("CREW_MEMBER", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false, "seq");
         copyTable("PERSON_PLAN", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
+        copyTable("PERSON_OPENING", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
         // the periods, all open
         Map<String, java.util.function.Function<Map<String, Object>, Object>> periodSet = new HashMap<>();
         periodSet.put("CLOSED", r -> false);

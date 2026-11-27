@@ -139,7 +139,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PoolResponse> pools = store.pools(id);
         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id), store.closedPersonCarried(id), today), pools);
+                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools);
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -288,7 +288,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      */
     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
             Map<String, Map<Long, BigDecimal>> fixed, Map<String, Map<Long, BigDecimal>> fixedCarried,
-            LocalDate today) {
+            Map<String, Map<Long, BigDecimal>> openings, LocalDate today) {
         List<PersonResponse> list = new ArrayList<>();
         for (PersonResponse p : people) {
             Map<String, BigDecimal> sums = new HashMap<>();
@@ -320,6 +320,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         carried = carried.add(new BigDecimal(c.due()));
                     }
                 }
+                carried = carried.add(openings.getOrDefault(period.name(), Map.of()).getOrDefault(p.id(),
+                        BigDecimal.ZERO)); // pasted opening balances
                 if (period.fixed()) {
                     Map<Long, BigDecimal> kept = fixedCarried.getOrDefault(period.name(), Map.of());
                     if (!kept.containsKey(p.id())) {

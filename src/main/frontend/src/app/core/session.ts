@@ -2042,6 +2042,27 @@ export class Session {
     }
   }
 
+  /** Paste lines of name,period,amount as opening balances: how many went through, or an error (nothing added). */
+  async importOpenings(text: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!text.trim()) return 'Paste at least one line of name,period,amount.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; added: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/openings/import`,
+          { text },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.added;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The opening balances could not be pasted.';
+    }
+  }
+
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');

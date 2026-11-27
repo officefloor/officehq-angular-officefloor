@@ -1,10 +1,11 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
 import { Period, Session } from '../../core/session';
+import { ImportOpenings } from './import-openings';
 
 // The sheet's periods, each with its due-total, and the form that adds one.
 @Component({
-  imports: [FigurePipe],
+  imports: [FigurePipe, ImportOpenings],
   selector: 'app-periods',
   template: `
     <section aria-labelledby="periods-heading">
@@ -148,6 +149,8 @@ import { Period, Session } from '../../core/session';
           }
         </tbody>
       </table>
+
+      <app-import-openings [sheetId]="sheetId()" />
     </section>
   `,
 })
