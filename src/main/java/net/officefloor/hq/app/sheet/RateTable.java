@@ -19,7 +19,17 @@ public final class RateTable {
     private record Entry(BigDecimal rate, LocalDate to, int versions) {
     }
 
+    /** A rate as put, with the sequence it was saved at when forward-only (null = applies to every claim). */
+    private record Row(String grade, LocalDate from, LocalDate to, BigDecimal rate, int version, Long forwardSeq) {
+    }
+
     private final Map<String, NavigableMap<LocalDate, Entry>> byGrade = new TreeMap<>();
+
+    /** Every rate put, in the order put (oldest version first). */
+    private final List<Row> rows = new ArrayList<>();
+
+    /** Whether any rate here (or up the parents) is forward-only. */
+    private boolean forward;
 
     /** The parent sheet's table a grade with no rate in force here falls back to; null when none. */
     private RateTable parent;
@@ -28,12 +38,45 @@ public final class RateTable {
         this.parent = parent;
     }
 
+    /** Whether a rate here or up the parents is forward-only. */
+    private boolean anyForward() {
+        return forward || (parent != null && parent.anyForward());
+    }
+
+    /**
+     * The rates that apply to a claim added at {@code addedSeq} (null = before every forward-only rate): every rate
+     * but the forward-only ones saved after the claim was added.
+     */
+    public RateTable forClaim(Long addedSeq) {
+        if (!anyForward()) {
+            return this;
+        }
+        RateTable copy = new RateTable();
+        for (Row row : rows) {
+            if (row.forwardSeq() == null || (addedSeq != null && addedSeq > row.forwardSeq())) {
+                copy.put(row.grade(), row.from(), row.to(), row.rate(), row.version(), null);
+            }
+        }
+        copy.parent = parent == null ? null : parent.forClaim(addedSeq);
+        return copy;
+    }
+
     void put(String grade, LocalDate from, LocalDate to, BigDecimal rate) {
         put(grade, from, to, rate, 1);
     }
 
     /** Put a rate as its {@code version}: the newest version put for a grade and from-date is the one kept. */
     void put(String grade, LocalDate from, LocalDate to, BigDecimal rate, int version) {
+        put(grade, from, to, rate, version, null);
+    }
+
+    /**
+     * Put a rate as its {@code version}; a forward-only one carries the sequence it was saved at and applies only to
+     * claims added after it (see {@link #forClaim(Long)}), though it shows as in force like any other.
+     */
+    void put(String grade, LocalDate from, LocalDate to, BigDecimal rate, int version, Long forwardSeq) {
+        rows.add(new Row(grade, from, to, rate, version, forwardSeq));
+        forward |= forwardSeq != null;
         byGrade.computeIfAbsent(grade, g -> new TreeMap<>()).put(from == null ? LocalDate.MIN : from,
                 new Entry(rate, to, version));
     }
@@ -94,11 +137,11 @@ public final class RateTable {
     /** A copy of this table in which {@code grade} has {@code rate} on every date (its other rates replaced). */
     RateTable withFlat(String grade, BigDecimal rate) {
         RateTable copy = new RateTable();
-        byGrade.forEach((g, rates) -> {
-            if (!g.equals(grade)) {
-                copy.byGrade.put(g, new TreeMap<>(rates));
+        for (Row row : rows) {
+            if (!row.grade().equals(grade)) {
+                copy.put(row.grade(), row.from(), row.to(), row.rate(), row.version(), row.forwardSeq());
             }
-        });
+        }
         copy.put(grade, null, null, rate);
         copy.parent = parent;
         return copy;

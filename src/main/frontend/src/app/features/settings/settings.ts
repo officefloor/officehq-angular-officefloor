@@ -819,6 +819,7 @@ export class Settings {
         this.capEdited.set(false);
         this.proofEdited.set(false);
         this.noteEdited.set(false);
+        this.reviewEdited.set(false);
         this.graceEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);

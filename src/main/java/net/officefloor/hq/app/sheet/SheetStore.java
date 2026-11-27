@@ -516,14 +516,14 @@ public class SheetStore {
     private static RateTable rates(JdbcTemplate jdbc, String table, String id) {
         RateTable rates = new RateTable();
         // oldest version first, so each grade and from-date ends with its newest version
-        jdbc.query("SELECT grade, rate, from_date, to_date, version FROM " + table
+        jdbc.query("SELECT grade, rate, from_date, to_date, version, forward_seq FROM " + table
                 + " WHERE sheet_id = ? ORDER BY version",
                 rs -> {
                     Date from = rs.getDate("from_date");
                     Date to = rs.getDate("to_date");
                     rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
                             to == null ? null : to.toLocalDate(), rs.getBigDecimal("rate").setScale(2),
-                            rs.getInt("version"));
+                            rs.getInt("version"), (Long) rs.getObject("forward_seq", Long.class));
                 }, id);
         return rates;
     }
@@ -538,8 +538,13 @@ public class SheetStore {
         Integer last = jdbc.queryForObject("SELECT MAX(version) FROM grade_rate WHERE sheet_id = ? AND grade = ? "
                 + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, id, grade, fromDate);
         int version = last == null ? 1 : last + 1;
-        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version) "
-                + "VALUES (?, ?, ?, ?, ?, ?)", id, grade, rate, fromDate, to == null ? null : Date.valueOf(to), version);
+        // a rate from the sheet's today or later is forward-only: it applies only to claims added after it
+        Long forwardSeq = from != null && !from.isBefore(today(id))
+                ? jdbc.queryForObject("SELECT NEXT VALUE FOR claim_rate_seq", Long.class)
+                : null;
+        jdbc.update("INSERT INTO grade_rate (sheet_id, grade, rate, from_date, to_date, version, forward_seq) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)", id, grade, rate, fromDate, to == null ? null : Date.valueOf(to),
+                version, forwardSeq);
     }
 
     /**
@@ -583,7 +588,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -602,7 +607,8 @@ public class SheetStore {
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date)); // due-by plus its grade's grace
                     boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
-                    String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, rates, mode),
+                    RateTable claimRates = rates.forClaim(rs.getObject("added_seq", Long.class));
+                    String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, claimRates, mode),
                             frozen == null && overdue && amount.signum() >= 0, lateFrom, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds,
@@ -2064,7 +2070,7 @@ public class SheetStore {
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
-                + "c.person_id, c.claim_date, c.corrects, c.due_by FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                + "c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     BigDecimal frozen = rs.getBigDecimal("settled_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
@@ -2076,7 +2082,7 @@ public class SheetStore {
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
                     String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
                             amount, grade, date,
-                            rates, mode);
+                            rates.forClaim(rs.getObject("added_seq", Long.class)), mode);
                     if (!charged) {
                         return fig; // the figure alone: no late charge, no floor
                     }
@@ -2102,7 +2108,7 @@ public class SheetStore {
         LocalDate policy = policyDate(id);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
-        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by "
+        List<String> due = jdbc.query("SELECT c.amount, c.person_id, c.claim_date, c.corrects, c.due_by, c.added_seq "
                 + "FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
@@ -2111,7 +2117,8 @@ public class SheetStore {
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
-                    String fig = figure(null, false, null, amount, grade, date, rates, mode);
+                    String fig = figure(null, false, null, amount, grade, date,
+                            rates.forClaim(rs.getObject("added_seq", Long.class)), mode);
                     boolean overdue = amount.signum() >= 0 && lateFrom.isBefore(today);
                     return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), null, amount,
                             dated.floorOn(date));
