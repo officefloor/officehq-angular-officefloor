@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index e73b29c2..271fc469 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -67,9 +67,9 @@ export interface Sheet {
+   /** The review threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
+    *  is above the threshold in force on its date goes to REVIEW when opened, until a steward reviews it. */
+   reviewThreshold?: string | null;
+-  /** The permission matrix: by action (open, settle, void, reassign, close, reopen), the roles (comma separated)
+-   *  that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
+-   *  reassign and reopen by steward). */
++  /** The permission matrix: by action (open, settle, void, reassign, close, reopen, today), the roles (comma
++   *  separated) that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
++   *  reassign and reopen by steward; today by anyone but a viewer). */
+   permissions: Record<string, string>;
+   /** The grace days (whole days); null when off. When the sheet's today changes, every open period whose to-date
+    *  plus the grace days is before the new today is closed. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index b4277bb1..7ae2169e 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -4,7 +4,7 @@ import { Role, Session } from '../../core/session';
+ 
+ 
+ /** The actions of the permission matrix; each lists the roles that may take it (blank = the standing rule). */
+-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ 
+ /** The standing rule for an action whose matrix entry is blank. */
+ const STANDING: Record<string, string> = {
+@@ -14,14 +14,15 @@ const STANDING: Record<string, string> = {
+   close: 'clerk and steward',
+   reassign: 'steward',
+   reopen: 'steward',
++  today: 'anyone but a viewer',
+ };
+ 
+ // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
+ // floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days and the entry date (not dated; the default date of a new claim), and each grade's grace days (dated; days past a claim's due-by before it is overdue). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+ // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
+ // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
+-// sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
+-// reopen; blank = the standing rule) is not dated and shows each entry as set.
++// sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close,
++// reopen or change the today; blank = the standing rule) is not dated and shows each entry as set.
+ @Component({
+   imports: [FigurePipe],
+   selector: 'app-settings',
+@@ -440,7 +441,7 @@ const STANDING: Record<string, string> = {
+           (focus)="parentEdited.set(true)"
+         />
+         @for (a of permActions; track a) {
+-          <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
++          <label [for]="'setting-perm-' + a">Roles that may {{ a === 'today' ? "change the sheet's today" : a }} (comma separated; blank = {{ standing[a] }})</label>
+           <input
+             [id]="'setting-perm-' + a"
+             [attr.data-testid]="'setting-perm-' + a"
+@@ -660,7 +661,7 @@ const STANDING: Record<string, string> = {
+       </p>
+       @for (a of permActions; track a) {
+         <p>
+-          Roles that may {{ a }}:
++          Roles that may {{ a === 'today' ? "change the sheet's today" : a }}:
+           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ (permissions()[a] ?? '') | figure }}</span>
+           @if (!permissions()[a]) {
+             <span>(standing rule: {{ standing[a] }})</span>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index 9fa63476..d6a29f28 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * The clerk limit can be set per grade (clerk-limit-A/B/C; same form; blank = none; dated): a claim's limit is its
+  * person's grade's in force on the sheet's today when one is set, else the sheet's.
+  * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
+- * close or reopen; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
++ * close, reopen or today; blank = the standing rule) is not dated, nor are the grace days (whole days, 0 or more; blank = off) or the entry date (yyyy-mm-dd; blank = off: the
+  * default date of a new claim in place of the sheet's today) or the pot (0.00 or more, at most two decimals; blank =
+  * none); a role other than clerk or steward is refused. The parent sheet (a sheet id; blank = none; not dated) is
+  * refused when it is this sheet, a sheet that has this sheet as an ancestor, or a sheet never loaded; a grade with
+@@ -373,7 +373,7 @@ public class ApplySettings {
+             for (String action : request.permissions().keySet()) {
+                 if (action == null || !Permissions.ACTIONS.contains(action)) {
+                     throw new InvalidSheetException(
+-                            "The permission must be for open, settle, void, reassign, close or reopen.");
++                            "The permission must be for open, settle, void, reassign, close, reopen or today.");
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index a8e6e404..41f02d92 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes. Periods past their to-date plus the grace days are then closed
++/** Change a sheet's today. A date that is not a real yyyy-MM-dd date is refused and nothing changes, as is a user whose role the permission matrix does not allow to change
++ * the today (by default anyone but a viewer). Periods past their to-date plus the grace days are then closed
+  * (PERIOD_CLOSED auto=yes). Moving the today first writes one SNAPSHOT line per person (due-total on the day left)
+  * before the periods close; figures it moves are audited after. */
+ public class ApplySheetToday {
+@@ -18,6 +19,7 @@ public class ApplySheetToday {
+         String id = SheetIds.check(sheetId);
+         Viewers.refuse(id, user, store);
+         Archives.refuse(id, store);
++        Permissions.check(id, "today", user, store, "Your role may not change the sheet's today.");
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+         LocalDate today;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+index 44e45499..46a5473b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+@@ -9,12 +9,12 @@ import java.util.Set;
+ /**
+  * The permission matrix: for each of open, settle, void, reassign, close and reopen, the roles that may take it.
+  * A blank entry keeps the standing rule: open, settle, void and close by clerk and steward; reassign and reopen
+- * by steward.
++ * by steward; today (change the sheet's today) by anyone but a viewer.
+  */
+ public final class Permissions {
+ 
+     /** The actions of the matrix, in the order they are shown. */
+-    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     private static final Map<String, Set<String>> STANDING = Map.of(
+             "open", Set.of("clerk", "steward"),
+@@ -22,7 +22,8 @@ public final class Permissions {
+             "void", Set.of("clerk", "steward"),
+             "close", Set.of("clerk", "steward"),
+             "reassign", Set.of("steward"),
+-            "reopen", Set.of("steward"));
++            "reopen", Set.of("steward"),
++            "today", Set.of("clerk", "steward", ApplyRole.RESTRICTED));
+ 
+     private Permissions() {
+     }
+@@ -61,6 +62,9 @@ public final class Permissions {
+     static boolean allows(String id, String action, String user, SheetStore store) {
+         String set = store.permissions(id).get(action);
+         String role = store.role(id, user == null ? null : user.trim());
++        if ((set == null || set.isBlank()) && "today".equals(action)) {
++            return !Viewers.VIEWER.equals(role); // the standing rule: anyone but a viewer
++        }
+         if (ApplyRole.RESTRICTED.equals(role)) {
+             role = "clerk"; // a restricted user sees fewer people but may act as a clerk does
+         }
