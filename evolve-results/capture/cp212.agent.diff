@@ -1,0 +1,44 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index f30069f9..8606a495 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -35,7 +35,7 @@ import java.util.List;
+  * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
+  * brought over among them. flag is the reason the person is flagged while the flag is in force (the sheet's today on
+  * or before its until date); null otherwise. approver is the user who may approve or reject the person's PENDING
+- * claims as a steward may; null when none. score is their settled figures (settledTotal) divided by 100, minus 5 for
++ * claims as a steward may; null when none. score is their settled figures (settledTotal, corrections left out) divided by 100, minus 5 for
+  * every overdue claim of theirs that counts (overdueCount), rounded half to even to a whole number.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index bd1ec580..89ff3d14 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -744,6 +744,7 @@ public class SheetStore {
+         Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
+         Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
+         Map<Long, BigDecimal> settledDues = new LinkedHashMap<>();
++        Map<Long, BigDecimal> scoreDues = new LinkedHashMap<>(); // settled figures less corrections, for the score
+         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
+         LocalDate settledFrom = today.minusDays(89);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
+@@ -808,6 +809,9 @@ public class SheetStore {
+                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
+                             (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, new BigDecimal(due),
+                                     BigDecimal::add);
++                            if (!UNSETTLED.contains(status) && rs.getString("corrects") == null) {
++                                scoreDues.merge(pid, new BigDecimal(due), BigDecimal::add); // a correction does not count toward the score
++                            }
+                         }
+                         // a claim figured at a grade other than today's keeps its figure too, as does one
+                         // figured at a rate that has since ended (dated on or before today)
+@@ -952,7 +956,7 @@ public class SheetStore {
+                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
+                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
+                     flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
+-                    PersonResponse.score(settledDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
++                    PersonResponse.score(scoreDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
+         }, id);
+     }
+ 
