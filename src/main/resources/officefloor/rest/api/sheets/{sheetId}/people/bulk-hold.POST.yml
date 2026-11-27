@@ -1,0 +1,3 @@
+hold:
+  class: net.officefloor.hq.app.sheet.BulkHoldPeople
+  govern: [ transaction ]

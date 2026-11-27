@@ -730,6 +730,32 @@ export class Session {
   }
 
   /**
+   * Hold the selected people from a date (yyyy-mm-dd; blank = the sheet's today) to an optional to-date, in list
+   * order, as the row's hold would. Returns how many were held, or an error. The selection is cleared once done.
+   */
+  async bulkHold(from: string, to: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const personIds = [...this.selectedPeople()];
+    if (personIds.length === 0) return 'Select the people to hold.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; held: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-hold`,
+          { personIds, from, to },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.held;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The people could not be held.';
+    }
+  }
+
+  /**
    * Open the selected claims together, numbered in list order; those that cannot be opened are left as they
    * are. Returns how many were opened and refused, or an error. The selection is cleared once done.
    */

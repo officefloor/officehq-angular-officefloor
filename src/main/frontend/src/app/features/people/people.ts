@@ -239,6 +239,24 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
         }
       </div>
 
+      <div role="group" aria-label="Hold selected people">
+        <label for="bulk-hold-from">Hold selected from (yyyy-mm-dd, blank = today)</label>
+        <input id="bulk-hold-from" data-testid="bulk-hold-from" [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set(value($event)); bulkHoldError.set(null)" />
+        <label for="bulk-hold-to">Hold selected to (yyyy-mm-dd, optional)</label>
+        <input id="bulk-hold-to" data-testid="bulk-hold-to" [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set(value($event)); bulkHoldError.set(null)" />
+        <button type="button" data-testid="bulk-hold" [disabled]="bulkHolding()" (click)="bulkHold()">
+          Hold selected people
+        </button>
+        @if (bulkHeld() !== null) {
+          <span aria-live="polite">Held <span data-testid="bulk-held">{{ bulkHeld() | figure }}</span></span>
+        }
+        @if (bulkHoldError(); as hle) {
+          <p role="alert" data-testid="person-error">{{ hle | figure }}</p>
+        }
+      </div>
+
       <fieldset>
         <legend>Columns shown</legend>
         @for (c of columns; track c) {
@@ -1035,6 +1053,7 @@ export class People {
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
     this.bulkGrading.set(true);
     try {
@@ -1057,6 +1076,7 @@ export class People {
     if (this.bulkRetiring()) return;
     this.bulkRetired.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.bulkGradeError.set(null);
     this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
     this.bulkRetiring.set(true);
@@ -1066,6 +1086,31 @@ export class People {
       else this.bulkRetired.set(result);
     } finally {
       this.bulkRetiring.set(false);
+    }
+  }
+
+  /** How many people the last bulk hold held; cleared while the next one runs. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  protected readonly bulkHoldError = signal<string | null>(null);
+  protected readonly bulkHolding = signal(false);
+  /** The bulk hold's from-date (blank = the sheet's today) and optional to-date. */
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+
+  protected async bulkHold(): Promise<void> {
+    if (this.bulkHolding()) return;
+    this.bulkHeld.set(null);
+    this.bulkHoldError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.personError.set(null); // the bulk error shares the person-error anchor: one shows at a time
+    this.bulkHolding.set(true);
+    try {
+      const result = await this.session.bulkHold(this.bulkHoldFrom().trim(), this.bulkHoldTo().trim());
+      if (typeof result === 'string') this.bulkHoldError.set(result);
+      else this.bulkHeld.set(result);
+    } finally {
+      this.bulkHolding.set(false);
     }
   }
 
@@ -1185,6 +1230,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.retiringId.set(p.id);
     try {
@@ -1201,6 +1247,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.retiringId.set(p.id);
     try {
@@ -1221,6 +1268,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.approverSavingId.set(p.id);
     try {
@@ -1242,6 +1290,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.mergingId.set(p.id);
     try {
@@ -1264,6 +1313,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.transferringId.set(p.id);
     try {
@@ -1280,6 +1330,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.transferringId.set(p.id);
     try {
@@ -1300,6 +1351,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.aliasAddingId.set(p.id);
     try {
@@ -1321,6 +1373,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.patronAddingId.set(p.id);
     try {
@@ -1348,6 +1401,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.holdingId.set(p.id);
     try {
@@ -1379,6 +1433,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.flaggingId.set(p.id);
     try {
@@ -1405,6 +1460,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.movingId.set(p.id);
     try {
@@ -1420,6 +1476,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.watchingId.set(p.id);
     try {
@@ -1435,6 +1492,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {
@@ -1450,6 +1508,7 @@ export class People {
     this.personError.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {

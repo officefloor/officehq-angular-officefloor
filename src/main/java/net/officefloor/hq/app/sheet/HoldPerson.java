@@ -38,7 +38,7 @@ public class HoldPerson {
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 
-    private static LocalDate date(String value, String what) throws InvalidSheetException {
+    static LocalDate date(String value, String what) throws InvalidSheetException {
         String text = value == null ? "" : value.trim();
         try {
             return text.isEmpty() ? null : LocalDate.parse(text);
