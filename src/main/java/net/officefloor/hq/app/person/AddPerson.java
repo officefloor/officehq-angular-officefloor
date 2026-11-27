@@ -18,6 +18,7 @@ public class AddPerson {
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+        PersonFields.unique(people, id, name, null);
         long personId = people.add(id, name, grade);
         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " person=" + personId + " grade=" + grade
                 + " name=" + name);

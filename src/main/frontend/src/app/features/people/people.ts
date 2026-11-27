@@ -140,7 +140,7 @@ export class People {
       this.error.set('Enter a name.');
       return;
     }
-    const body = { by, name, grade: this.grade() };
+    const body = { by, name: name.trim(), grade: this.grade() };
     const id = this.editingId();
     this.busy.set(true);
     try {

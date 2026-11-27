@@ -11,10 +11,17 @@ final class PersonFields {
     }
 
     static String name(PersonRequest request) throws InvalidSheetException {
-        String name = request == null || request.name() == null ? "" : request.name();
-        if (name.trim().isEmpty()) throw new InvalidSheetException("Enter a name.");
+        String name = request == null || request.name() == null ? "" : request.name().trim();
+        if (name.isEmpty()) throw new InvalidSheetException("Enter a name.");
         if (name.length() > 200) throw new InvalidSheetException("The name is too long.");
         return name;
+    }
+
+    /** Refuses a name already used by another person on the sheet (ignoring case). */
+    static void unique(PersonRepository people, String sheetId, String name, Long exceptId)
+            throws InvalidSheetException {
+        if (people.nameTaken(sheetId, name, exceptId))
+            throw new InvalidSheetException("The name " + name + " is already in use.");
     }
 
     static String grade(PersonRequest request) throws InvalidSheetException {

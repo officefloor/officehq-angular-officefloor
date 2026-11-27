@@ -23,6 +23,15 @@ public class PersonRepository {
                 (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
     }
 
+    /** Whether another person on the sheet already has this name, ignoring case and surrounding spaces. */
+    public boolean nameTaken(String sheetId, String name, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
+                        + " AND (? IS NULL OR id <> ?)",
+                Integer.class, sheetId, name, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
     public long add(String sheetId, String name, String grade) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
