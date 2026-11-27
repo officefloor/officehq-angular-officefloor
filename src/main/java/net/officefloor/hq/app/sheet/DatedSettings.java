@@ -64,6 +64,21 @@ final class DatedSettings {
         return own != null ? own : termsOn(date);
     }
 
+    /** A grade's grace days in force on a date; 0 when none (blank or never set). */
+    int graceFor(String grade, LocalDate date) {
+        if (grade == null) {
+            return 0;
+        }
+        String v = on("grace-" + grade, date);
+        return v == null ? 0 : Integer.parseInt(v);
+    }
+
+    /** A grade's own grace days in force on a date; null when none. */
+    Integer gradeGraceOn(String grade, LocalDate date) {
+        String v = grade == null ? null : on("grace-" + grade, date);
+        return v == null ? null : Integer.parseInt(v);
+    }
+
     BigDecimal amountOn(String key, LocalDate date) {
         String v = on(key, date);
         return v == null ? null : new BigDecimal(v).setScale(2);

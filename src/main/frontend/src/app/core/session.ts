@@ -29,6 +29,9 @@ export interface Sheet {
   terms: number;
   /** Each grade's own terms (days); a grade absent here uses the sheet's terms. */
   gradeTerms: Record<string, number>;
+  /** Each grade's grace days in force on the sheet's today; a grade absent here has none. A claim is overdue only
+   *  once its due-by plus the grace of its person's grade (on the claim's date) is before the sheet's today. */
+  gradeGrace: Record<string, number>;
   /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
   latePct: string;
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
@@ -600,6 +603,7 @@ export class Session {
     policyDate?: string;
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
+    gradeGrace?: Record<string, string>;
     cap?: string;
     proofThreshold?: string;
     noteThreshold?: string;
@@ -620,6 +624,7 @@ export class Session {
       policyDate?: string;
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
+      gradeGrace?: Record<string, string>;
       cap?: string;
       proofThreshold?: string;
       noteThreshold?: string;
@@ -648,6 +653,12 @@ export class Session {
       if (t && !/^\d{1,4}$/.test(t))
         return `The terms for grade ${grade} must be a whole number of days, 0 or more, or blank.`;
       body.gradeTerms = { ...(body.gradeTerms ?? {}), [grade]: t };
+    }
+    for (const [grade, text] of Object.entries(changes.gradeGrace ?? {})) {
+      const t = text.trim();
+      if (t && !/^\d{1,4}$/.test(t))
+        return `The grace for grade ${grade} must be a whole number of days, 0 or more, or blank.`;
+      body.gradeGrace = { ...(body.gradeGrace ?? {}), [grade]: t };
     }
     if (changes.latePct !== undefined) {
       const p = changes.latePct.trim();
@@ -715,6 +726,7 @@ export class Session {
       body.floor === undefined &&
       body.terms === undefined &&
       body.gradeTerms === undefined &&
+      body.gradeGrace === undefined &&
       body.latePct === undefined &&
       body.policyDate === undefined &&
       body.periodNumberingFrom === undefined

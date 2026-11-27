@@ -18,7 +18,7 @@ const STANDING: Record<string, string> = {
 };
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days and the entry date (not dated; the default date of a new claim). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold and the note threshold and the grace days and the entry date (not dated; the default date of a new claim), and each grade's grace days (dated; days past a claim's due-by before it is overdue). The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
 // sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
@@ -140,6 +140,24 @@ const STANDING: Record<string, string> = {
             [attr.data-testid]="'setting-terms-' + g + '-from'"
             [value]="fromText()['terms-' + g] ?? ''"
             (input)="setFrom('terms-' + g, value($event))"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace for grade {{ g }} (days past the due-by before a claim is overdue; blank = none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGraceText()[g]"
+            (input)="setGradeGraceText(g, value($event)); settingsError.set(null)"
+            (focus)="markGradeGraceEdited(g)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace for grade {{ g }} from (yyyy-mm-dd; blank = the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="fromText()['grace-' + g] ?? ''"
+            (input)="setFrom('grace-' + g, value($event))"
           />
         }
         <label for="setting-late-pct">Late percent (an overdue claim's due gains it per full 30 days)</label>
@@ -278,6 +296,17 @@ const STANDING: Record<string, string> = {
           }
         </p>
       }
+      @for (g of grades; track g) {
+        <p>
+          Grace in force for grade {{ g }}:
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] ?? '' }}</span>
+          @if (gradeGrace()[g] === undefined) {
+            <span>(none)</span>
+          } @else {
+            days
+          }
+        </p>
+      }
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ latePct() }}</span>%
@@ -352,6 +381,7 @@ export class Settings {
   readonly floor = input.required<string>();
   readonly terms = input.required<number>();
   readonly gradeTerms = input.required<Record<string, number>>();
+  readonly gradeGrace = input.required<Record<string, number>>();
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
@@ -378,6 +408,8 @@ export class Settings {
     return Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
   });
   protected readonly gradeTermsEdited = signal<ReadonlySet<string>>(new Set());
+  protected readonly gradeGraceText = linkedSignal<Record<string, string>>(() => this.gradeGraceTexts());
+  protected readonly gradeGraceEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly latePctText = linkedSignal(() => this.latePct());
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
@@ -415,6 +447,7 @@ export class Settings {
         this.floorEdited.set(false);
         this.termsEdited.set(false);
         this.gradeTermsEdited.set(new Set());
+        this.gradeGraceEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
@@ -486,6 +519,32 @@ export class Settings {
     return Object.keys(changed).length ? changed : undefined;
   }
 
+  private gradeGraceTexts(): Record<string, string> {
+    const own = this.gradeGrace() ?? {};
+    return Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
+  }
+
+  protected setGradeGraceText(grade: string, text: string): void {
+    this.gradeGraceText.update((t) => ({ ...t, [grade]: text }));
+    this.markGradeGraceEdited(grade);
+  }
+
+  protected markGradeGraceEdited(grade: string): void {
+    this.gradeGraceEdited.update((s) => new Set([...s, grade]));
+  }
+
+  /** The grade grace days to save: those whose field was entered, edited or differs from the grace in force. */
+  private changedGradeGrace(): Record<string, string> | undefined {
+    const own = this.gradeGrace() ?? {};
+    const text = this.gradeGraceText();
+    const changed: Record<string, string> = {};
+    for (const g of GRADES) {
+      const current = own[g] === undefined ? '' : String(own[g]);
+      if (this.gradeGraceEdited().has(g) || text[g].trim() !== current) changed[g] = text[g];
+    }
+    return Object.keys(changed).length ? changed : undefined;
+  }
+
   protected async saveRole(e: Event): Promise<void> {
     e.preventDefault();
     if (this.savingRole()) return;
@@ -511,6 +570,7 @@ export class Settings {
         terms:
           this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
         gradeTerms: this.changedGradeTerms(),
+        gradeGrace: this.changedGradeGrace(),
         latePct:
           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
         policyDate:
@@ -545,6 +605,7 @@ export class Settings {
         this.floorEdited.set(false);
         this.termsEdited.set(false);
         this.gradeTermsEdited.set(new Set());
+        this.gradeGraceEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
@@ -562,6 +623,7 @@ export class Settings {
         this.gradeTermsText.set(
           Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])])),
         );
+        this.gradeGraceText.set(this.gradeGraceTexts());
         this.latePctText.set(this.latePct());
         this.policyDateText.set(this.policyDate() ?? '');
         this.numberingText.set(this.periodNumberingFrom() ?? '');

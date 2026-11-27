@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * today), which decides how live figures round. The period numbering from-date (yyyy-mm-dd, blank = off)
  * decides how claims opened from then on are numbered. The late percent is 0.00 or more with at most two decimals.
  * The cap (0.00 or more, at most two decimals; blank = none) caps each person's due-total; its rollup is audited.
+ * Grace days can be set per grade (grace-A/B/C; whole days, 0 or more; blank = none; dated): a claim is overdue only
+ * once its due-by plus the grace of its person's grade on its date is before today; its rollup is audited.
  * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
  * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
@@ -103,6 +105,21 @@ public class ApplySettings {
                             "The terms for grade " + grade + " must be a whole number of days, 0 or more, or blank.");
                 }
                 gradeTerms.put(grade, text.isEmpty() ? null : Integer.parseInt(text));
+            }
+        }
+        java.util.Map<String, Integer> gradeGrace = new java.util.TreeMap<>();
+        if (request != null && request.gradeGrace() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeGrace().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!grade.matches("[ABC]")) {
+                    throw new InvalidSheetException("The grade must be A, B or C.");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !text.matches("\\d{1,4}")) {
+                    throw new InvalidSheetException(
+                            "The grace for grade " + grade + " must be a whole number of days, 0 or more, or blank.");
+                }
+                gradeGrace.put(grade, text.isEmpty() ? null : Integer.parseInt(text));
             }
         }
         BigDecimal latePct = null;
@@ -207,6 +224,13 @@ public class ApplySettings {
             String key = "terms-" + e.getKey();
             store.setDated(id, key, from.getOrDefault(key, today), e.getValue() == null ? null : e.getValue().toString());
             audit.record(changed(id, user, key, e.getValue() == null ? "" : e.getValue().toString(), from));
+        }
+        for (java.util.Map.Entry<String, Integer> e : gradeGrace.entrySet()) {
+            Rollup before = Rollup.of(id, store);
+            String key = "grace-" + e.getKey();
+            store.setDated(id, key, from.getOrDefault(key, today), e.getValue() == null ? null : e.getValue().toString());
+            audit.record(changed(id, user, key, e.getValue() == null ? "" : e.getValue().toString(), from));
+            Rollup.record(before, id, user, store, audit);
         }
         if (latePct != null) {
             Rollup before = Rollup.of(id, store);

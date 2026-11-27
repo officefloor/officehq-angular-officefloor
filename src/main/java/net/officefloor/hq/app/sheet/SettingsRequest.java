@@ -13,6 +13,8 @@ package net.officefloor.hq.app.sheet;
  * noteThreshold is the due above which a claim cannot be opened with an empty note (two decimals; blank = none;
  * dated).
  * entryDate is the entry date (yyyy-mm-dd; blank = off; not dated): the default date of a new claim.
+ * gradeGrace holds the grace days (whole days; blank = none) to set per grade; dated like the floor (from key
+ * grace-A/B/C).
  * graceDays is the grace days (whole days; blank = off; not dated).
  * permissions holds, by action (open, settle, void, reassign, close, reopen), the roles (comma separated; blank =
  * the standing rule) that may take it; an action left out is not changed. Not dated.
@@ -20,5 +22,5 @@ package net.officefloor.hq.app.sheet;
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
-        String graceDays, String noteThreshold, String entryDate) {
+        String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace) {
 }

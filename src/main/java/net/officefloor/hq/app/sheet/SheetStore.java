@@ -312,6 +312,20 @@ public class SheetStore {
         return terms;
     }
 
+    /** Each grade's grace days in force on the sheet's today (grades without grace are absent). */
+    public Map<String, Integer> gradeGrace(String id) {
+        DatedSettings d = dated(id);
+        LocalDate today = today(id);
+        Map<String, Integer> grace = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Integer own = d.gradeGraceOn(g, today);
+            if (own != null) {
+                grace.put(g, own);
+            }
+        }
+        return grace;
+    }
+
     /** The terms in force for a grade on a date: its own, else the sheet's. */
     public int termsFor(String id, String grade, LocalDate date) {
         return dated(id).termsFor(grade, date);
@@ -487,11 +501,12 @@ public class SheetStore {
                     Date until = rs.getDate("deferred_until");
                     LocalDate deferredUntil = until == null ? null : until.toLocalDate();
                     boolean deferred = deferred(status, deferredUntil, today);
-                    boolean overdue = !deferred && UNSETTLED.contains(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
+                    LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date)); // due-by plus its grade's grace
+                    boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, rates, mode),
-                            frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated, mode),
+                            frozen == null && overdue && amount.signum() >= 0, lateFrom, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
                     boolean counted = !deferred && counts(status, binds,
                             retiredNow.contains(pid) || held(holds.get(pid), date));
@@ -1222,8 +1237,10 @@ public class SheetStore {
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String status = rs.getString("status");
+                    String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
+                    LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
                     String fig = figure(frozen, bound(status, rs.getBoolean("stated")), rs.getBigDecimal("stated_due"),
-                            amount, gradeOn(grades.get(rs.getLong("person_id")), date), date,
+                            amount, grade, date,
                             rates, mode);
                     if (!charged) {
                         return fig; // the figure alone: no late charge, no floor
@@ -1231,8 +1248,8 @@ public class SheetStore {
                     // a correction takes no late charge
                     boolean overdue = frozen == null && amount.signum() >= 0
                             && UNSETTLED.contains(status)
-                            && dueBy.isBefore(today);
-                    return floored(withCharge(fig, overdue, dueBy, today, dated, mode), frozen, amount,
+                            && lateFrom.isBefore(today);
+                    return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), frozen, amount,
                             dated.floorOn(date));
                 },
                 claimId, id);
@@ -1257,10 +1274,11 @@ public class SheetStore {
                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
-                    String fig = figure(null, false, null, amount,
-                            gradeOn(grades.get(rs.getLong("person_id")), date), date, rates, mode);
-                    boolean overdue = amount.signum() >= 0 && dueBy.isBefore(today);
-                    return floored(withCharge(fig, overdue, dueBy, today, dated, mode), null, amount,
+                    String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
+                    LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
+                    String fig = figure(null, false, null, amount, grade, date, rates, mode);
+                    boolean overdue = amount.signum() >= 0 && lateFrom.isBefore(today);
+                    return floored(withCharge(fig, overdue, lateFrom, today, dated, mode), null, amount,
                             dated.floorOn(date));
                 },
                 claimId, id);
