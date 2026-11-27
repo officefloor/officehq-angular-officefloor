@@ -50,6 +50,38 @@ import { Rate, Session } from '../../core/session';
         }
       </form>
 
+      <form aria-label="Preview rate" (submit)="preview($event)">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          [value]="previewGrade()"
+          (change)="previewGrade.set(value($event)); clearPreview()"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="previewPct.set(value($event)); clearPreview()"
+        />
+        <button type="submit" data-testid="rate-preview" [disabled]="previewing()">Preview</button>
+        @if (previewError(); as err) {
+          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+        }
+        @if (previewResult(); as res) {
+          <p aria-live="polite">
+            Claims changed: <span data-testid="rate-preview-count">{{ res.count }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
+          </p>
+        }
+      </form>
+
       <table>
         <caption>In force on {{ today() }}</caption>
         <thead>
@@ -113,6 +145,11 @@ export class Rates {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  protected readonly previewGrade = signal<string>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewError = signal<string | null>(null);
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
+  protected readonly previewing = signal(false);
 
   constructor() {
     // a different sheet clears the form
@@ -124,12 +161,34 @@ export class Rates {
         this.from.set('');
         this.to.set('');
         this.error.set(null);
+        this.previewGrade.set('A');
+        this.previewPct.set('');
+        this.clearPreview();
       });
     });
   }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
+  protected clearPreview(): void {
+    this.previewError.set(null);
+    this.previewResult.set(null);
+  }
+
+  protected async preview(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.previewing()) return;
+    this.clearPreview();
+    this.previewing.set(true);
+    try {
+      const res = await this.session.previewRate(this.previewGrade(), this.previewPct());
+      if (typeof res === 'string') this.previewError.set(res);
+      else this.previewResult.set(res);
+    } finally {
+      this.previewing.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

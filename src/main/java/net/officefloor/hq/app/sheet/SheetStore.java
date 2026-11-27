@@ -1409,6 +1409,44 @@ public class SheetStore {
         return due.isEmpty() ? null : due.get(0);
     }
 
+    /** A rate preview's result: how many claims would change due, and the sum of new minus current dues. */
+    public record RatePreview(int count, BigDecimal diff) {
+    }
+
+    /**
+     * How the OPEN and PENDING claims of people on {@code grade} (the grade in force on each claim's date) would
+     * change due if {@code rate} applied to the grade on every date. A claim bound by a statement keeps its
+     * figure. Nothing is written.
+     */
+    public RatePreview ratePreview(String id, String grade, BigDecimal rate) {
+        RateTable current = rates(id);
+        RateTable preview = current.withFlat(grade, rate);
+        Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+        List<Long> claimIds = new ArrayList<>();
+        jdbc.query("SELECT id, person_id, claim_date, status, stated FROM claim WHERE sheet_id = ? "
+                + "AND status IN ('OPEN', 'PENDING')", rs -> {
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    if (!grade.equals(gradeOn(grades.get(rs.getLong("person_id")), date))
+                            || bound(rs.getString("status"), rs.getBoolean("stated"))) {
+                        return;
+                    }
+                    claimIds.add(rs.getLong("id"));
+                }, id);
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        for (long claimId : claimIds) {
+            String was = claimDue(id, claimId, current);
+            String now = claimDue(id, claimId, preview);
+            if (java.util.Objects.equals(was, now)) {
+                continue;
+            }
+            count++;
+            diff = diff.add(now == null ? BigDecimal.ZERO : new BigDecimal(now))
+                    .subtract(was == null ? BigDecimal.ZERO : new BigDecimal(was));
+        }
+        return new RatePreview(count, diff.setScale(2));
+    }
+
     /** A claim's figure before and after re-settling (null = none). */
     public record Resettled(String old, String now) {
     }

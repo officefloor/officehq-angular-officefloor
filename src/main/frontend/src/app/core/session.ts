@@ -597,6 +597,31 @@ export class Session {
     }
   }
 
+  /**
+   * Preview a candidate rate for a grade: how many OPEN and PENDING claims of people on that grade would show a
+   * different due were the rate to apply on every date, and the sum of the differences. Saves nothing.
+   */
+  async previewRate(grade: string, rate: string): Promise<{ count: number; diff: string } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    const r = rate.trim();
+    if (!r) return 'A rate is required.';
+    if (!RATE_PATTERN.test(r)) return 'The rate must be a percent of 0.00 or more with at most two decimals.';
+    try {
+      return await firstValueFrom(
+        this.http.post<{ count: number; diff: string }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/rate-preview`,
+          { grade, rate: r },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The rate could not be previewed.';
+    }
+  }
+
   /** Assign a role (clerk, steward or viewer) to a user name. Returns an error, or null once the sheet shows it. */
   async setRole(user: string, role: string): Promise<string | null> {
     const sheet = this.sheet();

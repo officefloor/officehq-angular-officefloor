@@ -62,4 +62,16 @@ public final class RateTable {
                 entry.to() == null ? null : entry.to().toString()))));
         return list;
     }
+
+    /** A copy of this table in which {@code grade} has {@code rate} on every date (its other rates replaced). */
+    RateTable withFlat(String grade, BigDecimal rate) {
+        RateTable copy = new RateTable();
+        byGrade.forEach((g, rates) -> {
+            if (!g.equals(grade)) {
+                copy.byGrade.put(g, new TreeMap<>(rates));
+            }
+        });
+        copy.put(grade, null, null, rate);
+        return copy;
+    }
 }
