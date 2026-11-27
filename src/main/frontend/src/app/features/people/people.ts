@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Person, Session } from '../../core/session';
+import { Person, Session, TagDue } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from './paste-claims';
@@ -363,6 +363,21 @@ import { PasteClaims } from './paste-claims';
           </tr>
         </tfoot>
       </table>
+      @if (tagDues().length > 0) {
+        <table aria-label="Due-total per tag">
+          <thead>
+            <tr><th scope="col">Tag</th><th scope="col">Due-total</th></tr>
+          </thead>
+          <tbody>
+            @for (t of tagDues(); track t.tag) {
+              <tr>
+                <th scope="row">{{ t.tag }}</th>
+                <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
@@ -376,6 +391,7 @@ export class People {
   readonly overdueTotal = input.required<string>();
   readonly settledTotal = input.required<string>();
   readonly openTotal = input.required<string>();
+  readonly tagDues = input<TagDue[]>([]);
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');

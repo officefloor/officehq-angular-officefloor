@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
+import java.util.List;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -61,6 +63,31 @@ final class Claims {
             throw new InvalidSheetException("A reference must be at most 200 characters.");
         }
         return ref;
+    }
+
+    /**
+     * The tags: the comma separated text split, each trimmed and lower-cased, blanks and repeats dropped,
+     * sorted; null when the request gives no tags field (an edit then keeps the claim's tags).
+     */
+    static List<String> tags(ClaimRequest request) throws InvalidSheetException {
+        if (request == null || request.tags() == null) {
+            return null;
+        }
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        for (String t : request.tags().split(",")) {
+            String tag = t.strip().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) {
+                continue;
+            }
+            if (tag.length() > 200) {
+                throw new InvalidSheetException("A tag must be at most 200 characters.");
+            }
+            tags.add(tag);
+        }
+        if (String.join(",", tags).length() > 2000) {
+            throw new InvalidSheetException("The tags must be at most 2000 characters in all.");
+        }
+        return List.copyOf(tags);
     }
 
     /** Refuse a reference already used on the sheet (without regard to case) by a claim other than {@code except}. */

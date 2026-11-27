@@ -26,7 +26,8 @@ import java.util.Map;
  * noteThreshold is the note threshold in force on the sheet's today, with two decimals (null = none); entryDate is
  * the entry date (null = off), the default date of a new claim in place of the sheet's today. settledTotal and
  * openTotal add up the people's (not trimmed). holidays holds the
- * sheet's holidays in date order. gradeGrace holds each grade's grace days in force on the sheet's today (a grade
+ * sheet's holidays in date order. tagDues holds, for every tag ever used on the sheet's claims, sorted, the dues of
+ * the claims that count which carry it. gradeGrace holds each grade's grace days in force on the sheet's today (a grade
  * without grace is absent): a claim is overdue only once its due-by plus its grade's grace is before today.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -37,14 +38,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> permissions, Integer graceDays,
         List<DelegationResponse> delegations, boolean archived, String noteThreshold,
         String entryDate, String settledTotal, String openTotal, List<String> holidays,
-        Map<String, Integer> gradeGrace) {
+        Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
-                settledTotal, openTotal, holidays, gradeGrace);
+                settledTotal, openTotal, holidays, gradeGrace, tagDues);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -89,7 +90,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
                 sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
                 store.holidays(id).stream().map(LocalDate::toString).toList(),
-                store.gradeGrace(id));
+                store.gradeGrace(id), tagDues(store.tags(id), people));
+    }
+
+    /**
+     * For every tag ever used on the sheet, sorted, the dues of the claims that count which carry it (a claim
+     * with several tags counts in each), two decimals.
+     */
+    private static List<TagDueResponse> tagDues(List<String> tags, List<PersonResponse> people) {
+        Map<String, BigDecimal> sums = new HashMap<>();
+        for (PersonResponse p : people) {
+            for (ClaimResponse c : p.claims()) {
+                if (c.counted() && c.due() != null) {
+                    for (String tag : c.tags()) {
+                        sums.merge(tag, new BigDecimal(c.due()), BigDecimal::add);
+                    }
+                }
+            }
+        }
+        return tags.stream().map(t -> new TagDueResponse(t,
+                sums.getOrDefault(t, BigDecimal.ZERO).setScale(2).toPlainString())).toList();
     }
 
     /** The plain sum of the people's figures (not trimmed), two decimals. */

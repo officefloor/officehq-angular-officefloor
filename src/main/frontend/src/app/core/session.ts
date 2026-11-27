@@ -73,6 +73,14 @@ export interface Sheet {
   /** The sheet's holidays (yyyy-mm-dd), in date order. A claim's due-by fixed at creation is the terms-th
    *  business day after its date, skipping weekends and the holidays on the sheet when it was fixed. */
   holidays: string[];
+  /** For every tag ever used on the sheet's claims, sorted, the dues of the counted claims carrying it. */
+  tagDues: TagDue[];
+}
+
+/** A tag used on the sheet and the dues (two decimals) of the counted claims that carry it. */
+export interface TagDue {
+  tag: string;
+  dueTotal: string;
 }
 
 /** A steward's delegation of the steward role to a user, from a date to a date (yyyy-mm-dd, inclusive). */
@@ -248,6 +256,8 @@ export interface Claim {
   reminded: string | null;
   /** The claim's external reference; null when it has none. */
   ref: string | null;
+  /** The claim's tags (trimmed, lower-cased, no repeats), sorted. */
+  tags: string[];
 }
 
 /** A line of a claim's status log. */
@@ -276,6 +286,8 @@ export interface ClaimInput {
   corrects: string;
   /** The claim's external reference (surrounding spaces removed; blank = none); unique on the sheet. */
   ref: string;
+  /** The claim's tags, comma separated (each trimmed and lower-cased, repeats dropped). Not given = kept. */
+  tags?: string;
 }
 
 /** A claim's amount: a number with at most two decimals; a negative one is a correction. */
@@ -1295,7 +1307,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { amount, date, note: c.note, corrects, ref: c.ref.trim() },
+          body: { amount, date, note: c.note, corrects, ref: c.ref.trim(), tags: c.tags },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

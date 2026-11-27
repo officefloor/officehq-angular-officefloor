@@ -48,6 +48,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
         [value]="ref()"
         (input)="ref.set(value($event)); error.set(null)"
       />
+      <label [for]="fieldId('tags')">Tags (comma separated)</label>
+      <input
+        [id]="fieldId('tags')"
+        data-testid="claim-form-tags"
+        [value]="tags()"
+        (input)="tags.set(value($event)); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="saving()">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -77,6 +84,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-note">{{ c.note }}</span>
             — ref
             <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
+            — tags
+            <span data-testid="claim-tags">{{ (c.tags ?? []).join(', ') }}</span>
             — due
             <span data-testid="claim-due">{{ c.due ?? 'n/a' }}</span>
             — status
@@ -267,6 +276,7 @@ export class Claims implements OnInit {
   protected readonly note = signal('');
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -349,6 +359,7 @@ export class Claims implements OnInit {
         note: c.note,
         corrects: c.corrects ?? '',
         ref: c.ref ?? '',
+        tags: (c.tags ?? []).join(','),
       });
       if (err) this.claimError.set({ id: c.id, message: err });
       else this.setInlineAmount(c.id, '');
@@ -570,6 +581,7 @@ export class Claims implements OnInit {
     this.note.set(c.note);
     this.corrects.set(c.corrects === null ? '' : c.corrects);
     this.ref.set(c.ref ?? '');
+    this.tags.set((c.tags ?? []).join(', '));
     this.error.set(null);
   }
 
@@ -580,6 +592,7 @@ export class Claims implements OnInit {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -593,7 +606,7 @@ export class Claims implements OnInit {
       // A save of an editor whose lock was refused saves nothing: the refusal shows on the claim.
       if (pending !== null && this.editingId() !== null && !(await pending)) return;
       const id = this.editingId();
-      const input = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref() };
+      const input = { amount: this.amount(), date: this.date(), note: this.note(), corrects: this.corrects(), ref: this.ref(), tags: this.tags() };
       const err =
         id === null
           ? await this.session.addClaim(this.person().id, input)

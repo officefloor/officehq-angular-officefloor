@@ -25,6 +25,7 @@ public class ApplyClaim {
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);
         String ref = Claims.ref(request);
+        java.util.List<String> tags = Claims.tags(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
@@ -51,6 +52,9 @@ public class ApplyClaim {
                 throw new InvalidSheetException("Only a draft claim can be edited.");
             }
             store.setClaimRef(id, cid, ref);
+            if (tags != null) {
+                store.setClaimTags(id, cid, tags);
+            }
         }
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
                 "amount=" + amount.toPlainString(), "date=" + date));

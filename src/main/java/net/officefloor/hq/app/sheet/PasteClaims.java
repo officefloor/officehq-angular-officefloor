@@ -88,7 +88,7 @@ public class PasteClaims {
             rawRef = rawNote.substring(hash + 2);
             rawNote = rawNote.substring(0, hash);
         }
-        ClaimRequest claim = new ClaimRequest(parts[1], parts.length > 2 ? parts[2] : "", rawNote, "", rawRef);
+        ClaimRequest claim = new ClaimRequest(parts[1], parts.length > 2 ? parts[2] : "", rawNote, "", rawRef, null);
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
         Long pid = store.personIdByName(id, name);

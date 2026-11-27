@@ -486,7 +486,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -526,7 +526,7 @@ public class SheetStore {
                             rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
                             rs.getBoolean("late_entry"),
                             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString(),
-                            rs.getString("ref")));
+                            rs.getString("ref"), tagList(rs.getString("tags"))));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -1010,16 +1010,17 @@ public class SheetStore {
                 amount, claimId, id, amount) != 1) {
             return null;
         }
-        record Source(long personId, LocalDate date, String note, String number) {
+        record Source(long personId, LocalDate date, String note, String number, String tags) {
         }
-        Source src = jdbc.queryForObject("SELECT person_id, claim_date, note, number FROM claim "
+        Source src = jdbc.queryForObject("SELECT person_id, claim_date, note, number, tags FROM claim "
                 + "WHERE id = ? AND sheet_id = ?", (rs, n) -> new Source(rs.getLong(1),
-                        rs.getDate(2).toLocalDate(), rs.getString(3), rs.getString(4)), claimId, id);
+                        rs.getDate(2).toLocalDate(), rs.getString(3), rs.getString(4), rs.getString(5)), claimId, id);
         if (!addClaim(id, src.personId(), amount, src.date(), src.note(), null, user)) {
             return null;
         }
         long newId = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
-        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", src.number(), newId, id);
+        jdbc.update("UPDATE claim SET split_from = ?, tags = ? WHERE id = ? AND sheet_id = ?", src.number(),
+                src.tags(), newId, id);
         // added while the period of the due-by it was fixed with is soft-closed: a late entry
         if (softClosedAt(id, claimDueBy(id, newId))) {
             jdbc.update("UPDATE claim SET late_entry = TRUE WHERE id = ? AND sheet_id = ?", newId, id);
@@ -1159,6 +1160,31 @@ public class SheetStore {
     }
 
     /** Set a claim's external reference (null = none). */
+    /** The tags as stored (comma separated, sorted; null = none) as a list. */
+    static List<String> tagList(String tags) {
+        return tags == null || tags.isEmpty() ? List.of() : List.of(tags.split(","));
+    }
+
+    /** Give the sheet's newest claim its tags, and note them as used on the sheet. */
+    public synchronized void setNewestClaimTags(String id, List<String> tags) {
+        long newest = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
+        setClaimTags(id, newest, tags);
+    }
+
+    /** Set a claim's tags (empty = none), and note them as used on the sheet. */
+    public synchronized void setClaimTags(String id, long claimId, List<String> tags) {
+        jdbc.update("UPDATE claim SET tags = ? WHERE id = ? AND sheet_id = ?",
+                tags.isEmpty() ? null : String.join(",", tags), claimId, id);
+        for (String tag : tags) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", id, tag);
+        }
+    }
+
+    /** Every tag ever used on the sheet's claims, sorted. */
+    public List<String> tags(String id) {
+        return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, id);
+    }
+
     public synchronized void setClaimRef(String id, long claimId, String ref) {
         jdbc.update("UPDATE claim SET ref = ? WHERE id = ? AND sheet_id = ?", ref, claimId, id);
     }
