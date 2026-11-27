@@ -1,0 +1,64 @@
+{
+  "checkpoint": 247,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp247_reject-reason-required",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rejecting a pending claim now needs a reason: a blank reason is refused with an error on the\nclaim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRejecting a pending claim now needs a reason: a blank reason is refused with an error on the\nclaim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1e6593602f361d67c793614a7bb14ebae427e0fc",
+  "reset_sha": "",
+  "preagent_sha": "1e6593602f361d67c793614a7bb14ebae427e0fc",
+  "prev_sha": "1e6593602f361d67c793614a7bb14ebae427e0fc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.30480300000000005,
+    "input_tokens": 16,
+    "output_tokens": 1852,
+    "cache_read_tokens": 203655,
+    "cache_creation_tokens": 28371,
+    "num_turns": 9,
+    "duration_ms": 262173,
+    "duration_api_ms": 20255,
+    "model": "claude-opus-5-5",
+    "session_id": "7d3a85de-60a8-43b9-9d7b-082aa75a1c0b",
+    "stop_reason": "success",
+    "result_text": "The app already did what this change asks for, so I didn't change any code. I ran `bin/e2e` against the code as it stands and all 4 tests in `e2e/specs/acceptance.spec.ts` passed.\n\nHere is where the behaviour lives:\n\n- **Server:** `src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java` trims the reason before checking it. A blank or whitespace-only reason on a pending claim is refused with \"A rejection needs a reason.\", and nothing is written to the store or the audit file. A reason over 2000 characters is also refused. When a reject goes through, the claim goes back to OPEN and the audit line ends with `reason=<reason>`, which is the `CLAIM_REJECTED \u2026 reason=no` line the test expects.\n- **Front end:** `src/main/frontend/src/app/features/people/claims.ts` already has the `claim-reject-reason` field. It sends the reason with the reject action and clears it after a reject that succeeds. A refusal shows on the claim's `claim-error` element.\n\nThe test checks that an empty reason and a single space are both refused, that \"no\" is accepted, and the status log and audit lines that follow.\n\nThis folder isn't a git repository, so I couldn't check history to see when the requirement was added.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.30480300000000005,
+        "num_turns": 9,
+        "duration_ms": 262173,
+        "duration_api_ms": 20255,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp247.agent.jsonl",
+  "agent_diff_file": "cp247.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
