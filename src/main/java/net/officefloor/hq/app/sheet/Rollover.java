@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * fiscal year generator does, then each person's open figure at the end of the old year's last period (the dues of
  * their claims that count, belonging to a period of the old year, OPEN or PENDING at that period's end) is added to
  * their carried figure for the new year's first period (OPENING_SET), and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt;
- * is written. The rollover is logged so its steward can undo it the same sheet-today (see {@link UndoRollover}). A year that is not four digits, a year with no periods, or anyone but a steward is refused and nothing
+ * is written; then every period of the old year still open is soft-closed in start-date order, as a soft
+ * close would (PERIOD_SOFT_CLOSED). The rollover is logged so its steward can undo it the same sheet-today (see {@link UndoRollover}). A year that is not four digits, a year with no periods, or anyone but a steward is refused and nothing
  * changes. Responds with the sheet and how many periods were made.
  */
 public class Rollover {
@@ -75,6 +76,19 @@ public class Rollover {
             }
             store.logRollover(id, by, fy, generated, opening == null ? null : opening.name(), set);
             audit.record(AuditLines.line("ROLLOVER", id, user, "fy=" + fy, "periods=" + made));
+            // then every still-open period of the old year is soft-closed, in start-date order, as a soft close would
+            for (Period p : old.stream().sorted(Comparator.comparing(Period::from)).toList()) {
+                SheetResponse before = SheetResponse.of(id, store);
+                PeriodResponse now = before.periods().stream().filter(r -> r.name().equals(p.name())).findFirst()
+                        .orElse(null);
+                if (now == null || now.closed() || now.soft() || !store.softClosePeriod(id, p.name(),
+                        new BigDecimal(now.dueTotal()), ClosePeriod.figures(before, p.name()))) {
+                    continue;
+                }
+                store.fixPoolCuts(id, p.name(), before.pools());
+                audit.record(AuditLines.line("PERIOD_SOFT_CLOSED", id, user, "period=" + p.name(),
+                        "total=" + now.dueTotal()));
+            }
             response.send(new GeneratePeriodsResponse(SheetResponse.of(id, store), made));
         }
     }
