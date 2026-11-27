@@ -1,0 +1,203 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index c2f99b22..57e0a03d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -45,6 +45,8 @@ export interface Sheet {
+   /** The rounding mode in force on the sheet's today (half-up or half-even); null when none. Dated: a claim whose
+    *  date has one in force rounds its live figures by it, else by the policy date. */
+   rounding?: string | null;
++  /** The classic due-total: everyone's due-total added up (those with none skipped; not trimmed), two decimals. */
++  classicDueTotal: string;
+   /** The period numbering from-date (yyyy-mm-dd); null when off. While on and the sheet's today is on or after
+    *  it, a claim opened is numbered within its period (<period>-<n>, or X-<n> in no period). */
+   periodNumberingFrom: string | null;
+@@ -219,6 +221,9 @@ export interface Period {
+   fy: string;
+   /** The cap on OPEN or PENDING claims per person in the period; null when none. */
+   cap: number | null;
++  /** The classic due-total: the dues of the claims whose due-by is in the period that count by their status now
++   *  (OPEN, PENDING or SETTLED), two decimals; for a closed period, the figure fixed when it closed. */
++  classicDueTotal: string;
+ }
+ 
+ /** The fields of the period form. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index e9afda0b..262165f1 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -11,6 +11,7 @@ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { Summary } from '../summary/summary';
++import { ClassicSummary } from '../summary/classic-summary';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { TreeSearch } from '../search/tree-search';
+ import { PlanGenerate } from '../plans/plan-generate';
+@@ -18,7 +19,7 @@ import { PlanGenerate } from '../plans/plan-generate';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons, Templates, Pools, PlanGenerate],
++  imports: [AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, PlanGenerate],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -132,6 +133,7 @@ import { PlanGenerate } from '../plans/plan-generate';
+         <app-plan-generate [sheetId]="sheet.id" />
+ 
+         <app-summary [people]="sheet.people" [periods]="sheet.periods" [voidReasons]="sheet.voidReasons ?? []" />
++        <app-classic-summary [periods]="sheet.periods" [dueTotal]="sheet.classicDueTotal" />
+ 
+         <app-people
+           [sheetId]="sheet.id"
+diff --git a/src/main/frontend/src/app/features/summary/classic-summary.ts b/src/main/frontend/src/app/features/summary/classic-summary.ts
+new file mode 100644
+index 00000000..9e6ecd53
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/classic-summary.ts
+@@ -0,0 +1,41 @@
++import { Component, input } from '@angular/core';
++import { Period } from '../../core/session';
++
++// The classic summary, shown beside the summary: per period, its classic due-total (claims counted by their status
++// now; a closed period shows the figure fixed when it closed), and the sheet's classic due-total (everyone's
++// due-total added up, not trimmed).
++@Component({
++  selector: 'app-classic-summary',
++  template: `
++    <section aria-labelledby="classic-summary-heading">
++      <h2 id="classic-summary-heading">Classic summary</h2>
++
++      <table>
++        <caption>By period</caption>
++        <thead>
++          <tr>
++            <th scope="col">Period</th>
++            <th scope="col">Due-total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (p of periods(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.classicDueTotal }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++
++      <dl>
++        <dt>Due-total</dt>
++        <dd data-testid="classic-due-total">{{ dueTotal() }}</dd>
++      </dl>
++    </section>
++  `,
++})
++export class ClassicSummary {
++  readonly periods = input.required<Period[]>();
++  readonly dueTotal = input.required<string>();
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+index 588cf76e..dd8af45c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+@@ -5,7 +5,10 @@ package net.officefloor.hq.app.sheet;
+  * the dues (as shown now) of the claims dated in it that counted (OPEN, PENDING or SETTLED, as their status log
+  * records them at the end of its last day; deferred and held claims left out as the live rules say), with two
+  * decimals (for a closed period, the due-total it had when it was closed), and whether it is closed, and whether it is soft-closed (its figures fixed when it was soft-closed).
++ * classicDueTotal is its classic due-total: the dues (as shown now) of the claims whose due-by falls in it that count
++ * by their status now (OPEN, PENDING or SETTLED), two decimals; for a closed period, the figure fixed when it was closed.
+  * fy is the fiscal year (FY<yyyy>) its from-date falls in. cap is its cap on OPEN or PENDING claims per person (null when none).
+  */
+-public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy, Integer cap) {
++public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy, Integer cap,
++        String classicDueTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index ee3916eb..c62248ee 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -47,6 +47,8 @@ import java.util.Map;
+  * from-date falls in.
+  * alertThreshold is the alert threshold, two decimals (null = off; not dated).
+  * rounding is the rounding mode in force on the sheet's today (half-up or half-even; null = none; dated).
++ * classicDueTotal is the classic sheet due-total: everyone's due-total added up (those with none skipped; not
++ * trimmed), two decimals. Each period also shows its classic due-total (see {@link PeriodResponse}).
+  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+@@ -61,7 +63,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
+         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
+         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
+-        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding) {
++        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
++        String classicDueTotal) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -69,7 +72,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -78,7 +81,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
++                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
+     }
+ 
+     /**
+@@ -159,7 +162,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
+                 store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList(), store.fiscalStartMonth(id),
+                 store.alertThreshold(id) == null ? null : store.alertThreshold(id).toPlainString(),
+-                store.rounding(id));
++                store.rounding(id),
++                sum(people.stream().filter(p -> p.dueTotal() != null).map(p -> new BigDecimal(p.dueTotal()))
++                        .toList()).toPlainString());
+     }
+ 
+     /**
+@@ -298,21 +303,33 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return !heldNow && SheetStore.counts(status, false, false);
+     }
+ 
+-    /** Each period with the sum of the people's due-totals for it. */
++    /**
++     * Each period with the sum of the people's due-totals for it, and its classic due-total: the dues (as shown now)
++     * of the claims whose due-by falls in it that count by their status now (OPEN, PENDING or SETTLED), or for a
++     * closed period the figure fixed when it was closed.
++     */
+     private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people,
+             int fiscalStartMonth) {
+         Map<String, BigDecimal> sums = new HashMap<>();
++        Map<String, BigDecimal> classic = new HashMap<>();
+         for (PersonResponse p : people) {
+             for (PersonPeriodResponse f : p.periods()) {
+                 sums.merge(f.name(), new BigDecimal(f.dueTotal()), BigDecimal::add);
+             }
++            for (ClaimResponse c : p.claims()) {
++                if (c.period() != null && c.due() != null && c.counted()) {
++                    classic.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
++                }
++            }
+         }
+         List<PeriodResponse> list = new ArrayList<>();
+         for (Period p : periods) {
+             BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
+             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
+                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
+-                    FiscalYears.name(p.from(), fiscalStartMonth), p.cap()));
++                    FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
++                    (p.closed() && p.closedTotal() != null ? p.closedTotal()
++                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString()));
+         }
+         return list;
+     }

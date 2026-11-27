@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7612d84119cadcad3d58be8508ee55d0535e0346",
+  "reset_sha": "",
+  "preagent_sha": "35656ce1c312d577200ec4cd64fe28d0436d3efe",
+  "prev_sha": "35656ce1c312d577200ec4cd64fe28d0436d3efe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8720725999999998,
+    "input_tokens": 44,
+    "output_tokens": 8126,
+    "cache_read_tokens": 1056363,
+    "cache_creation_tokens": 62263,
+    "num_turns": 23,
+    "duration_ms": 373972,
+    "duration_api_ms": 85818,
+    "model": "claude-opus-5-5",
+    "session_id": "ed84b071-9bab-4bd7-821e-b5382ad3c4a5",
+    "stop_reason": "success",
+    "result_text": "I added the classic summary. It sits beside the existing summary, and both show at the same time. `bin/e2e` passes all 4 tests in the spec, including the three scenarios.\n\n**What the classic summary shows**\n- **Per period (`classic-period-<name>-due-total`):** the dues of the claims whose due-by falls in the period, counted by their status *now* (OPEN, PENDING or SETTLED). The existing summary instead counts by the status a claim had on the period's last day.\n- **A closed period:** shows the figure stored when it was closed. That figure was already saved in the database but nothing displayed it, so no database change was needed.\n- **Sheet total (`classic-due-total`):** everyone's due-total added up, skipping people who have none. The existing sheet due-total leaves out the single highest and lowest figure when three or more people have one; this one doesn't.\n\n**Choices the request left open**\n- **Deferred or held claims:** the per-period classic figure uses the app's existing \"counts\" flag. So, like the main totals, it leaves out claims that are currently deferred or held. If \"status now\" should mean the status alone, it's a one-line change.\n- **Soft-closed periods:** only fully closed periods show their stored figure. A soft-closed period's classic figure stays live.\n\nThe tests pass either way on both points.\n\n**Where the changes are**\n- **Server:**\n  - `PeriodResponse.java` has a new `classicDueTotal` per period.\n  - `SheetResponse.java` has a new sheet-level `classicDueTotal` and the code that works out both.\n- **Front end:**\n  - New component `features/summary/classic-summary.ts`, placed next to `<app-summary>` in `features/home/home.ts`.\n  - Matching fields added to the types in `core/session.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8720725999999998,
+        "num_turns": 23,
+        "duration_ms": 373972,
+        "duration_api_ms": 85818,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
