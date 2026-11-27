@@ -1003,6 +1003,27 @@ export class Session {
     }
   }
 
+  /**
+   * Compare the active sheet with another: lines `<grade> <this due-total> <other due-total>`, one per grade; none
+   * when the other sheet does not exist. Returns the lines, or an error.
+   */
+  async compareSheet(other: string): Promise<string[] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/compare`, {
+          params: { other: other.trim() },
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      return res.lines;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The sheets could not be compared.';
+    }
+  }
+
   /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
   async setToday(date: string): Promise<string | null> {
     const sheet = this.sheet();

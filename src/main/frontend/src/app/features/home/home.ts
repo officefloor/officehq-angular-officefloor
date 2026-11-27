@@ -23,11 +23,12 @@ import { UserLocale } from '../locale/user-locale';
 import { Dashboard } from '../dashboard/dashboard';
 import { Duplicates } from '../duplicates/duplicates';
 import { SnapshotCompare } from '../snapshots/snapshot-compare';
+import { SheetCompare } from '../compare/sheet-compare';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare],
+  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates, SnapshotCompare, SheetCompare],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -177,6 +178,7 @@ import { SnapshotCompare } from '../snapshots/snapshot-compare';
 
         <app-duplicates [people]="sheet.people" />
         <app-snapshot-compare [people]="sheet.people" />
+        <app-sheet-compare [sheetId]="sheet.id" />
 
         <app-tree-search [sheetId]="sheet.id" />
 

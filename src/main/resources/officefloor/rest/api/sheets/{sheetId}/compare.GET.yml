@@ -1,0 +1,3 @@
+compare:
+  class: net.officefloor.hq.app.sheet.CompareSheets
+  govern: [ readonly-transaction ]
