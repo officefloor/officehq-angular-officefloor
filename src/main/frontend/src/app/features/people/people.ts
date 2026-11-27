@@ -594,6 +594,15 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 >
                   Transfer
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-transfer-undo"
+                  [attr.aria-label]="'Undo transfer of ' + p.name"
+                  [disabled]="transferringId() === p.id"
+                  (click)="undoTransfer(p)"
+                >
+                  Undo transfer
+                </button>
                 <label [for]="'person-hold-from-' + p.id">Hold from</label>
                 <input
                   [id]="'person-hold-from-' + p.id"
@@ -1053,6 +1062,21 @@ export class People {
       const err = await this.session.transferPerson(p.id, this.transferTos()[p.id] ?? '');
       if (err) this.personError.set({ id: p.id, message: err });
       else this.transferTos.update((t) => ({ ...t, [p.id]: '' }));
+    } finally {
+      this.transferringId.set(null);
+    }
+  }
+
+  protected async undoTransfer(p: Person): Promise<void> {
+    if (this.transferringId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.patronError.set(null);
+    this.transferringId.set(p.id);
+    try {
+      const err = await this.session.undoTransfer(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
     } finally {
       this.transferringId.set(null);
     }

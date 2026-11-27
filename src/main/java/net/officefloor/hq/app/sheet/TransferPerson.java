@@ -37,6 +37,15 @@ public class TransferPerson {
         if (!store.hasPerson(id, pid)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
+        sheet.set(move(id, pid, to, user, store, audit));
+    }
+
+    /**
+     * Move the person to the sheet {@code to} by the transfer rules (refused, changing nothing, when that sheet is
+     * archived or the store refuses), writing both sheets' transfer and rollup lines; returns this sheet now.
+     */
+    static SheetResponse move(String id, long pid, String to, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
         if (store.isRetired(id, pid)) {
             throw new InvalidSheetException("A retired person cannot be transferred.");
         }
@@ -53,6 +62,6 @@ public class TransferPerson {
             audit.record(AuditLines.line("PERSON_MERGED", to, user, "from=" + name, "into=" + into));
         }
         Rollup.record(beforeTo, to, user, store, audit);
-        sheet.set(now);
+        return now;
     }
 }

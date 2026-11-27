@@ -1729,6 +1729,29 @@ export class Session {
   }
 
   /**
+   * Undo the transfer that brought a person to this sheet today (a steward's action): they go back to the sheet
+   * they came from. Returns an error, or null once the sheet shows them gone.
+   */
+  async undoTransfer(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/transfer-undo`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The transfer could not be undone.';
+    }
+  }
+
+  /**
    * Start (true) or stop (false) watching a person as the signed-in user. Returns an error, or null once
    * the sheet shows it.
    */

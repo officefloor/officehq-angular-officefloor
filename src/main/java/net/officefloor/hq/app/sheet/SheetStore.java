@@ -3152,6 +3152,20 @@ public class SheetStore {
         return o.isEmpty() ? null : o.get(0);
     }
 
+    /**
+     * The sheet the person was transferred from, when a transfer brought them to this sheet on the sheet's today;
+     * null otherwise (not on the sheet, not transferred in, or arrived on another day).
+     */
+    public synchronized String arrivedToday(String id, long personId) {
+        List<Map<String, Object>> r = jdbc.queryForList("SELECT origin, arrived_on FROM person WHERE id = ? "
+                + "AND sheet_id = ?", personId, id);
+        if (r.isEmpty() || r.get(0).get("ORIGIN") == null || r.get(0).get("ARRIVED_ON") == null) {
+            return null;
+        }
+        LocalDate on = ((Date) r.get(0).get("ARRIVED_ON")).toLocalDate();
+        return on.equals(today(id)) ? (String) r.get(0).get("ORIGIN") : null;
+    }
+
     public synchronized String transferPerson(String id, long personId, String to) throws InvalidSheetException {
         String name = personName(id, personId);
         List<String> aliases = jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? "
@@ -3185,6 +3199,7 @@ public class SheetStore {
         personSet.put("VERSION", 0L);
         personSet.put("LIST_POS", nextListPos(to));
         personSet.put("ORIGIN", id);
+        personSet.put("ARRIVED_ON", Date.valueOf(today(to)));
         long newPerson = copyRow("PERSON", personId, personSet, to);
         for (String tag : tagList(jdbc.queryForObject("SELECT tags FROM person WHERE id = ?", String.class,
                 newPerson))) {
