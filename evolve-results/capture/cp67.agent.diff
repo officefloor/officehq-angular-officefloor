@@ -1,0 +1,128 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 320f6061..c122528e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -150,6 +150,9 @@ export interface Person {
+   periods: PersonPeriod[];
+   /** The users watching the person, in the order they started watching. */
+   watchers: string[];
++  /** Whether the person has an OPEN or PENDING claim that counts dated within the 30 days up to and including
++   *  the sheet's today. */
++  active: boolean;
+ }
+ 
+ /** A person's due-total for one period, two decimals. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 681a595f..6b1a4d14 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -111,6 +111,7 @@ import { PasteClaims } from './paste-claims';
+             <th scope="col">Periods</th>
+             <th scope="col">Statements</th>
+             <th scope="col">Retired</th>
++            <th scope="col">Active</th>
+             <th scope="col">Watched</th>
+             <th scope="col">On hold</th>
+             <th scope="col">Overdue</th>
+@@ -151,6 +152,7 @@ import { PasteClaims } from './paste-claims';
+                 from
+                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+               </td>
++              <td data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</td>
+               <td>
+                 <span data-testid="person-watched">{{ watched(p) ? 'yes' : 'no' }}</span>
+                 <button
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 64014af0..5d572216 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -28,7 +28,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
+ }
+ 
+ // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
+-// today (retired people excluded) and their due-totals; per period, its due-total; per status, the
++// today (retired people excluded), their due-totals and how many are active; per period, its due-total; per status, the
+ // count of claims with it.
+ @Component({
+   selector: 'app-summary',
+@@ -43,6 +43,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
+             <th scope="col">Grade</th>
+             <th scope="col">People</th>
+             <th scope="col">Due-total</th>
++            <th scope="col">Active</th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -51,6 +52,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
+               <th scope="row">{{ g.grade }}</th>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -104,7 +106,9 @@ export class Summary {
+     const current = this.people().filter((p) => !p.retired);
+     return this.grades.map((grade) => {
+       const on = current.filter((p) => p.grade === grade);
+-      return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)) };
++      return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)),
++        active: on.filter((p) => p.active).length,
++      };
+     });
+   });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 0e38ee46..991b9b36 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -16,18 +16,20 @@ import java.util.List;
+  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
+  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
+  * the person, in the order they started watching. terms are the person's own terms in days (null = none).
++ * active is whether they have an OPEN or PENDING claim that counts dated within the 30 days up to and including
++ * the sheet's today.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
+         int overdueCount, String overdueTotal, List<String> patrons, String backing,
+         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
+-        List<String> watchers, Integer terms) {
++        List<String> watchers, Integer terms, boolean active) {
+ 
+     /** This person with their per-period due-totals. */
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms);
++                list, watchers, terms, active);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index c78dc96c..b3f9de38 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -425,10 +425,21 @@ public class SheetStore {
+                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                     holds.getOrDefault(pid, List.of()),
+                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
+-                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class));
++                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class),
++                    active(claims.getOrDefault(pid, List.of()), today));
+         }, id);
+     }
+ 
++    /**
++     * Whether a person is active: they have an OPEN or PENDING claim that counts dated within the 30 days up to
++     * and including the sheet's today.
++     */
++    static boolean active(List<ClaimResponse> claims, LocalDate today) {
++        LocalDate from = today.minusDays(29);
++        return claims.stream().anyMatch(c -> c.counted() && UNSETTLED.contains(c.status())
++                && !LocalDate.parse(c.date()).isBefore(from) && !LocalDate.parse(c.date()).isAfter(today));
++    }
++
+     /**
+      * Whether a claim of this status counts toward the live totals: an open claim dated within one of its
+      * person's holds is left out, unless a statement bound it.
