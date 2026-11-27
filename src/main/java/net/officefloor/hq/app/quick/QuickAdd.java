@@ -1,0 +1,63 @@
+package net.officefloor.hq.app.quick;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.claim.ClaimFields;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimRequest;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonFields;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonRequest;
+import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * Quick-add a DRAFT claim by the person's name: dated the sheet's today, with an empty note. A name
+ * not on the sheet adds the person first, with grade A. One change: every check runs before anything
+ * is written, so a refusal leaves no new person behind and writes nothing.
+ */
+public class QuickAdd {
+    private static final String NEW_GRADE = "A";
+
+    public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+            SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+            Audit audit, Rollup rollup, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null));
+        ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
+        BigDecimal amount = ClaimFields.amount(claim);
+        LocalDate date = ClaimFields.date(claim, today);
+        String note = ClaimFields.note(claim);
+        periods.requireOpen(id, date);
+
+        PersonResponse person = people.findByName(id, name);
+        boolean added = person == null;
+        if (added) {
+            Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+            long personId = people.add(id, name, NEW_GRADE);
+            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + NEW_GRADE);
+            rollup.report(id, by, figuresBefore);
+            person = new PersonResponse(personId, name, NEW_GRADE, 1);
+        }
+
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+        long claimId = claims.add(id, person.id(), amount, date, note);
+        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + person.name()
+                + " amount=" + amount.toPlainString() + " date=" + date);
+        rollup.report(id, by, figuresBefore);
+        response.send(new QuickAddResponse(person, added,
+                new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null)));
+    }
+}

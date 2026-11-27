@@ -60,6 +60,27 @@ interface Person {
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <form aria-label="Quick add a claim" (submit)="quickAdd($event)">
+        <label for="quick-name">Quick add: name</label>
+        <input
+          id="quick-name"
+          data-testid="quick-name"
+          [value]="quickName()"
+          (input)="quickName.set(inputValue($event)); quickError.set(null)"
+        />
+        <label for="quick-amount">Amount</label>
+        <input
+          id="quick-amount"
+          data-testid="quick-amount"
+          inputmode="decimal"
+          [value]="quickAmount()"
+          (input)="quickAmount.set(inputValue($event)); quickError.set(null)"
+        />
+        <button type="submit" data-testid="quick-submit" [disabled]="quickBusy()">Quick add</button>
+        @if (quickError(); as err) {
+          <p role="alert" data-testid="quick-error">{{ err }}</p>
+        }
+      </form>
       <ul data-testid="people-list">
         @for (p of people(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -166,6 +187,10 @@ export class People {
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   private fetches = 0;
+  protected readonly quickName = signal('');
+  protected readonly quickAmount = signal('');
+  protected readonly quickError = signal<string | null>(null);
+  protected readonly quickBusy = signal(false);
 
   constructor() {
     // Re-read the people whenever a sheet is (re-)loaded.
@@ -178,6 +203,7 @@ export class People {
         this.rates.set([]);
         this.periods.set([]);
         this.rowError.set(null);
+        this.quickError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -362,6 +388,46 @@ export class People {
       );
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Quick-add a DRAFT claim for the named person, adding them (grade A) when not on the sheet. */
+  protected async quickAdd(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.quickBusy()) return;
+    this.quickError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.quickError.set('Load a sheet first.');
+      return;
+    }
+    const name = this.quickName().trim();
+    if (name === '') {
+      this.quickError.set('Enter a name.');
+      return;
+    }
+    this.quickBusy.set(true);
+    try {
+      const r = await firstValueFrom(
+        this.http.post<{ person: Person; personAdded: boolean; claim: Claim }>(
+          `/api/sheets/${encodeURIComponent(sheet)}/quick-add`,
+          { by, name, amount: this.quickAmount().trim() },
+        ),
+      );
+      if (this.session.sheet() !== sheet) return;
+      if (!this.people().some((x) => x.id === r.person.id)) this.people.update((list) => [...list, r.person]);
+      this.claimSaved(r.claim);
+      this.quickName.set('');
+      this.quickAmount.set('');
+    } catch (err) {
+      this.quickError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The claim could not be added.',
+      );
+    } finally {
+      this.quickBusy.set(false);
     }
   }
 }
