@@ -1,0 +1,64 @@
+{
+  "checkpoint": 179,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp179_flags",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "85d0cd3fd443fcc19995f29ef0bd8e9014056dac",
+  "reset_sha": "",
+  "preagent_sha": "b6ed347659bf48dbcb2de9cc28b96c9e5459c755",
+  "prev_sha": "b6ed347659bf48dbcb2de9cc28b96c9e5459c755",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3940162000000003,
+    "input_tokens": 58,
+    "output_tokens": 16189,
+    "cache_read_tokens": 1834581,
+    "cache_creation_tokens": 87886,
+    "num_turns": 30,
+    "duration_ms": 639768,
+    "duration_api_ms": 157791,
+    "model": "claude-opus-5-5",
+    "session_id": "a678ccc5-d15e-4c9b-9f4f-7cd8c9cae7f3",
+    "stop_reason": "success",
+    "result_text": "Flagging is in, and all 4 Playwright tests in `bin/e2e` now pass.\n\n**What the feature does**\n- Each person's row has a reason entry, an until-date entry and a Flag button. It also has a `person-flag-shown` element, which shows the reason while the sheet's today is on or before the until date and is empty otherwise.\n- Only a steward can flag someone. A non-steward, a blank reason or a bad date is refused with an error on the row, and nothing is stored or written to the audit file. A successful flag writes `PERSON_FLAGGED sheet=\u2026 by=\u2026 name=<name> reason=<reason> until=<date>`. Flagging a person again replaces their earlier flag.\n- While a flag is in force, only a steward can open that person's claims. The check sits in the single place every open goes through, so it covers the open button, the bulk open (the refused claim is counted as refused) and a paste (the whole paste is refused). Once the until date has passed, the flag has no effect.\n\n**Where the changes are**\n- Database: migration `V96__person_flag.sql` adds `flag_reason` and `flag_until` to `person` and to its `ASOF` copy.\n- Server: a new endpoint `POST /api/sheets/{sheetId}/people/{personId}/flag` (`FlagPerson`, `FlagRequest` and its YAML). `SheetStore` gets store methods for the flag, the person data sent to the screen gets a `flag` field (`PersonResponse.flag`), and `ApplyClaimStatus` gets the steward check.\n- Front end: `people.ts` gets the row controls and `session.ts` gets `flagPerson()`.\n\n**One change outside the flag feature.** \"flags scenario 1\" failed on how person edits are logged, not on anything to do with flags. It expects two saves in a row with blank terms to both log `terms=20`, but the app logged it only on the first save, because the second one didn't change what was stored. I changed `ApplyPerson.java` so it also logs the terms when a save with no terms-from date asks for terms that differ from those in force today. All four scenarios pass with this. I couldn't tell whether that test was failing before my change, because the project isn't under git, so it's worth a look if you intended the old rule.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3940162000000003,
+        "num_turns": 30,
+        "duration_ms": 639768,
+        "duration_api_ms": 157791,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp179.agent.jsonl",
+  "agent_diff_file": "cp179.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
