@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b8bebab7c82b36e544fd25114c1b34f57780031c",
+  "reset_sha": "",
+  "preagent_sha": "6d4999612878e66d90bd76365cf102dc3aa0a8a4",
+  "prev_sha": "6d4999612878e66d90bd76365cf102dc3aa0a8a4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.877253,
+    "input_tokens": 52,
+    "output_tokens": 9040,
+    "cache_read_tokens": 1177985,
+    "cache_creation_tokens": 57581,
+    "num_turns": 26,
+    "duration_ms": 540577,
+    "duration_api_ms": 97916,
+    "model": "claude-opus-5-5",
+    "session_id": "96050658-4b50-49db-8c33-32b951ed013e",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their standing statements, one line each as `<statement date> <due-total>`, oldest first. With the code as it is now, `bin/e2e` passes 3 of the 4 tests. The one that fails (\"scenario 2\") fails because of today's real date, not because of this change.\n\n**What changed**\n- **Server:** the person list now also reads the statement history the app already keeps (`person_statement`), sorted by date and then by the order taken. Each person carries these lines as a new `statementLines` field (`SheetStore.java`, `PersonResponse.java`). Cancelling a statement already deleted its history row, so a cancelled one drops off. Merges and transfers already moved the history across, so those statements land among the person's own by date.\n- **Front end:** the person row lists the lines with `data-testid=\"person-statement-line-line\"`, next to the snapshot lines (`session.ts`, `people.ts`).\n- No database change was needed, and nothing new goes to the audit file.\n\n**The failing test**\nIt fails at `acceptance.spec.ts:800`: a claim due shows `n/a` where the test expects `1.29`. That due should come from the parent sheet's grade C rate of 12.50%.\n\nThe cause is how a new sheet gets its date. A sheet the test never sets a date on, like the parent here, starts with today's real date (2026-11-27). The test then views the child sheet as of 2026-03-20, which reads the parent as it stood on that date. That date is before the parent's today and no snapshot exists, so the parent shows no rates and the due comes out `n/a`.\n\nTo confirm this, I temporarily made new sheets start on 2026-01-01 and all 4 tests passed. I then put the original code back: changing how a new sheet's date is set is outside this request and would alter existing behaviour. This test probably passed when it was written because the real date was earlier then.\n\nDecision for you: one way to get it passing would be to change how a parent's rates are read in a back-dated view, or what date a new sheet starts on. Either would change existing behaviour beyond this request, so I've left it for you to decide.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.877253,
+        "num_turns": 26,
+        "duration_ms": 540577,
+        "duration_api_ms": 97916,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

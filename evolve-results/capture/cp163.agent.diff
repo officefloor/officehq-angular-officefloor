@@ -1,0 +1,96 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 439f9c09..fc7a242d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -292,6 +292,8 @@ export interface Person {
+   retirements: string[];
+   /** The person's snapshot lines ("<the day being left> <due-total>"), one per SNAPSHOT written for them, oldest first. */
+   snapshots: string[];
++  /** The person's statements still standing ("<statement date> <due-total>"), oldest first. */
++  statementLines: string[];
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 69e6a4f2..fd137048 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -376,6 +376,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                     }
+                   </ul>
+                 }
++                @if (p.statementLines.length > 0) {
++                  <ul aria-label="Statement lines">
++                    @for (line of p.statementLines; track $index) {
++                      <li data-testid="person-statement-line-line">{{ line | figure }}</li>
++                    }
++                  </ul>
++                }
+               </td>
+               <td>
+                 @if (shown('retired')) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 31b0559a..eba01f85 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -31,6 +31,8 @@ import java.util.List;
+  * were transferred from (null when they were not transferred in). retirements are the person's past retirements
+  * (each "<from> to <the day unretired>"), in the order they ended. snapshots are the person's snapshot lines (each
+  * "<the day being left> <due-total>", n/a for none), one per SNAPSHOT written for them, oldest first.
++ * statementLines are the person's statements still standing (each "<statement date> <due-total>", n/a for none),
++ * oldest first by date (in the order taken on the same date), those a merge or transfer brought over among them.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+@@ -40,13 +42,13 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
+         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
+-        List<String> snapshots) {
++        List<String> snapshots, List<String> statementLines) {
+ 
+     /** This person with their per-period due-totals. */
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots);
++                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines);
+     }
+ 
+     /** This person with their cut total. */
+@@ -54,6 +56,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+-                clashing, total, origin, retirements, tags, snapshots);
++                clashing, total, origin, retirements, tags, snapshots, statementLines);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index d1a97900..cc4df0f6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -740,6 +740,14 @@ public class SheetStore {
+                             .add(rs.getDate("taken_on").toLocalDate() + " "
+                                     + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+                 }, id);
++        Map<Long, List<String>> statementLines = new LinkedHashMap<>();
++        jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ? "
++                + "ORDER BY statement_date, seq", rs -> {
++                    BigDecimal due = rs.getBigDecimal("due_total");
++                    statementLines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
++                            .add(rs.getDate("statement_date").toLocalDate() + " "
++                                    + (due == null ? "n/a" : due.setScale(2).toPlainString()));
++                }, id);
+         java.util.Set<String> tree = treeNames(id);
+         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
+                 + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
+@@ -771,7 +779,7 @@ public class SheetStore {
+                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
+                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
+-                    snapshots.getOrDefault(pid, List.of()));
++                    snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()));
+         }, id);
+     }
+ 
