@@ -42,6 +42,10 @@ export interface Sheet {
   /** The proof threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
    *  is above the threshold in force on its date cannot be settled or approved while its proofs count is 0. */
   proofThreshold: string | null;
+  /** The permission matrix: by action (open, settle, void, reassign, close, reopen), the roles (comma separated)
+   *  that may take it; blank keeps the standing rule (open, settle, void and close by clerk and steward;
+   *  reassign and reopen by steward). */
+  permissions: Record<string, string>;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -397,6 +401,8 @@ export class Session {
     gradeTerms?: Record<string, string>;
     cap?: string;
     proofThreshold?: string;
+    /** The roles (comma separated; blank = the standing rule) to save, by action. */
+    permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
     from?: Record<string, string>;
   }): Promise<string | null> {
@@ -412,6 +418,7 @@ export class Session {
       gradeTerms?: Record<string, string>;
       cap?: string;
       proofThreshold?: string;
+      permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
     if (changes.clerkLimit !== undefined) {
@@ -462,6 +469,12 @@ export class Session {
         return 'The proof threshold must be a number of 0.00 or more with at most two decimals, or blank.';
       body.proofThreshold = t;
     }
+    for (const [action, text] of Object.entries(changes.permissions ?? {})) {
+      const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
+      if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
+        return `The roles for ${action} must be a comma separated list of clerk and steward, or blank.`;
+      body.permissions = { ...(body.permissions ?? {}), [action]: text.trim() };
+    }
     for (const [key, text] of Object.entries(changes.from ?? {})) {
       const d = text.trim();
       if (!d) continue;
@@ -471,6 +484,7 @@ export class Session {
     if (
       body.cap === undefined &&
       body.proofThreshold === undefined &&
+      body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&

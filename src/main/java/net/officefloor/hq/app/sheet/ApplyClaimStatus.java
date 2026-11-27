@@ -17,21 +17,23 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
  * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
- * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit).
+ * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit). Open, settle and
+ * void are refused for a user whose role the permission matrix does not allow them (approve and reject stay with
+ * stewards).
  */
 public class ApplyClaimStatus {
 
-    private record Transition(Set<String> from, String to, String event) {
+    private record Transition(Set<String> from, String to, String event, String permission) {
     }
 
     private static final Map<String, Transition> ACTIONS = Map.of(
-            "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
-            "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"),
-            "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
-            "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
+            "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
+            "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
+            "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED", "void"),
+            "approve", new Transition(Set.of("PENDING"), "SETTLED", "CLAIM_APPROVED", null),
+            "reject", new Transition(Set.of("PENDING"), "OPEN", "CLAIM_REJECTED", null));
 
-    private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING");
+    private static final Transition PENDING = new Transition(Set.of("OPEN"), "PENDING", "CLAIM_PENDING", null);
 
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request,
@@ -114,6 +116,9 @@ public class ApplyClaimStatus {
             throw new InvalidSheetException("A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.");
         }
         String by = user == null ? null : user.trim();
+        if (t.permission() != null) {
+            Permissions.check(id, t.permission(), by, store, "Your role may not " + t.permission() + " a claim.");
+        }
         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
         if (decision) {
             if (!"steward".equals(store.role(id, by))) {

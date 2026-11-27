@@ -6,7 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Reopen a closed period of a sheet, making its due-total live again. Only a steward may reopen; anyone else,
+ * Reopen a closed period of a sheet, making its due-total live again. Only a role the permission matrix
+ * allows to reopen (by default a steward) may; anyone else,
  * an unknown period or one that is not closed is refused and nothing changes.
  */
 public class ReopenPeriod {
@@ -21,9 +22,7 @@ public class ReopenPeriod {
             throw new InvalidSheetException("No such period on this sheet.");
         }
         String by = user == null ? "" : user.strip();
-        if (!"steward".equals(store.role(id, by))) {
-            throw new InvalidSheetException("Only a steward may reopen a period.");
-        }
+        Permissions.check(id, "reopen", by, store, "Your role may not reopen a period.");
         if (!now.closed() || !store.reopenPeriod(id, period)) {
             throw new InvalidSheetException("The period is not closed.");
         }

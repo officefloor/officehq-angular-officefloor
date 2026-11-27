@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
  * keeping the others. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
+ * The permission matrix (perm-<action>: the roles, comma separated, that may take open, settle, void, reassign,
+ * close or reopen; blank = the standing rule) is not dated; a role other than clerk or steward is refused.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -137,6 +139,20 @@ public class ApplySettings {
                 }
             }
         }
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        if (request != null && request.permissions() != null) {
+            for (String action : Permissions.ACTIONS) {
+                if (request.permissions().containsKey(action)) {
+                    perms.put(action, Permissions.normalise(action, request.permissions().get(action)));
+                }
+            }
+            for (String action : request.permissions().keySet()) {
+                if (action == null || !Permissions.ACTIONS.contains(action)) {
+                    throw new InvalidSheetException(
+                            "The permission must be for open, settle, void, reassign, close or reopen.");
+                }
+            }
+        }
         store.ensure(id);
         java.time.LocalDate today = store.today(id);
         if (limitText != null) {
@@ -187,6 +203,11 @@ public class ApplySettings {
             store.setDated(id, "proof-threshold", from.getOrDefault("proof-threshold", today),
                     proof == null ? null : proof.toPlainString());
             audit.record(changed(id, user, "proof-threshold", proof == null ? "" : proof.toPlainString(), from));
+        }
+        for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
+            store.setPermission(id, e.getKey(), e.getValue());
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=perm-" + e.getKey(),
+                    "value=" + e.getValue()));
         }
         sheet.set(SheetResponse.of(id, store));
     }

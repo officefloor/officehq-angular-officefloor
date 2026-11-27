@@ -4,11 +4,25 @@ import { Role, Session } from '../../core/session';
 /** The grades a person can have; each may have its own terms. */
 const GRADES = ['A', 'B', 'C'] as const;
 
+/** The actions of the permission matrix; each lists the roles that may take it (blank = the standing rule). */
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+
+/** The standing rule for an action whose matrix entry is blank. */
+const STANDING: Record<string, string> = {
+  open: 'clerk and steward',
+  settle: 'clerk and steward',
+  void: 'clerk and steward',
+  close: 'clerk and steward',
+  reassign: 'steward',
+  reopen: 'steward',
+};
+
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
 // floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
-// sheet's today.
+// sheet's today. The permission matrix (the roles, comma separated, that may open, settle, void, reassign, close or
+// reopen; blank = the standing rule) is not dated and shows each entry as set.
 @Component({
   selector: 'app-settings',
   template: `
@@ -192,6 +206,16 @@ const GRADES = ['A', 'B', 'C'] as const;
           [value]="fromText()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', value($event))"
         />
+        @for (a of permActions; track a) {
+          <label [for]="'setting-perm-' + a">Roles that may {{ a }} (comma separated; blank = {{ standing[a] }})</label>
+          <input
+            [id]="'setting-perm-' + a"
+            [attr.data-testid]="'setting-perm-' + a"
+            [value]="permText()[a] ?? ''"
+            (input)="setPermText(a, value($event))"
+            (focus)="markPermEdited(a)"
+          />
+        }
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -254,6 +278,15 @@ const GRADES = ['A', 'B', 'C'] as const;
           <span>(none)</span>
         }
       </p>
+      @for (a of permActions; track a) {
+        <p>
+          Roles that may {{ a }}:
+          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ permissions()[a] ?? '' }}</span>
+          @if (!permissions()[a]) {
+            <span>(standing rule: {{ standing[a] }})</span>
+          }
+        </p>
+      }
     </section>
   `,
 })
@@ -270,6 +303,7 @@ export class Settings {
   readonly periodNumberingFrom = input.required<string | null>();
   readonly cap = input.required<string | null>();
   readonly proofThreshold = input.required<string | null>();
+  readonly permissions = input.required<Record<string, string>>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -297,6 +331,10 @@ export class Settings {
   protected readonly capEdited = signal(false);
   protected readonly proofText = linkedSignal(() => this.proofThreshold() ?? '');
   protected readonly proofEdited = signal(false);
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly standing = STANDING;
+  protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
+  protected readonly permEdited = signal<ReadonlySet<string>>(new Set());
   /** The from-date typed for each dated setting, by setting key. */
   protected readonly fromText = signal<Record<string, string>>({});
   protected readonly settingsError = signal<string | null>(null);
@@ -319,6 +357,7 @@ export class Settings {
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
+        this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
       });
@@ -332,6 +371,32 @@ export class Settings {
   protected setFrom(key: string, text: string): void {
     this.fromText.update((f) => ({ ...f, [key]: text }));
     this.settingsError.set(null);
+  }
+
+  private permissionTexts(): Record<string, string> {
+    const own = this.permissions() ?? {};
+    return Object.fromEntries(PERM_ACTIONS.map((a) => [a, own[a] ?? '']));
+  }
+
+  protected setPermText(action: string, text: string): void {
+    this.permText.update((t) => ({ ...t, [action]: text }));
+    this.markPermEdited(action);
+    this.settingsError.set(null);
+  }
+
+  protected markPermEdited(action: string): void {
+    this.permEdited.update((s) => new Set([...s, action]));
+  }
+
+  /** The matrix entries to save: those whose field was entered, edited or differs from the entry in force. */
+  private changedPermissions(): Record<string, string> | undefined {
+    const own = this.permissions() ?? {};
+    const text = this.permText();
+    const changed: Record<string, string> = {};
+    for (const a of PERM_ACTIONS) {
+      if (this.permEdited().has(a) || (text[a] ?? '').trim() !== (own[a] ?? '')) changed[a] = text[a] ?? '';
+    }
+    return Object.keys(changed).length ? changed : undefined;
   }
 
   protected setGradeTermsText(grade: string, text: string): void {
@@ -395,6 +460,7 @@ export class Settings {
           this.proofEdited() || this.proofText().trim() !== (this.proofThreshold() ?? '')
             ? this.proofText()
             : undefined,
+        permissions: this.changedPermissions(),
         from: this.fromText(),
       });
       this.settingsError.set(error);
@@ -408,6 +474,7 @@ export class Settings {
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
+        this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
         this.floorText.set(this.floor());
@@ -421,6 +488,7 @@ export class Settings {
         this.numberingText.set(this.periodNumberingFrom() ?? '');
         this.capText.set(this.cap() ?? '');
         this.proofText.set(this.proofThreshold() ?? '');
+        this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }
     } finally {

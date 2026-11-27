@@ -58,6 +58,25 @@ public class SheetStore {
                 (rs, i) -> new RoleResponse(rs.getString("user_name"), rs.getString("role")), id);
     }
 
+    /** The permission matrix entries set on the sheet: the roles (comma separated) by action. */
+    public Map<String, String> permissions(String id) {
+        Map<String, String> map = new java.util.HashMap<>();
+        jdbc.query("SELECT action_name, roles FROM sheet_permission WHERE sheet_id = ?",
+                rs -> {
+                    map.put(rs.getString("action_name"), rs.getString("roles"));
+                }, id);
+        return map;
+    }
+
+    /** Set the roles that may take an action on the sheet; blank removes the entry (the standing rule). */
+    public synchronized void setPermission(String id, String action, String roles) {
+        jdbc.update("DELETE FROM sheet_permission WHERE sheet_id = ? AND action_name = ?", id, action);
+        if (roles != null && !roles.isBlank()) {
+            jdbc.update("INSERT INTO sheet_permission (sheet_id, action_name, roles) VALUES (?, ?, ?)", id, action,
+                    roles);
+        }
+    }
+
     /** The role of a user name on the sheet: clerk unless another was set. */
     public String role(String id, String user) {
         if (user == null) {

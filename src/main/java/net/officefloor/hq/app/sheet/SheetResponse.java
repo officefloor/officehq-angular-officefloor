@@ -19,13 +19,15 @@ import java.util.Map;
  * the policy date as set (null = blank, the sheet's today); periodNumberingFrom is the period numbering
  * from-date (null = off); gradeTerms holds each grade's own terms (a grade without its own uses terms); cap is the
  * cap a person's due-total is at most, with two decimals (null = no cap); proofThreshold is the proof threshold in
- * force on the sheet's today, with two decimals (null = none).
+ * force on the sheet's today, with two decimals (null = none); permissions holds each action's roles in the
+ * permission matrix (blank = the standing rule).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
         List<RoleResponse> roles, String clerkLimit, String floor,
         int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
-        String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold) {
+        String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold,
+        Map<String, String> permissions) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -50,7 +52,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.policyDateSet(id) == null ? null : store.policyDateSet(id).toString(),
                 store.periodNumberingFrom(id) == null ? null : store.periodNumberingFrom(id).toString(),
                 store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString(),
-                store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString());
+                store.proofThreshold(id, today) == null ? null : store.proofThreshold(id, today).toPlainString(),
+                Permissions.of(id, store));
     }
 
     /**
@@ -86,7 +89,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /**
      * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
      * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
-     * left out when deferred now or held as the live rules say.
+     * left out when deferred now or held now as the live rules say (by its status now).
      */
     private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end) {
         if (c.log().isEmpty()) {
@@ -101,8 +104,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         if (status == null || c.deferred()) {
             return false;
         }
-        return SheetStore.counts(status, SheetStore.bound(status, c.stated()),
-                SheetStore.held(p.holds(), LocalDate.parse(c.date())));
+        // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
+        // PENDING is not held back by a hold).
+        boolean heldNow = SheetStore.held(p.holds(), LocalDate.parse(c.date()))
+                && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
+                && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
+        return !heldNow && SheetStore.counts(status, false, false);
     }
 
     /** Each period with the sum of the people's due-totals for it. */

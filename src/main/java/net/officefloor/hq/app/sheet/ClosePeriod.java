@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Close a period of a sheet, fixing its due-total as it is now. An unknown or already closed period is
- * refused and nothing changes.
+ * refused and nothing changes, as is a user whose role the permission matrix does not allow to close.
  */
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
@@ -25,6 +25,7 @@ public class ClosePeriod {
         if (now == null) {
             throw new InvalidSheetException("No such period on this sheet.");
         }
+        Permissions.check(id, "close", user, store, "Your role may not close a period.");
         if (now.closed()) {
             throw new InvalidSheetException("The period is already closed.");
         }

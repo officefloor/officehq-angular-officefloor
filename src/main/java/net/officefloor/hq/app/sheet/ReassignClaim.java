@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Move a DRAFT, OPEN or PENDING claim to another person on the sheet; only a steward may. The claim keeps its
+ * Move a DRAFT, OPEN or PENDING claim to another person on the sheet; only a role the
+ * permission matrix allows to reassign (by default a steward) may. The claim keeps its
  * number and date, loses any figure a statement bound it to (it is live until its new person's next
  * statement) and lists first under its new person. A SETTLED or VOID claim, a correction (it names a settled
  * claim of its own person), a claim dated in a closed period or after the new person's retirement is refused
@@ -29,9 +30,7 @@ public class ReassignClaim {
         long to = request.personId();
         store.ensure(id);
         String by = user == null ? null : user.trim();
-        if (!"steward".equals(store.role(id, by))) {
-            throw new InvalidSheetException("Only a steward can move a claim to another person.");
-        }
+        Permissions.check(id, "reassign", by, store, "Your role may not move a claim to another person.");
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
