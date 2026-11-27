@@ -6,9 +6,11 @@ import java.util.List;
 
 /**
  * A stored period of a sheet: its name, its from and to dates, inclusive, whether it is closed and, when
- * closed, the due-total it had when it was closed, and whether it is soft-closed (figures fixed, claims still change).
+ * closed, the due-total it had when it was closed, and whether it is soft-closed (figures fixed, claims still change),
+ * and its cap on OPEN or PENDING claims per person (null when none).
  */
-record Period(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal, boolean soft) {
+record Period(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal, boolean soft,
+        Integer cap) {
 
     /** Whether its figures are fixed: closed or soft-closed. */
     boolean fixed() {
@@ -17,7 +19,7 @@ record Period(String name, LocalDate from, LocalDate to, boolean closed, BigDeci
 
     /** The period with its figures live (as if neither closed nor soft-closed). */
     Period live() {
-        return new Period(name, from, to, false, null, false);
+        return new Period(name, from, to, false, null, false, cap);
     }
 
     boolean contains(LocalDate date) {

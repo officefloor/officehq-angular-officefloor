@@ -310,7 +310,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
-                    FiscalYears.name(p.from(), fiscalStartMonth)));
+                    FiscalYears.name(p.from(), fiscalStartMonth), p.cap()));
         }
         return list;
     }

@@ -32,6 +32,14 @@ import { Period, Session } from '../../core/session';
           [value]="to()"
           (input)="to.set(value($event)); error.set(null)"
         />
+        <label for="period-form-cap">Open claims cap per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="cap.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="period-form-submit" [disabled]="saving()">Add period</button>
         @if (error(); as err) {
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
@@ -86,6 +94,7 @@ import { Period, Session } from '../../core/session';
             <th scope="col">Due-total</th>
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
+            <th scope="col">Cap</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -98,6 +107,7 @@ import { Period, Session } from '../../core/session';
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
+              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td>
                 <button
                   type="button"
@@ -147,6 +157,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly rowErrors = signal<Record<string, string>>({});
@@ -211,12 +222,13 @@ export class Periods {
     this.error.set(null);
     this.saving.set(true);
     try {
-      const err = await this.session.addPeriod({ name: this.name(), from: this.from(), to: this.to() });
+      const err = await this.session.addPeriod({ name: this.name(), from: this.from(), to: this.to(), cap: this.cap() });
       if (err) this.error.set(err);
       else {
         this.name.set('');
         this.from.set('');
         this.to.set('');
+        this.cap.set('');
       }
     } finally {
       this.saving.set(false);

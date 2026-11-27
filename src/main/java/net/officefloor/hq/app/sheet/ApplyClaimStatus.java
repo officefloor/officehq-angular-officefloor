@@ -163,6 +163,19 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        if ("OPEN".equals(t.to()) && "DRAFT".equals(status)) {
+            // A period with a cap allows its person at most that many OPEN or PENDING claims in it.
+            java.time.LocalDate dueBy = store.claimDueBy(id, cid);
+            Long pid = store.claimPersonId(id, cid);
+            if (dueBy != null && pid != null) {
+                for (Period p : store.periods(id)) {
+                    if (p.cap() != null && p.contains(dueBy) && store.openClaimsInPeriod(id, pid, p) >= p.cap()) {
+                        throw new InvalidSheetException("The person already has " + p.cap()
+                                + " open claims in the period " + p.name() + " (its cap).");
+                    }
+                }
+            }
+        }
         String reversed = null;
         if ("SETTLED".equals(status)) {
             if (!"steward".equals(store.role(id, by))) {

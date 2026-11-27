@@ -214,6 +214,8 @@ export interface Period {
   soft: boolean;
   /** The fiscal year (FY<yyyy>) the period's from-date falls in. */
   fy: string;
+  /** The cap on OPEN or PENDING claims per person in the period; null when none. */
+  cap: number | null;
 }
 
 /** The fields of the period form. */
@@ -221,6 +223,8 @@ export interface PeriodInput {
   name: string;
   from: string;
   to: string;
+  /** The cap on open claims per person: a whole number, blank for none. */
+  cap: string;
 }
 
 /** A grade's rate: a percent with two decimals, from a date (null = from the beginning of time),
@@ -1257,11 +1261,13 @@ export class Session {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return 'The from-date must be a date (yyyy-mm-dd).';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) return 'The to-date must be a date (yyyy-mm-dd).';
     if (to < from) return 'The to-date must be on or after the from-date.';
+    const cap = (p.cap ?? '').trim();
+    if (cap !== '' && (!/^\d+$/.test(cap) || Number(cap) < 1)) return 'The cap must be a whole number of 1 or more.';
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/periods`,
-          { name, from, to },
+          { name, from, to, cap },
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

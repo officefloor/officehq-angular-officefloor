@@ -19,6 +19,22 @@ final class Periods {
         return name;
     }
 
+    /** The cap on open claims per person: null when blank, else a whole number of 1 or more. */
+    static Integer cap(PeriodRequest request) throws InvalidSheetException {
+        String text = request == null || request.cap() == null ? "" : request.cap().strip();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!text.matches("[0-9]{1,9}")) {
+            throw new InvalidSheetException("The cap must be a whole number.");
+        }
+        int cap = Integer.parseInt(text);
+        if (cap < 1) {
+            throw new InvalidSheetException("The cap must be at least 1.");
+        }
+        return cap;
+    }
+
     static LocalDate date(String value, String what) throws InvalidSheetException {
         String text = value == null ? "" : value.strip();
         if (text.isEmpty()) {

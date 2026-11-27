@@ -934,11 +934,11 @@ public class SheetStore {
 
     /** The sheet's periods, in date order. */
     public List<Period> periods(String id) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
                 + "ORDER BY from_date, id",
                 (rs, n) -> new Period(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
                         rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
-                        rs.getBoolean("soft_closed")),
+                        rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap", Integer.class)),
                 id);
     }
 
@@ -1124,6 +1124,12 @@ public class SheetStore {
      */
     public synchronized void addPeriod(String id, String name, LocalDate from, LocalDate to)
             throws InvalidSheetException {
+        addPeriod(id, name, from, to, null);
+    }
+
+    /** Add a period to the sheet with a cap on open claims per person (null for none); see the other addPeriod. */
+    public synchronized void addPeriod(String id, String name, LocalDate from, LocalDate to, Integer cap)
+            throws InvalidSheetException {
         Integer named = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND LOWER(name) = LOWER(?)", Integer.class, id, name);
         if (named != null && named > 0) {
@@ -1135,8 +1141,8 @@ public class SheetStore {
         if (overlaps != null && overlaps > 0) {
             throw new InvalidSheetException("The period overlaps another period on this sheet.");
         }
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", id, name,
-                Date.valueOf(from), Date.valueOf(to));
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)", id,
+                name, Date.valueOf(from), Date.valueOf(to), cap);
     }
 
     /** Retire a person on the sheet from a date; false when the sheet has no such person. */
@@ -1852,6 +1858,25 @@ public class SheetStore {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL, "
                 + "edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, editedBy, claimId, id) == 1;
+    }
+
+    /**
+     * How many of the person's claims on the sheet are OPEN or PENDING with their due-by in {@code period}.
+     */
+    public int openClaimsInPeriod(String id, long personId, Period period) {
+        List<LocalDate> dueBys = jdbc.query(
+                "SELECT claim_date, due_by FROM claim WHERE sheet_id = ? AND person_id = ? AND status IN ('OPEN', 'PENDING')",
+                (rs, n) -> {
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    return dueBy(rs.getDate("due_by"), date, dated(id).termsOn(date));
+                }, id, personId);
+        int count = 0;
+        for (LocalDate d : dueBys) {
+            if (period.contains(d)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** A claim's status on the sheet; null when the sheet has no such claim. */
