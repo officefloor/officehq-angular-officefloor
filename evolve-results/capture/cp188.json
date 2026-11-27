@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "28a160c16aa7b948dff1d3a4dcb89f298fe483d6",
+  "reset_sha": "",
+  "preagent_sha": "27dd133c6f44b753af188277ff922c3ae4b18657",
+  "prev_sha": "27dd133c6f44b753af188277ff922c3ae4b18657",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6114418,
+    "input_tokens": 28,
+    "output_tokens": 6624,
+    "cache_read_tokens": 525649,
+    "cache_creation_tokens": 46715,
+    "num_turns": 14,
+    "duration_ms": 278833,
+    "duration_api_ms": 69637,
+    "model": "claude-opus-5-5",
+    "session_id": "e8b83f8d-76ab-48f3-89d6-f6f5cfeb9150",
+    "stop_reason": "success",
+    "result_text": "Cloned sheets now fall back to the rates of the sheet they were cloned from, and all 4 tests in the e2e spec pass on `bin/e2e`.\n\n**How a rate is found now:** for a grade with no rate in force on a date, the app looks in this order:\n1. the sheet's own rates;\n2. its parents, up to 3 levels as before;\n3. if the sheet was cloned, the sheet it was cloned from, then that sheet's parents, then the sheet *it* was cloned from, and so on.\n\n**What changed:**\n- **Stored data:** a new migration, `V100__sheet_cloned_from.sql`, adds a `cloned_from` column to `sheet`. It is also added to the copy of the table used for \"as of a date\" views.\n- **Cloning:** `cloneSheet` in `SheetStore.java` records the source sheet's id in that column. Before, the clone copied the sheet row as it was, so it would have taken on the source's own `cloned_from` value.\n- **Rate lookup:** `SheetStore.rates(...)` builds the longer chain shown above. In a view as of a date, the source's rates are read as of that date too, the same way parents' rates already were. A visited-set stops the lookup from looping.\n- **Front end:** no changes. The screens show the rates and dues the server works out.\n\n**Things to know:**\n- Only the cloned sheet's own source is followed. If one of its parents was itself cloned, that parent's source is not looked at. The request reads that way to me, but say if you want it the other way.\n- Sheets cloned before this change have no source recorded, so they don't get the fallback.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6114418,
+        "num_turns": 14,
+        "duration_ms": 278833,
+        "duration_api_ms": 69637,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
