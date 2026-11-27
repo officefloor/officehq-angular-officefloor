@@ -136,6 +136,7 @@ import { ImportRates } from './import-rates';
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
             <th scope="col">Versions</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -146,9 +147,20 @@ import { ImportRates } from './import-rates';
               <td data-testid="rate-to">{{ (r.to ?? '') | figure }}</td>
               <td><span data-testid="rate-pct">{{ r.rate | figure }}</span></td>
               <td data-testid="rate-version">{{ (r.versions ?? 1) | figure }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [disabled]="saving()"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
+                  (click)="withdraw(r.grade, r.from ?? null)"
+                >
+                  Withdraw
+                </button>
+              </td>
             </tr>
           } @empty {
-            <tr><td colspan="5">No rates set.</td></tr>
+            <tr><td colspan="6">No rates set.</td></tr>
           }
         </tbody>
       </table>
@@ -230,6 +242,18 @@ export class Rates {
       else this.previewResult.set(res);
     } finally {
       this.previewing.set(false);
+    }
+  }
+
+  protected async withdraw(grade: string, from: string | null): Promise<void> {
+    if (this.saving()) return;
+    this.error.set(null);
+    this.saving.set(true);
+    try {
+      const err = await this.session.withdrawRate(grade, from);
+      if (err) this.error.set(err);
+    } finally {
+      this.saving.set(false);
     }
   }
 

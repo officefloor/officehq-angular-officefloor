@@ -1227,6 +1227,26 @@ export class Session {
     }
   }
 
+  /** A steward withdraws the newest version of a grade's rate for a from-date (null = from the start). */
+  async withdrawRate(grade: string, from: string | null): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/rates/withdraw`,
+          { grade, from: from ?? '' },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The rate could not be withdrawn.';
+    }
+  }
+
   /**
    * Preview a candidate rate for a grade: how many OPEN and PENDING claims of people on that grade would show a
    * different due were the rate to apply on every date, and the sum of the differences. Saves nothing.

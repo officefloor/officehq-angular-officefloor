@@ -821,6 +821,22 @@ public class SheetStore {
                 version, forwardSeq);
     }
 
+    /**
+     * Withdraw a rate: remove the newest version for a grade and from-date (null = from the beginning of time), so
+     * the version before it, when there is one, is in force again. Whether there was a rate to withdraw.
+     */
+    public synchronized boolean withdrawRate(String id, String grade, LocalDate from) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        Integer last = jdbc.queryForObject("SELECT MAX(version) FROM grade_rate WHERE sheet_id = ? AND grade = ? "
+                + "AND from_date IS NOT DISTINCT FROM ?", Integer.class, id, grade, fromDate);
+        if (last == null) {
+            return false;
+        }
+        jdbc.update("DELETE FROM grade_rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? "
+                + "AND version = ?", id, grade, fromDate, last);
+        return true;
+    }
+
     /** Whether a REVIEW claim's review day plus the review SLA is before {@code today}. */
     static boolean reviewLate(String status, Date reviewDay, Integer sla, LocalDate today) {
         return "REVIEW".equals(status) && reviewDay != null && sla != null
