@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
  * The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: a save records the
  * value from its from-date (yyyy-mm-dd; blank = the sheet's today), replacing one recorded for that from-date and
- * keeping the others; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
+ * keeping the others. The proof threshold (0.00 or more, at most two decimals; blank = none) is dated too; its SETTING_CHANGED line ends with from=<date> when a from-date was given.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -35,6 +35,16 @@ public class ApplySettings {
         String numberingText = request == null || request.periodNumberingFrom() == null ? null
                 : request.periodNumberingFrom().trim();
         String capText = request == null || request.cap() == null ? null : request.cap().trim();
+        String proofText = request == null || request.proofThreshold() == null ? null
+                : request.proofThreshold().trim();
+        BigDecimal proof = null;
+        if (proofText != null && !proofText.isEmpty()) {
+            if (!proofText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The proof threshold must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            proof = new BigDecimal(proofText).setScale(2);
+        }
         BigDecimal cap = null;
         if (capText != null && !capText.isEmpty()) {
             if (!capText.matches(AMOUNT)) {
@@ -172,6 +182,11 @@ public class ApplySettings {
             store.setDated(id, "cap", from.getOrDefault("cap", today), cap == null ? null : cap.toPlainString());
             audit.record(changed(id, user, "cap", cap == null ? "" : cap.toPlainString(), from));
             Rollup.record(before, id, user, store, audit);
+        }
+        if (proofText != null) {
+            store.setDated(id, "proof-threshold", from.getOrDefault("proof-threshold", today),
+                    proof == null ? null : proof.toPlainString());
+            audit.record(changed(id, user, "proof-threshold", proof == null ? "" : proof.toPlainString(), from));
         }
         sheet.set(SheetResponse.of(id, store));
     }

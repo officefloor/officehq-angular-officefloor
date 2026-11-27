@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * status does not allow is refused and nothing changes. The user who opened a claim may not settle or approve
  * it (four eyes). A clerk (any user not set as a steward) who settles a claim whose due is above the sheet's
  * clerk limit, when there is one, sends it to PENDING instead; a claim with no due is within any limit. Only a
- * steward may approve or reject a PENDING claim.
+ * steward may approve or reject a PENDING claim. A claim whose due is above the proof threshold in force on its
+ * date cannot be settled or approved while its proofs count is 0 (checked before the clerk limit).
  */
 public class ApplyClaimStatus {
 
@@ -132,6 +133,16 @@ public class ApplyClaimStatus {
             if (opener != null && opener.equals(by)) {
                 throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
                         : "The user who opened a claim cannot settle it.");
+            }
+            // A claim whose due is above the proof threshold in force on its date needs a proof first.
+            BigDecimal threshold = store.proofThreshold(id, store.claimDate(id, cid));
+            if (threshold != null && store.claimProofs(id, cid) == 0) {
+                String due = store.claimDue(id, cid, store.rates(id));
+                if (due != null && new BigDecimal(due).compareTo(threshold) > 0) {
+                    throw new InvalidSheetException("A claim whose due is above the proof threshold ("
+                            + threshold.toPlainString() + ") needs a proof before it can be "
+                            + (decision ? "approved." : "settled."));
+                }
             }
             BigDecimal limit = store.clerkLimit(id);
             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {

@@ -5,7 +5,7 @@ import { Role, Session } from '../../core/session';
 const GRADES = ['A', 'B', 'C'] as const;
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap and the proof threshold. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force. The clerk limit, floor, terms (the sheet's and each grade's), late percent and
 // cap are dated: each has a from-date field (blank = the sheet's today) and shows the value in force on the
 // sheet's today.
@@ -176,6 +176,22 @@ const GRADES = ['A', 'B', 'C'] as const;
           [value]="fromText()['cap'] ?? ''"
           (input)="setFrom('cap', value($event))"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof to be settled; blank = none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofText()"
+          (input)="proofText.set(value($event)); proofEdited.set(true); settingsError.set(null)"
+          (focus)="proofEdited.set(true)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          [value]="fromText()['proof-threshold'] ?? ''"
+          (input)="setFrom('proof-threshold', value($event))"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -231,6 +247,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           <span>(no cap)</span>
         }
       </p>
+      <p>
+        Proof threshold in force:
+        <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span>
+        @if (proofThreshold() === null) {
+          <span>(none)</span>
+        }
+      </p>
     </section>
   `,
 })
@@ -246,6 +269,7 @@ export class Settings {
   readonly policyDate = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
   readonly cap = input.required<string | null>();
+  readonly proofThreshold = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -271,6 +295,8 @@ export class Settings {
   protected readonly numberingEdited = signal(false);
   protected readonly capText = linkedSignal(() => this.cap() ?? '');
   protected readonly capEdited = signal(false);
+  protected readonly proofText = linkedSignal(() => this.proofThreshold() ?? '');
+  protected readonly proofEdited = signal(false);
   /** The from-date typed for each dated setting, by setting key. */
   protected readonly fromText = signal<Record<string, string>>({});
   protected readonly settingsError = signal<string | null>(null);
@@ -292,6 +318,7 @@ export class Settings {
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
+        this.proofEdited.set(false);
         this.fromText.set({});
         this.settingsError.set(null);
       });
@@ -364,6 +391,10 @@ export class Settings {
             ? this.numberingText()
             : undefined,
         cap: this.capEdited() || this.capText().trim() !== (this.cap() ?? '') ? this.capText() : undefined,
+        proofThreshold:
+          this.proofEdited() || this.proofText().trim() !== (this.proofThreshold() ?? '')
+            ? this.proofText()
+            : undefined,
         from: this.fromText(),
       });
       this.settingsError.set(error);
@@ -376,6 +407,7 @@ export class Settings {
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
+        this.proofEdited.set(false);
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
         this.floorText.set(this.floor());
@@ -388,6 +420,7 @@ export class Settings {
         this.policyDateText.set(this.policyDate() ?? '');
         this.numberingText.set(this.periodNumberingFrom() ?? '');
         this.capText.set(this.cap() ?? '');
+        this.proofText.set(this.proofThreshold() ?? '');
         this.fromText.set({});
       }
     } finally {

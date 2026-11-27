@@ -87,7 +87,9 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             — deferred
             <span data-testid="claim-deferred">{{ c.deferred ? 'yes' : 'no' }}</span>
             — until
-            <span data-testid="claim-deferred-until">{{ c.deferred ? c.deferredUntil : '' }}</span>
+            <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
+            — proofs
+            <span data-testid="claim-proofs">{{ c.proofs }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
@@ -111,6 +113,15 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
                 {{ a.label }}
               </button>
             }
+            <button
+              type="button"
+              data-testid="claim-proof"
+              [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="addProof(c)"
+            >
+              Add proof
+            </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
               [id]="'claim-defer-date-' + c.id"
@@ -252,6 +263,18 @@ export class Claims {
     this.busyId.set(c.id);
     try {
       const err = await this.session.deferClaim(c.id, this.deferDate(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected async addProof(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.addClaimProof(c.id);
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);

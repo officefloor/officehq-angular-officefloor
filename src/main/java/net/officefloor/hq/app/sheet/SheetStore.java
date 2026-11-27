@@ -243,7 +243,7 @@ public class SheetStore {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -269,7 +269,8 @@ public class SheetStore {
                             rs.getString("note"), due, status, rs.getString("number"),
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
-                            counted, deferred, deferredUntil == null ? null : deferredUntil.toString()));
+                            counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
+                            rs.getInt("proofs")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -364,6 +365,30 @@ public class SheetStore {
         List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
                 (rs, n) -> rs.getDate(1), claimId, id);
         return !until.isEmpty() && until.get(0) != null && deferred("OPEN", until.get(0).toLocalDate(), today(id));
+    }
+
+    /** A claim's proofs count on the sheet (0 when there is no such claim). */
+    public int claimProofs(String id, long claimId) {
+        List<Integer> n = jdbc.queryForList("SELECT proofs FROM claim WHERE id = ? AND sheet_id = ?", Integer.class,
+                claimId, id);
+        return n.isEmpty() || n.get(0) == null ? 0 : n.get(0);
+    }
+
+    /**
+     * Raise a claim's proofs count by one, unless it is SETTLED or VOID (or was meanwhile changed from the status
+     * the caller saw); returns the new count, or null when nothing changed.
+     */
+    public synchronized Integer addClaimProof(String id, long claimId, String status) {
+        if (jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? "
+                + "AND status NOT IN ('SETTLED', 'VOID')", claimId, id, status) != 1) {
+            return null;
+        }
+        return claimProofs(id, claimId);
+    }
+
+    /** The proof threshold in force on a date, two decimals; null when there is none. */
+    public BigDecimal proofThreshold(String id, LocalDate date) {
+        return dated(id).amountOn("proof-threshold", date);
     }
 
     /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */

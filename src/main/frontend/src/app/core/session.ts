@@ -39,6 +39,9 @@ export interface Sheet {
   periodNumberingFrom: string | null;
   /** The cap a person's due-total is at most, two decimals; null when there is none. */
   cap: string | null;
+  /** The proof threshold in force on the sheet's today, two decimals; null when there is none. A claim whose due
+   *  is above the threshold in force on its date cannot be settled or approved while its proofs count is 0. */
+  proofThreshold: string | null;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -176,6 +179,8 @@ export interface Claim {
   deferred: boolean;
   /** The date (yyyy-mm-dd) the claim was deferred until; null when it was never deferred. */
   deferredUntil: string | null;
+  /** How many proofs the claim has. */
+  proofs: number;
 }
 
 /** A line of a claim's status log. */
@@ -391,6 +396,7 @@ export class Session {
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
     cap?: string;
+    proofThreshold?: string;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
     from?: Record<string, string>;
   }): Promise<string | null> {
@@ -405,6 +411,7 @@ export class Session {
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
       cap?: string;
+      proofThreshold?: string;
       from?: Record<string, string>;
     } = {};
     if (changes.clerkLimit !== undefined) {
@@ -449,6 +456,12 @@ export class Session {
       if (c && !AMOUNT_PATTERN.test(c)) return 'The cap must be a number of 0.00 or more with at most two decimals, or blank.';
       body.cap = c;
     }
+    if (changes.proofThreshold !== undefined) {
+      const t = changes.proofThreshold.trim();
+      if (t && !AMOUNT_PATTERN.test(t))
+        return 'The proof threshold must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.proofThreshold = t;
+    }
     for (const [key, text] of Object.entries(changes.from ?? {})) {
       const d = text.trim();
       if (!d) continue;
@@ -457,6 +470,7 @@ export class Session {
     }
     if (
       body.cap === undefined &&
+      body.proofThreshold === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&
@@ -738,6 +752,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim status could not be changed.';
+    }
+  }
+
+  /** Raise a claim's proofs count by one. Returns an error, or null once the sheet shows it. */
+  async addClaimProof(claimId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/proof`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The proof could not be added.';
     }
   }
 
