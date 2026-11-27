@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "715a6755e3f11546ea55f328e042bba73428eea3",
+  "reset_sha": "",
+  "preagent_sha": "20fe09daa1ea35afdcdd513fb946b086f16e0f90",
+  "prev_sha": "20fe09daa1ea35afdcdd513fb946b086f16e0f90",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5976408000000002,
+    "input_tokens": 30,
+    "output_tokens": 6731,
+    "cache_read_tokens": 569944,
+    "cache_creation_tokens": 43614,
+    "num_turns": 16,
+    "duration_ms": 292867,
+    "duration_api_ms": 62308,
+    "model": "claude-opus-5-5",
+    "session_id": "1b581cfd-6add-428e-8d3d-df97c2b030fa",
+    "stop_reason": "success",
+    "result_text": "I added the audit viewer, and all 4 Playwright tests pass with `bin/e2e`.\n\n**What it does**\n- A new \"Audit\" section sits at the bottom of the screen, below the people list. It has a filter box (`audit-filter`), a Show button (`audit-show`) and one `audit-line` item per line. If the request fails, the error appears in `audit-error`.\n- With the filter blank, it lists every audit line for the sheet, newest first, word for word as the file holds it.\n- With a name in the filter, it lists only lines that carry `name=<name>` or `person=<name>`. Case and surrounding spaces are ignored, so `\" ada \"` matches `Ada`. If a name contains spaces, the value is read up to the next `key=` field.\n- Pressing Show empties the list first and then fills it again, so a filter that matches nothing (like \"Cam\") shows an empty list rather than the previous results.\n- It reads the audit file each time you press Show. It keeps no copy, writes nothing to the store and adds nothing to the audit file.\n\n**Changes**\n- `Audit.java`: a new `linesFor(sheetId)` method that reads the file and keeps only the lines whose second field is exactly `sheet=<id>`.\n- New endpoint `GET /api/sheets/{sheetId}/audit?filter=\u2026`: `ShowAudit.java` and `AuditViewResponse.java`, wired in `officefloor/rest/api/sheets/{sheetId}/audit.GET.yml`.\n- Front end: a new `auditLines` method in `core/session.ts`, a new component `features/audit/audit-viewer.ts`, and one line in `home.ts` to put it on the screen.\n\nNo database migration was needed. I didn't touch the test, `bin/*`, `e2e/support/*` or the instruction files.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5976408000000002,
+        "num_turns": 16,
+        "duration_ms": 292867,
+        "duration_api_ms": 62308,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
