@@ -76,7 +76,7 @@ public class ApplyClaimStatus {
             return;
         }
         String reason = request.reason() == null ? "" : request.reason().strip();
-        change(id, cid, t, reason, user, store, audit, false);
+        change(id, cid, t, reason, user, store, audit, false, false);
         if ("settle".equals(action)) {
             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
         }
@@ -85,7 +85,7 @@ public class ApplyClaimStatus {
 
     /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
     static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false);
+        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false, false);
     }
 
     /**
@@ -93,7 +93,7 @@ public class ApplyClaimStatus {
      * PENDING): refused (nothing written) as a single settle would be.
      */
     static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false);
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false, false);
     }
 
     /**
@@ -102,7 +102,18 @@ public class ApplyClaimStatus {
      */
     static void checkSettle(String id, long cid, String user, SheetStore store, Audit audit)
             throws InvalidSheetException {
-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true);
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true, false);
+    }
+
+    /**
+     * Settle a claim just split off by a part-settle, as {@code user}, by the rules of a single settle (it may go
+     * to PENDING) except the four-eyes and proof rules, which were judged on the original claim beforehand
+     * ({@link #checkSettle}). Settled one at a time: no batch.
+     */
+    static void settleSplitOff(String id, long cid, String user, SheetStore store, Audit audit)
+            throws InvalidSheetException {
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false, true);
+        store.setClaimSettleBatch(id, cid, null);
     }
 
     /**
@@ -137,7 +148,7 @@ public class ApplyClaimStatus {
 
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
-            Audit audit, boolean checkOnly) throws InvalidSheetException {
+            Audit audit, boolean checkOnly, boolean judged) throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -251,7 +262,7 @@ public class ApplyClaimStatus {
                 }
             }
         }
-        if ("SETTLED".equals(t.to())) {
+        if ("SETTLED".equals(t.to()) && !judged) {
             String opener = store.claimOpenedBy(id, cid);
             if (opener != null && opener.equals(by)) {
                 throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
@@ -286,6 +297,8 @@ public class ApplyClaimStatus {
                     }
                 }
             }
+        }
+        if ("SETTLED".equals(t.to())) {
             BigDecimal limit = store.clerkLimit(id);
             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
                 String due = store.claimDue(id, cid, store.rates(id));

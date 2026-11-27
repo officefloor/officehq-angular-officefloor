@@ -29,6 +29,24 @@ public class SplitClaim {
         BigDecimal amount = Claims.amount(new ClaimRequest(request == null ? null : request.amount(), null, null,
                 null, null, null));
         store.ensure(id);
+        Rollup figures = Rollup.of(id, store);
+        split(id, cid, amount, user, store, audit, () -> {
+        });
+        sheet.set(Rollup.record(figures, id, user, store, audit));
+    }
+
+    /** A further check run after the split's own, before anything is written: it refuses by throwing. */
+    @FunctionalInterface
+    interface Check {
+        void check() throws InvalidSheetException;
+    }
+
+    /**
+     * Split {@code amount} off claim {@code cid} as {@code user} by the rules above, auditing CLAIM_SPLIT and
+     * CLAIM_OPENED (not the ROLLUP and TOTALS lines); returns the new claim's id. A refusal throws before any write.
+     */
+    static long split(String id, long cid, BigDecimal amount, String user, SheetStore store, Audit audit,
+            Check beforeWrite) throws InvalidSheetException {
         String status = store.claimStatus(id, cid);
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
@@ -47,7 +65,7 @@ public class SplitClaim {
             throw new InvalidSheetException("The amount split off must be more than 0.00 and less than the claim's "
                     + "amount (" + whole.toPlainString() + ").");
         }
-        Rollup figures = Rollup.of(id, store);
+        beforeWrite.check();
         Long newId = store.splitClaim(id, cid, amount, by);
         if (newId == null) {
             throw new InvalidSheetException("The claim changed meanwhile; reload the sheet.");
@@ -60,6 +78,6 @@ public class SplitClaim {
         SheetStore.ClaimFacts added = store.claimFacts(id, newId);
         audit.record(AuditLines.claimLine(into, "CLAIM_OPENED", id, user, "person=" + added.person(),
                 "amount=" + added.amount(), "date=" + added.date()));
-        sheet.set(Rollup.record(figures, id, user, store, audit));
+        return newId;
     }
 }

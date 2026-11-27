@@ -2443,6 +2443,30 @@ export class Session {
   }
 
   /**
+   * Part-settle an OPEN claim: split the amount off and settle the new claim at once. Returns an error, or null
+   * once the sheet shows it.
+   */
+  async settlePart(claimId: number, amount: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (amount.trim() === '') return 'Enter the amount to settle.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/settle-part`,
+          { amount: amount.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be part-settled.';
+    }
+  }
+
+  /**
    * Move a DRAFT, OPEN or PENDING claim to another person on the active sheet (a steward's action). Returns an
    * error, or null once the sheet shows it.
    */

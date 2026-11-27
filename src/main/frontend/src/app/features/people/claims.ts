@@ -351,6 +351,23 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             >
               Split
             </button>
+            <label [for]="'claim-settle-part-amount-' + c.id">Settle part</label>
+            <input
+              [id]="'claim-settle-part-amount-' + c.id"
+              data-testid="claim-settle-part-amount"
+              inputmode="decimal"
+              [value]="settlePartAmount(c.id)"
+              (input)="setSettlePartAmount(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-settle-part"
+              [attr.aria-label]="'Settle part of claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="settlePart(c)"
+            >
+              Settle part
+            </button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select
               [id]="'claim-reassign-to-' + c.id"
@@ -714,6 +731,31 @@ export class Claims implements OnInit {
       const err = await this.session.splitClaim(c.id, this.splitAmount(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
       else this.setSplitAmount(c.id, '');
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The amount typed to part-settle each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected settlePartAmount(id: number): string {
+    return this.settlePartAmounts().get(id) ?? '';
+  }
+
+  protected setSettlePartAmount(id: number, amount: string): void {
+    this.claimError.set(null);
+    this.settlePartAmounts.update((m) => new Map(m).set(id, amount));
+  }
+
+  protected async settlePart(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.settlePart(c.id, this.settlePartAmount(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else this.setSettlePartAmount(c.id, '');
     } finally {
       this.busyId.set(null);
     }
