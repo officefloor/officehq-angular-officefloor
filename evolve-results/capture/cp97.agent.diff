@@ -1,0 +1,157 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1365b95a..d6eec61e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -78,6 +78,9 @@ export interface Sheet {
+   holidays: string[];
+   /** For every tag ever used on the sheet's claims, sorted, the dues of the counted claims carrying it. */
+   tagDues: TagDue[];
++  /** For every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of the
++   *  counted claims dated in it. */
++  monthDues: MonthDue[];
+   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
+    *  list is not empty, voiding a claim needs a reason from it. */
+   voidReasons: VoidReason[];
+@@ -89,6 +92,12 @@ export interface VoidReason {
+   count: number;
+ }
+ 
++/** A calendar month (yyyy-mm) and the dues (two decimals) of the counted claims dated in it. */
++export interface MonthDue {
++  month: string;
++  dueTotal: string;
++}
++
+ /** A tag used on the sheet and the dues (two decimals) of the counted claims that carry it. */
+ export interface TagDue {
+   tag: string;
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index ab9c39d6..340c344e 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -110,6 +110,7 @@ import { Summary } from '../summary/summary';
+           [settledTotal]="sheet.settledTotal"
+           [openTotal]="sheet.openTotal"
+           [tagDues]="sheet.tagDues ?? []"
++          [monthDues]="sheet.monthDues ?? []"
+         />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1e5042c0..78f50a76 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+-import { Person, Session, TagDue } from '../../core/session';
++import { MonthDue, Person, Session, TagDue } from '../../core/session';
+ import { Claims } from './claims';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from './paste-claims';
+@@ -398,6 +398,21 @@ import { PasteClaims } from './paste-claims';
+           </tbody>
+         </table>
+       }
++      @if (monthDues().length > 0) {
++        <table aria-label="Due-total per month">
++          <thead>
++            <tr><th scope="col">Month</th><th scope="col">Due-total</th></tr>
++          </thead>
++          <tbody>
++            @for (m of monthDues(); track m.month) {
++              <tr>
++                <th scope="row">{{ m.month }}</th>
++                <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.dueTotal }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++      }
+     </section>
+   `,
+ })
+@@ -412,6 +427,7 @@ export class People {
+   readonly settledTotal = input.required<string>();
+   readonly openTotal = input.required<string>();
+   readonly tagDues = input<TagDue[]>([]);
++  readonly monthDues = input<MonthDue[]>([]);
+ 
+   protected readonly grades = ['A', 'B', 'C'] as const;
+   protected readonly name = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/MonthDueResponse.java b/src/main/java/net/officefloor/hq/app/sheet/MonthDueResponse.java
+new file mode 100644
+index 00000000..8d37b072
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/MonthDueResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A calendar month (yyyy-mm) some claim on the sheet is dated in and the dues, two decimals, of its claims that count. */
++public record MonthDueResponse(String month, String dueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index b4dc363b..788dfde3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,6 +32,8 @@ import java.util.Map;
+  * gradeProofThreshold holds each grade's own proof threshold in force on the sheet's today (a grade without is absent):
+  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
+  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
++ * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
++ * the claims dated in it that count (a plain sum, two decimals).
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
+@@ -42,14 +44,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<DelegationResponse> delegations, boolean archived, String noteThreshold,
+         String entryDate, String settledTotal, String openTotal, List<String> holidays,
+         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
+-        Map<String, String> gradeProofThreshold) {
++        Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold);
++                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues);
+     }
+ 
+     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
+@@ -95,7 +97,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
+                 store.holidays(id).stream().map(LocalDate::toString).toList(),
+                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
+-                store.gradeProofThreshold(id));
++                store.gradeProofThreshold(id), monthDues(people));
+     }
+ 
+     /**
+@@ -117,6 +119,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sums.getOrDefault(t, BigDecimal.ZERO).setScale(2).toPlainString())).toList();
+     }
+ 
++    /**
++     * For every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of the claims
++     * dated in it that count, two decimals (0.00 when none counts).
++     */
++    private static List<MonthDueResponse> monthDues(List<PersonResponse> people) {
++        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
++        for (PersonResponse p : people) {
++            for (ClaimResponse c : p.claims()) {
++                if (c.date() == null || c.date().length() < 7) {
++                    continue;
++                }
++                String month = c.date().substring(0, 7);
++                BigDecimal add = c.counted() && c.due() != null ? new BigDecimal(c.due()) : BigDecimal.ZERO;
++                sums.merge(month, add, BigDecimal::add);
++            }
++        }
++        return sums.entrySet().stream()
++                .map(e -> new MonthDueResponse(e.getKey(), e.getValue().setScale(2).toPlainString())).toList();
++    }
++
+     /** The plain sum of the people's figures (not trimmed), two decimals. */
+     private static BigDecimal sum(List<BigDecimal> figures) {
+         return figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).setScale(2);
