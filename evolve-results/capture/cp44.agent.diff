@@ -1,0 +1,59 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Rollup.java b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+index 619c1e83..93bdff20 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Rollup.java
+@@ -6,25 +6,27 @@ import java.util.Objects;
+ import net.officefloor.hq.app.Audit;
+ 
+ /**
+- * The sheet's figures at one moment: each person's claimed and due-total (in the order they were added) and
++ * The sheet's figures at one moment: each person's claimed, due-total and overdue-total (in the order they were added) and
+  * the sheet's totals. Taken before and after a change, it audits what the change moved: one ROLLUP line per
+  * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed.
+  */
+ final class Rollup {
+ 
+-    private record Figures(String name, String claimed, String dueTotal) {
++    private record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+     }
+ 
+     private final Map<Long, Figures> people = new LinkedHashMap<>();
+     private final String claimedTotal;
+     private final String dueTotal;
++    private final String overdueTotal;
+ 
+     private Rollup(SheetResponse sheet) {
+         for (PersonResponse p : sheet.people()) {
+-            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
++            people.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal()));
+         }
+         this.claimedTotal = sheet.claimedTotal();
+         this.dueTotal = sheet.dueTotal();
++        this.overdueTotal = sheet.overdueTotal();
+     }
+ 
+     /** The sheet's figures as the store holds them now. */
+@@ -39,16 +41,19 @@ final class Rollup {
+         after.people.forEach((pid, now) -> {
+             Figures was = before.people.get(pid);
+             if (was == null || !Objects.equals(was.claimed(), now.claimed())
+-                    || !Objects.equals(was.dueTotal(), now.dueTotal())) {
++                    || !Objects.equals(was.dueTotal(), now.dueTotal())
++                    || !Objects.equals(was.overdueTotal(), now.overdueTotal())) {
+                 audit.record(AuditLines.line("ROLLUP", id, user, "person=" + now.name(),
+                         "claimed=" + now.claimed(),
+-                        "due-total=" + (now.dueTotal() == null ? "n/a" : now.dueTotal())));
++                        "due-total=" + (now.dueTotal() == null ? "n/a" : now.dueTotal()),
++                        "overdue-total=" + now.overdueTotal()));
+             }
+         });
+         if (!Objects.equals(before.claimedTotal, after.claimedTotal)
+-                || !Objects.equals(before.dueTotal, after.dueTotal)) {
++                || !Objects.equals(before.dueTotal, after.dueTotal)
++                || !Objects.equals(before.overdueTotal, after.overdueTotal)) {
+             audit.record(AuditLines.line("TOTALS", id, user, "claimed-total=" + after.claimedTotal,
+-                    "due-total=" + after.dueTotal));
++                    "due-total=" + after.dueTotal, "overdue-total=" + after.overdueTotal));
+         }
+         return sheet;
+     }
