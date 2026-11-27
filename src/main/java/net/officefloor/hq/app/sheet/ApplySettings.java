@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * moves live dues, so its rollup is audited, as does a policy date change (yyyy-mm-dd, blank = the sheet's
  * today), which decides how live figures round. The period numbering from-date (yyyy-mm-dd, blank = off)
  * decides how claims opened from then on are numbered. The late percent is 0.00 or more with at most two decimals.
+ * The cap (0.00 or more, at most two decimals; blank = none) caps each person's due-total; its rollup is audited.
  * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
  */
 public class ApplySettings {
@@ -30,6 +31,15 @@ public class ApplySettings {
         String policyText = request == null || request.policyDate() == null ? null : request.policyDate().trim();
         String numberingText = request == null || request.periodNumberingFrom() == null ? null
                 : request.periodNumberingFrom().trim();
+        String capText = request == null || request.cap() == null ? null : request.cap().trim();
+        BigDecimal cap = null;
+        if (capText != null && !capText.isEmpty()) {
+            if (!capText.matches(AMOUNT)) {
+                throw new InvalidSheetException(
+                        "The cap must be a number of 0.00 or more with at most two decimals, or blank.");
+            }
+            cap = new BigDecimal(capText).setScale(2);
+        }
         BigDecimal limit = null;
         if (limitText != null && !limitText.isEmpty()) {
             if (!limitText.matches(AMOUNT)) {
@@ -136,6 +146,13 @@ public class ApplySettings {
             store.setPeriodNumberingFrom(id, numbering);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=period-numbering-from",
                     "value=" + (numbering == null ? "" : numbering.toString())));
+        }
+        if (capText != null) {
+            Rollup before = Rollup.of(id, store);
+            store.setCap(id, cap);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=cap",
+                    "value=" + (cap == null ? "" : cap.toPlainString())));
+            Rollup.record(before, id, user, store, audit);
         }
         sheet.set(SheetResponse.of(id, store));
     }

@@ -5,7 +5,8 @@ package net.officefloor.hq.app.sheet;
  * decimals) and the terms (whole days) and the late percent (two decimals) and the policy date (yyyy-mm-dd;
  * blank = the sheet's today) and the period numbering from-date (yyyy-mm-dd; blank = off). A setting left out (null) is not changed.
  * gradeTerms holds the terms (whole days; blank = none, the grade uses the sheet's terms) to set per grade.
+ * cap is the cap on a person's due-total (two decimals; blank = no cap).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-        String periodNumberingFrom, java.util.Map<String, String> gradeTerms) {
+        String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap) {
 }

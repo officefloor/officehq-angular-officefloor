@@ -5,7 +5,7 @@ import { Role, Session } from '../../core/session';
 const GRADES = ['A', 'B', 'C'] as const;
 
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date and the cap. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force.
 @Component({
   selector: 'app-settings',
@@ -123,6 +123,15 @@ const GRADES = ['A', 'B', 'C'] as const;
           (input)="numberingText.set(value($event)); numberingEdited.set(true); settingsError.set(null)"
           (focus)="numberingEdited.set(true)"
         />
+        <label for="setting-cap">Cap (a person's due-total is at most it; blank = no cap)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="capText()"
+          (input)="capText.set(value($event)); capEdited.set(true); settingsError.set(null)"
+          (focus)="capEdited.set(true)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="savingSettings()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -171,6 +180,13 @@ const GRADES = ['A', 'B', 'C'] as const;
           <span>(off: claims take sheet-wide numbers)</span>
         }
       </p>
+      <p>
+        Cap in force:
+        <span data-testid="setting-cap-current">{{ cap() ?? '' }}</span>
+        @if (cap() === null) {
+          <span>(no cap)</span>
+        }
+      </p>
     </section>
   `,
 })
@@ -185,6 +201,7 @@ export class Settings {
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
+  readonly cap = input.required<string | null>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -208,6 +225,8 @@ export class Settings {
   protected readonly policyDateEdited = signal(false);
   protected readonly numberingText = linkedSignal(() => this.periodNumberingFrom() ?? '');
   protected readonly numberingEdited = signal(false);
+  protected readonly capText = linkedSignal(() => this.cap() ?? '');
+  protected readonly capEdited = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly savingSettings = signal(false);
 
@@ -226,6 +245,7 @@ export class Settings {
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
+        this.capEdited.set(false);
         this.settingsError.set(null);
       });
     });
@@ -291,6 +311,7 @@ export class Settings {
           this.numberingEdited() || this.numberingText().trim() !== (this.periodNumberingFrom() ?? '')
             ? this.numberingText()
             : undefined,
+        cap: this.capEdited() || this.capText().trim() !== (this.cap() ?? '') ? this.capText() : undefined,
       });
       this.settingsError.set(error);
       if (error === null) {
@@ -301,6 +322,7 @@ export class Settings {
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
+        this.capEdited.set(false);
       }
     } finally {
       this.savingSettings.set(false);

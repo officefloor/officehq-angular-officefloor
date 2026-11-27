@@ -17,13 +17,14 @@ import java.util.Map;
  * overdueCount and overdueTotal add up the people's;
  * latePct is the late percent an overdue claim's due gains per full 30 days, with two decimals; policyDate is
  * the policy date as set (null = blank, the sheet's today); periodNumberingFrom is the period numbering
- * from-date (null = off); gradeTerms holds each grade's own terms (a grade without its own uses terms).
+ * from-date (null = off); gradeTerms holds each grade's own terms (a grade without its own uses terms); cap is the
+ * cap a person's due-total is at most, with two decimals (null = no cap).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
         List<RoleResponse> roles, String clerkLimit, String floor,
         int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
-        String periodNumberingFrom, Map<String, Integer> gradeTerms) {
+        String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap) {
 
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
@@ -45,7 +46,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.latePct(id).toPlainString(),
                 store.policyDateSet(id) == null ? null : store.policyDateSet(id).toString(),
                 store.periodNumberingFrom(id) == null ? null : store.periodNumberingFrom(id).toString(),
-                store.gradeTerms(id));
+                store.gradeTerms(id), store.cap(id) == null ? null : store.cap(id).toPlainString());
     }
 
     /** Each period with the sum of the dues of the counted claims dated in it (claims with no due skipped). */

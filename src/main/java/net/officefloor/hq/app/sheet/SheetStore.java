@@ -84,6 +84,17 @@ public class SheetStore {
         jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, id);
     }
 
+    /** The sheet's cap: a person's due-total is at most it; null when there is none. */
+    public BigDecimal cap(String id) {
+        BigDecimal c = jdbc.queryForObject("SELECT due_cap FROM sheet WHERE id = ?", BigDecimal.class, id);
+        return c == null ? null : c.setScale(2);
+    }
+
+    /** Change the sheet's cap (null = no cap). */
+    public synchronized void setCap(String id, BigDecimal cap) {
+        jdbc.update("UPDATE sheet SET due_cap = ? WHERE id = ?", cap, id);
+    }
+
     /** The sheet's floor: a claim's live due is at least it. */
     public BigDecimal floor(String id) {
         return jdbc.queryForObject("SELECT due_floor FROM sheet WHERE id = ?", BigDecimal.class, id).setScale(2);
@@ -290,10 +301,22 @@ public class SheetStore {
         // Each person's due-total (null = n/a): the sum of the counted claims' (already rounded) figures; n/a
         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
         // grade or at a rate that has since ended, keeps a figure.
+        // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
+        BigDecimal cap = cap(id);
         Map<Long, String> dueTotals = new LinkedHashMap<>();
-        grades.forEach((pid, graded) -> dueTotals.put(pid,
-                rates.on(gradeOn(graded, today), today) == null && !keepsFigure.containsKey(pid) ? null
-                        : dues.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString()));
+        Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
+        grades.forEach((pid, graded) -> {
+            if (rates.on(gradeOn(graded, today), today) == null && !keepsFigure.containsKey(pid)) {
+                dueTotals.put(pid, null);
+                return;
+            }
+            BigDecimal sum = dues.getOrDefault(pid, BigDecimal.ZERO).setScale(2);
+            if (cap != null && sum.compareTo(cap) > 0) {
+                excesses.put(pid, sum.subtract(cap));
+                sum = cap;
+            }
+            dueTotals.put(pid, sum.toPlainString());
+        });
         Map<Long, List<String>> patronNames = new LinkedHashMap<>();
         Map<Long, BigDecimal> backings = new LinkedHashMap<>();
         jdbc.query("SELECT pp.person_id, pp.patron_id, p.name FROM person_patron pp "
@@ -326,7 +349,8 @@ public class SheetStore {
                     overdueSums.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     patronNames.getOrDefault(pid, List.of()),
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    holds.getOrDefault(pid, List.of()));
+                    holds.getOrDefault(pid, List.of()),
+                    excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
         }, id);
     }
 

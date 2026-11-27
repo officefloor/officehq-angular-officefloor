@@ -84,6 +84,7 @@ import { QuickAdd } from './quick-add';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
+            <th scope="col">Excess</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
             <th scope="col">On hold</th>
@@ -101,6 +102,7 @@ import { QuickAdd } from './quick-add';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
+              <td data-testid="person-excess">{{ p.excess }}</td>
               <td>
                 <span data-testid="person-statement-count">{{ p.statementCount }}</span>
                 — last
@@ -234,7 +236,7 @@ import { QuickAdd } from './quick-add';
             <th scope="row" colspan="2">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
-            <td colspan="3"></td>
+            <td colspan="4"></td>
             <td>
               <span data-testid="rollup-overdue-count">{{ overdueCount() }}</span>
               totalling

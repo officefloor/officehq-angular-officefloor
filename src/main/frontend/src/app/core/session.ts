@@ -37,6 +37,8 @@ export interface Sheet {
   /** The period numbering from-date (yyyy-mm-dd); null when off. While on and the sheet's today is on or after
    *  it, a claim opened is numbered within its period (<period>-<n>, or X-<n> in no period). */
   periodNumberingFrom: string | null;
+  /** The cap a person's due-total is at most, two decimals; null when there is none. */
+  cap: string | null;
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
@@ -116,6 +118,9 @@ export interface Person {
   patrons: string[];
   /** The patrons' due-totals added up (n/a ones skipped), two decimals; 0.00 with no patrons. */
   backing: string;
+  /** How far the sum of the person's figures is above the sheet's cap (their due-total shows the cap), two
+   *  decimals; 0.00 when not above it. */
+  excess: string;
 }
 
 /** A hold on a person: from a date to an optional to-date (yyyy-mm-dd; null = open-ended), both inclusive. */
@@ -345,6 +350,7 @@ export class Session {
     policyDate?: string;
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
+    cap?: string;
   }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
@@ -356,6 +362,7 @@ export class Session {
       policyDate?: string;
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
+      cap?: string;
     } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
@@ -394,7 +401,13 @@ export class Session {
         return 'The period numbering from-date must be a date (yyyy-mm-dd), or blank.';
       body.periodNumberingFrom = d;
     }
+    if (changes.cap !== undefined) {
+      const c = changes.cap.trim();
+      if (c && !AMOUNT_PATTERN.test(c)) return 'The cap must be a number of 0.00 or more with at most two decimals, or blank.';
+      body.cap = c;
+    }
     if (
+      body.cap === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&

@@ -11,11 +11,13 @@ import java.util.List;
  * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
  * them, count in no live total), and how many of their counted claims are
  * overdue and the sum of those claims' dues (two decimals), and their patrons' names (sorted) and backing (their
- * patrons' due-totals added up, skipping n/a; 0.00 with no patrons), and their holds in the order they were added.
+ * patrons' due-totals added up, skipping n/a; 0.00 with no patrons), and their holds in the order they were added,
+ * and their excess (how far the sum of their figures is above the sheet's cap, two decimals; 0.00 when not
+ * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
-        List<HoldResponse> holds) {
+        List<HoldResponse> holds, String excess) {
 }
