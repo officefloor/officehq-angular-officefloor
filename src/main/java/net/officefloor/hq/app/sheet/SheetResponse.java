@@ -32,6 +32,8 @@ import java.util.Map;
  * gradeProofThreshold holds each grade's own proof threshold in force on the sheet's today (a grade without is absent):
  * a claim's threshold is its person's grade's on its date when set, else the sheet's.
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
+ * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
+ * the claims dated in it that count (a plain sum, two decimals).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -42,14 +44,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<DelegationResponse> delegations, boolean archived, String noteThreshold,
         String entryDate, String settledTotal, String openTotal, List<String> holidays,
         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
-        Map<String, String> gradeProofThreshold) {
+        Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
-                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold);
+                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -95,7 +97,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
                 store.holidays(id).stream().map(LocalDate::toString).toList(),
                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
-                store.gradeProofThreshold(id));
+                store.gradeProofThreshold(id), monthDues(people));
     }
 
     /**
@@ -115,6 +117,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         }
         return tags.stream().map(t -> new TagDueResponse(t,
                 sums.getOrDefault(t, BigDecimal.ZERO).setScale(2).toPlainString())).toList();
+    }
+
+    /**
+     * For every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of the claims
+     * dated in it that count, two decimals (0.00 when none counts).
+     */
+    private static List<MonthDueResponse> monthDues(List<PersonResponse> people) {
+        Map<String, BigDecimal> sums = new java.util.TreeMap<>();
+        for (PersonResponse p : people) {
+            for (ClaimResponse c : p.claims()) {
+                if (c.date() == null || c.date().length() < 7) {
+                    continue;
+                }
+                String month = c.date().substring(0, 7);
+                BigDecimal add = c.counted() && c.due() != null ? new BigDecimal(c.due()) : BigDecimal.ZERO;
+                sums.merge(month, add, BigDecimal::add);
+            }
+        }
+        return sums.entrySet().stream()
+                .map(e -> new MonthDueResponse(e.getKey(), e.getValue().setScale(2).toPlainString())).toList();
     }
 
     /** The plain sum of the people's figures (not trimmed), two decimals. */

@@ -78,6 +78,9 @@ export interface Sheet {
   holidays: string[];
   /** For every tag ever used on the sheet's claims, sorted, the dues of the counted claims carrying it. */
   tagDues: TagDue[];
+  /** For every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of the
+   *  counted claims dated in it. */
+  monthDues: MonthDue[];
   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
    *  list is not empty, voiding a claim needs a reason from it. */
   voidReasons: VoidReason[];
@@ -87,6 +90,12 @@ export interface Sheet {
 export interface VoidReason {
   reason: string;
   count: number;
+}
+
+/** A calendar month (yyyy-mm) and the dues (two decimals) of the counted claims dated in it. */
+export interface MonthDue {
+  month: string;
+  dueTotal: string;
 }
 
 /** A tag used on the sheet and the dues (two decimals) of the counted claims that carry it. */
