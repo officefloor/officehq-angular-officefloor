@@ -1,0 +1,89 @@
+diff --git a/src/main/frontend/src/app/features/duplicates/duplicates.ts b/src/main/frontend/src/app/features/duplicates/duplicates.ts
+new file mode 100644
+index 00000000..13fe39f8
+--- /dev/null
++++ b/src/main/frontend/src/app/features/duplicates/duplicates.ts
+@@ -0,0 +1,56 @@
++import { Component, computed, input, signal } from '@angular/core';
++import { FigurePipe } from '../../core/figure.pipe';
++import { Person } from '../../core/session';
++
++/** One group of duplicate claims: a person's claims with the same date and amount. */
++interface DupLine {
++  key: string;
++  name: string;
++  date: string;
++  amount: string;
++  count: number;
++}
++
++// The duplicate claims: for each person, date and amount with two or more claims (VOID and DELETED left out),
++// people in list order, then by date, then by amount.
++@Component({
++  imports: [FigurePipe],
++  selector: 'app-duplicates',
++  template: `
++    <section aria-labelledby="dups-heading">
++      <h2 id="dups-heading">Duplicate claims</h2>
++      <button type="button" data-testid="dups-show" (click)="shown.set(true)">Show duplicate claims</button>
++      @if (shown()) {
++        <ul aria-label="Duplicate claims">
++          @for (d of lines(); track d.key) {
++            <li data-testid="dup-line">{{ d.name | figure }} {{ d.date | figure }} {{ d.amount | figure }} x{{ d.count }}</li>
++          } @empty {
++            <li>No duplicate claims.</li>
++          }
++        </ul>
++      }
++    </section>
++  `,
++})
++export class Duplicates {
++  readonly people = input.required<Person[]>();
++  protected readonly shown = signal(false);
++
++  protected readonly lines = computed<DupLine[]>(() => {
++    const out: DupLine[] = [];
++    for (const p of this.people()) {
++      const groups = new Map<string, DupLine>();
++      for (const c of p.claims) {
++        if (c.status === 'VOID' || c.status === 'DELETED') continue;
++        const key = `${p.id}|${c.date}|${c.amount}`;
++        const g = groups.get(key);
++        if (g) g.count++;
++        else groups.set(key, { key, name: p.name, date: c.date, amount: c.amount, count: 1 });
++      }
++      const dups = [...groups.values()].filter((g) => g.count >= 2);
++      dups.sort((a, b) => a.date.localeCompare(b.date) || Number(a.amount) - Number(b.amount));
++      out.push(...dups);
++    }
++    return out;
++  });
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index aa21c566..1f98c846 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -21,11 +21,12 @@ import { TreeSearch } from '../search/tree-search';
+ import { PlanGenerate } from '../plans/plan-generate';
+ import { UserLocale } from '../locale/user-locale';
+ import { Dashboard } from '../dashboard/dashboard';
++import { Duplicates } from '../duplicates/duplicates';
+ 
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
++  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard, Duplicates],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -165,6 +166,8 @@ import { Dashboard } from '../dashboard/dashboard';
+           [monthDues]="sheet.monthDues ?? []"
+         />
+ 
++        <app-duplicates [people]="sheet.people" />
++
+         <app-tree-search [sheetId]="sheet.id" />
+ 
+         <app-audit-viewer [sheetId]="sheet.id" />
