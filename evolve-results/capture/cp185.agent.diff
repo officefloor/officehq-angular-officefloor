@@ -1,0 +1,277 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a86e83bc..89f2dcc2 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -2442,6 +2442,30 @@ export class Session {
+     }
+   }
+ 
++  /**
++   * Part-settle an OPEN claim: split the amount off and settle the new claim at once. Returns an error, or null
++   * once the sheet shows it.
++   */
++  async settlePart(claimId: number, amount: string): Promise<string | null> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    if (amount.trim() === '') return 'Enter the amount to settle.';
++    try {
++      const updated = await firstValueFrom(
++        this.http.post<Sheet>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/settle-part`,
++          { amount: amount.trim() },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(updated);
++      return null;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The claim could not be part-settled.';
++    }
++  }
++
+   /**
+    * Move a DRAFT, OPEN or PENDING claim to another person on the active sheet (a steward's action). Returns an
+    * error, or null once the sheet shows it.
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index f89c2243..bf815e7e 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -351,6 +351,23 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
+             >
+               Split
+             </button>
++            <label [for]="'claim-settle-part-amount-' + c.id">Settle part</label>
++            <input
++              [id]="'claim-settle-part-amount-' + c.id"
++              data-testid="claim-settle-part-amount"
++              inputmode="decimal"
++              [value]="settlePartAmount(c.id)"
++              (input)="setSettlePartAmount(c.id, value($event))"
++            />
++            <button
++              type="button"
++              data-testid="claim-settle-part"
++              [attr.aria-label]="'Settle part of claim of ' + c.amount + ' on ' + c.date"
++              [disabled]="busyId() === c.id"
++              (click)="settlePart(c)"
++            >
++              Settle part
++            </button>
+             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+             <select
+               [id]="'claim-reassign-to-' + c.id"
+@@ -719,6 +736,31 @@ export class Claims implements OnInit {
+     }
+   }
+ 
++  /** The amount typed to part-settle each claim, by claim id. */
++  protected readonly settlePartAmounts = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected settlePartAmount(id: number): string {
++    return this.settlePartAmounts().get(id) ?? '';
++  }
++
++  protected setSettlePartAmount(id: number, amount: string): void {
++    this.claimError.set(null);
++    this.settlePartAmounts.update((m) => new Map(m).set(id, amount));
++  }
++
++  protected async settlePart(c: Claim): Promise<void> {
++    if (this.busyId() !== null) return;
++    this.claimError.set(null);
++    this.busyId.set(c.id);
++    try {
++      const err = await this.session.settlePart(c.id, this.settlePartAmount(c.id));
++      if (err) this.claimError.set({ id: c.id, message: err });
++      else this.setSettlePartAmount(c.id, '');
++    } finally {
++      this.busyId.set(null);
++    }
++  }
++
+   protected readonly proofKinds = PROOF_KINDS;
+   /** The proof kind chosen per claim ('' = none chosen: a receipt). */
+   protected readonly proofKindChoices = signal<ReadonlyMap<number, string>>(new Map());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 883af06b..bd12d1f1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -76,7 +76,7 @@ public class ApplyClaimStatus {
+             return;
+         }
+         String reason = request.reason() == null ? "" : request.reason().strip();
+-        change(id, cid, t, reason, user, store, audit, false);
++        change(id, cid, t, reason, user, store, audit, false, false);
+         if ("settle".equals(action)) {
+             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
+         }
+@@ -85,7 +85,7 @@ public class ApplyClaimStatus {
+ 
+     /** Open one claim of the sheet as {@code user}: refused (nothing written) as a single open would be. */
+     static void open(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+-        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false);
++        change(id, cid, ACTIONS.get("open"), "", user, store, audit, false, false);
+     }
+ 
+     /**
+@@ -93,7 +93,7 @@ public class ApplyClaimStatus {
+      * PENDING): refused (nothing written) as a single settle would be.
+      */
+     static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false);
++        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false, false);
+     }
+ 
+     /**
+@@ -102,7 +102,18 @@ public class ApplyClaimStatus {
+      */
+     static void checkSettle(String id, long cid, String user, SheetStore store, Audit audit)
+             throws InvalidSheetException {
+-        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true);
++        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, true, false);
++    }
++
++    /**
++     * Settle a claim just split off by a part-settle, as {@code user}, by the rules of a single settle (it may go
++     * to PENDING) except the four-eyes and proof rules, which were judged on the original claim beforehand
++     * ({@link #checkSettle}). Settled one at a time: no batch.
++     */
++    static void settleSplitOff(String id, long cid, String user, SheetStore store, Audit audit)
++            throws InvalidSheetException {
++        change(id, cid, ACTIONS.get("settle"), "", user, store, audit, false, true);
++        store.setClaimSettleBatch(id, cid, null);
+     }
+ 
+     /**
+@@ -137,7 +148,7 @@ public class ApplyClaimStatus {
+ 
+     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
+     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+-            Audit audit, boolean checkOnly) throws InvalidSheetException {
++            Audit audit, boolean checkOnly, boolean judged) throws InvalidSheetException {
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -251,7 +262,7 @@ public class ApplyClaimStatus {
+                 }
+             }
+         }
+-        if ("SETTLED".equals(t.to())) {
++        if ("SETTLED".equals(t.to()) && !judged) {
+             String opener = store.claimOpenedBy(id, cid);
+             if (opener != null && opener.equals(by)) {
+                 throw new InvalidSheetException(decision ? "The user who opened a claim cannot approve it."
+@@ -286,6 +297,8 @@ public class ApplyClaimStatus {
+                     }
+                 }
+             }
++        }
++        if ("SETTLED".equals(t.to())) {
+             BigDecimal limit = store.clerkLimit(id);
+             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
+                 String due = store.claimDue(id, cid, store.rates(id));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettlePartClaim.java b/src/main/java/net/officefloor/hq/app/sheet/SettlePartClaim.java
+new file mode 100644
+index 00000000..34040583
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettlePartClaim.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Part-settle an OPEN claim: the amount is split off exactly as {@link SplitClaim} does (the new claim opened by
++ * the user), then the new claim is settled at once by the user exactly as a single settle does (going to PENDING
++ * when the clerk limit says so). The four-eyes and proof rules are judged on the original claim. A split or a
++ * settle that would be refused refuses the whole action and nothing changes. Writes the split's lines and its
++ * ROLLUP and TOTALS lines, then the settle's line and the ROLLUP and TOTALS lines of any figures it moved.
++ */
++public class SettlePartClaim {
++
++    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody SplitRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet)
++            throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        Viewers.refuse(id, user, store);
++        Archives.refuse(id, store);
++        long cid = Claims.id(claimId, "No such claim on this sheet.");
++        BigDecimal amount = Claims.amount(new ClaimRequest(request == null ? null : request.amount(), null, null,
++                null, null, null));
++        store.ensure(id);
++        Rollup figures = Rollup.of(id, store);
++        long newId = SplitClaim.split(id, cid, amount, user, store, audit,
++                () -> ApplyClaimStatus.checkSettle(id, cid, user, store, audit));
++        Rollup split = Rollup.of(id, store);
++        Rollup.record(figures, id, user, store, audit);
++        ApplyClaimStatus.settleSplitOff(id, newId, user, store, audit);
++        sheet.set(Rollup.record(split, id, user, store, audit));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java b/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
+index 7c081d61..7783a5e3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SplitClaim.java
+@@ -29,6 +29,24 @@ public class SplitClaim {
+         BigDecimal amount = Claims.amount(new ClaimRequest(request == null ? null : request.amount(), null, null,
+                 null, null, null));
+         store.ensure(id);
++        Rollup figures = Rollup.of(id, store);
++        split(id, cid, amount, user, store, audit, () -> {
++        });
++        sheet.set(Rollup.record(figures, id, user, store, audit));
++    }
++
++    /** A further check run after the split's own, before anything is written: it refuses by throwing. */
++    @FunctionalInterface
++    interface Check {
++        void check() throws InvalidSheetException;
++    }
++
++    /**
++     * Split {@code amount} off claim {@code cid} as {@code user} by the rules above, auditing CLAIM_SPLIT and
++     * CLAIM_OPENED (not the ROLLUP and TOTALS lines); returns the new claim's id. A refusal throws before any write.
++     */
++    static long split(String id, long cid, BigDecimal amount, String user, SheetStore store, Audit audit,
++            Check beforeWrite) throws InvalidSheetException {
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -47,7 +65,7 @@ public class SplitClaim {
+             throw new InvalidSheetException("The amount split off must be more than 0.00 and less than the claim's "
+                     + "amount (" + whole.toPlainString() + ").");
+         }
+-        Rollup figures = Rollup.of(id, store);
++        beforeWrite.check();
+         Long newId = store.splitClaim(id, cid, amount, by);
+         if (newId == null) {
+             throw new InvalidSheetException("The claim changed meanwhile; reload the sheet.");
+@@ -60,6 +78,6 @@ public class SplitClaim {
+         SheetStore.ClaimFacts added = store.claimFacts(id, newId);
+         audit.record(AuditLines.claimLine(into, "CLAIM_OPENED", id, user, "person=" + added.person(),
+                 "amount=" + added.amount(), "date=" + added.date()));
+-        sheet.set(Rollup.record(figures, id, user, store, audit));
++        return newId;
+     }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml
+new file mode 100644
+index 00000000..2b3e9738
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml
+@@ -0,0 +1,7 @@
++apply:
++  class: net.officefloor.hq.app.sheet.SettlePartClaim
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
