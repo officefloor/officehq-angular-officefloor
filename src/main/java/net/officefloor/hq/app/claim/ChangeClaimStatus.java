@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Move a claim along its status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or
- * OPEN to VOID). A change that is not allowed is refused and writes nothing.
+ * OPEN to VOID; a voided claim keeps its number). A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
@@ -87,10 +87,8 @@ public class ChangeClaimStatus {
             number = claims.nextNumber(id);
             auditNumber = number;
             claims.setNumber(id, cid, number);
-        } else if (action.equals("void") && number != null) {
-            number = null;
-            claims.setNumber(id, cid, null);
         }
+        // A voided claim keeps its number (still never reused).
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)

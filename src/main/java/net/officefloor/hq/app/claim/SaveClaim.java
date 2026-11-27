@@ -34,11 +34,15 @@ public class SaveClaim {
         String note = ClaimFields.note(request);
         ClaimResponse current = claims.find(id, cid);
         if (current == null) throw new InvalidSheetException("No such claim.");
+        // Only a draft can be edited; to change an open claim, void it and add a new one.
+        if (!"DRAFT".equals(current.status()))
+            throw new InvalidSheetException("A " + current.status() + " claim cannot be edited; void it and add a new one.");
         periods.requireOpen(id, LocalDate.parse(current.date()), date);
         String personName = claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
+        if (!claims.updateDraft(id, cid, amount, date, note))
+            throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);

@@ -140,9 +140,9 @@ public class ClaimRepository {
         return keys.getKey().longValue();
     }
 
-    /** Change a claim on the sheet; returns whether that claim exists there. */
-    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+    /** Change a claim on the sheet while it is still a draft; returns whether it was changed. */
+    public boolean updateDraft(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, id, sheetId) > 0;
     }
 }
