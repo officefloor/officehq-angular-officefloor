@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "716655435d2d269034a29f8c7a1eaca2a54e0a6c",
+  "reset_sha": "",
+  "preagent_sha": "02c3a0c72e201f3fe9c5395c119312eeb636eadc",
+  "prev_sha": "02c3a0c72e201f3fe9c5395c119312eeb636eadc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9760158000000001,
+    "input_tokens": 36,
+    "output_tokens": 10354,
+    "cache_read_tokens": 929039,
+    "cache_creation_tokens": 72873,
+    "num_turns": 19,
+    "duration_ms": 316591,
+    "duration_api_ms": 95940,
+    "model": "claude-opus-5-5",
+    "session_id": "0342d669-7500-4fec-a6cc-12c7e08a4da3",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are in, and `bin/e2e` passes all 4 tests in the acceptance spec.\n\n**What it does**\n- **Adding a note:** the screen has a note text box and an add button. Each note is saved with the user who added it and the sheet's today at that moment, and writes `NOTE_ADDED sheet=<id> by=<user> text=<text>` to the audit file.\n- **Refusals:** a blank note, a viewer, or an archived sheet is refused. The error shows under the entry box and nothing is written to the store or the audit file. The existing delegation handling adds `for=<steward>` to the audit line on its own.\n- **The list:** notes show newest first as `<date> <user>: <text>`.\n- **As-of date:** under an as-of date the list shows only notes added while the sheet's today was on or before that date.\n\n**Changes**\n- **Database:** a new migration, `V97__sheet_note.sql`, adds a `sheet_note` table.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/notes`, handled by `AddNote.java`. The loaded sheet now includes a `notes` list, filled by two new methods in `SheetStore`.\n- **Screen:** a new `notes` component, placed after the void reasons section, and an `addNote` method in `session.ts`.\n\n**Choices to check**\n- **As-of reads the live table.** The snapshots the app keeps for as-of dates don't include notes. Instead, an as-of view reads the current notes and keeps those dated on or before the as-of date. I did this because a snapshot would drop a note added after the sheet's today was moved back to an earlier date, which goes against \"added while the sheet's today was on or before that date\".\n- **Cloning a sheet copies its notes,** the same way it copies holidays and void reasons. The change request didn't say either way.\n- **Note text is shown exactly as typed.** The number formatting used elsewhere on the page would turn a note like \"1234.56\" into \"1.234,56\" for German-locale users, so I left it off.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9760158000000001,
+        "num_turns": 19,
+        "duration_ms": 316591,
+        "duration_api_ms": 95940,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,343 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ad02bf0e..9655b2bc 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -103,6 +103,8 @@ export interface Sheet {
+   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
+    *  list is not empty, voiding a claim needs a reason from it. */
+   voidReasons: VoidReason[];
++  /** The sheet's notes, newest first (as of a date, those added while the sheet's today was on or before it). */
++  notes: Note[];
+   /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); null when none. */
+   settleBatch: number | null;
+   /** The sheet's claim templates, by name. */
+@@ -212,6 +214,13 @@ export interface ClaimTemplate {
+   note: string;
+ }
+ 
++/** A note on the sheet: the sheet's today when it was added, the user who added it and its text. */
++export interface Note {
++  date: string;
++  user: string;
++  text: string;
++}
++
+ /** A void reason on the sheet's list and how many VOID claims were voided with it. */
+ export interface VoidReason {
+   reason: string;
+@@ -1245,6 +1254,28 @@ export class Session {
+     }
+   }
+ 
++  /** Add a note to the sheet. Returns an error, or null once the sheet shows it. */
++  async addNote(text: string): Promise<string | null> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    const t = text.trim();
++    if (!t) return 'A note cannot be blank.';
++    try {
++      const updated = await firstValueFrom(
++        this.http.post<Sheet>(
++          `/api/sheets/${encodeURIComponent(sheet.id)}/notes`,
++          { text: t },
++          { headers: { 'X-User': this.user() ?? '' } },
++        ),
++      );
++      this.sheet.set(updated);
++      return null;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The note could not be added.';
++    }
++  }
++
+   /** Add a void reason to the sheet's list. Returns an error, or null once the sheet shows it. */
+   async addVoidReason(reason: string): Promise<string | null> {
+     const sheet = this.sheet();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c342e498..c8ea7519 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -5,6 +5,7 @@ import { People } from '../people/people';
+ import { Delegations } from '../delegations/delegations';
+ import { Holidays } from '../holidays/holidays';
+ import { VoidReasons } from '../void-reasons/void-reasons';
++import { Notes } from '../notes/notes';
+ import { Templates } from '../templates/templates';
+ import { Pools } from '../pools/pools';
+ import { Crews } from '../crews/crews';
+@@ -23,7 +24,7 @@ import { Dashboard } from '../dashboard/dashboard';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
++  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -129,6 +130,8 @@ import { Dashboard } from '../dashboard/dashboard';
+ 
+         <app-void-reasons [sheetId]="sheet.id" [reasons]="sheet.voidReasons ?? []" />
+ 
++        <app-notes [sheetId]="sheet.id" [notes]="sheet.notes ?? []" />
++
+         <app-templates [sheetId]="sheet.id" [templates]="sheet.templates ?? []" />
+ 
+         <app-pools [sheetId]="sheet.id" [pools]="sheet.pools ?? []" [people]="sheet.people" />
+diff --git a/src/main/frontend/src/app/features/notes/notes.ts b/src/main/frontend/src/app/features/notes/notes.ts
+new file mode 100644
+index 00000000..8dd5d094
+--- /dev/null
++++ b/src/main/frontend/src/app/features/notes/notes.ts
+@@ -0,0 +1,68 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { FigurePipe } from '../../core/figure.pipe';
++import { Note, Session } from '../../core/session';
++
++// The sheet's notes, newest first, each as "<sheet's today when added> <user>: <text>". A blank note is refused.
++@Component({
++  imports: [FigurePipe],
++  selector: 'app-notes',
++  template: `
++    <section aria-labelledby="notes-heading">
++      <h2 id="notes-heading">Notes</h2>
++      <form aria-label="Add a note" (submit)="add($event)">
++        <label for="note-text">Note</label>
++        <input id="note-text" data-testid="note-text" [value]="text()"
++          (input)="text.set(value($event)); error.set(null)" />
++        <button type="submit" data-testid="note-add" [disabled]="saving()">Add note</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="note-error">{{ err | figure }}</p>
++        }
++      </form>
++      <ul aria-label="Notes">
++        @for (n of notes(); track $index) {
++          <li data-testid="note-line">{{ n.date }} {{ n.user }}: {{ n.text }}</li>
++        } @empty {
++          <li>No notes.</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Notes {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++  readonly notes = input.required<Note[]>();
++
++  protected readonly text = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly saving = signal(false);
++
++  constructor() {
++    // a different sheet clears the form
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.text.set('');
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected value(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async add(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.saving()) return;
++    this.error.set(null);
++    this.saving.set(true);
++    try {
++      const err = await this.session.addNote(this.text());
++      this.error.set(err);
++      if (!err) this.text.set('');
++    } finally {
++      this.saving.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddNote.java b/src/main/java/net/officefloor/hq/app/sheet/AddNote.java
+new file mode 100644
+index 00000000..86f1349c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddNote.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestHeader;
++
++/**
++ * Add a note (trimmed) to the sheet, kept with its user and the sheet's today. Writes NOTE_ADDED text=. A blank
++ * note, a viewer or an archived sheet is refused and nothing is written.
++ */
++public class AddNote {
++    public void add(@PathVariable("sheetId") String sheetId, @RequestBody NoteRequest request,
++            @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
++            Out<SheetResponse> sheet) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        store.ensure(id);
++        Viewers.refuse(id, user, store);
++        Archives.refuse(id, store);
++        String by = user == null ? "" : user.trim();
++        String text = request == null || request.text() == null ? "" : request.text().strip();
++        if (text.isEmpty()) {
++            throw new InvalidSheetException("A note cannot be blank.");
++        }
++        if (text.length() > 2000) {
++            throw new InvalidSheetException("A note can be at most 2000 characters.");
++        }
++        store.addNote(id, by, store.today(id), text);
++        audit.record(AuditLines.line("NOTE_ADDED", id, by, "text=" + text));
++        sheet.set(SheetResponse.of(id, store));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java b/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java
+new file mode 100644
+index 00000000..fcf37718
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/NoteRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of adding a note to the sheet: its text. */
++public record NoteRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/NoteResponse.java b/src/main/java/net/officefloor/hq/app/sheet/NoteResponse.java
+new file mode 100644
+index 00000000..9cd147f0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/NoteResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A note on the sheet: the sheet's today when it was added, the user who added it and its text. */
++public record NoteResponse(String date, String user, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 42d814b6..4e4fe141 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -58,6 +58,8 @@ import java.util.Map;
+  * reviewSla is the review SLA (whole days; null = none; not dated): a REVIEW claim is late once its review day plus it
+  * is before the sheet's today.
+  * proofKinds is the sheet's proof kinds, comma separated ('' = none; not dated).
++ * notes holds the sheet's notes, newest first (in a view as of a date, those added while the sheet's today was on
++ * or before it).
+  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+@@ -74,7 +76,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
+         List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
+         String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
+-        List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds) {
++        List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
++        List<NoteResponse> notes) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -82,7 +85,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -91,7 +94,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
++                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
+     }
+ 
+     /**
+@@ -175,7 +178,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                         .toList()).toPlainString(),
+                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
+                 store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()), store.reviewSla(id),
+-                String.join(",", store.proofKindsSetting(id)));
++                String.join(",", store.proofKindsSetting(id)), store.notes(id));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 31a6170e..9b1e591d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -2170,6 +2170,29 @@ public class SheetStore {
+         return true;
+     }
+ 
++    /**
++     * The sheet's notes, newest first: those added while the sheet's today was on or before the sheet's today as
++     * this store shows it (in a view as of a date, that date).
++     */
++    public List<NoteResponse> notes(String id) {
++        String live = id; // a view read from a snapshot reads the notes as they stand, up to its date
++        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
++            live = id.substring(0, id.lastIndexOf('~'));
++        }
++        return jdbc.query("SELECT note_date, user_name, text FROM PUBLIC.sheet_note WHERE sheet_id = ? AND note_date <= ? "
++                + "ORDER BY seq DESC", (rs, i) -> new NoteResponse(rs.getDate(1).toLocalDate().toString(),
++                        rs.getString(2) == null ? "" : rs.getString(2), rs.getString(3)),
++                live, Date.valueOf(today(id)));
++    }
++
++    /** Add a note to the sheet: its user, the sheet's today then and its text. */
++    public synchronized void addNote(String id, String user, LocalDate on, String text) {
++        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM sheet_note WHERE sheet_id = ?",
++                Long.class, id);
++        jdbc.update("INSERT INTO sheet_note (sheet_id, seq, user_name, note_date, text) VALUES (?, ?, ?, ?, ?)", id,
++                seq, user, Date.valueOf(on), text);
++    }
++
+     /** Note the reason a claim was voided with. */
+     /** The number of the sheet's last settle batch; null when there has been none. */
+     public Integer lastSettleBatch(String id) {
+@@ -3389,7 +3412,7 @@ public class SheetStore {
+         copyTable("SHEET", "ID", id, null, Set.of("CREATED_AT"), sheetSet, false);
+         // the sheet-wide lists
+         for (String table : List.of("SHEET_SETTING", "SHEET_PERMISSION", "SHEET_ROLE", "GRADE_RATE", "GRADE_TERMS",
+-                "SHEET_HOLIDAY", "SHEET_VOID_REASON", "CLAIM_TEMPLATE", "SHEET_TAG", "POOL", "POOL_SUB")) {
++                "SHEET_HOLIDAY", "SHEET_VOID_REASON", "SHEET_NOTE", "CLAIM_TEMPLATE", "SHEET_TAG", "POOL", "POOL_SUB")) {
+             copyTable(table, "SHEET_ID", id, to, Set.of(), Map.of(), false);
+         }
+         // the people, in list order, with a fresh start of their statements
+diff --git a/src/main/resources/db/migration/V97__sheet_note.sql b/src/main/resources/db/migration/V97__sheet_note.sql
+new file mode 100644
+index 00000000..40b8d5a6
+--- /dev/null
++++ b/src/main/resources/db/migration/V97__sheet_note.sql
+@@ -0,0 +1,10 @@
++-- The sheet's notes, in the order added: the text, the user who added it and the sheet's today then. Not
++-- snapshotted: a view as of a date shows those whose note_date is on or before it.
++CREATE TABLE sheet_note (
++    sheet_id  VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    seq       BIGINT        NOT NULL,
++    user_name VARCHAR(200),
++    note_date DATE          NOT NULL,
++    text      VARCHAR(2000) NOT NULL,
++    PRIMARY KEY (sheet_id, seq)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+new file mode 100644
+index 00000000..a1ebc863
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+@@ -0,0 +1,7 @@
++add:
++  class: net.officefloor.hq.app.sheet.AddNote
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
