@@ -63,6 +63,10 @@ export interface Sheet {
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
   overdueTotal: string;
+  /** The people's settled-totals added up (not trimmed), two decimals. */
+  settledTotal: string;
+  /** The people's open-totals added up (not trimmed), two decimals. */
+  openTotal: string;
 }
 
 /** A steward's delegation of the steward role to a user, from a date to a date (yyyy-mm-dd, inclusive). */
@@ -168,6 +172,12 @@ export interface Person {
   aged31to60: string;
   /** As aged0to30, for claims aged 61 days or more. */
   aged61: string;
+  /** The dues of the person's SETTLED claims that count (at their frozen figures, corrections included), two
+   *  decimals. */
+  settledTotal: string;
+  /** The dues of the person's OPEN and PENDING claims that count, two decimals. With settledTotal, adds up to the
+   *  due-total before the cap. */
+  openTotal: string;
 }
 
 /** A person's due-total for one period, two decimals. */

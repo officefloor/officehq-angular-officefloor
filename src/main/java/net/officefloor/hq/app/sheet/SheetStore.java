@@ -468,6 +468,8 @@ public class SheetStore {
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         Map<Long, BigDecimal> recentSettled = new LinkedHashMap<>();
         Map<Long, BigDecimal[]> aged = new LinkedHashMap<>();
+        Map<Long, BigDecimal> settledDues = new LinkedHashMap<>();
+        Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
                 + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim "
@@ -513,6 +515,8 @@ public class SheetStore {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, new BigDecimal(due),
+                                    BigDecimal::add);
                         }
                         // a claim figured at a grade other than today's keeps its figure too, as does one
                         // figured at a rate that has since ended (dated on or before today)
@@ -591,7 +595,9 @@ public class SheetStore {
                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
                     watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class),
                     active(claims.getOrDefault(pid, List.of()), today), agedFigure(aged, pid, 0),
-                    agedFigure(aged, pid, 1), agedFigure(aged, pid, 2));
+                    agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
+                    settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                    openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString());
         }, id);
     }
 

@@ -130,6 +130,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
+            <th scope="col">Settled / open</th>
             <th scope="col">Excess</th>
             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
             <th scope="col">Periods</th>
@@ -162,6 +163,11 @@ import { PasteClaims } from './paste-claims';
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
+              <td>
+                <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+                /
+                <span data-testid="person-open-total">{{ p.openTotal }}</span>
+              </td>
               <td data-testid="person-excess">{{ p.excess }}</td>
               <td>
                 <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>
@@ -342,6 +348,11 @@ import { PasteClaims } from './paste-claims';
             <th scope="row" colspan="3">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
+            <td>
+              <span data-testid="rollup-settled-total">{{ settledTotal() }}</span>
+              /
+              <span data-testid="rollup-open-total">{{ openTotal() }}</span>
+            </td>
             <td colspan="4"></td>
             <td>
               <span data-testid="rollup-overdue-count">{{ overdueCount() }}</span>
@@ -363,6 +374,8 @@ export class People {
   readonly dueTotal = input.required<string>();
   readonly overdueCount = input.required<number>();
   readonly overdueTotal = input.required<string>();
+  readonly settledTotal = input.required<string>();
+  readonly openTotal = input.required<string>();
 
   protected readonly grades = ['A', 'B', 'C'] as const;
   protected readonly name = signal('');

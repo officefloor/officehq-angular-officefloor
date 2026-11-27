@@ -101,6 +101,8 @@ import { Summary } from '../summary/summary';
           [dueTotal]="sheet.dueTotal"
           [overdueCount]="sheet.overdueCount"
           [overdueTotal]="sheet.overdueTotal"
+          [settledTotal]="sheet.settledTotal"
+          [openTotal]="sheet.openTotal"
         />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>

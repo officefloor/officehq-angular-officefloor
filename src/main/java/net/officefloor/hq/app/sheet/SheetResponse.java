@@ -24,7 +24,8 @@ import java.util.Map;
  * permission matrix (blank = the standing rule); graceDays is the grace days (null = off); delegations holds the
  * delegations of the steward role in the order they were made; archived is whether the sheet is archived;
  * noteThreshold is the note threshold in force on the sheet's today, with two decimals (null = none); entryDate is
- * the entry date (null = off), the default date of a new claim in place of the sheet's today.
+ * the entry date (null = off), the default date of a new claim in place of the sheet's today. settledTotal and
+ * openTotal add up the people's (not trimmed).
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
@@ -33,13 +34,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap, String proofThreshold,
         Map<String, String> permissions, Integer graceDays,
         List<DelegationResponse> delegations, boolean archived, String noteThreshold,
-        String entryDate) {
+        String entryDate, String settledTotal, String openTotal) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
         return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
-                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate);
+                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                settledTotal, openTotal);
     }
 
     /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
@@ -80,7 +82,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 Permissions.of(id, store), store.graceDays(id), store.delegations(id),
                 store.archived(id),
                 store.noteThreshold(id, today) == null ? null : store.noteThreshold(id, today).toPlainString(),
-                store.entryDate(id) == null ? null : store.entryDate(id).toString());
+                store.entryDate(id) == null ? null : store.entryDate(id).toString(),
+                sum(people.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
+                sum(people.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString());
+    }
+
+    /** The plain sum of the people's figures (not trimmed), two decimals. */
+    private static BigDecimal sum(List<BigDecimal> figures) {
+        return figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).setScale(2);
     }
 
     /**

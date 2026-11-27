@@ -20,7 +20,9 @@ import java.util.List;
  * active is whether they have an OPEN or PENDING claim that counts dated within the 30 days up to and including
  * the sheet's today. aged0to30, aged31to60 and aged61 split the dues of their OPEN and PENDING claims that count
  * by the claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today included),
- * 31 to 60, and 61 or more; two decimals.
+ * 31 to 60, and 61 or more; two decimals. settledTotal is the dues of their SETTLED claims that count (at their
+ * frozen figures, corrections included) and openTotal the dues of their OPEN and PENDING claims that count; two
+ * decimals, the two adding up to the due-total before the cap.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
@@ -28,12 +30,12 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
-        String aged61) {
+        String aged61, String settledTotal, String openTotal) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms, active, aged0to30, aged31to60, aged61);
+                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
     }
 }
