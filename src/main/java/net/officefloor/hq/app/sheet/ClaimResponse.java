@@ -10,7 +10,7 @@ import java.util.List;
  * SETTLED or VOID), and its number (null when it has none: a draft, or a claim voided while a draft), and
  * who opened it (null when it was never opened), and whether its person's last statement bound its figure,
  * and the name of the period whose dates contain its due-by (null when none does), and its due-by (its date
- * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today; a PENDING claim shows its live figure, not the one its last statement bound), and
+ * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today), and
  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
  * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim dated within one of
  * its person's holds that no statement bound, and not deferred), and whether it is deferred (OPEN with a

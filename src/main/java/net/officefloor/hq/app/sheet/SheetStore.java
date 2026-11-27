@@ -26,9 +26,9 @@ public class SheetStore {
     /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a hold. */
     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
 
-    /** Whether a statement's binding holds for a claim of this status: a PENDING claim shows its live figure. */
+    /** Whether a statement's binding holds for a claim of this status: it holds for every claim a statement bound, PENDING included. */
     static boolean bound(String status, boolean stated) {
-        return stated && !"PENDING".equals(status);
+        return stated;
     }
 
     private final JdbcTemplate jdbc;
