@@ -1,0 +1,176 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ab82f696..f643baf6 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -101,7 +101,8 @@ export interface Sheet {
+   settleBatch: number | null;
+   /** The sheet's claim templates, by name. */
+   templates: ClaimTemplate[];
+-  /** The sheet's pools, in the order added. */
++  /** The sheet's pools, in the order added, then each crew as a pool (its lead and members at equal shares,
++   *  the remainder on the lead; its members come from the crew). */
+   pools: Pool[];
+   /** The pot (two decimals); null when none. Not dated. The pot of each pool that is a member of none. */
+   pot: string | null;
+@@ -1171,6 +1172,7 @@ export class Session {
+     if (!n) return 'A crew name is required.';
+     if (!leadId) return 'Choose a lead.';
+     if ((sheet.crews ?? []).some((c) => c.name === n)) return `"${n}" is already a crew.`;
++    if ((sheet.pools ?? []).some((p) => p.name === n)) return `"${n}" is already a pool.`;
+     try {
+       const updated = await firstValueFrom(
+         this.http.post<Sheet>(
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index ac89cb7f..1f8c51d0 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -11,6 +11,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+ // balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
+ // share spread over the others; a pool whose every member is retired shows none); otherwise the cut is empty. A member may be
+ // another pool (chosen as pool:<name>): its pot is its cut in the pool above; a pool in none has the sheet's pot.
++// Each crew is also listed as a pool (worked out by the server): its lead and members at equal shares.
+ @Component({
+   imports: [FigurePipe],
+   selector: 'app-pools',
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java b/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
+index 59d9270d..b2ce94a7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddCrew.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * Add a crew (name trimmed) with a lead chosen from the people. A blank name, one already a crew on the sheet, or an
++ * Add a crew (name trimmed) with a lead chosen from the people. A blank name, one already a crew or a pool on the sheet (a crew is a pool too), or an
+  * unknown lead is refused and nothing changes. Writes CREW_ADDED name= lead=.
+  */
+ public class AddCrew {
+@@ -32,6 +32,9 @@ public class AddCrew {
+         if (lead == null) {
+             throw new InvalidSheetException("There is no such person.");
+         }
++        if (store.poolExists(id, name)) {
++            throw new InvalidSheetException("\"" + name + "\" is already a pool.");
++        }
+         if (!store.addCrew(id, name, request.leadId())) {
+             throw new InvalidSheetException("\"" + name + "\" is already a crew.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPool.java b/src/main/java/net/officefloor/hq/app/sheet/AddPool.java
+index 787cbc9c..ea8f8ba7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPool.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPool.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+- * Add a pool (name trimmed) to the sheet. A blank name, or one already a pool on the sheet, is refused and nothing
++ * Add a pool (name trimmed) to the sheet. A blank name, or one already a pool on the sheet (a crew is a pool too), is refused and nothing
+  * changes. Writes POOL_ADDED name=.
+  */
+ public class AddPool {
+@@ -25,6 +25,9 @@ public class AddPool {
+         if (name.length() > 200) {
+             throw new InvalidSheetException("A pool name must be at most 200 characters.");
+         }
++        if (store.crewLead(id, name) != null) {
++            throw new InvalidSheetException("\"" + name + "\" is a crew, and so already a pool.");
++        }
+         if (!store.addPool(id, name)) {
+             throw new InvalidSheetException("\"" + name + "\" is already a pool.");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
+index 3f78b7b5..0de49f24 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddPoolMember.java
+@@ -40,7 +40,7 @@ public class AddPoolMember {
+         }
+         String child = request.memberPool() == null ? "" : request.memberPool().strip();
+         if (!child.isEmpty()) {
+-            if (!store.poolExists(id, child)) {
++            if (!store.poolExists(id, child) && store.crewLead(id, child) == null) {
+                 throw new InvalidSheetException("There is no such pool.");
+             }
+             BigDecimal share = share(raw);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 3dda642f..74cc39cf 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1609,7 +1609,7 @@ public class SheetStore {
+ 
+     /** Add a pool to the sheet; false (nothing changed) when one of that name is already there. */
+     public synchronized boolean addPool(String id, String name) {
+-        if (poolExists(id, name)) {
++        if (poolExists(id, name) || crewLead(id, name) != null) {
+             return false;
+         }
+         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool WHERE sheet_id = ?", Long.class, id);
+@@ -1633,7 +1633,7 @@ public class SheetStore {
+ 
+     /** Add a crew with its lead to the sheet; false (nothing changed) when one of that name is already there. */
+     public synchronized boolean addCrew(String id, String name, long leadId) {
+-        if (crewLead(id, name) != null) {
++        if (crewLead(id, name) != null || poolExists(id, name)) {
+             return false;
+         }
+         Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM crew WHERE sheet_id = ?", Long.class, id);
+@@ -1789,7 +1789,8 @@ public class SheetStore {
+     }
+ 
+     /**
+-     * The sheet's pools in the order added, each with its members (people and pools) in the order added. A retired
++     * The sheet's pools in the order added, then each crew as a pool (see below), each with its members (people and
++     * pools) in the order added. A retired
+      * member (a retirement date set, whatever the date) counts its share toward the total; a pool is balanced when its
+      * total is exactly 100.00. A pool that is a member of none has the sheet's pot; a pool that is a member of
+      * another has its cut in that pool as its pot (none when that pool has no cuts). A balanced pool with a pot
+@@ -1806,8 +1807,8 @@ public class SheetStore {
+             }
+         });
+         Map<String, List<Object[]>> members = new LinkedHashMap<>(); // [seq, member]
+-        List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
+-                id);
++        List<String> names = new ArrayList<>(jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq",
++                String.class, id));
+         names.forEach(n -> members.put(n, new ArrayList<>()));
+         jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.seq, m.from_date, m.to_date "
+                 + "FROM pool_member m "
+@@ -1821,6 +1822,39 @@ public class SheetStore {
+                                 current(rs.getDate(7), rs.getDate(8), today)) });
+                     }
+                 }, id);
++        // Each crew is also a pool, after the stored pools in the order the crews were added: its lead and its
++        // members (in the order added) at equal shares of 100.00, split as patrons' shares are (each rounded half to
++        // even to two decimals, the remainder on the lead).
++        Map<Long, Boolean> retired = new java.util.HashMap<>();
++        jdbc.query("SELECT id, retired_from FROM person WHERE sheet_id = ?",
++                rs -> {
++                    retired.put(rs.getLong(1), rs.getDate(2) != null);
++                }, id);
++        BigDecimal hundred = new BigDecimal("100.00");
++        for (CrewResponse crew : crews(id)) {
++            if (members.containsKey(crew.name())) {
++                continue;
++            }
++            names.add(crew.name());
++            List<Object[]> list = new ArrayList<>();
++            members.put(crew.name(), list);
++            List<Long> ids = new ArrayList<>();
++            List<String> shown = new ArrayList<>();
++            ids.add(crew.leadId());
++            shown.add(crew.lead());
++            crew.members().forEach(m -> {
++                ids.add(m.personId());
++                shown.add(m.name());
++            });
++            int n = ids.size();
++            BigDecimal share = hundred.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
++            BigDecimal first = hundred.subtract(share.multiply(BigDecimal.valueOf(n - 1)));
++            for (int i = 0; i < n; i++) {
++                list.add(new Object[] { (long) i, new PoolMemberResponse(ids.get(i), null, shown.get(i),
++                        (i == 0 ? first : share).toPlainString(), retired.getOrDefault(ids.get(i), false), null,
++                        null, null, true) });
++            }
++        }
+         Map<String, String> parents = new LinkedHashMap<>();
+         jdbc.query("SELECT pool_name, child_name, share, seq, from_date, to_date FROM pool_sub WHERE sheet_id = ? "
+                 + "ORDER BY seq", rs -> {
