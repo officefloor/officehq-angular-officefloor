@@ -532,7 +532,8 @@ export class People {
       const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
       const err = await this.session.takeStatement(p.id, asOf);
       if (err) this.personError.set({ id: p.id, message: err });
-      else this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
+      // the as-of date is for this one statement: it never carries into the next
+      this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
     } finally {
       this.statingId.set(null);
     }

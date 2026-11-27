@@ -32,6 +32,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> permissions, Integer graceDays,
         List<DelegationResponse> delegations, boolean archived) {
 
+    /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+    SheetResponse withId(String sheetId) {
+        return new SheetResponse(sheetId, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived);
+    }
+
+    /** The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). */
+    static SheetResponse asOf(String id, SheetStore store, java.time.LocalDate date) {
+        SheetStore.View view = store.asOf(id, date);
+        return of(view.id(), view.store()).withId(id);
+    }
+
     /** The sheet as the store holds it now. */
     static SheetResponse of(String id, SheetStore store) {
         return of(id, store, null);

@@ -268,6 +268,9 @@ export class Session {
   readonly sheet = signal<Sheet | null>(null);
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
+   *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
+  readonly asOf = signal<string | null>(null);
   /** The ids of the claims selected for a bulk action; belongs to the screen. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
 
@@ -330,6 +333,30 @@ export class Session {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claims could not be settled.';
     }
+  }
+
+  /** Show the active sheet as of a date. Returns an error, or null once the sheet shows it. */
+  async setAsOf(date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) return 'Type a date (yyyy-mm-dd).';
+    const was = this.asOf();
+    this.asOf.set(d);
+    const err = await this.loadSheet(sheet.id);
+    if (err) this.asOf.set(was);
+    return err;
+  }
+
+  /** Show the active sheet as it stands again. Returns an error, or null once the sheet shows it. */
+  async clearAsOf(): Promise<string | null> {
+    const was = this.asOf();
+    this.asOf.set(null);
+    const sheet = this.sheet();
+    if (!sheet) return null;
+    const err = await this.loadSheet(sheet.id);
+    if (err) this.asOf.set(was);
+    return err;
   }
 
   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */

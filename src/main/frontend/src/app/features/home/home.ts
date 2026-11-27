@@ -65,6 +65,25 @@ import { Summary } from '../summary/summary';
           }
         </form>
 
+        <form aria-label="As of" (submit)="setAsOf($event)">
+          <label for="asof-date">As of</label>
+          <input
+            id="asof-date"
+            type="date"
+            data-testid="asof-date"
+            [value]="asOfInput()"
+            (input)="asOfInput.set(value($event)); asOfErr.set(null)"
+          />
+          <button type="submit" data-testid="asof-set" [disabled]="settingAsOf()">Show as of</button>
+          <button type="button" data-testid="asof-clear" [disabled]="settingAsOf()" (click)="clearAsOf()">
+            Clear as of
+          </button>
+          — showing as of <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong>
+          @if (asOfErr(); as err) {
+            <p role="alert" data-testid="asof-error">{{ err }}</p>
+          }
+        </form>
+
         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" />
 
         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" />
@@ -114,6 +133,9 @@ export class Home {
   protected readonly sheetErr = signal<string | null>(null);
   protected readonly savingToday = signal(false);
   protected readonly archiving = signal(false);
+  protected readonly asOfInput = signal('');
+  protected readonly asOfErr = signal<string | null>(null);
+  protected readonly settingAsOf = signal(false);
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -145,6 +167,29 @@ export class Home {
       this.sheetErr.set(await this.session.setToday(this.todayInput()));
     } finally {
       this.savingToday.set(false);
+    }
+  }
+
+  protected async setAsOf(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.settingAsOf()) return;
+    this.asOfErr.set(null);
+    this.settingAsOf.set(true);
+    try {
+      this.asOfErr.set(await this.session.setAsOf(this.asOfInput()));
+    } finally {
+      this.settingAsOf.set(false);
+    }
+  }
+
+  protected async clearAsOf(): Promise<void> {
+    if (this.settingAsOf()) return;
+    this.asOfErr.set(null);
+    this.settingAsOf.set(true);
+    try {
+      this.asOfErr.set(await this.session.clearAsOf());
+    } finally {
+      this.settingAsOf.set(false);
     }
   }
 

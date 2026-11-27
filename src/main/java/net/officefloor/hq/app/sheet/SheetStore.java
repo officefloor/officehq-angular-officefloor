@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -32,8 +33,35 @@ public class SheetStore {
 
     private final JdbcTemplate jdbc;
 
+    /** The date standing in for the sheet's today in a view as of a date (see {@link #asOf}); null = the stored one. */
+    private final LocalDate fixedToday;
+
+    @Autowired
     public SheetStore(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday) {
         this.jdbc = jdbc;
+        this.fixedToday = fixedToday;
+    }
+
+    /** A read-only view of a sheet: the store to read it from and the sheet's id in that store. */
+    public record View(SheetStore store, String id) {
+    }
+
+    /**
+     * The sheet as it stood at the end of {@code date}: every change made while the sheet's today was on or before
+     * it, with {@code date} standing in for the sheet's today in every figure. On or after the sheet's today that is
+     * the sheet as it stands; before it, the latest snapshot taken at the end of a today on or before the date
+     * (none = the sheet then held nothing). Only for reading.
+     */
+    public View asOf(String id, LocalDate date) {
+        if (!date.isBefore(today(id))) {
+            return new View(new SheetStore(jdbc, date), id);
+        }
+        String snap = snapshotOn(id, date);
+        return new View(new SheetStore(past().jdbc, date), snap == null ? id + "~0" : snap);
     }
 
     /** Make sure the sheet exists, creating it empty (today = the real date) when never loaded. */
@@ -55,6 +83,9 @@ public class SheetStore {
 
     /** The sheet's today: the date every date decision and default date in the sheet uses. */
     public LocalDate today(String id) {
+        if (fixedToday != null) {
+            return fixedToday;
+        }
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, id).toLocalDate();
     }
 
@@ -293,8 +324,8 @@ public class SheetStore {
 
     /** The sheet's policy date as set; null when blank (the policy date is then the sheet's today). */
     public LocalDate policyDateSet(String id) {
-        Date d = jdbc.queryForObject("SELECT policy_date FROM sheet WHERE id = ?", Date.class, id);
-        return d == null ? null : d.toLocalDate();
+        List<Date> d = jdbc.queryForList("SELECT policy_date FROM sheet WHERE id = ?", Date.class, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
     }
 
     /** The sheet's policy date in force: the one set, else the sheet's today. */
@@ -315,7 +346,8 @@ public class SheetStore {
 
     /** The sheet's grace days; null when off. */
     public Integer graceDays(String id) {
-        return jdbc.queryForObject("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, id);
+        List<Integer> d = jdbc.queryForList("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
     }
 
     /** Change the sheet's grace days (null = off). */
@@ -325,8 +357,8 @@ public class SheetStore {
 
     /** The sheet's period numbering from-date; null when off. */
     public LocalDate periodNumberingFrom(String id) {
-        Date d = jdbc.queryForObject("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);
-        return d == null ? null : d.toLocalDate();
+        List<Date> d = jdbc.queryForList("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, id);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
     }
 
     /** Change the sheet's period numbering from-date (null = off). */
