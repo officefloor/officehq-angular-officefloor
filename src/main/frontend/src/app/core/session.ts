@@ -205,6 +205,9 @@ export interface PoolMember {
   from: string | null;
   to: string | null;
   current: boolean;
+  /** For every period whose to-date is on or before the sheet's today (in date order), the member's cut as it stood
+   *  at the end of that period (null when there was none). */
+  history: { period: string; cut: string | null }[];
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */

@@ -2047,6 +2047,19 @@ public class SheetStore {
         return names.stream().map(done::get).toList();
     }
 
+    /**
+     * The sheet's pools as they stood at the end of {@code date}, with that date as the sheet's today (see
+     * {@link #asOf}). In a view read from a snapshot, the sheet is the one the snapshot was taken of.
+     */
+    public List<PoolResponse> poolsAsOf(String id, LocalDate date) {
+        String sheet = id;
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            sheet = id.substring(0, id.lastIndexOf('~'));
+        }
+        View view = live().asOf(sheet, date);
+        return view.store().pools(view.id());
+    }
+
     private static String text(Date d) {
         return d == null ? null : d.toLocalDate().toString();
     }

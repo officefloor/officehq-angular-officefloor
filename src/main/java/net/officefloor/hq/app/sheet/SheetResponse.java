@@ -141,7 +141,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal limit = store.clerkLimit(id);
         List<Period> periodList = store.periods(id).stream()
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
-        List<PoolResponse> pools = store.pools(id);
+        List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
                 store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools);
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
@@ -179,6 +179,41 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
                 store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()), store.reviewSla(id),
                 String.join(",", store.proofKindsSetting(id)), store.notes(id));
+    }
+
+    /**
+     * The pools with each member's cut history: for every period whose to-date is on or before the sheet's today, the
+     * member's cut as it stood at the end of that period (null when the member, its pool or a cut was not there).
+     */
+    private static List<PoolResponse> withCutHistory(List<PoolResponse> pools, List<Period> periods, LocalDate today,
+            String id, SheetStore store) {
+        List<Period> ended = periods.stream().filter(p -> !p.to().isAfter(today)).toList();
+        if (ended.isEmpty() || pools.isEmpty()) {
+            return pools;
+        }
+        List<Map<String, String>> then = new ArrayList<>(); // per ended period: "<pool>\n<member key>" -> cut
+        for (Period p : ended) {
+            Map<String, String> cuts = new HashMap<>();
+            for (PoolResponse pool : store.poolsAsOf(id, p.to())) {
+                for (PoolMemberResponse m : pool.members()) {
+                    cuts.put(pool.name() + "\n" + m.key(), m.cut());
+                }
+            }
+            then.add(cuts);
+        }
+        List<PoolResponse> list = new ArrayList<>();
+        for (PoolResponse pool : pools) {
+            List<PoolMemberResponse> members = new ArrayList<>();
+            for (PoolMemberResponse m : pool.members()) {
+                List<PoolCutResponse> history = new ArrayList<>();
+                for (int i = 0; i < ended.size(); i++) {
+                    history.add(new PoolCutResponse(ended.get(i).name(), then.get(i).get(pool.name() + "\n" + m.key())));
+                }
+                members.add(m.withHistory(history));
+            }
+            list.add(new PoolResponse(pool.name(), members, pool.totalShare(), pool.balanced()));
+        }
+        return list;
     }
 
     /**

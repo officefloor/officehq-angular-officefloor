@@ -6,6 +6,8 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 
 // A membership may run from a date and/or to a date; a member whose dates leave out the sheet's today is left out
 // of the total, the balance and the cuts.
+// Each member also shows its cut as it stood at the end of every period whose to-date is on or before the sheet's
+// today (worked out by the server; empty when there was none).
 // The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
 // its members' shares (a retired member's counts as given) and whether it is balanced (exactly 100.00). Each member of a
 // balanced pool shows a cut of the pool's pot (worked out by the server; a retired or held member's cut is 0.00, their
@@ -45,6 +47,9 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                   }
                   @if (!m.current) { (not current) }
                   — cut <span data-testid="pool-cut">{{ (m.cut ?? '') | figure }}</span>
+                  @for (h of m.history ?? []; track h.period) {
+                    — {{ h.period }} <span [attr.data-testid]="'pool-cut-' + h.period">{{ (h.cut ?? '') | figure }}</span>
+                  }
                 </li>
               }
             </ul>
