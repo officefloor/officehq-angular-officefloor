@@ -133,7 +133,26 @@ import { SheetCompare } from '../compare/sheet-compare';
           }
         </form>
 
-        <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
+        <form aria-label="Preview date" (submit)="setPreview($event)">
+          <label for="preview-date">Preview as if today were</label>
+          <input
+            id="preview-date"
+            type="date"
+            data-testid="preview-date"
+            [value]="previewInput()"
+            (input)="previewInput.set(value($event)); previewErr.set(null)"
+          />
+          <button type="submit" data-testid="preview-set" [disabled]="settingPreview()">Preview</button>
+          <button type="button" data-testid="preview-clear" [disabled]="settingPreview()" (click)="clearPreview()">
+            Clear preview
+          </button>
+          — previewing <strong data-testid="sheet-preview">{{ (session.preview() ?? '') | figure }}</strong>
+          @if (previewErr(); as err) {
+            <p role="alert" data-testid="preview-error">{{ err | figure }}</p>
+          }
+        </form>
+
+        <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="session.preview() ?? sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
 
         <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [scoreLog]="sheet.scoreLog ?? ''" [reviewSla]="sheet.reviewSla ?? null" [maxOpen]="sheet.maxOpen ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
 
@@ -226,6 +245,9 @@ export class Home {
   protected readonly asOfInput = signal('');
   protected readonly asOfErr = signal<string | null>(null);
   protected readonly settingAsOf = signal(false);
+  protected readonly previewInput = signal('');
+  protected readonly previewErr = signal<string | null>(null);
+  protected readonly settingPreview = signal(false);
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -280,6 +302,29 @@ export class Home {
       this.asOfErr.set(await this.session.clearAsOf());
     } finally {
       this.settingAsOf.set(false);
+    }
+  }
+
+  protected async setPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.settingPreview()) return;
+    this.previewErr.set(null);
+    this.settingPreview.set(true);
+    try {
+      this.previewErr.set(await this.session.setPreview(this.previewInput()));
+    } finally {
+      this.settingPreview.set(false);
+    }
+  }
+
+  protected async clearPreview(): Promise<void> {
+    if (this.settingPreview()) return;
+    this.previewErr.set(null);
+    this.settingPreview.set(true);
+    try {
+      this.previewErr.set(await this.session.clearPreview());
+    } finally {
+      this.settingPreview.set(false);
     }
   }
 

@@ -636,6 +636,10 @@ export class Session {
   /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
    *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
   readonly asOf = signal<string | null>(null);
+  /** The preview date (yyyy-mm-dd): every figure on this screen is shown as if the sheet's today were that date,
+   *  over the sheet's records as they stand; null = none. Belongs to the signed-in user's screen, so loading a sheet
+   *  leaves it as it is. Changes still use the sheet's real today. */
+  readonly preview = signal<string | null>(null);
   /** The ids of the claims selected for a bulk action; belongs to the screen. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
 
@@ -869,6 +873,30 @@ export class Session {
     if (!sheet) return null;
     const err = await this.loadSheet(sheet.id);
     if (err) this.asOf.set(was);
+    return err;
+  }
+
+  /** Preview the active sheet as if its today were a date. Returns an error, or null once the sheet shows it. */
+  async setPreview(date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) return 'Type a date (yyyy-mm-dd).';
+    const was = this.preview();
+    this.preview.set(d);
+    const err = await this.loadSheet(sheet.id);
+    if (err) this.preview.set(was);
+    return err;
+  }
+
+  /** Stop previewing: show the sheet's figures on its real today again. Returns an error, or null once shown. */
+  async clearPreview(): Promise<string | null> {
+    const was = this.preview();
+    this.preview.set(null);
+    const sheet = this.sheet();
+    if (!sheet) return null;
+    const err = await this.loadSheet(sheet.id);
+    if (err) this.preview.set(was);
     return err;
   }
 

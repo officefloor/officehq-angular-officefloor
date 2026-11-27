@@ -40,15 +40,31 @@ public class SheetStore {
     /** The store of the sheets as they stand, which this view (as of a date, or of the snapshots) was made from; null = this one. */
     private final SheetStore root;
 
+    /** Whether this view is a preview (see {@link #preview}): other sheets are read as they stand, not as of a date. */
+    private final boolean preview;
+
     @Autowired
     public SheetStore(JdbcTemplate jdbc) {
         this(jdbc, null, null);
     }
 
     private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday, SheetStore root) {
+        this(jdbc, fixedToday, root, false);
+    }
+
+    private SheetStore(JdbcTemplate jdbc, LocalDate fixedToday, SheetStore root, boolean preview) {
         this.jdbc = jdbc;
         this.fixedToday = fixedToday;
         this.root = root;
+        this.preview = preview;
+    }
+
+    /**
+     * A preview of the sheet: its records as they stand now, with {@code date} standing in for the sheet's today in
+     * every figure (its tree's sheets likewise). Only for reading: nothing a change of today does happens.
+     */
+    public View preview(String id, LocalDate date) {
+        return new View(new SheetStore(live().jdbc, date, live(), true), id);
     }
 
     /** A read-only view of a sheet: the store to read it from and the sheet's id in that store. */
@@ -646,7 +662,7 @@ public class SheetStore {
     private RateTable ratesOf(String other) {
         SheetStore live = live();
         View view = fixedToday == null || !live.hasSnapshots(other) ? new View(live, other)
-                : live.asOf(other, fixedToday);
+                : preview ? live.preview(other, fixedToday) : live.asOf(other, fixedToday);
         return rates(view.store().jdbc, "grade_rate", view.id());
     }
 
@@ -710,7 +726,10 @@ public class SheetStore {
 
     /** Another sheet as this store shows sheets: as of the same date in a view as of a date, else as it stands. */
     public View view(String id) {
-        return fixedToday == null ? new View(live(), id) : live().asOf(id, fixedToday);
+        if (fixedToday == null) {
+            return new View(live(), id);
+        }
+        return preview ? live().preview(id, fixedToday) : live().asOf(id, fixedToday);
     }
 
     /** Change the parent sheet (null = none). */

@@ -105,6 +105,24 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades);
     }
 
+    /** The same sheet with another today shown (a preview shows the sheet's real today). */
+    SheetResponse withToday(String sheetToday) {
+        return new SheetResponse(id, sheetToday, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
+                clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades);
+    }
+
+    /**
+     * A preview of the sheet (see {@link SheetStore#preview}): its records as they stand, every figure worked out as
+     * if the sheet's today were {@code date}. The today shown is the sheet's real today, which every change uses.
+     */
+    static SheetResponse preview(String id, SheetStore store, java.time.LocalDate date) {
+        SheetStore.View view = store.preview(id, date);
+        return of(view.id(), view.store()).withToday(store.today(id).toString());
+    }
+
     /** The same sheet with its consolidated figures. */
     private SheetResponse consolidated(int peopleCount, String due, String overdue, Map<String, String> gradeDues,
             Map<String, Integer> statusCounts, int overdueCountTree) {
