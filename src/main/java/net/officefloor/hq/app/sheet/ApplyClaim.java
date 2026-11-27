@@ -19,6 +19,7 @@ public class ApplyClaim {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);

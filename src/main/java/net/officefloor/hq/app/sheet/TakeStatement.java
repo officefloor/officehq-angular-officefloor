@@ -15,6 +15,7 @@ public class TakeStatement {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long pid = Claims.id(personId, "No such person on this sheet.");
         store.ensure(id);
         Rollup before = Rollup.of(id, store);

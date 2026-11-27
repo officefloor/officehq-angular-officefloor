@@ -17,6 +17,7 @@ public class ClosePeriod {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String period = name == null ? "" : name.strip();
         store.ensure(id);
         SheetResponse before = SheetResponse.of(id, store);

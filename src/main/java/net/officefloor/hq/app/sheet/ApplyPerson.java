@@ -14,6 +14,7 @@ public class ApplyPerson {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String name = People.name(request);
         String grade = People.grade(request);
         java.time.LocalDate from = People.gradeFrom(request);

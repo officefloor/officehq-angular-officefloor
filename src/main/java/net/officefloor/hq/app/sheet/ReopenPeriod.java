@@ -15,6 +15,7 @@ public class ReopenPeriod {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String period = name == null ? "" : name.strip();
         store.ensure(id);
         Period now = store.periods(id).stream().filter(p -> p.name().equals(period)).findFirst().orElse(null);

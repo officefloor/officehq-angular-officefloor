@@ -22,6 +22,7 @@ public class DeferClaim {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         String text = request == null || request.until() == null ? "" : request.until().trim();
         if (text.isEmpty()) {

@@ -27,6 +27,10 @@ public class BulkOpenClaims {
                 }
             }
         }
+        if (Viewers.is(id, user, store)) {
+            response.send(new BulkOpenResponse(SheetResponse.of(id, store), 0, selected.size()));
+            return;
+        }
         store.ensure(id);
         int opened = 0;
         for (PersonResponse p : SheetResponse.of(id, store).people()) {

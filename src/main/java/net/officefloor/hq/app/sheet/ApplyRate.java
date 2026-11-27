@@ -14,6 +14,7 @@ public class ApplyRate {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String grade = Rates.grade(request);
         BigDecimal rate = Rates.rate(request);
         LocalDate from = Rates.from(request);

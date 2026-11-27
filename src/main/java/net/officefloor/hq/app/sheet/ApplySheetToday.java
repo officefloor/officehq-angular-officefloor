@@ -14,6 +14,7 @@ public class ApplySheetToday {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String text = request == null || request.date() == null ? "" : request.date().trim();
         LocalDate today;
         try {

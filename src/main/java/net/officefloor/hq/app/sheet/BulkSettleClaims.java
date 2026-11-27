@@ -27,6 +27,10 @@ public class BulkSettleClaims {
                 }
             }
         }
+        if (Viewers.is(id, user, store)) {
+            response.send(new BulkSettleResponse(SheetResponse.of(id, store), 0, selected.size()));
+            return;
+        }
         store.ensure(id);
         int settled = 0;
         for (PersonResponse p : SheetResponse.of(id, store).people()) {

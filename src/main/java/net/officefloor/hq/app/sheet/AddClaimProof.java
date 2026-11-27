@@ -15,6 +15,7 @@ public class AddClaimProof {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         store.ensure(id);
         String status = store.claimStatus(id, cid);

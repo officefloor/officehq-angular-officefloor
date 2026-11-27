@@ -16,6 +16,7 @@ public class AddPeriod {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String name = Periods.name(request);
         LocalDate from = Periods.date(request == null ? null : request.from(), "from");
         LocalDate to = Periods.date(request == null ? null : request.to(), "to");

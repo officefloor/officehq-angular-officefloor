@@ -16,6 +16,7 @@ public class AddClaim {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long pid = Claims.id(personId, "No such person on this sheet.");
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);

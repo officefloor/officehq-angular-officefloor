@@ -41,6 +41,7 @@ public class ApplyClaimStatus {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         String action = request == null || request.action() == null ? "" : request.action().trim();
         Transition t = ACTIONS.get(action);

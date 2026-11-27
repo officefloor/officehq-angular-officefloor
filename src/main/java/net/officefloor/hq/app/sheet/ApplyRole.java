@@ -7,15 +7,19 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-/** Assign a role (clerk or steward) to a user name on a sheet. A blank name or another role is refused. */
+/** Assign a role (clerk, steward or viewer) to a user name on a sheet. A blank name or another role is refused. */
 public class ApplyRole {
 
     static final Set<String> ROLES = Set.of("clerk", "steward");
+
+    /** Every role that may be assigned to a user name. */
+    static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", Viewers.VIEWER);
 
     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String name = request == null || request.user() == null ? "" : request.user().trim();
         if (name.isEmpty()) {
             throw new InvalidSheetException("A user name is required.");
@@ -24,8 +28,8 @@ public class ApplyRole {
             throw new InvalidSheetException("The user name must be one word of at most 200 characters.");
         }
         String role = request.role() == null ? "" : request.role().trim();
-        if (!ROLES.contains(role)) {
-            throw new InvalidSheetException("The role must be clerk or steward.");
+        if (!ASSIGNABLE.contains(role)) {
+            throw new InvalidSheetException("The role must be clerk, steward or viewer.");
         }
         store.ensure(id);
         store.setRole(id, name, role);

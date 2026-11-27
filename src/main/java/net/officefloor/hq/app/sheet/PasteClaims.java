@@ -24,6 +24,7 @@ public class PasteClaims {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             ObjectResponse<PasteClaimsResponse> response) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         String text = request == null || request.text() == null ? "" : request.text();
         store.ensure(id);
         synchronized (store) {

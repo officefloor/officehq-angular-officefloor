@@ -23,6 +23,7 @@ public class ReassignClaim {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         if (request == null || request.personId() == null) {
             throw new InvalidSheetException("Choose the person to move the claim to.");

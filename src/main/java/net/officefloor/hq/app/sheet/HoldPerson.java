@@ -19,6 +19,7 @@ public class HoldPerson {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long pid = Claims.id(personId, "No such person on this sheet.");
         LocalDate fromDate = date(request == null ? null : request.from(), "The hold's from-date");
         LocalDate toDate = date(request == null ? null : request.to(), "The hold's to-date");

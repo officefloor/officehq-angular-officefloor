@@ -19,6 +19,7 @@ public class RetirePerson {
             Out<SheetResponse> sheet)
             throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long pid = Claims.id(personId, "No such person on this sheet.");
         String text = request == null || request.date() == null ? "" : request.date().trim();
         LocalDate parsed;

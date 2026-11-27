@@ -16,6 +16,7 @@ public class AddPatron {
             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
             Out<SheetResponse> sheet) throws InvalidSheetException {
         String id = SheetIds.check(sheetId);
+        Viewers.refuse(id, user, store);
         long pid = Claims.id(personId, "No such person on this sheet.");
         if (request == null || request.patronId() == null) {
             throw new InvalidSheetException("Choose a patron.");

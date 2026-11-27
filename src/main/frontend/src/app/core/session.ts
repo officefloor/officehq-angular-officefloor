@@ -378,14 +378,14 @@ export class Session {
     }
   }
 
-  /** Assign a role (clerk or steward) to a user name. Returns an error, or null once the sheet shows it. */
+  /** Assign a role (clerk, steward or viewer) to a user name. Returns an error, or null once the sheet shows it. */
   async setRole(user: string, role: string): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     const u = user.trim();
     if (!u) return 'A user name is required.';
     const r = role.trim();
-    if (r !== 'clerk' && r !== 'steward') return 'The role must be clerk or steward.';
+    if (r !== 'clerk' && r !== 'steward' && r !== 'viewer') return 'The role must be clerk, steward or viewer.';
     return this.putSheet('/roles', { user: u, role: r }, 'The role could not be set.');
   }
 
