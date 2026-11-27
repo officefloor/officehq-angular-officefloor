@@ -16,6 +16,17 @@ function addMoney(values: readonly (string | null)[]): string {
   return `${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+
+/** Per status, the count of claims with it across every person on the sheet (retired included). */
+export function countByStatus(people: readonly Person[]): { status: string; count: number }[] {
+  const claims = people.flatMap((p) => p.claims);
+  return CLAIM_STATUSES.map((status) => ({
+    status,
+    count: claims.filter((c) => (c.status as string) === status).length,
+  }));
+}
+
 // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
 // today (retired people excluded) and their due-totals; per period, its due-total; per status, the
 // count of claims with it.
@@ -88,7 +99,6 @@ export class Summary {
   readonly periods = input.required<Period[]>();
 
   private readonly grades = ['A', 'B', 'C'] as const;
-  private readonly statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   protected readonly byGrade = computed(() => {
     const current = this.people().filter((p) => !p.retired);
@@ -98,11 +108,5 @@ export class Summary {
     });
   });
 
-  protected readonly byStatus = computed(() => {
-    const claims = this.people().flatMap((p) => p.claims);
-    return this.statuses.map((status) => ({
-      status,
-      count: claims.filter((c) => (c.status as string) === status).length,
-    }));
-  });
+  protected readonly byStatus = computed(() => countByStatus(this.people()));
 }
