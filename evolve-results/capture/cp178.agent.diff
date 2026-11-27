@@ -1,0 +1,162 @@
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard.ts b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+new file mode 100644
+index 00000000..8688af25
+--- /dev/null
++++ b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+@@ -0,0 +1,54 @@
++import { Component, computed, input } from '@angular/core';
++import { FigurePipe } from '../../core/figure.pipe';
++import { Sheet } from '../../core/session';
++
++/**
++ * The role a user acts in on a sheet as loaded: steward while a delegation to them covers the sheet's today,
++ * otherwise the role set (clerk unless another was set). Under an as-of date the sheet carries the roles,
++ * delegations and today as they stood then, so this is the role the user had then.
++ */
++export function roleOn(sheet: Sheet, user: string | null): string {
++  const name = user?.trim() ?? '';
++  if (!name) return 'clerk';
++  const role = sheet.roles.find((r) => r.user === name)?.role ?? 'clerk';
++  if (role === 'steward') return role;
++  const delegated = (sheet.delegations ?? []).some(
++    (d) => d.user === name && d.from <= sheet.today && d.to >= sheet.today,
++  );
++  return delegated ? 'steward' : role;
++}
++
++// A steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue claims that count, over the
++// sheet. A user who is not a steward (then, under an as-of date) sees the cells empty.
++@Component({
++  selector: 'app-dashboard',
++  imports: [FigurePipe],
++  template: `
++    <section aria-labelledby="dashboard-heading">
++      <h2 id="dashboard-heading">Steward's dashboard</h2>
++      <dl>
++        <dt>Pending</dt>
++        <dd data-testid="dash-pending-count">{{ counts()?.pending ?? '' | figure }}</dd>
++        <dt>Review</dt>
++        <dd data-testid="dash-review-count">{{ counts()?.review ?? '' | figure }}</dd>
++        <dt>Overdue</dt>
++        <dd data-testid="dash-overdue-count">{{ counts()?.overdue ?? '' | figure }}</dd>
++      </dl>
++    </section>
++  `,
++})
++export class Dashboard {
++  readonly sheet = input.required<Sheet>();
++  readonly user = input<string | null>(null);
++
++  protected readonly counts = computed(() => {
++    const sheet = this.sheet();
++    if (roleOn(sheet, this.user()) !== 'steward') return null;
++    const claims = sheet.people.flatMap((p) => p.claims);
++    return {
++      pending: claims.filter((c) => c.status === 'PENDING').length,
++      review: claims.filter((c) => c.status === 'REVIEW').length,
++      overdue: sheet.overdueCount,
++    };
++  });
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index dc045fa4..c342e498 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -18,11 +18,12 @@ import { AuditViewer } from '../audit/audit-viewer';
+ import { TreeSearch } from '../search/tree-search';
+ import { PlanGenerate } from '../plans/plan-generate';
+ import { UserLocale } from '../locale/user-locale';
++import { Dashboard } from '../dashboard/dashboard';
+ 
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale],
++  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -138,6 +139,8 @@ import { UserLocale } from '../locale/user-locale';
+ 
+         <app-plan-generate [sheetId]="sheet.id" />
+ 
++        <app-dashboard [sheet]="sheet" [user]="session.user()" />
++
+         <app-summary [people]="sheet.people" [periods]="sheet.periods" [voidReasons]="sheet.voidReasons ?? []" />
+         <app-classic-summary [periods]="sheet.periods" [dueTotal]="sheet.classicDueTotal" />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index eba01f85..d79059d3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -32,7 +32,8 @@ import java.util.List;
+  * (each "<from> to <the day unretired>"), in the order they ended. snapshots are the person's snapshot lines (each
+  * "<the day being left> <due-total>", n/a for none), one per SNAPSHOT written for them, oldest first.
+  * statementLines are the person's statements still standing (each "<statement date> <due-total>", n/a for none),
+- * oldest first by date (in the order taken on the same date), those a merge or transfer brought over among them.
++ * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
++ * brought over among them.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 4378d78e..e7479b37 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -474,16 +474,18 @@ public class SheetStore {
+ 
+     /**
+      * The sheet's rates, per grade by from-date, falling back to its parent's (then the parent's parent, up to
+-     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date each
+-     * parent's rates are read as of that date too; otherwise as they stand now.
++     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date the
++     * parent is the one the sheet had then, and each parent's rates are read as of that date too (a parent whose
++     * today never moved, as it stands); otherwise as they stand now.
+      */
+     public RateTable rates(String id) {
+         RateTable rates = rates(jdbc, "grade_rate", id);
+         RateTable child = rates;
+-        String parent = parent(id);
++        String parent = ratesParent(id);
+         SheetStore live = live();
+         for (int level = 0; level < PARENT_LEVELS && parent != null; level++) {
+-            View view = fixedToday == null ? new View(live, parent) : live.asOf(parent, fixedToday);
++            View view = fixedToday == null || !live.hasSnapshots(parent) ? new View(live, parent)
++                    : live.asOf(parent, fixedToday);
+             RateTable up = rates(view.store().jdbc, "grade_rate", view.id());
+             child.fallBackTo(up);
+             child = up;
+@@ -494,6 +496,24 @@ public class SheetStore {
+         return rates;
+     }
+ 
++    /**
++     * The parent a sheet's rates fall back to: in a view read from a snapshot, the parent the sheet had when the
++     * snapshot was taken (none when the sheet then held nothing); otherwise its parent as it stands.
++     */
++    private String ratesParent(String id) {
++        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
++            List<String> p = jdbc.queryForList("SELECT parent FROM sheet WHERE id = ?", String.class, id);
++            return p.isEmpty() ? null : p.get(0);
++        }
++        return parent(id);
++    }
++
++    /** Whether the sheet's today has ever moved (so it has snapshots to be read as of a date). A parent that never
++     *  had one is read as it stands: its rates are dated by their own from- and to-dates. */
++    private boolean hasSnapshots(String id) {
++        return jdbc.queryForObject("SELECT COUNT(*) FROM sheet_snapshot WHERE sheet_id = ?", Integer.class, id) > 0;
++    }
++
+     /**
+      * The parent sheet's id; null when none. Not dated: a view read from a snapshot ({@code <sheet id>~<seq>}) shows
+      * the sheet's parent as it stands now.
+@@ -777,7 +797,7 @@ public class SheetStore {
+                 }, id);
+         Map<Long, List<String>> statementLines = new LinkedHashMap<>();
+         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ? "
+-                + "ORDER BY statement_date, seq", rs -> {
++                + "ORDER BY seq", rs -> {
+                     BigDecimal due = rs.getBigDecimal("due_total");
+                     statementLines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                             .add(rs.getDate("statement_date").toLocalDate() + " "
