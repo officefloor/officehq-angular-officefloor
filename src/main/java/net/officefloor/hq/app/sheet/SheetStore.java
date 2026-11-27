@@ -892,7 +892,8 @@ public class SheetStore {
                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     Date until = rs.getDate("deferred_until");
                     LocalDate deferredUntil = until == null ? null : until.toLocalDate();
-                    boolean deferred = deferred(status, deferredUntil, today);
+                    // a deferral takes effect only once no statement binds the claim
+                    boolean deferred = !binds && deferred(status, deferredUntil, today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date)); // due-by plus its grade's grace
                     boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
@@ -1131,16 +1132,18 @@ public class SheetStore {
     }
 
     /**
-     * Whether a claim is deferred: it has a deferred-until date the sheet's today has not reached. Only an OPEN
-     * claim can be deferred; the deferral stays on the claim (shown) when its status later moves on.
+     * Whether a claim's deferral is in force: it has a deferred-until date the sheet's today has not reached. Only an
+     * OPEN claim can be deferred; the deferral stays on the claim (shown) when its status later moves on. While a
+     * statement binds the claim the deferral waits: callers leave a bound claim undeferred.
      */
     static boolean deferred(String status, LocalDate until, LocalDate today) {
         return until != null && today.isBefore(until);
     }
 
-    /** Whether a claim on the sheet is deferred now (false when there is no such claim). */
+    /** Whether a claim on the sheet is deferred now, unbound by a statement (false when there is no such claim). */
     public boolean isDeferred(String id, long claimId) {
-        List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+        List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN' "
+                + "AND stated = FALSE",
                 (rs, n) -> rs.getDate(1), claimId, id);
         return !until.isEmpty() && until.get(0) != null && deferred("OPEN", until.get(0).toLocalDate(), today(id));
     }

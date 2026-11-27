@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Defer an OPEN claim until a date after the sheet's today: until the sheet's today reaches it the claim counts
- * in no total, is not overdue, cannot be settled and is left unbound by a statement. A claim that is not OPEN,
+ * in no total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement binds
+ * stays in the totals, counts and can be settled while bound: its deferral takes effect only once the binding
+ * ends (the statement is cancelled, or the next statement leaves it unbound). A claim that is not OPEN,
  * a date not after today or a claim dated in a closed period is refused and nothing changes. Writes
  * CLAIM_DEFERRED ending until=, then the ROLLUP and TOTALS lines of the figures it moved.
  */

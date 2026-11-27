@@ -14,7 +14,7 @@ import java.util.List;
  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
  * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim of a person whose
  * retirement today has reached that no statement bound, and not deferred; a hold does not take it out), and whether it is deferred (OPEN with a
- * deferred-until date the sheet's today has not reached) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
+ * deferred-until date the sheet's today has not reached, and no statement binding it) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
  * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
