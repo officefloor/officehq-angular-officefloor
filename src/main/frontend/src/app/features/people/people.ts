@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { MonthDue, Person, Session, TagDue } from '../../core/session';
+import { MonthDue, Person, PersonSort, Session, TagDue } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from './paste-claims';
@@ -88,6 +88,20 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           (change)="session.showRetired.set(checked($event))"
         />
         Show retired
+      </label>
+
+      <label>
+        Sort by
+        <select
+          data-testid="sort-by"
+          [value]="session.sortBy()"
+          (change)="session.sortBy.set(sortKey($event))"
+        >
+          <option value="added">Added</option>
+          <option value="name">Name</option>
+          <option value="grade">Grade</option>
+          <option value="due-total">Due total</option>
+        </select>
       </label>
 
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export CSV</button>
@@ -624,7 +638,10 @@ export class People {
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
   protected readonly listed = computed(() =>
-    this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+    sortPeople(
+      this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+      this.session.sortBy(),
+    ),
   );
 
   /** Download every person (retired included, list order) as CSV. */
@@ -772,6 +789,10 @@ export class People {
     } finally {
       this.bulkReassigning.set(false);
     }
+  }
+
+  protected sortKey(e: Event): PersonSort {
+    return (e.target as HTMLSelectElement).value as PersonSort;
   }
 
   protected checked(e: Event): boolean {
@@ -1067,4 +1088,27 @@ export class People {
       this.saving.set(false);
     }
   }
+}
+
+/** A name as names are compared: trimmed, ignoring case. */
+function nameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** The people in the order the screen shows them; equal keys keep list order (the sort is stable). */
+function sortPeople<T extends { name: string; grade: string; dueTotal: string | null }>(
+  people: T[],
+  by: PersonSort,
+): T[] {
+  if (by === 'added') return people;
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const sorted = [...people];
+  if (by === 'name') sorted.sort((a, b) => cmp(nameKey(a.name), nameKey(b.name)));
+  else if (by === 'grade') sorted.sort((a, b) => cmp(a.grade, b.grade));
+  else
+    sorted.sort((a, b) => {
+      if (a.dueTotal === null || b.dueTotal === null) return (a.dueTotal === null ? 1 : 0) - (b.dueTotal === null ? 1 : 0);
+      return Number(a.dueTotal) - Number(b.dueTotal);
+    });
+  return sorted;
 }

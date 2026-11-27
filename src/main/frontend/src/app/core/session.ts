@@ -3,6 +3,8 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 /** A sheet as the server returns it. Later features add their collections here. */
+export type PersonSort = 'added' | 'name' | 'grade' | 'due-total';
+
 export interface Sheet {
   id: string;
   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it. */
@@ -441,6 +443,9 @@ export class Session {
   readonly sheet = signal<Sheet | null>(null);
   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** How the people list is sorted on screen; belongs to the signed-in user's screen, so loading a sheet leaves it
+   *  as it is. Only the order shown changes: list order (positions, rollups, actions) is unaffected. */
+  readonly sortBy = signal<PersonSort>('added');
   /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
    *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
   readonly asOf = signal<string | null>(null);
