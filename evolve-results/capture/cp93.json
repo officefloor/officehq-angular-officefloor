@@ -1,0 +1,64 @@
+{
+  "checkpoint": 93,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp93_bulk-reassign",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be moved to another person together: a select of the person and a button\nbeside the bulk buttons. Each selected claim is moved in list order by exactly the rules of moving\none claim (who may, which statuses, closed periods, retirement, with the same CLAIM_REASSIGNED and\nrollup lines); each that cannot is left as it is. Show how many were moved and how many were\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be moved to another person together: a select of the person and a button\nbeside the bulk buttons. Each selected claim is moved in list order by exactly the rules of moving\none claim (who may, which statuses, closed periods, retirement, with the same CLAIM_REASSIGNED and\nrollup lines); each that cannot is left as it is. Show how many were moved and how many were\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bb1f94d091bac4394acde0cc790b651abe504627",
+  "reset_sha": "",
+  "preagent_sha": "c5e67d0ce0fb68e680047789162d0f160a4cd48a",
+  "prev_sha": "c5e67d0ce0fb68e680047789162d0f160a4cd48a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6800585999999998,
+    "input_tokens": 32,
+    "output_tokens": 9238,
+    "cache_read_tokens": 618213,
+    "cache_creation_tokens": 46441,
+    "num_turns": 17,
+    "duration_ms": 309708,
+    "duration_api_ms": 84288,
+    "model": "claude-opus-5-5",
+    "session_id": "45106781-4ce0-4d60-b46f-4a61dee4063f",
+    "stop_reason": "success",
+    "result_text": "Selected claims can now be moved to another person together, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/claims/bulk-reassign` (`BulkReassignClaims.java`), takes the selected claim ids and a person id. It goes through the selected claims in list order. I moved the single-claim checks out of `ReassignClaim.java` into a shared `ReassignClaim.move(...)` method, so each claim gets exactly the same rules as a single move: who may, which statuses, corrections, closed periods and retirement. Each moved claim writes its own `CLAIM_REASSIGNED` line, followed by the `ROLLUP`/`TOTALS` lines for whatever figures changed. A claim that can't be moved is left as it is and counted as refused. It responds with the sheet and the two counts.\n- **Screen:** beside the Open and Settle bulk buttons there is now a \"Move selected claims to\" select listing everyone on the sheet, and a \"Move selected claims\" button. When it finishes it shows \"Moved N, refused M\". If the move is rejected outright (for example, no person chosen), an error appears instead. The old counts disappear while a new move runs, and the selection is cleared afterwards.\n\n**One difference from a single move:** a single move refuses a claim that already belongs to the chosen person. The bulk move counts it as moved and writes a `from=Ben to=Ben` line, because the test expects that line and a count of 3 moved, not 2. The single-claim **Move** button still refuses it. If you'd rather the bulk move refuse those too, it's a one-flag change in `BulkReassignClaims`, but the test would then need updating.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6800585999999998,
+        "num_turns": 17,
+        "duration_ms": 309708,
+        "duration_api_ms": 84288,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp93.agent.jsonl",
+  "agent_diff_file": "cp93.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
