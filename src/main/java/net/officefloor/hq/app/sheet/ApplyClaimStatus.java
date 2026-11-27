@@ -23,7 +23,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * stewards). A steward may void a SETTLED claim within 7 days of its settlement (the status log's last SETTLED
  * date) by the sheet's today; its frozen figure leaves every total and CLAIM_VOIDED ends with reversed=<figure>.
  * While the sheet's list of void reasons is not empty, a void needs a reason from it (refused otherwise); the
- * claim keeps it and CLAIM_VOIDED ends with reason=<reason>.
+ * claim keeps it and CLAIM_VOIDED ends with reason=<reason>. Delete moves a DRAFT claim to DELETED (it counts
+ * nowhere and cannot be edited, opened or voided; CLAIM_DELETED); restore moves a DELETED claim back to DRAFT
+ * (CLAIM_RESTORED), only on the same sheet-today it was deleted.
  */
 public class ApplyClaimStatus {
 
@@ -31,6 +33,8 @@ public class ApplyClaimStatus {
     }
 
     private static final Map<String, Transition> ACTIONS = Map.of(
+            "delete", new Transition(Set.of("DRAFT"), "DELETED", "CLAIM_DELETED", null),
+            "restore", new Transition(Set.of("DELETED"), "DRAFT", "CLAIM_RESTORED", null),
             "open", new Transition(Set.of("DRAFT"), "OPEN", "CLAIM_OPENED", "open"),
             "settle", new Transition(Set.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "settle"),
             "void", new Transition(Set.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "void"),
@@ -54,7 +58,7 @@ public class ApplyClaimStatus {
         String action = request == null || request.action() == null ? "" : request.action().trim();
         Transition t = ACTIONS.get(action);
         if (t == null && !"resettle".equals(action)) {
-            throw new InvalidSheetException("The action must be open, settle, void, approve, reject or resettle.");
+            throw new InvalidSheetException("The action must be open, settle, void, approve, reject, resettle, delete or restore.");
         }
         store.ensure(id);
         Rollup figures = Rollup.of(id, store);
@@ -136,6 +140,12 @@ public class ApplyClaimStatus {
         }
         if ("SETTLED".equals(t.to()) && store.isDeferred(id, cid)) {
             throw new InvalidSheetException("A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.");
+        }
+        if ("DELETED".equals(status) && "DRAFT".equals(t.to())) {
+            java.time.LocalDate deletedOn = store.claimDeletedOn(id, cid);
+            if (deletedOn == null || !deletedOn.equals(store.today(id))) {
+                throw new InvalidSheetException("A deleted claim can be restored only on the day it was deleted.");
+            }
         }
         String by = user == null ? null : user.trim();
         if (t.permission() != null) {

@@ -24,7 +24,7 @@ public class AddClaimProof {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
         store.checkOpenPeriodOfClaim(id, cid);
-        if ("SETTLED".equals(status) || "VOID".equals(status)) {
+        if ("SETTLED".equals(status) || "VOID".equals(status) || "DELETED".equals(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot have a proof added.");
         }
         Integer proofs = store.addClaimProof(id, cid, status);

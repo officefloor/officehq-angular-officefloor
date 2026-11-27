@@ -284,7 +284,8 @@ export interface Claim {
   /** The amount at the person's grade's rate, two decimals; null when the grade has no rate. */
   due: string | null;
   /**
-   * DRAFT, OPEN, PENDING (settled by a clerk above the clerk limit, awaiting a steward), SETTLED or VOID.
+   * DRAFT, OPEN, PENDING (settled by a clerk above the clerk limit, awaiting a steward), SETTLED, VOID or
+   * DELETED (a deleted draft: it counts nowhere and may be restored on the sheet-today it was deleted).
    * Only OPEN, PENDING and SETTLED count toward claimed and the totals.
    */
   status: ClaimStatus;
@@ -354,10 +355,10 @@ export interface ClaimLogLine {
   due: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
 
 /** The fields of the claim form. A blank date takes the sheet's today. */
 export interface ClaimInput {

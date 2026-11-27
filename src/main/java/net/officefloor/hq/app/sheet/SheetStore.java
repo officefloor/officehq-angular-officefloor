@@ -781,7 +781,7 @@ public class SheetStore {
      */
     public synchronized Integer addClaimProof(String id, long claimId, String status) {
         if (jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? "
-                + "AND status NOT IN ('SETTLED', 'VOID')", claimId, id, status) != 1) {
+                + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED')", claimId, id, status) != 1) {
             return null;
         }
         return claimProofs(id, claimId);
@@ -1212,6 +1212,13 @@ public class SheetStore {
     public LocalDate claimSettledOn(String id, long claimId) {
         List<Date> d = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
                 + "AND status = 'SETTLED' ORDER BY id DESC", (rs, n) -> rs.getDate(1), id, claimId);
+        return d.isEmpty() ? null : d.get(0).toLocalDate();
+    }
+
+    /** The sheet's today on the claim's latest DELETED status-log line; null when it has none. */
+    public LocalDate claimDeletedOn(String id, long claimId) {
+        List<Date> d = jdbc.query("SELECT log_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? "
+                + "AND status = 'DELETED' ORDER BY id DESC", (rs, n) -> rs.getDate(1), id, claimId);
         return d.isEmpty() ? null : d.get(0).toLocalDate();
     }
 
