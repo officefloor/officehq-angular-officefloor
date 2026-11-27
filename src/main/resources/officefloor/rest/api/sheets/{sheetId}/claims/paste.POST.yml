@@ -1,0 +1,3 @@
+paste:
+  class: net.officefloor.hq.app.sheet.PasteClaims
+  govern: [ transaction ]

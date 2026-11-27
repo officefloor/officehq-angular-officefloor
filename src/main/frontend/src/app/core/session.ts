@@ -688,6 +688,30 @@ export class Session {
     }
   }
 
+  /**
+   * Paste lines of name,amount,date,note, adding a DRAFT claim per line for the named person. Every line is
+   * checked first; if any fails nothing is added. Returns how many were added, or an error.
+   */
+  async pasteClaims(text: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!text.trim()) return 'Paste at least one line of name,amount,date,note.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; added: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/paste`,
+          { text },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.added;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be added.';
+    }
+  }
+
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
