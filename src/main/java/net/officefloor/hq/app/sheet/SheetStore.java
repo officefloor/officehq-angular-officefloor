@@ -1161,7 +1161,45 @@ public class SheetStore {
                 + "statement_date = ? WHERE id = ? AND sheet_id = ?",
                 person.dueTotal() == null ? null : new BigDecimal(person.dueTotal()), Date.valueOf(today),
                 personId, id);
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
+                + "SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person "
+                + "WHERE id = ? AND sheet_id = ?", personId, id);
         return new Statement(person.name(), person.dueTotal(), count);
+    }
+
+    /** What cancelling a statement removed: the person's name and the cancelled statement's due-total (null = n/a). */
+    public record CancelledStatement(String name, String dueTotal) {
+    }
+
+    /**
+     * Cancel a person's last statement: release every claim it bound (each is live again; a figure an earlier
+     * statement bound is not restored), take one off their statement count and show the statement before it
+     * (or none); null when the sheet has no such person or the person has no statement.
+     */
+    public synchronized CancelledStatement cancelStatement(String id, long personId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ?", personId, id);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> row = rows.get(0);
+        int count = ((Number) row.get("STATEMENT_COUNT")).intValue();
+        if (count <= 0) {
+            return null;
+        }
+        BigDecimal cancelled = (BigDecimal) row.get("STATED_TOTAL");
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ? "
+                + "AND stated = TRUE", personId, id);
+        jdbc.update("DELETE FROM person_statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?", id, personId,
+                count);
+        List<Map<String, Object>> prior = jdbc.queryForList("SELECT due_total, statement_date FROM person_statement "
+                + "WHERE sheet_id = ? AND person_id = ? AND seq = ?", id, personId, count - 1);
+        Object total = prior.isEmpty() ? null : prior.get(0).get("DUE_TOTAL");
+        Object date = prior.isEmpty() ? null : prior.get(0).get("STATEMENT_DATE");
+        jdbc.update("UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ? "
+                + "WHERE id = ? AND sheet_id = ?", total, date, personId, id);
+        return new CancelledStatement((String) row.get("NAME"),
+                cancelled == null ? null : cancelled.setScale(2).toPlainString());
     }
 
     /** Who opened a claim on the sheet; null when it was never opened (or there is no such claim). */

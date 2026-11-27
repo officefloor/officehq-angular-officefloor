@@ -229,6 +229,15 @@ import { PasteClaims } from './paste-claims';
                 >
                   Statement
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-unstate"
+                  [attr.aria-label]="'Cancel last statement of ' + p.name"
+                  [disabled]="statingId() === p.id"
+                  (click)="cancelStatement(p)"
+                >
+                  Cancel statement
+                </button>
                 <label [for]="'person-retire-date-' + p.id">Retire from</label>
                 <input
                   [id]="'person-retire-date-' + p.id"
@@ -483,6 +492,19 @@ export class People {
       if (err) this.personError.set({ id: p.id, message: err });
     } finally {
       this.watchingId.set(null);
+    }
+  }
+
+  protected async cancelStatement(p: Person): Promise<void> {
+    if (this.statingId() !== null) return;
+    this.personError.set(null);
+    this.patronError.set(null);
+    this.statingId.set(p.id);
+    try {
+      const err = await this.session.cancelStatement(p.id);
+      if (err) this.personError.set({ id: p.id, message: err });
+    } finally {
+      this.statingId.set(null);
     }
   }
 

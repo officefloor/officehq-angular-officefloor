@@ -61,7 +61,7 @@ public class ClosePeriod {
     }
 
     /**
-     * Close, in order of their to-dates, every open period whose to-date plus the sheet's grace days is before its
+     * Close, in order of their to-dates, every open period (neither closed nor soft-closed) whose to-date plus the sheet's grace days is before its
      * today (none when the grace days are off), each as a close by hand would at that moment.
      */
     static void autoClose(String id, String user, SheetStore store, Audit audit) {
@@ -71,12 +71,12 @@ public class ClosePeriod {
         }
         java.time.LocalDate today = store.today(id);
         java.util.List<String> due = store.periods(id).stream()
-                .filter(p -> !p.closed() && p.to().plusDays(grace).isBefore(today))
+                .filter(p -> !p.fixed() && p.to().plusDays(grace).isBefore(today))
                 .sorted(java.util.Comparator.comparing(Period::to))
                 .map(Period::name).toList();
         for (String name : due) {
             SheetResponse sheet = SheetResponse.of(id, store);
-            sheet.periods().stream().filter(p -> p.name().equals(name) && !p.closed()).findFirst()
+            sheet.periods().stream().filter(p -> p.name().equals(name) && !p.closed() && !p.soft()).findFirst()
                     .ifPresent(p -> closeAt(sheet, p, user, store, audit, true));
         }
     }

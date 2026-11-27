@@ -694,6 +694,29 @@ export class Session {
   }
 
   /**
+   * Cancel a person's last statement on the active sheet (a steward only). Returns an error, or null once
+   * the sheet shows it.
+   */
+  async cancelStatement(personId: number): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/unstate`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The statement could not be cancelled.';
+    }
+  }
+
+  /**
    * Retire a person on the active sheet from a date (blank = the sheet's today). Returns an error, or null
    * once the sheet shows it.
    */
