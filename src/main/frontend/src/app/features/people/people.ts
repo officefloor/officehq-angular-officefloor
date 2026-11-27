@@ -56,6 +56,13 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
           [value]="terms()"
           (input)="terms.set(value($event)); error.set(null)"
         />
+        <label for="person-form-terms-from">Terms from (yyyy-mm-dd, blank = from the beginning)</label>
+        <input
+          id="person-form-terms-from"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(value($event)); error.set(null)"
+        />
         <label for="person-form-contact">Contact (blank = none)</label>
         <input
           id="person-form-contact"
@@ -703,6 +710,8 @@ export class People {
   /** The date the form's grade applies from (blank = the sheet's today). */
   protected readonly gradeFrom = signal('');
   protected readonly terms = signal('');
+  /** The date the form's terms apply from (blank = from the beginning of time). */
+  protected readonly termsFrom = signal('');
   protected readonly contact = signal('');
   protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
@@ -1210,6 +1219,7 @@ export class People {
     this.grade.set(p.grade);
     this.gradeFrom.set('');
     this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
+    this.termsFrom.set('');
     this.contact.set(p.contact ?? '');
     this.tags.set((p.tags ?? []).join(', '));
     this.error.set(null);
@@ -1221,6 +1231,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.tags.set('');
     this.error.set(null);
@@ -1234,7 +1245,7 @@ export class People {
     try {
       const id = this.editingId();
       const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom(), terms: this.terms(),
-        contact: this.contact(), tags: this.tags() };
+        termsFrom: this.termsFrom(), contact: this.contact(), tags: this.tags() };
       const err =
         id === null
           ? await this.session.addPerson(input)

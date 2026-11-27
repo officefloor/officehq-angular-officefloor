@@ -760,6 +760,7 @@ public class SheetStore {
                                     + (due == null ? "n/a" : due.setScale(2).toPlainString()));
                 }, id);
         java.util.Set<String> tree = treeNames(id);
+        Map<Long, NavigableMap<LocalDate, Integer>> datedTerms = datedTerms(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact, origin, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
@@ -783,7 +784,8 @@ public class SheetStore {
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     holds.getOrDefault(pid, List.of()),
                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
-                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class),
+                    watchers.getOrDefault(pid, List.of()),
+                    termsOn((Integer) rs.getObject("terms_days", Integer.class), datedTerms.get(pid), today),
                     active(claims.getOrDefault(pid, List.of()), today), agedFigure(aged, pid, 0),
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
@@ -1121,7 +1123,7 @@ public class SheetStore {
 
     /** The terms a claim dated {@code date} added now for the person would be fixed with (see {@link #dueByFor}). */
     private int dueTermsFor(String id, long personId, LocalDate date) {
-        Integer own = personTerms(id, personId);
+        Integer own = personTermsOn(id, personId, date);
         return own != null ? own : termsFor(id, gradeOn(id, personId, date), date);
     }
 
@@ -1569,6 +1571,14 @@ public class SheetStore {
     public synchronized void setNewestPersonTags(String id, List<String> tags) {
         long newest = jdbc.queryForObject("SELECT MAX(id) FROM person WHERE sheet_id = ?", Long.class, id);
         setPersonTags(id, newest, tags);
+    }
+
+    /** Record the newest person's own terms (null = none) from {@code from}. */
+    public synchronized long setNewestPersonTermsFrom(String id, LocalDate from, Integer terms) {
+        long newest = jdbc.queryForObject("SELECT MAX(id) FROM person WHERE sheet_id = ?", Long.class, id);
+        jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days) VALUES (?, ?, ?, ?)", id,
+                newest, Date.valueOf(from), terms);
+        return newest;
     }
 
     /** Set a person's tags (empty = none), and note them as used on the sheet. */
@@ -2797,6 +2807,43 @@ public class SheetStore {
         return t.isEmpty() ? null : t.get(0);
     }
 
+    /** Each person's dated own terms on the sheet, by from-date (a null value: no own terms from that date). */
+    private Map<Long, NavigableMap<LocalDate, Integer>> datedTerms(String id) {
+        Map<Long, NavigableMap<LocalDate, Integer>> terms = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, from_date, terms_days FROM person_terms WHERE sheet_id = ?", rs -> {
+            terms.computeIfAbsent(rs.getLong("person_id"), k -> new TreeMap<>())
+                    .put(rs.getDate("from_date").toLocalDate(), (Integer) rs.getObject("terms_days", Integer.class));
+        }, id);
+        return terms;
+    }
+
+    /**
+     * A person's own terms in force on {@code date}: those with the latest from-date on or before it, else
+     * {@code base} (their terms from the beginning of time); null = none.
+     */
+    static Integer termsOn(Integer base, NavigableMap<LocalDate, Integer> dated, LocalDate date) {
+        if (dated == null || date == null) {
+            return base;
+        }
+        Map.Entry<LocalDate, Integer> e = dated.floorEntry(date);
+        return e == null ? base : e.getValue();
+    }
+
+    /** A person's own terms in force on {@code date}; null when none (or there is no such person). */
+    public Integer personTermsOn(String id, long personId, LocalDate date) {
+        return termsOn(personTerms(id, personId), datedTerms(id).get(personId), date);
+    }
+
+    /** A person's own terms in force on the sheet's today; null when none. */
+    public Integer personTermsToday(String id, long personId) {
+        return personTermsOn(id, personId, today(id));
+    }
+
+    /** All a person's recorded own terms (from the beginning of time, then by from-date), to tell a change. */
+    public String personTermsRecord(String id, long personId) {
+        return personTerms(id, personId) + " " + datedTerms(id).get(personId);
+    }
+
     /** Each person's grades on the sheet, by from-date ({@link LocalDate#MIN} = from the beginning of time). */
     private Map<Long, NavigableMap<LocalDate, String>> grades(String id) {
         Map<Long, NavigableMap<LocalDate, String>> grades = new LinkedHashMap<>();
@@ -2832,6 +2879,17 @@ public class SheetStore {
      */
     public synchronized String updatePerson(String id, long personId, String name, String grade, LocalDate from,
             Integer terms, String contact, Long version) throws InvalidSheetException {
+        return updatePerson(id, personId, name, grade, from, terms, null, contact, version);
+    }
+
+    /**
+     * {@link #updatePerson(String, long, String, String, LocalDate, Integer, String, Long)} with the terms dated:
+     * with {@code termsFrom} the terms are recorded from that date (replacing any recorded from it, keeping the
+     * others); without, they are the person's terms from the beginning of time (the dated ones kept), except that a
+     * save leaving the terms as in force today records nothing.
+     */
+    public synchronized String updatePerson(String id, long personId, String name, String grade, LocalDate from,
+            Integer terms, LocalDate termsFrom, String contact, Long version) throws InvalidSheetException {
         List<Long> current = jdbc.queryForList("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
                 Long.class, personId, id);
         if (current.isEmpty()) {
@@ -2857,12 +2915,22 @@ public class SheetStore {
         if (contactTaken(id, contact, personId)) {
             throw new InvalidSheetException("The contact is already in use on this sheet.");
         }
+        LocalDate today = today(id);
+        Integer baseTerms = personTerms(id, personId);
+        if (termsFrom == null && !java.util.Objects.equals(terms, personTermsOn(id, personId, today))) {
+            baseTerms = terms;
+        }
         if (jdbc.update("UPDATE person SET name = ?, terms_days = ?, contact = ?, version = version + 1 "
                 + "WHERE id = ? AND sheet_id = ? AND version = ?",
-                name, terms, contact, personId, id, current.get(0)) != 1) {
+                name, baseTerms, contact, personId, id, current.get(0)) != 1) {
             throw new PersonConflictException();
         }
-        LocalDate today = today(id);
+        if (termsFrom != null) {
+            jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ? AND from_date = ?", id,
+                    personId, Date.valueOf(termsFrom));
+            jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days) VALUES (?, ?, ?, ?)",
+                    id, personId, Date.valueOf(termsFrom), terms);
+        }
         if (from != null || !grade.equals(gradeOn(id, personId, today))) {
             Date fromDate = Date.valueOf(from == null ? today : from);
             jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date = ?", id,
@@ -2992,6 +3060,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", id, fromId);
         // their plans move to the other
         jdbc.update("UPDATE person_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, id, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
@@ -3061,6 +3130,8 @@ public class SheetStore {
         }
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
+        jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms_days) SELECT ?, ?, from_date, "
+                + "terms_days FROM person_terms WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);
         jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
                 + "SELECT ?, ?, seq, due_total, statement_date FROM person_statement WHERE sheet_id = ? "
                 + "AND person_id = ?", to, newPerson, id, personId);
@@ -3119,6 +3190,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_plan WHERE sheet_id = ? AND person_id = ?", id, personId);
         for (Moved m : moved) {
             jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
@@ -3170,6 +3242,7 @@ public class SheetStore {
         java.util.function.Function<Map<String, Object>, Object> person = r -> people
                 .get(((Number) r.get("PERSON_ID")).longValue());
         copyTable("PERSON_GRADE", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false);
+        copyTable("PERSON_TERMS", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false);
         copyTable("PERSON_ALIAS", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
         copyTable("PERSON_HOLD", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
         copyTable("PERSON_RETIREMENT", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");

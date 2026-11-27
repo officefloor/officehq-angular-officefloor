@@ -17,11 +17,16 @@ public class AddPerson {
         String name = People.name(request);
         String grade = People.grade(request);
         Integer terms = People.terms(request);
+        java.time.LocalDate termsFrom = People.termsFrom(request);
         String contact = People.contact(request);
         java.util.List<String> tags = People.tags(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        store.addPerson(id, name, grade, terms, contact);
+        // terms with a from-date are recorded from that date; without, from the beginning of time
+        store.addPerson(id, name, grade, termsFrom == null ? terms : null, contact);
+        if (termsFrom != null) {
+            terms = store.personTermsToday(id, store.setNewestPersonTermsFrom(id, termsFrom, terms));
+        }
         if (tags != null && !tags.isEmpty()) {
             store.setNewestPersonTags(id, tags);
         }

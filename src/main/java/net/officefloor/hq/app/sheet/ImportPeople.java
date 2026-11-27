@@ -51,7 +51,7 @@ public class ImportPeople {
                         throw new InvalidSheetException("A line must be name,grade,terms,contact.");
                     }
                     PersonRequest person = new PersonRequest(parts[0], parts[1], null, null,
-                            parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null);
+                            parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null);
                     String name = People.name(person);
                     String grade = People.grade(person);
                     Integer terms = People.terms(person);

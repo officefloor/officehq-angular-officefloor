@@ -492,6 +492,8 @@ export interface PersonInput {
   gradeFrom?: string;
   /** The person's own terms in whole days (blank = none). */
   terms?: string;
+  /** The date the terms apply from (yyyy-mm-dd; blank = from the beginning of time). */
+  termsFrom?: string;
   /** The person's contact (blank = none). */
   contact?: string;
   /** The person's tags, comma separated (each trimmed and lower-cased, repeats dropped). Not given = kept. */
@@ -2296,7 +2298,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', contact: p.contact ?? '', tags: p.tags ?? null, version: version ?? null },
+          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', termsFrom: p.termsFrom ?? '', contact: p.contact ?? '', tags: p.tags ?? null, version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

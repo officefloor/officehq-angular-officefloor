@@ -48,6 +48,19 @@ final class People {
         }
     }
 
+    /** The date the terms apply from; null when blank (from the beginning of time). */
+    static LocalDate termsFrom(PersonRequest request) throws InvalidSheetException {
+        String text = request == null || request.termsFrom() == null ? "" : request.termsFrom().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("The terms' from-date must be a date (yyyy-mm-dd).");
+        }
+    }
+
     /**
      * The person's tags: split on commas, each trimmed and lower-cased, blanks and repeats dropped, sorted; null
      * when the request gives no tags field.
