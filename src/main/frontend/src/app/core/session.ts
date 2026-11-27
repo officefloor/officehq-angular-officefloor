@@ -185,6 +185,8 @@ export interface PersonPlan {
   nextDates?: string[];
   /** Whether the plan is paused. */
   paused?: boolean;
+  /** The plan's amount changes, oldest first, as `<date> amount=<amount>`. */
+  changes?: string[];
 }
 
 /** The plan form's fields, as typed. */
@@ -2066,6 +2068,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || (pause ? 'The plan could not be paused.' : 'The plan could not be resumed.');
+    }
+  }
+
+  /** Change a plan's amount. Returns an error, or null once the sheet shows it. */
+  async changePlanAmount(planId: number, amount: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/plans/${planId}/amount`,
+          { amount },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The plan amount could not be changed.';
     }
   }
 

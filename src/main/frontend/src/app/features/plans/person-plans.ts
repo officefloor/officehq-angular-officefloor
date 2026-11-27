@@ -26,6 +26,18 @@ import { Person, Session } from '../../core/session';
               (click)="pause(pl.id, true)">Pause</button>
             <button type="button" data-testid="plan-resume" [disabled]="busy() === pl.id"
               (click)="pause(pl.id, false)">Resume</button>
+            <label [for]="'plan-amount-' + pl.id">New amount</label>
+            <input [id]="'plan-amount-' + pl.id" data-testid="plan-amount" [value]="newAmounts()[pl.id] ?? ''"
+              (input)="setNewAmount(pl.id, value($event))" />
+            <button type="button" data-testid="plan-amount-save" [disabled]="busy() === pl.id"
+              (click)="changeAmount(pl.id)">Save amount</button>
+            @if ((pl.changes ?? []).length > 0) {
+              <ul [attr.aria-label]="'Amount changes of plan ' + pl.id">
+                @for (c of pl.changes ?? []; track $index) {
+                  <li data-testid="plan-change-line">{{ c | figure }}</li>
+                }
+              </ul>
+            }
             @if (rowErrors()[pl.id]; as err) {
               <p role="alert" data-testid="plan-error">{{ err | figure }}</p>
             }
@@ -74,6 +86,7 @@ export class PersonPlans {
   protected readonly saving = signal(false);
   protected readonly rowErrors = signal<Record<number, string>>({});
   protected readonly busy = signal<number | null>(null);
+  protected readonly newAmounts = signal<Record<number, string>>({});
 
   constructor() {
     // a different sheet clears the form
@@ -87,6 +100,7 @@ export class PersonPlans {
         this.end.set('');
         this.error.set(null);
         this.rowErrors.set({});
+        this.newAmounts.set({});
       });
     });
   }
@@ -106,6 +120,24 @@ export class PersonPlans {
     try {
       const err = await this.session.pausePlan(planId, on);
       this.setRowError(planId, err);
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  protected setNewAmount(planId: number, amount: string): void {
+    this.newAmounts.update((m) => ({ ...m, [planId]: amount }));
+    this.setRowError(planId, null);
+  }
+
+  protected async changeAmount(planId: number): Promise<void> {
+    if (this.busy() !== null) return;
+    this.setRowError(planId, null);
+    this.busy.set(planId);
+    try {
+      const err = await this.session.changePlanAmount(planId, this.newAmounts()[planId] ?? '');
+      this.setRowError(planId, err);
+      if (!err) this.setNewAmount(planId, '');
     } finally {
       this.busy.set(null);
     }
