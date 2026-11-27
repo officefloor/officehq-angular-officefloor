@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 3f4918b0..f51cee67 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -2305,14 +2305,14 @@ export class Session {
+   }
+ 
+   /** Change a claim's status on the active sheet. Returns an error, or null once the sheet shows it. */
+-  async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<string | null> {
++  async changeClaimStatus(claimId: number, action: ClaimAction, reason = '', on = ''): Promise<string | null> {
+     const sheet = this.sheet();
+     if (!sheet) return 'Load a sheet first.';
+     try {
+       const updated = await firstValueFrom(
+         this.http.put<Sheet>(
+           `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
+-          { action, reason },
++          on ? { action, reason, on } : { action, reason },
+           { headers: { 'X-User': this.user() ?? '' } },
+         ),
+       );
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index bf815e7e..6f370278 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -226,6 +226,14 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
+                 }
+               </select>
+             }
++            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
++            <input
++              [id]="'claim-settle-date-' + c.id"
++              type="date"
++              data-testid="claim-settle-date"
++              [value]="settleDate(c.id)"
++              (input)="setSettleDate(c.id, value($event))"
++            />
+             @for (a of actions; track a.action) {
+               <button
+                 type="button"
+@@ -787,6 +795,18 @@ export class Claims implements OnInit {
+     }
+   }
+ 
++  /** The as-of date typed to settle each claim at (blank = as it stands), by claim id. */
++  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected settleDate(id: number): string {
++    return this.settleDates().get(id) ?? '';
++  }
++
++  protected setSettleDate(id: number, date: string): void {
++    this.claimError.set(null);
++    this.settleDates.update((m) => new Map(m).set(id, date));
++  }
++
+   protected rejectReason(id: number): string {
+     return this.rejectReasons().get(id) ?? '';
+   }
+@@ -813,9 +833,11 @@ export class Claims implements OnInit {
+     try {
+       const reason =
+         action === 'reject' ? this.rejectReason(c.id) : action === 'void' ? this.voidReason(c.id) : '';
+-      const err = await this.session.changeClaimStatus(c.id, action, reason);
++      const on = action === 'settle' ? this.settleDate(c.id) : '';
++      const err = await this.session.changeClaimStatus(c.id, action, reason, on);
+       if (err) this.claimError.set({ id: c.id, message: err });
+       else if (action === 'reject') this.setRejectReason(c.id, '');
++      else if (action === 'settle') this.setSettleDate(c.id, '');
+       else if (action === 'void') this.setVoidReason(c.id, '');
+     } finally {
+       this.busyId.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 6d53eb78..1eff08d4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -76,7 +76,16 @@ public class ApplyClaimStatus {
+             return;
+         }
+         String reason = request.reason() == null ? "" : request.reason().strip();
+-        change(id, cid, t, reason, user, store, audit, false, false);
++        java.time.LocalDate on = null;
++        String onText = request.on() == null ? "" : request.on().strip();
++        if ("settle".equals(action) && !onText.isEmpty()) {
++            try {
++                on = java.time.LocalDate.parse(onText);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidSheetException("The settle date must be a date (yyyy-mm-dd).");
++            }
++        }
++        change(id, cid, t, reason, user, store, audit, false, false, on);
+         if ("settle".equals(action)) {
+             store.setClaimSettleBatch(id, cid, null); // settled one at a time: no batch
+         }
+@@ -158,6 +167,16 @@ public class ApplyClaimStatus {
+     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
+     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
+             Audit audit, boolean checkOnly, boolean judged) throws InvalidSheetException {
++        change(id, cid, t, reason, user, store, audit, checkOnly, judged, null);
++    }
++
++    /**
++     * {@link #change} settling as of {@code on} (null = as it stands): the frozen figure is the claim's due as it
++     * stood at the end of that date, and CLAIM_SETTLED ends with on=&lt;date&gt;. A date after the sheet's today, or a
++     * claim that did not exist then, is refused.
++     */
++    private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
++            Audit audit, boolean checkOnly, boolean judged, java.time.LocalDate on) throws InvalidSheetException {
+         String status = store.claimStatus(id, cid);
+         if (status == null) {
+             throw new InvalidSheetException("No such claim on this sheet.");
+@@ -307,6 +326,16 @@ public class ApplyClaimStatus {
+                 }
+             }
+         }
++        SheetStore.DueAsOf asOf = null;
++        if (on != null && "SETTLED".equals(t.to())) {
++            if (on.isAfter(store.today(id))) {
++                throw new InvalidSheetException("A claim cannot be settled as of a date after the sheet's today.");
++            }
++            asOf = store.claimDueAsOf(id, cid, on);
++            if (!asOf.existed()) {
++                throw new InvalidSheetException("The claim did not yet exist on " + on + ".");
++            }
++        }
+         if ("SETTLED".equals(t.to())) {
+             BigDecimal limit = store.claimClerkLimit(id, cid);
+             if (!decision && limit != null && !"steward".equals(store.role(id, by))) {
+@@ -320,7 +349,10 @@ public class ApplyClaimStatus {
+         if (checkOnly) {
+             return;
+         }
+-        if (!store.setClaimStatus(id, cid, status, t.to(), by)) {
++        boolean settledAsOf = asOf != null && "SETTLED".equals(t.to());
++        boolean moved = settledAsOf ? store.setClaimStatus(id, cid, status, t.to(), by, asOf.due())
++                : store.setClaimStatus(id, cid, status, t.to(), by);
++        if (!moved) {
+             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
+         }
+         SheetStore.ClaimFacts facts = store.claimFacts(id, cid);
+@@ -335,6 +367,9 @@ public class ApplyClaimStatus {
+         if ("SETTLED".equals(t.to())) {
+             String due = store.claimDue(id, cid, store.rates(id));
+             line += " due=" + (due == null ? "n/a" : due);
++            if (settledAsOf) {
++                line += " on=" + on;
++            }
+         } else if ("CLAIM_REJECTED".equals(t.event())) {
+             line += " reason=" + reason;
+         } else if (reversed != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+index 6de561f5..1bffab92 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimStatusRequest.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.sheet;
+ 
+ /**
+  * The body of a claim status change: the action, one of open, settle, void, approve, reject, resettle, delete or restore, and for a
+- * reject the reason.
++ * reject the reason; for a settle, the date it is settled as of (yyyy-mm-dd; blank = as it stands).
+  */
+-public record ClaimStatusRequest(String action, String reason) {
++public record ClaimStatusRequest(String action, String reason, String on) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index a93023dd..e1bee639 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -2494,7 +2494,16 @@ public class SheetStore {
+      */
+     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
+         // A settled claim keeps the due it has while still open, its late charge frozen in.
+-        String settledDue = "SETTLED".equals(to) ? claimDue(id, claimId, rates(id)) : null;
++        return setClaimStatus(id, claimId, from, to, user,
++                "SETTLED".equals(to) ? claimDue(id, claimId, rates(id)) : null);
++    }
++
++    /**
++     * {@link #setClaimStatus(String, long, String, String, String)} with the due a claim moved to SETTLED is frozen
++     * at given ({@code settledDue}; null = none, it stays live).
++     */
++    public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user,
++            String settledDue) {
+         if (jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
+                 to, claimId, id, from) != 1) {
+             return false;
+@@ -2827,6 +2836,23 @@ public class SheetStore {
+                 cancelled == null ? null : cancelled.setScale(2).toPlainString());
+     }
+ 
++    /** A claim's due as it stood at the end of a date: whether the claim existed then, and its due then (null = none). */
++    public record DueAsOf(boolean existed, String due) {
++    }
++
++    /**
++     * A claim's due as it stood at the end of {@code date} (on or before the sheet's today): the sheet as the
++     * as-of view works it out (see {@link #asOf}), with that date standing in for the sheet's today.
++     */
++    public DueAsOf claimDueAsOf(String id, long claimId, LocalDate date) {
++        View view = asOf(id, date);
++        SheetStore store = view.store();
++        if (store.claimStatus(view.id(), claimId) == null) {
++            return new DueAsOf(false, null);
++        }
++        return new DueAsOf(true, store.claimDue(view.id(), claimId, store.rates(view.id())));
++    }
++
+     /** Who opened a claim on the sheet; null when it was never opened (or there is no such claim). */
+     public String claimOpenedBy(String id, long claimId) {
+         List<String> o = jdbc.queryForList("SELECT opened_by FROM claim WHERE id = ? AND sheet_id = ?",
