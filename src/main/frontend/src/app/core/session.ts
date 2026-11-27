@@ -556,6 +556,35 @@ export class Session {
     }
   }
 
+  /**
+   * Generate one period per calendar month from the from-date's month to the to-date's month (blank is the
+   * sheet's today). Months already taken or overlapping a period are left out. Returns how many were made, or an
+   * error.
+   */
+  async generatePeriods(f: { from: string; to: string }): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const from = f.from.trim();
+    const to = f.to.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) return 'The from-date must be a date (yyyy-mm-dd).';
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) return 'The to-date must be a date (yyyy-mm-dd).';
+    if (from && to && to < from) return 'The to-date must be on or after the from-date.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate`,
+          { from, to },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The periods could not be generated.';
+    }
+  }
+
   /** Add a person to the active sheet. Returns an error, or null once the sheet shows them. */
   addPerson(p: PersonInput): Promise<string | null> {
     return this.savePerson('post', '/people', p, 'The person could not be added.');

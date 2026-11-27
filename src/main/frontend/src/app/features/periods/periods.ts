@@ -38,6 +38,32 @@ import { Period, Session } from '../../core/session';
         }
       </form>
 
+      <form aria-label="Generate monthly periods" (submit)="generate($event)">
+        <label for="period-generate-from">Generate from (yyyy-mm-dd)</label>
+        <input
+          id="period-generate-from"
+          data-testid="period-generate-from"
+          placeholder="yyyy-mm-dd"
+          [value]="genFrom()"
+          (input)="genFrom.set(value($event)); genError.set(null)"
+        />
+        <label for="period-generate-to">Generate to (yyyy-mm-dd)</label>
+        <input
+          id="period-generate-to"
+          data-testid="period-generate-to"
+          placeholder="yyyy-mm-dd"
+          [value]="genTo()"
+          (input)="genTo.set(value($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <p role="status">Made: <span data-testid="period-generated">{{ generated() }}</span></p>
+        }
+        @if (genError(); as err) {
+          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
+        }
+      </form>
+
       <table>
         <caption>Periods</caption>
         <thead>
@@ -102,6 +128,11 @@ export class Periods {
   protected readonly saving = signal(false);
   protected readonly rowErrors = signal<Record<string, string>>({});
   protected readonly busy = signal<string | null>(null);
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal<string | null>(null);
+  protected readonly generated = signal<number | null>(null);
+  protected readonly generating = signal(false);
 
   constructor() {
     // a different sheet clears the form
@@ -113,6 +144,10 @@ export class Periods {
         this.to.set('');
         this.error.set(null);
         this.rowErrors.set({});
+        this.genFrom.set('');
+        this.genTo.set('');
+        this.genError.set(null);
+        this.generated.set(null);
       });
     });
   }
@@ -156,6 +191,21 @@ export class Periods {
       }
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    this.generating.set(true);
+    try {
+      const result = await this.session.generatePeriods({ from: this.genFrom(), to: this.genTo() });
+      if (typeof result === 'string') this.genError.set(result);
+      else this.generated.set(result);
+    } finally {
+      this.generating.set(false);
     }
   }
 }
