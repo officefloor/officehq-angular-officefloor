@@ -37,10 +37,11 @@ import java.util.Map;
  * templates holds the sheet's claim templates by name.
  * pools holds the sheet's pools in the order added (see {@link SheetStore#pools}); each member of a balanced pool
  * shows a cut of the pot. pot is the sheet's pot, two decimals (null = none; not dated). parent is the parent
- * sheet's id (null = none; not dated). consolidatedPeopleCount, consolidatedDueTotal and consolidatedOverdueTotal add
- * up, over the sheet and all its descendants (the sheets naming it as their parent, then theirs, and so on), each
- * sheet's people (retired included), due-total and overdue-total as that sheet shows them; a sheet with no children
- * shows its own. consolidatedGradeDueTotals holds, per grade, the due-totals of the people on that grade (retired
+ * sheet's id (null = none; not dated). The tree is the sheet and all its descendants (the sheets naming it as
+ * their parent, then theirs, and so on). consolidatedPeopleCount counts the tree's people (retired included) once
+ * each: people whose names or aliases match (stripped, ignoring case) are one person. consolidatedDueTotal and
+ * consolidatedOverdueTotal add up every person's due-total (those with none skipped) and overdue-total over the
+ * tree, leaving out the single highest and single lowest figure over the whole tree when three or more have one. consolidatedGradeDueTotals holds, per grade, the due-totals of the people on that grade (retired
  * left out) added up over the same tree; consolidatedStatusCounts holds, per claim status, the count of claims in
  * that status over the tree.
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
@@ -123,9 +124,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /** The sheet as the store holds it now, with the figures of the period named {@code live} worked out live. */
     static SheetResponse of(String id, SheetStore store, String live) {
         SheetResponse own = own(id, store, live);
-        int count = own.people().size();
-        BigDecimal due = new BigDecimal(own.dueTotal());
-        BigDecimal overdue = new BigDecimal(own.overdueTotal());
+        List<PersonResponse> treePeople = new ArrayList<>(own.people());
         Map<String, BigDecimal> gradeDues = new java.util.LinkedHashMap<>();
         for (String g : CONSOLIDATED_GRADES) {
             gradeDues.put(g, BigDecimal.ZERO.setScale(2));
@@ -144,16 +143,63 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             }
             SheetStore.View view = store.view(child);
             SheetResponse figures = own(view.id(), view.store(), null);
-            count += figures.people().size();
-            due = due.add(new BigDecimal(figures.dueTotal()));
-            overdue = overdue.add(new BigDecimal(figures.overdueTotal()));
+            treePeople.addAll(figures.people());
             addBreakdown(figures.people(), gradeDues, statusCounts);
             queue.addAll(store.children(child));
         }
+        int count = distinctPeople(treePeople);
+        BigDecimal due = trimmedSum(treePeople.stream().filter(p -> p.dueTotal() != null)
+                .map(p -> new BigDecimal(p.dueTotal())).toList());
+        BigDecimal overdue = trimmedSum(treePeople.stream().map(p -> new BigDecimal(p.overdueTotal())).toList());
         Map<String, String> gradeDueStrings = new java.util.LinkedHashMap<>();
         gradeDues.forEach((g, v) -> gradeDueStrings.put(g, v.setScale(2).toPlainString()));
         return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
                 gradeDueStrings, statusCounts);
+    }
+
+    /**
+     * How many distinct people the list holds: people whose names or aliases match (stripped, ignoring case) are one
+     * person, and so on transitively.
+     */
+    private static int distinctPeople(List<PersonResponse> people) {
+        int[] parent = new int[people.size()];
+        for (int i = 0; i < parent.length; i++) {
+            parent[i] = i;
+        }
+        Map<String, Integer> byName = new HashMap<>();
+        int groups = people.size();
+        for (int i = 0; i < people.size(); i++) {
+            PersonResponse p = people.get(i);
+            List<String> names = new ArrayList<>();
+            names.add(p.name());
+            if (p.aliases() != null) {
+                names.addAll(p.aliases());
+            }
+            for (String n : names) {
+                if (n == null) {
+                    continue;
+                }
+                String key = n.strip().toLowerCase(java.util.Locale.ROOT);
+                Integer other = byName.putIfAbsent(key, i);
+                if (other != null) {
+                    int a = root(parent, i);
+                    int b = root(parent, other);
+                    if (a != b) {
+                        parent[a] = b;
+                        groups--;
+                    }
+                }
+            }
+        }
+        return groups;
+    }
+
+    private static int root(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
     }
 
     private static final List<String> CONSOLIDATED_GRADES = List.of("A", "B", "C");
