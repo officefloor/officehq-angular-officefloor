@@ -1,0 +1,3 @@
+change:
+  class: net.officefloor.hq.app.setting.ChangeSetting
+  govern: [ transaction ]

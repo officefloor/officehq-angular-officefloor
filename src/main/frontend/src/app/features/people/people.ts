@@ -5,6 +5,7 @@ import { Session } from '../../core/session';
 import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
+import { Settings } from '../settings/settings';
 
 interface Person {
   id: number;
@@ -32,9 +33,10 @@ function countsLive(c: Claim, held: boolean): boolean {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Periods, Rates],
+  imports: [Claims, Periods, Rates, Settings],
   template: `
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+    <app-settings />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>

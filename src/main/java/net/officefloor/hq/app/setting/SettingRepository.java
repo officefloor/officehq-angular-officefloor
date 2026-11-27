@@ -1,0 +1,55 @@
+package net.officefloor.hq.app.setting;
+
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Stores each sheet's roles per user name and its settings per key. */
+@Repository
+public class SettingRepository {
+    public static final String CLERK_LIMIT = "clerk-limit";
+
+    private final JdbcTemplate jdbc;
+
+    public SettingRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** The sheet's assigned roles, by user name. */
+    public List<RoleResponse> roles(String sheetId) {
+        return jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                (rs, n) -> new RoleResponse(rs.getString(1), rs.getString(2)), sheetId);
+    }
+
+    /** A user's role on the sheet: clerk unless assigned otherwise. */
+    public String role(String sheetId, String user) {
+        List<String> found = jdbc.queryForList(
+                "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
+        return found.isEmpty() ? "clerk" : found.get(0);
+    }
+
+    public void setRole(String sheetId, String user, String role) {
+        jdbc.update("MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)",
+                sheetId, user, role);
+    }
+
+    /** A setting's value, or null when it is not set. */
+    public String get(String sheetId, String key) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
+                sheetId, key);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    public void set(String sheetId, String key, String value) {
+        jdbc.update("MERGE INTO sheet_setting (sheet_id, setting_key, setting_val) KEY (sheet_id, setting_key) VALUES (?, ?, ?)",
+                sheetId, key, value);
+    }
+
+    /** The clerk limit, or null for no limit. */
+    public BigDecimal clerkLimit(String sheetId) {
+        String v = get(sheetId, CLERK_LIMIT);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v);
+    }
+}

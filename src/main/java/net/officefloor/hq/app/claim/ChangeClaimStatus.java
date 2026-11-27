@@ -6,6 +6,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -20,7 +21,7 @@ public class ChangeClaimStatus {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            @RequestBody ClaimStatusRequest request, ClaimRepository claims, PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -64,6 +65,18 @@ public class ChangeClaimStatus {
         // Four eyes: the one who opened a claim cannot settle it.
         if (action.equals("settle") && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
+        // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within any limit).
+        if (action.equals("settle") && !"steward".equals(settings.role(id, by))) {
+            BigDecimal limit = settings.clerkLimit(id);
+            BigDecimal rate = limit == null ? null
+                    : claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
+            if (limit != null && rate != null) {
+                BigDecimal due = new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                if (due.compareTo(limit) > 0)
+                    throw new InvalidSheetException("This claim's due " + due.toPlainString()
+                            + " is above the clerk limit " + limit.toPlainString() + "; a steward must settle it.");
+            }
+        }
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);

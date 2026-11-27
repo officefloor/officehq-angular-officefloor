@@ -1,0 +1,199 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface RoleAssignment {
+  user: string;
+  /** clerk or steward. */
+  role: string;
+}
+
+interface SettingsResponse {
+  roles: RoleAssignment[];
+  /** Two decimals; null when there is no limit. */
+  clerkLimit: string | null;
+}
+
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
+}
+
+// The sheet's settings: each user's role (clerk unless assigned), and the clerk limit.
+@Component({
+  selector: 'app-settings',
+  template: `
+    <section aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Settings</h2>
+      <form aria-label="Role" (submit)="saveRole($event)">
+        <label for="role-form-user">User name</label>
+        <input
+          id="role-form-user"
+          data-testid="role-form-user"
+          [value]="roleUser()"
+          (input)="roleUser.set(inputValue($event)); roleError.set(null)"
+        />
+        <label for="role-form-role">Role (clerk or steward)</label>
+        <input
+          id="role-form-role"
+          data-testid="role-form-role"
+          list="role-options"
+          [value]="roleName()"
+          (input)="roleName.set(inputValue($event)); roleError.set(null)"
+        />
+        <datalist id="role-options">
+          <option value="clerk"></option>
+          <option value="steward"></option>
+        </datalist>
+        <button type="submit" data-testid="role-form-submit" [disabled]="roleBusy()">Set role</button>
+        @if (roleError(); as err) {
+          <p role="alert" data-testid="role-form-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="Roles">
+        @for (r of roles(); track r.user) {
+          <li [attr.data-testid]="'role-row-' + r.user">
+            <span data-testid="role-user">{{ r.user }}</span>:
+            <span data-testid="role-value">{{ r.role }}</span>
+          </li>
+        }
+      </ul>
+      <form aria-label="Clerk limit" (submit)="saveSetting($event)">
+        <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
+        <input
+          id="setting-clerk-limit"
+          data-testid="setting-clerk-limit"
+          inputmode="decimal"
+          [value]="limitInput()"
+          (input)="limitInput.set(inputValue($event)); settingsError.set(null)"
+        />
+        <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
+        @if (settingsError(); as err) {
+          <p role="alert" data-testid="settings-error">{{ err }}</p>
+        }
+      </form>
+      <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span></p>
+    </section>
+  `,
+})
+export class Settings {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+
+  protected readonly roles = signal<RoleAssignment[]>([]);
+  protected readonly clerkLimit = signal<string | null>(null);
+  protected readonly roleUser = signal('');
+  protected readonly roleName = signal('');
+  protected readonly roleError = signal<string | null>(null);
+  protected readonly roleBusy = signal(false);
+  protected readonly limitInput = signal('');
+  protected readonly settingsError = signal<string | null>(null);
+  protected readonly settingsBusy = signal(false);
+  private fetches = 0;
+
+  constructor() {
+    // Re-read the settings whenever a sheet is (re-)loaded.
+    effect(() => {
+      const sheet = this.session.sheet();
+      this.session.loads();
+      untracked(() => {
+        this.roles.set([]);
+        this.clerkLimit.set(null);
+        this.roleError.set(null);
+        this.settingsError.set(null);
+        if (sheet !== null) void this.fetch(sheet);
+      });
+    });
+  }
+
+  protected inputValue(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  private url(sheet: string): string {
+    return `/api/sheets/${encodeURIComponent(sheet)}`;
+  }
+
+  private async fetch(sheet: string): Promise<void> {
+    const n = ++this.fetches;
+    try {
+      const s = await firstValueFrom(this.http.get<SettingsResponse>(`${this.url(sheet)}/settings`));
+      if (n === this.fetches && this.session.sheet() === sheet) this.apply(s);
+    } catch {
+      // stays as it is; the next load re-reads it
+    }
+  }
+
+  private apply(s: SettingsResponse): void {
+    this.roles.set(s.roles);
+    this.clerkLimit.set(s.clerkLimit);
+  }
+
+  protected async saveRole(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.roleBusy()) return;
+    this.roleError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.roleError.set('Load a sheet first.');
+      return;
+    }
+    const user = this.roleUser().trim();
+    const role = this.roleName().trim();
+    if (user === '' || /\s/.test(user)) {
+      this.roleError.set('Enter a user name (no spaces).');
+      return;
+    }
+    if (role !== 'clerk' && role !== 'steward') {
+      this.roleError.set('Choose a role: clerk or steward.');
+      return;
+    }
+    this.roleBusy.set(true);
+    try {
+      const r = await firstValueFrom(
+        this.http.post<RoleAssignment>(`${this.url(sheet)}/roles`, { by, user, role }),
+      );
+      if (this.session.sheet() === sheet) {
+        this.roles.update((list) =>
+          [...list.filter((x) => x.user !== r.user), r].sort((a, b) => a.user.localeCompare(b.user)),
+        );
+      }
+      this.roleUser.set('');
+      this.roleName.set('');
+    } catch (err) {
+      this.roleError.set(errorText(err, 'The role could not be set.'));
+    } finally {
+      this.roleBusy.set(false);
+    }
+  }
+
+  protected async saveSetting(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.settingsBusy()) return;
+    this.settingsError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.settingsError.set('Load a sheet first.');
+      return;
+    }
+    const value = this.limitInput().trim();
+    if (value !== '' && !/^\d{1,9}(\.\d{1,2})?$/.test(value)) {
+      this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
+      return;
+    }
+    this.settingsBusy.set(true);
+    try {
+      const s = await firstValueFrom(
+        this.http.post<SettingsResponse>(`${this.url(sheet)}/settings`, { by, key: 'clerk-limit', value }),
+      );
+      if (this.session.sheet() === sheet) this.apply(s);
+      this.limitInput.set('');
+    } catch (err) {
+      this.settingsError.set(errorText(err, 'The settings could not be saved.'));
+    } finally {
+      this.settingsBusy.set(false);
+    }
+  }
+}

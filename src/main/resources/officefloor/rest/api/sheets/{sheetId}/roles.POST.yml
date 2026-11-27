@@ -1,0 +1,3 @@
+set:
+  class: net.officefloor.hq.app.setting.SetRole
+  govern: [ transaction ]
