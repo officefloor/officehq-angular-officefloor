@@ -18,6 +18,8 @@ export interface Claim {
   number: number | null;
   /** The due fixed when it was settled (two decimals); null while live (not settled, or settled with no rate). */
   settledDue: string | null;
+  /** Who opened it; null until opened. */
+  openedBy: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -106,6 +108,7 @@ export function dueText(d: number | null): string {
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           <button type="button" data-testid="claim-open" [attr.aria-label]="'Open claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>
           <button type="button" data-testid="claim-settle" [attr.aria-label]="'Settle claim ' + c.id"

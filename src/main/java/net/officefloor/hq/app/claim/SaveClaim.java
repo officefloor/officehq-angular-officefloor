@@ -37,6 +37,6 @@ public class SaveClaim {
                 + " amount=" + amount.toPlainString() + " date=" + date);
         ClaimResponse saved = claims.find(id, cid);
         response.send(saved != null ? saved
-                : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null));
+                : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
     }
 }

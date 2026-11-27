@@ -58,6 +58,9 @@ public class ChangeClaimStatus {
                 case "settle" -> "settled";
                 default -> "voided";
             } + ".");
+        // Four eyes: the one who opened a claim cannot settle it.
+        if (action.equals("settle") && by.equals(claim.openedBy()))
+            throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.changeStatus(id, cid, from, to))
@@ -73,7 +76,10 @@ public class ChangeClaimStatus {
         // Numbered only once the status change went through, so a refused open uses no number.
         Long number = claim.number();
         Long auditNumber = number;
+        String openedBy = claim.openedBy();
         if (action.equals("open")) {
+            openedBy = by;
+            claims.setOpenedBy(id, cid, by);
             number = claims.nextNumber(id);
             auditNumber = number;
             claims.setNumber(id, cid, number);
@@ -86,6 +92,6 @@ public class ChangeClaimStatus {
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
-                settledDue == null ? null : settledDue.toPlainString()));
+                settledDue == null ? null : settledDue.toPlainString(), openedBy));
     }
 }
