@@ -1,0 +1,64 @@
+{
+  "checkpoint": 41,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp41_header-counters",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3251eee33fe89de1a97b7d9636b13e9cfaec169d",
+  "reset_sha": "",
+  "preagent_sha": "2e6fa56da50e808e162e2aa5789cd412bd6cb107",
+  "prev_sha": "2e6fa56da50e808e162e2aa5789cd412bd6cb107",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.37674620000000003,
+    "input_tokens": 20,
+    "output_tokens": 3702,
+    "cache_read_tokens": 289531,
+    "cache_creation_tokens": 30590,
+    "num_turns": 10,
+    "duration_ms": 758805,
+    "duration_api_ms": 37211,
+    "model": "claude-opus-5-5",
+    "session_id": "13df63b2-1a1b-4152-ad84-bfa7dfc3947c",
+    "stop_reason": "success",
+    "result_text": "The screen now has a header with the counters, and all 4 Playwright tests pass when run with `bin/e2e`.\n\n**What it shows:**\n- **People:** everyone on the sheet, retired people included.\n- **Claims by status:** one count each for DRAFT, OPEN, PENDING, SETTLED and VOID.\n- **Due-total and overdue-total:** the sheet's own totals, the same figures the rollup row in the people list shows.\n\n**How it stays in line with the summary:** I moved the per-status counting out of the summary into a shared function, `countByStatus`, in `features/summary/summary.ts`. The summary and the header both call it, so the two sets of counts can't drift apart.\n\n**Where it goes:** the header is a new component, `features/header/header.ts`, placed at the top of the one screen in `features/home/home.ts`. Because the request says \"at all times\", it also shows before you sign in or load a sheet, with every count at 0 and both totals at 0.00. The tests only check it with a sheet loaded.\n\nOnly the front end changed. The figures were already in the data the server sends, so the server, stored data and audit file needed no changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.37674620000000003,
+        "num_turns": 10,
+        "duration_ms": 758805,
+        "duration_api_ms": 37211,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp41.agent.jsonl",
+  "agent_diff_file": "cp41.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

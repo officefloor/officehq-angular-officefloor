@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+new file mode 100644
+index 00000000..63c18d24
+--- /dev/null
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -0,0 +1,45 @@
++import { Component, computed, input } from '@angular/core';
++import { Person } from '../../core/session';
++import { countByStatus } from '../summary/summary';
++
++// Counters shown at all times: people on the sheet (retired included), claims per status (the
++// summary's counts), and the sheet's due-total and overdue-total (the sheet's totals).
++@Component({
++  selector: 'app-header',
++  template: `
++    <header aria-label="Sheet counters">
++      <dl class="counters">
++        <div>
++          <dt>People</dt>
++          <dd data-testid="header-people-count">{{ people().length }}</dd>
++        </div>
++        @for (s of byStatus(); track s.status) {
++          <div>
++            <dt>{{ s.status }}</dt>
++            <dd [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</dd>
++          </div>
++        }
++        <div>
++          <dt>Due-total</dt>
++          <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
++        </div>
++        <div>
++          <dt>Overdue-total</dt>
++          <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
++        </div>
++      </dl>
++    </header>
++  `,
++  styles: `
++    .counters { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0; }
++    .counters div { display: flex; gap: 0.25rem; }
++    .counters dd { margin: 0; font-weight: bold; }
++  `,
++})
++export class Header {
++  readonly people = input.required<Person[]>();
++  readonly dueTotal = input.required<string>();
++  readonly overdueTotal = input.required<string>();
++
++  protected readonly byStatus = computed(() => countByStatus(this.people()));
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4edf865b..97a60caa 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,6 +1,7 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { People } from '../people/people';
++import { Header } from '../header/header';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+@@ -9,8 +10,14 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Periods, Rates, Settings, Summary],
++  imports: [Header, People, Periods, Rates, Settings, Summary],
+   template: `
++    @if (session.sheet(); as sheet) {
++      <app-header [people]="sheet.people" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
++    } @else {
++      <app-header [people]="[]" dueTotal="0.00" overdueTotal="0.00" />
++    }
++
+     @if (session.user(); as user) {
+       <section aria-label="Signed in">
+         Signed in as <strong data-testid="current-user">{{ user }}</strong>
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index c3932d64..64014af0 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -16,6 +16,17 @@ function addMoney(values: readonly (string | null)[]): string {
+   return `${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+ }
+ 
++export const CLAIM_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++/** Per status, the count of claims with it across every person on the sheet (retired included). */
++export function countByStatus(people: readonly Person[]): { status: string; count: number }[] {
++  const claims = people.flatMap((p) => p.claims);
++  return CLAIM_STATUSES.map((status) => ({
++    status,
++    count: claims.filter((c) => (c.status as string) === status).length,
++  }));
++}
++
+ // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
+ // today (retired people excluded) and their due-totals; per period, its due-total; per status, the
+ // count of claims with it.
+@@ -88,7 +99,6 @@ export class Summary {
+   readonly periods = input.required<Period[]>();
+ 
+   private readonly grades = ['A', 'B', 'C'] as const;
+-  private readonly statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+ 
+   protected readonly byGrade = computed(() => {
+     const current = this.people().filter((p) => !p.retired);
+@@ -98,11 +108,5 @@ export class Summary {
+     });
+   });
+ 
+-  protected readonly byStatus = computed(() => {
+-    const claims = this.people().flatMap((p) => p.claims);
+-    return this.statuses.map((status) => ({
+-      status,
+-      count: claims.filter((c) => (c.status as string) === status).length,
+-    }));
+-  });
++  protected readonly byStatus = computed(() => countByStatus(this.people()));
+ }
