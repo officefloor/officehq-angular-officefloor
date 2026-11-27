@@ -1,0 +1,64 @@
+{
+  "checkpoint": 134,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp134_sorting",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people list can be sorted on the screen: a select of added, name, grade or due-total, per\nuser's screen. Sorting by name compares as names are compared; by due-total puts n/a last; equal\nkeys keep list order. Sorting changes only what the screen shows: the positions, the rollup lines\nand every action in list order are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "df6583973144b11fc349717bb932a52c61db3f42",
+  "reset_sha": "",
+  "preagent_sha": "0234ebe491b8b95312ca5980f261e1a8ece5f246",
+  "prev_sha": "0234ebe491b8b95312ca5980f261e1a8ece5f246",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4516087999999999,
+    "input_tokens": 26,
+    "output_tokens": 4333,
+    "cache_read_tokens": 424664,
+    "cache_creation_tokens": 34989,
+    "num_turns": 13,
+    "duration_ms": 232178,
+    "duration_api_ms": 45843,
+    "model": "claude-opus-5-5",
+    "session_id": "da626cdf-65d8-43bd-beb9-eff6fe464d71",
+    "stop_reason": "success",
+    "result_text": "The people list now has a sort select (`sort-by`) with four options: added, name, grade and due-total. All 4 tests pass in `bin/e2e`.\n\n- **Front end only.** Sorting only changes the order rows appear in, so there are no server or database changes. The rows shown are sorted from a copy of the list. Positions, move up/down, the rollup lines, bulk actions, CSV export and the audit records all still use the stored list order.\n- **Per user's screen.** The choice is kept in the session service, next to show-retired (`src/main/frontend/src/app/core/session.ts`). Reloading a sheet keeps your sort, and another signed-in user sees their own order (added by default).\n- **How each option sorts** (`sortPeople` in `src/main/frontend/src/app/features/people/people.ts`):\n  - **added** is the stored list order.\n  - **name** ignores surrounding spaces and upper/lower case, the same way the header already compares names.\n  - **grade** goes A, B, C.\n  - **due-total** goes lowest first, with n/a last.\n  - The sort is stable, so people with equal values keep their list order.\n\nTo match names the same way as the header, I added a second copy of its small `nameKey` helper (trim, then lowercase) in `people.ts`, since the header's copy isn't exported.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4516087999999999,
+        "num_turns": 13,
+        "duration_ms": 232178,
+        "duration_api_ms": 45843,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp134.agent.jsonl",
+  "agent_diff_file": "cp134.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
