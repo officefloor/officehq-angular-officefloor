@@ -35,6 +35,8 @@ public class SaveClaim {
         if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
-        response.send(new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note));
+        ClaimResponse saved = claims.find(id, cid);
+        response.send(saved != null ? saved
+                : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT"));
     }
 }

@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, dueCents, dueText, money } from '../claims/claims';
+import { Claim, Claims, cents, counts, dueCents, dueText, money } from '../claims/claims';
 import { GRADES, Rate, Rates } from '../rates/rates';
 
 interface Person {
@@ -90,9 +90,10 @@ export class People {
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
     return by;
   });
+  /** Each person's claimed cents: only OPEN and SETTLED claims count. */
   private readonly claimedCents = computed(() => {
     const by = new Map<number, number>();
-    for (const c of this.claims()) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   protected readonly claimedTotal = computed(() =>

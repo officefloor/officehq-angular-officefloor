@@ -7,6 +7,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
@@ -22,11 +23,32 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
-                (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
-                        rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
-                        rs.getString(5)),
-                sheetId);
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+                ROW, sheetId);
+    }
+
+    private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
+            rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
+            rs.getString(5), rs.getString(6));
+
+    /** A claim on the sheet, or null when there is no such claim there. */
+    public ClaimResponse find(String sheetId, long claimId) {
+        List<ClaimResponse> found = jdbc.query(
+                "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE id = ? AND sheet_id = ?",
+                ROW, claimId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Move a claim to a status if it is still in one of the given ones; returns whether it moved. */
+    public boolean changeStatus(String sheetId, long id, List<String> from, String to) {
+        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
+        Object[] args = new Object[3 + from.size()];
+        args[0] = to;
+        args[1] = id;
+        args[2] = sheetId;
+        for (int i = 0; i < from.size(); i++) args[3 + i] = from.get(i);
+        return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
+                args) > 0;
     }
 
     /** Whether the person is on the sheet. */

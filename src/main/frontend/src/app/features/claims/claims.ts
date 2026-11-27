@@ -11,7 +11,18 @@ export interface Claim {
   /** yyyy-mm-dd. */
   date: string;
   note: string;
+  /** DRAFT, OPEN, SETTLED or VOID. */
+  status: ClaimStatus;
 }
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** Whether a claim counts toward claimed, due-total and the totals: only OPEN and SETTLED do. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
+
+type StatusAction = 'open' | 'settle' | 'void';
 
 /** An amount ("13.5", "2.50") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
@@ -80,11 +91,21 @@ export function dueText(d: number | null): string {
           on <span data-testid="claim-date">{{ c.date }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — <span data-testid="claim-status">{{ c.status }}</span>
+          <button type="button" data-testid="claim-open" [attr.aria-label]="'Open claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>
+          <button type="button" data-testid="claim-settle" [attr.aria-label]="'Settle claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'settle')">Settle</button>
+          <button type="button" data-testid="claim-void" [attr.aria-label]="'Void claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
             Edit
           </button>
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+          }
+          @if (rowError()?.id === c.id) {
+            <p role="alert" data-testid="claim-error">{{ rowError()?.message }}</p>
           }
         </li>
       }
@@ -109,6 +130,10 @@ export class Claims {
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** The refusal of the last status change, shown on its claim's row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The claim whose status change is under way. */
+  protected readonly acting = signal<number | null>(null);
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -120,6 +145,7 @@ export class Claims {
 
   protected edit(c: Claim): void {
     this.error.set(null);
+    this.rowError.set(null);
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
@@ -132,6 +158,33 @@ export class Claims {
     this.date.set('');
     this.note.set('');
     this.error.set(null);
+  }
+
+  /** Open, settle or void a claim; a change its status does not allow is refused on its row. */
+  protected async act(c: Claim, action: StatusAction): Promise<void> {
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/status`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, action }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim status could not be changed.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {
