@@ -172,6 +172,10 @@ export interface Claim {
   /** Whether the claim counts toward the live totals (an OPEN claim dated within a hold, unless a statement
    *  bound it, does not). */
   counted: boolean;
+  /** Whether the claim is deferred: OPEN with a deferred-until date the sheet's today has not reached. */
+  deferred: boolean;
+  /** The date (yyyy-mm-dd) the claim was deferred until; null when it was never deferred. */
+  deferredUntil: string | null;
 }
 
 /** A line of a claim's status log. */
@@ -734,6 +738,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim status could not be changed.';
+    }
+  }
+
+  /**
+   * Defer an OPEN claim until a date after the sheet's today. Returns an error, or null once the sheet shows it.
+   */
+  async deferClaim(claimId: number, until: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (until.trim() === '') return 'Enter the date to defer the claim until.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/defer`,
+          { until: until.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be deferred.';
     }
   }
 

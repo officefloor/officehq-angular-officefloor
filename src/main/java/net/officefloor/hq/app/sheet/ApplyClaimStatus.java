@@ -109,6 +109,9 @@ public class ApplyClaimStatus {
         if (!t.from().contains(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }
+        if ("SETTLED".equals(t.to()) && store.isDeferred(id, cid)) {
+            throw new InvalidSheetException("A deferred claim cannot be settled until the sheet's today reaches its deferred-until date.");
+        }
         String by = user == null ? null : user.trim();
         boolean decision = "PENDING".equals(status) && !"VOID".equals(t.to());
         if (decision) {

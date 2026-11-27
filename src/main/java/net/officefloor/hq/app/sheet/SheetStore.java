@@ -243,7 +243,7 @@ public class SheetStore {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -255,18 +255,21 @@ public class SheetStore {
                     BigDecimal bound = rs.getBigDecimal("stated_due");
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
-                    boolean overdue = UNSETTLED.contains(status) && dueBy.isBefore(today);
+                    Date until = rs.getDate("deferred_until");
+                    LocalDate deferredUntil = until == null ? null : until.toLocalDate();
+                    boolean deferred = deferred(status, deferredUntil, today);
+                    boolean overdue = !deferred && UNSETTLED.contains(status) && dueBy.isBefore(today);
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
                     String due = withCharge(figure(frozen, binds, bound, amount, grade, date, rates, dated.floorOn(date), mode),
                             frozen == null && overdue && amount.signum() >= 0, dueBy, today, dated.latePctOn(date), mode);
-                    boolean counted = counts(status, binds, held(holds.get(pid), date));
+                    boolean counted = !deferred && counts(status, binds, held(holds.get(pid), date));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getString("number"),
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
-                            counted));
+                            counted, deferred, deferredUntil == null ? null : deferredUntil.toString()));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -349,6 +352,24 @@ public class SheetStore {
      */
     static boolean counts(String status, boolean bound, boolean inHold) {
         return COUNTED.contains(status) && !(inHold && !bound && UNSETTLED.contains(status));
+    }
+
+    /** Whether a claim is deferred: OPEN with a deferred-until date the sheet's today has not reached. */
+    static boolean deferred(String status, LocalDate until, LocalDate today) {
+        return "OPEN".equals(status) && until != null && today.isBefore(until);
+    }
+
+    /** Whether a claim on the sheet is deferred now (false when there is no such claim). */
+    public boolean isDeferred(String id, long claimId) {
+        List<Date> until = jdbc.query("SELECT deferred_until FROM claim WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+                (rs, n) -> rs.getDate(1), claimId, id);
+        return !until.isEmpty() && until.get(0) != null && deferred("OPEN", until.get(0).toLocalDate(), today(id));
+    }
+
+    /** Defer an OPEN claim on the sheet until a date; false when it is no longer OPEN. */
+    public synchronized boolean deferClaim(String id, long claimId, LocalDate until) {
+        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+                Date.valueOf(until), claimId, id) == 1;
     }
 
     /** Whether a date falls within any of the holds (both ends inclusive; a hold with no to-date never ends). */
