@@ -1,0 +1,27 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 42d048d3..aac60143 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -667,6 +667,8 @@ public class SheetStore {
+                     boolean claimHeld = rs.getBoolean("held");
+                     boolean counted = !deferred && counts(status, binds,
+                             claimHeld || retiredNow.contains(pid) || held(holds.get(pid), date));
++                    // a hold (the person's or the claim's) leaves the claim in claimed: only its due leaves the totals
++                    boolean inClaimed = !deferred && counts(status, binds, retiredNow.contains(pid));
+                     // settled claims dated within the 90 days up to and including today, at their frozen figure
+                     if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
+                         BigDecimal figure = frozen != null ? frozen : (due == null ? null : new BigDecimal(due));
+@@ -689,10 +691,10 @@ public class SheetStore {
+                             lines.getOrDefault(rs.getLong("id"), List.of()),
+                             reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived,
+                             proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld));
++                    if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
++                        sums.merge(pid, amount, BigDecimal::add);
++                    }
+                     if (counted) {
+-                        if (rs.getString("corrects") == null) { // a correction does not count toward claimed
+-                            sums.merge(pid, amount, BigDecimal::add);
+-                        }
+                         if (due != null) {
+                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
+                             (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, new BigDecimal(due),
