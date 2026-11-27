@@ -476,6 +476,13 @@ export interface PersonInput {
   tags?: string;
 }
 
+/** The people-list columns a user may switch off on their screen. */
+export const PERSON_COLUMNS = [
+  'claimed', 'due-total', 'excess', 'statement-count', 'stated-total', 'statement-date', 'overdue-count',
+  'overdue-total', 'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases',
+] as const;
+export type PersonColumn = (typeof PERSON_COLUMNS)[number];
+
 /** A locale a user may choose: how figures are shown to them. */
 export type Locale = 'en' | 'de';
 
@@ -500,6 +507,18 @@ export class Session {
   /** How the people list is sorted on screen; belongs to the signed-in user's screen, so loading a sheet leaves it
    *  as it is. Only the order shown changes: list order (positions, rollups, actions) is unaffected. */
   readonly sortBy = signal<PersonSort>('added');
+  /** The people-list columns switched off on this user's screen; only what is shown changes. */
+  readonly hiddenColumns = signal<ReadonlySet<PersonColumn>>(new Set());
+
+  /** Show or hide a people-list column on this screen. */
+  showColumn(column: PersonColumn, on: boolean): void {
+    this.hiddenColumns.update((s) => {
+      const next = new Set(s);
+      if (on) next.delete(column);
+      else next.add(column);
+      return next;
+    });
+  }
   /** The as-of date (yyyy-mm-dd) the sheet is shown as of; null = as it stands. Belongs to the signed-in user's
    *  screen, so loading a sheet leaves it as it is. While set, every change is refused. */
   readonly asOf = signal<string | null>(null);
@@ -717,6 +736,7 @@ export class Session {
     const n = name.trim();
     if (!n) return 'Type a name to sign in.';
     this.user.set(n);
+    this.hiddenColumns.set(new Set());
     this.locale.set('en');
     void this.loadLocale(n);
     return null;
