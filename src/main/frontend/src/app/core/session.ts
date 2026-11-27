@@ -673,15 +673,18 @@ export class Session {
     return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.', version);
   }
 
-  /** Take a person's statement on the active sheet. Returns an error, or null once the sheet shows it. */
-  async takeStatement(personId: number): Promise<string | null> {
+  /**
+   * Take a person's statement on the active sheet, as of a date (yyyy-mm-dd; blank = now). Returns an error,
+   * or null once the sheet shows it.
+   */
+  async takeStatement(personId: number, asOf = ''): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
     try {
       const updated = await firstValueFrom(
         this.http.post<Sheet>(
           `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`,
-          {},
+          asOf ? { asOf } : {},
           { headers: { 'X-User': this.user() ?? '' } },
         ),
       );

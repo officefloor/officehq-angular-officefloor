@@ -58,12 +58,72 @@ public class SheetStore {
         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, id).toLocalDate();
     }
 
-    /** Change the sheet's today. */
+    /**
+     * Change the sheet's today. Moving it keeps a snapshot of the sheet as it stands at the end of the old today,
+     * so a statement can later be taken as of that date.
+     */
     public synchronized void setToday(String id, LocalDate today) {
-        if (!today.equals(today(id))) {
+        LocalDate was = today(id);
+        if (!today.equals(was)) {
+            snapshot(id, was);
             jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ?", id); // a new today frees every lock
         }
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+    }
+
+    /** The schema holding the snapshots (see migration V48): it mirrors every table kept per sheet. */
+    private static final String SNAPSHOT_SCHEMA = "ASOF";
+
+    /** The columns of each table in the snapshot schema, in order (read once). */
+    private volatile Map<String, List<String>> snapshotColumns;
+
+    /** The store reading the snapshots: this store's queries run against the snapshot schema. */
+    private SheetStore past;
+
+    private Map<String, List<String>> snapshotColumns() {
+        Map<String, List<String>> cols = snapshotColumns;
+        if (cols == null) {
+            Map<String, List<String>> m = new LinkedHashMap<>();
+            jdbc.query("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? "
+                    + "ORDER BY TABLE_NAME, ORDINAL_POSITION", rs -> {
+                        m.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
+                    }, SNAPSHOT_SCHEMA);
+            snapshotColumns = cols = m;
+        }
+        return cols;
+    }
+
+    /** Copy every row the sheet has into the snapshot schema, as the snapshot at the end of {@code takenOn}. */
+    private void snapshot(String id, LocalDate takenOn) {
+        jdbc.update("INSERT INTO sheet_snapshot (sheet_id, taken_on) VALUES (?, ?)", id, Date.valueOf(takenOn));
+        long seq = jdbc.queryForObject("SELECT MAX(seq) FROM sheet_snapshot WHERE sheet_id = ?", Long.class, id);
+        String snap = id + "~" + seq;
+        snapshotColumns().forEach((table, cols) -> {
+            String key = "SHEET".equals(table) ? "ID" : "SHEET_ID";
+            String into = String.join(", ", cols.stream().map(c -> "\"" + c + "\"").toList());
+            String from = String.join(", ", cols.stream()
+                    .map(c -> c.equals(key) ? "CAST(? AS VARCHAR(400))" : "\"" + c + "\"").toList());
+            jdbc.update("INSERT INTO " + SNAPSHOT_SCHEMA + ".\"" + table + "\" (" + into + ") SELECT " + from
+                    + " FROM PUBLIC.\"" + table + "\" WHERE \"" + key + "\" = ?", snap, id);
+        });
+    }
+
+    /**
+     * The id (in the snapshot store) of the sheet as it stood at the end of {@code date}: the latest snapshot
+     * taken at the end of a today on or before it; null when there is none (the sheet then held nothing).
+     */
+    private String snapshotOn(String id, LocalDate date) {
+        List<Long> seq = jdbc.queryForList("SELECT seq FROM sheet_snapshot WHERE sheet_id = ? AND taken_on <= ? "
+                + "ORDER BY seq DESC LIMIT 1", Long.class, id, Date.valueOf(date));
+        return seq.isEmpty() ? null : id + "~" + seq.get(0);
+    }
+
+    /** The store reading the snapshot schema (with its own connections: snapshots are written before). */
+    private synchronized SheetStore past() {
+        if (past == null) {
+            past = new SheetStore(new JdbcTemplate(SchemaDataSource.of(jdbc.getDataSource(), SNAPSHOT_SCHEMA)));
+        }
+        return past;
     }
 
     /** The user whose open editor locks a claim; null when it is not locked (or there is no such claim). */
@@ -239,8 +299,13 @@ public class SheetStore {
 
     /** The sheet's policy date in force: the one set, else the sheet's today. */
     public LocalDate policyDate(String id) {
+        return policyDate(id, today(id));
+    }
+
+    /** The sheet's policy date in force with {@code today} standing in for the sheet's today. */
+    private LocalDate policyDate(String id, LocalDate today) {
         LocalDate set = policyDateSet(id);
-        return set == null ? today(id) : set;
+        return set == null ? today : set;
     }
 
     /** Change the sheet's policy date (null = blank, the sheet's today). */
@@ -328,7 +393,7 @@ public class SheetStore {
     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
         List<Period> periods = periods(id);
         DatedSettings dated = dated(id);
-        LocalDate policy = policyDate(id);
+        LocalDate policy = policyDate(id, today);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
@@ -417,7 +482,7 @@ public class SheetStore {
         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
         // grade or at a rate that has since ended, keeps a figure.
         // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
-        BigDecimal cap = dated.amountOn("cap", today(id));
+        BigDecimal cap = dated.amountOn("cap", today);
         Map<Long, String> dueTotals = new LinkedHashMap<>();
         Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
         grades.forEach((pid, graded) -> {
@@ -1003,9 +1068,13 @@ public class SheetStore {
      * its figure); its settled due when it has one; null when there is none.
      */
     private String claimDue(String id, long claimId, RateTable rates, boolean charged) {
+        return claimDue(id, claimId, rates, charged, today(id));
+    }
+
+    /** {@link #claimDue(String, long, RateTable, boolean)} with {@code today} standing in for the sheet's today. */
+    private String claimDue(String id, long claimId, RateTable rates, boolean charged, LocalDate today) {
         DatedSettings dated = dated(id);
-        LocalDate today = today(id);
-        LocalDate policy = policyDate(id);
+        LocalDate policy = policyDate(id, today);
         Map<String, LocalDate> numberDates = numberDates(id);
         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
@@ -1151,19 +1220,50 @@ public class SheetStore {
      * Take a person's statement: record their due-total now and the sheet's today, bind each of their claims
      * that counts to the figure it has now and release the others; null when the sheet has no such person.
      */
-    public synchronized Statement takeStatement(String id, long personId) {
+    public synchronized Statement takeStatement(String id, long personId) throws InvalidSheetException {
+        return takeStatement(id, personId, null);
+    }
+
+    /**
+     * Take a person's statement as of {@code asOf} (null = now; on or before the sheet's today): the sheet as it
+     * stood at the end of that date (every change made while the sheet's today was on or before it), with that
+     * date standing in for the sheet's today in every figure. Record their due-total then and the date, bind
+     * each of their claims that counted then to the figure it had then and release the others. Null when the
+     * sheet has no such person; refused when the person was not yet on the sheet at the end of that date.
+     */
+    public synchronized Statement takeStatement(String id, long personId, LocalDate asOf)
+            throws InvalidSheetException {
         LocalDate today = today(id);
         PersonResponse person = people(id, rates(id), today).stream().filter(p -> p.id() == personId)
                 .findFirst().orElse(null);
         if (person == null) {
             return null;
         }
-        int count = 0;
-        for (ClaimResponse c : person.claims()) {
+        LocalDate on = asOf == null || !asOf.isBefore(today) ? today : asOf;
+        SheetStore store = this;
+        String storeId = id;
+        PersonResponse then = person;
+        if (on.isBefore(today)) {
+            storeId = snapshotOn(id, on);
+            store = past();
+            String snap = storeId;
+            then = storeId == null ? null : store.people(snap, store.rates(snap), on).stream()
+                    .filter(p -> p.id() == personId).findFirst().orElse(null);
+            if (then == null) {
+                throw new InvalidSheetException("This person was not yet on the sheet on " + on + ".");
+            }
+        }
+        RateTable rates = store.rates(storeId);
+        Map<Long, String> figures = new HashMap<>();
+        for (ClaimResponse c : then.claims()) {
             if (c.counted()) {
-                count++;
                 // The statement binds the rate figure (before the late charge and the floor); the charge keeps following today.
-                String figure = claimDue(id, c.id(), rates(id), false);
+                figures.put(c.id(), store.claimDue(storeId, c.id(), rates, false, on));
+            }
+        }
+        for (ClaimResponse c : person.claims()) {
+            if (figures.containsKey(c.id())) {
+                String figure = figures.get(c.id());
                 jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
                         figure == null ? null : new BigDecimal(figure), c.id(), id);
             } else {
@@ -1171,14 +1271,15 @@ public class SheetStore {
                         c.id(), id);
             }
         }
+        int count = figures.size();
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, "
                 + "statement_date = ? WHERE id = ? AND sheet_id = ?",
-                person.dueTotal() == null ? null : new BigDecimal(person.dueTotal()), Date.valueOf(today),
+                then.dueTotal() == null ? null : new BigDecimal(then.dueTotal()), Date.valueOf(on),
                 personId, id);
         jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
                 + "SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person "
                 + "WHERE id = ? AND sheet_id = ?", personId, id);
-        return new Statement(person.name(), person.dueTotal(), count);
+        return new Statement(person.name(), then.dueTotal(), count);
     }
 
     /** What cancelling a statement removed: the person's name and the cancelled statement's due-total (null = n/a). */

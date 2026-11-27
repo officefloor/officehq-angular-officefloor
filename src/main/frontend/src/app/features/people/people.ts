@@ -220,6 +220,14 @@ import { PasteClaims } from './paste-claims';
                 >
                   Edit
                 </button>
+                <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
+                <input
+                  [id]="'person-statement-asof-' + p.id"
+                  type="date"
+                  data-testid="person-statement-asof"
+                  [value]="statementAsOfs()[p.id] ?? ''"
+                  (input)="setStatementAsOf(p.id, value($event))"
+                />
                 <button
                   type="button"
                   data-testid="person-statement"
@@ -342,6 +350,8 @@ export class People {
   protected readonly holdFroms = signal<Record<number, string>>({});
   /** The hold to-date typed on each row (blank = none). */
   protected readonly holdTos = signal<Record<number, string>>({});
+  /** The statement as-of date typed on each row (blank = the statement is taken now). */
+  protected readonly statementAsOfs = signal<Record<number, string>>({});
   /** The retirement date typed on each row (blank = the sheet's today). */
   protected readonly retireDates = signal<Record<number, string>>({});
   /** The people listed: retired people only when show-retired is on. */
@@ -407,6 +417,11 @@ export class People {
 
   protected checked(e: Event): boolean {
     return (e.target as HTMLInputElement).checked;
+  }
+
+  protected setStatementAsOf(id: number, date: string): void {
+    this.statementAsOfs.update((d) => ({ ...d, [id]: date }));
+    if (this.personError()?.id === id) this.personError.set(null);
   }
 
   protected setRetireDate(id: number, date: string): void {
@@ -514,8 +529,10 @@ export class People {
     this.patronError.set(null);
     this.statingId.set(p.id);
     try {
-      const err = await this.session.takeStatement(p.id);
+      const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
+      const err = await this.session.takeStatement(p.id, asOf);
       if (err) this.personError.set({ id: p.id, message: err });
+      else this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
     } finally {
       this.statingId.set(null);
     }
