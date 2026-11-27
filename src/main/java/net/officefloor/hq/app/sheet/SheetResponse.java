@@ -406,7 +406,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     total.setScale(2).toPlainString(), p.closed(), p.soft(),
                     FiscalYears.name(p.from(), fiscalStartMonth), p.cap(),
                     ((p.closed() || p.soft()) && p.closedTotal() != null ? p.closedTotal()
-                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString()));
+                            : classic.getOrDefault(p.name(), BigDecimal.ZERO)).setScale(2).toPlainString(), p.locked()));
         }
         return list;
     }

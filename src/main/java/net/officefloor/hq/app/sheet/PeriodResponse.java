@@ -7,8 +7,9 @@ package net.officefloor.hq.app.sheet;
  * decimals (for a closed period, the due-total it had when it was closed), and whether it is closed, and whether it is soft-closed (its figures fixed when it was soft-closed).
  * classicDueTotal is its classic due-total: the dues (as shown now) of the claims whose due-by falls in it that count
  * by their status now (OPEN, PENDING or SETTLED), two decimals; for a closed or soft-closed period, the figure fixed when it was closed.
+ * locked is whether a steward locked it (a locked period cannot be reopened).
  * fy is the fiscal year (FY<yyyy>) its from-date falls in. cap is its cap on OPEN or PENDING claims per person (null when none).
  */
 public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy, Integer cap,
-        String classicDueTotal) {
+        String classicDueTotal, boolean locked) {
 }

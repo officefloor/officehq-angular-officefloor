@@ -271,6 +271,8 @@ export interface Period {
   /** The classic due-total: the dues of the claims whose due-by is in the period that count by their status now
    *  (OPEN, PENDING or SETTLED), two decimals; for a closed period, the figure fixed when it closed. */
   classicDueTotal: string;
+  /** Whether a steward locked the period: a locked period cannot be reopened. */
+  locked: boolean;
 }
 
 /** The fields of the period form. */
@@ -2021,6 +2023,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The period could not be soft-closed.';
+    }
+  }
+
+  /** Lock (or unlock) a period of the active sheet (stewards only). Returns an error, or null once it shows so. */
+  async lockPeriod(name: string, lock: boolean): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/${lock ? 'lock' : 'unlock'}`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || (lock ? 'The period could not be locked.' : 'The period could not be unlocked.');
     }
   }
 

@@ -1122,11 +1122,12 @@ public class SheetStore {
 
     /** The sheet's periods, in date order. */
     public List<Period> periods(String id) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? "
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? "
                 + "ORDER BY from_date, id",
                 (rs, n) -> new Period(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
                         rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
-                        rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap", Integer.class)),
+                        rs.getBoolean("soft_closed"), (Integer) rs.getObject("claim_cap", Integer.class),
+                        rs.getBoolean("locked")),
                 id);
     }
 
@@ -1223,10 +1224,16 @@ public class SheetStore {
         return map;
     }
 
-    /** Reopen a closed period of the sheet, so its due-total is live again; false when it is missing or open. */
+    /** Lock (or unlock) a period of the sheet; false when it is missing or already so. */
+    public synchronized boolean lockPeriod(String id, String name, boolean locked) {
+        return jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ? AND locked = ?", locked, id,
+                name, !locked) == 1;
+    }
+
+    /** Reopen a closed period of the sheet, so its due-total is live again; false when it is missing, open or locked. */
     public synchronized boolean reopenPeriod(String id, String name) {
         if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL "
-                + "WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft_closed = TRUE)", id, name) != 1) {
+                + "WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft_closed = TRUE) AND locked = FALSE", id, name) != 1) {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
@@ -3460,6 +3467,7 @@ public class SheetStore {
         periodSet.put("CLOSED", r -> false);
         periodSet.put("CLOSED_TOTAL", r -> null);
         periodSet.put("SOFT_CLOSED", r -> false);
+        periodSet.put("LOCKED", r -> false);
         copyTable("PERIOD", "SHEET_ID", id, to, Set.of(), periodSet, true, "id");
         // the claims, person by person in list order, each person's kept in their list order, unbound and unnumbered
         Map<String, java.util.function.Function<Map<String, Object>, Object>> claimSet = new HashMap<>();

@@ -25,6 +25,9 @@ public class ReopenPeriod {
         }
         String by = user == null ? "" : user.strip();
         Permissions.check(id, "reopen", by, store, "Your role may not reopen a period.");
+        if (now.locked()) {
+            throw new InvalidSheetException("The period is locked.");
+        }
         if (!now.fixed() || !store.reopenPeriod(id, period)) {
             throw new InvalidSheetException("The period is not closed.");
         }

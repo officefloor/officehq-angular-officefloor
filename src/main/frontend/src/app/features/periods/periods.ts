@@ -98,6 +98,7 @@ import { ImportOpenings } from './import-openings';
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
+            <th scope="col">Locked</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -111,6 +112,7 @@ import { ImportOpenings } from './import-openings';
               <td data-testid="period-closed">{{ (p.closed ? 'yes' : p.soft ? 'soft' : 'no') | figure }}</td>
               <td data-testid="period-fy">{{ p.fy | figure }}</td>
               <td data-testid="period-cap">{{ (p.cap ?? '') | figure }}</td>
+              <td data-testid="period-locked">{{ (p.locked ? 'yes' : 'no') | figure }}</td>
               <td>
                 <button
                   type="button"
@@ -139,13 +141,31 @@ import { ImportOpenings } from './import-openings';
                 >
                   Reopen
                 </button>
+                <button
+                  type="button"
+                  data-testid="period-lock"
+                  [disabled]="busy() === p.name"
+                  [attr.aria-label]="'Lock period ' + p.name"
+                  (click)="lock(p.name, true)"
+                >
+                  Lock
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-unlock"
+                  [disabled]="busy() === p.name"
+                  [attr.aria-label]="'Unlock period ' + p.name"
+                  (click)="lock(p.name, false)"
+                >
+                  Unlock
+                </button>
                 @if (rowErrors()[p.name]; as err) {
                   <p role="alert" data-testid="period-error">{{ err | figure }}</p>
                 }
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7">No periods.</td></tr>
+            <tr><td colspan="9">No periods.</td></tr>
           }
         </tbody>
       </table>
@@ -203,6 +223,10 @@ export class Periods {
 
   protected softClose(name: string): Promise<void> {
     return this.act(name, () => this.session.softClosePeriod(name));
+  }
+
+  protected lock(name: string, lock: boolean): Promise<void> {
+    return this.act(name, () => this.session.lockPeriod(name, lock));
   }
 
   protected reopen(name: string): Promise<void> {
