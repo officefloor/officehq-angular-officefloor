@@ -1,0 +1,64 @@
+{
+  "checkpoint": 159,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp159_carried-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8861f8417fd90673ee648c85558274c6f645cbac",
+  "reset_sha": "",
+  "preagent_sha": "7073d0486593217cfc1c0638f1afe60188ccbb7e",
+  "prev_sha": "7073d0486593217cfc1c0638f1afe60188ccbb7e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5049424,
+    "input_tokens": 26,
+    "output_tokens": 4596,
+    "cache_read_tokens": 468232,
+    "cache_creation_tokens": 39909,
+    "num_turns": 13,
+    "duration_ms": 317263,
+    "duration_api_ms": 48582,
+    "model": "claude-opus-5-5",
+    "session_id": "0570b687-4678-4087-84b5-2f762f0dcdf1",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a carried figure for every period, and all 4 tests in the acceptance spec pass with `bin/e2e`.\n\n**What the carried figure counts:** for each period, it adds up the due of a person's claims that:\n- belong to a period that ended before this one starts, and\n- were still OPEN or PENDING at the end of this period, going by the status log.\n\nIt skips the same claims the period due-totals skip: deferred claims, claims held back by a hold, claims of a retired person, and claims added after the period ended. A period with nothing carried shows `0.00`.\n\n**Changes:**\n- **Server** (`SheetResponse.java`): each person-period figure now carries a `carried` value next to `dueTotal`. To get it I changed the existing check for whether a claim counts at a period's end so it also gives back the claim's status at that date. The due-totals work exactly as before.\n- **Data shape** (`PersonPeriodResponse.java`, `session.ts`): added the `carried` field.\n- **Screen** (`people.ts`): each period in the person's row now shows \"(carried X)\" after its due-total, as `person-period-<name>-carried`.\n\nNo database or audit-file changes were needed.\n\n**Decision for you:** the carried figure is always worked out from the current data, even for a closed period. A closed period's due-total is frozen when it closes, but its carried figure can still move, for example if a claim's due is recalculated after a rate change. The request didn't ask for it to be frozen and the tests don't cover it. Freezing it would mean storing it when the period closes. Tell me if you want that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5049424,
+        "num_turns": 13,
+        "duration_ms": 317263,
+        "duration_api_ms": 48582,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp159.agent.jsonl",
+  "agent_diff_file": "cp159.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

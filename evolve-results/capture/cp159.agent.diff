@@ -1,0 +1,112 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a8c5d58b..dcc9de92 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -333,10 +333,14 @@ export interface Person {
+   cutTotal: string;
+ }
+ 
+-/** A person's due-total for one period, two decimals. */
++/**
++ * A person's due-total for one period, and the carried figure: the due of their counted claims from earlier
++ * periods still OPEN or PENDING at the period's end, both two decimals.
++ */
+ export interface PersonPeriod {
+   name: string;
+   dueTotal: string;
++  carried: string;
+ }
+ 
+ /** A hold on a person: from a date to an optional to-date (yyyy-mm-dd; null = open-ended), both inclusive. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c4f27c01..69e6a4f2 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -349,6 +349,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   <span>
+                     {{ f.name }}:
+                     <span [attr.data-testid]="'person-period-' + f.name + '-due-total'">{{ f.dueTotal | figure }}</span>
++                    (carried <span [attr.data-testid]="'person-period-' + f.name + '-carried'">{{ f.carried | figure }}</span>)
+                   </span>
+                 }
+               </td>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
+index 09a363f8..bca0f48d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
+@@ -2,7 +2,9 @@ package net.officefloor.hq.app.sheet;
+ 
+ /**
+  * A person's due-total for a period of the sheet: the due of their counted claims dated in it, two decimals
+- * (for a closed period, the figure fixed when it was closed; 0.00 for a person added after).
++ * (for a closed period, the figure fixed when it was closed; 0.00 for a person added after); and the carried
++ * figure: the due of their counted claims belonging to a period ending before this one starts that were still
++ * OPEN or PENDING at the end of this period (by the status log), two decimals.
+  */
+-public record PersonPeriodResponse(String name, String dueTotal) {
++public record PersonPeriodResponse(String name, String dueTotal, String carried) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index a300be24..eea759d7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -270,7 +270,22 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 BigDecimal total = period.fixed()
+                         ? fixed.getOrDefault(period.name(), Map.of()).getOrDefault(p.id(), BigDecimal.ZERO)
+                         : sums.getOrDefault(period.name(), BigDecimal.ZERO);
+-                figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString()));
++                BigDecimal carried = BigDecimal.ZERO;
++                for (ClaimResponse c : p.claims()) {
++                    if (c.period() == null || c.due() == null) {
++                        continue;
++                    }
++                    Period from = periods.stream().filter(x -> x.name().equals(c.period())).findFirst().orElse(null);
++                    if (from == null || !from.to().isBefore(period.from())) {
++                        continue;
++                    }
++                    String status = statusAtEnd(c, p, period.to(), today);
++                    if ("OPEN".equals(status) || "PENDING".equals(status)) {
++                        carried = carried.add(new BigDecimal(c.due()));
++                    }
++                }
++                figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString(),
++                        carried.setScale(2).toPlainString()));
+             }
+             list.add(p.withPeriods(figures));
+         }
+@@ -284,8 +299,16 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      * (by its status now).
+      */
+     private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
++        return statusAtEnd(c, p, end, today) != null;
++    }
++
++    /**
++     * The status a claim had at the end of the day {@code end} when it counts toward a period ending then (as
++     * {@link #countedAtEnd} decides), else null. A claim from before the log gives its status now.
++     */
++    private static String statusAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
+         if (c.log().isEmpty()) {
+-            return c.counted();
++            return c.counted() ? c.status() : null;
+         }
+         String status = null;
+         for (ClaimLogLine line : c.log()) {
+@@ -294,7 +317,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+             }
+         }
+         if (status == null || c.deferred()) {
+-            return false;
++            return null;
+         }
+         // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
+         // PENDING is not held back by a hold).
+@@ -303,7 +326,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
+                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
+                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
+-        return !heldNow && SheetStore.counts(status, false, false);
++        return !heldNow && SheetStore.counts(status, false, false) ? status : null;
+     }
+ 
+     /**
