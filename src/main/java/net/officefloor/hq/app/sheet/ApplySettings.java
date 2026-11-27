@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * moves live dues, so its rollup is audited, as does a policy date change (yyyy-mm-dd, blank = the sheet's
  * today), which decides how live figures round. The period numbering from-date (yyyy-mm-dd, blank = off)
  * decides how claims opened from then on are numbered. The late percent is 0.00 or more with at most two decimals.
+ * Terms can be set per grade (A, B or C; whole days, 0 or more; blank = none, the grade uses the sheet's terms).
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -50,6 +51,21 @@ public class ApplySettings {
                 throw new InvalidSheetException("The terms must be a whole number of days, 0 or more.");
             }
             terms = Integer.parseInt(termsText);
+        }
+        java.util.Map<String, Integer> gradeTerms = new java.util.TreeMap<>();
+        if (request != null && request.gradeTerms() != null) {
+            for (java.util.Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!grade.matches("[ABC]")) {
+                    throw new InvalidSheetException("The grade must be A, B or C.");
+                }
+                String text = e.getValue() == null ? "" : e.getValue().trim();
+                if (!text.isEmpty() && !text.matches("\\d{1,4}")) {
+                    throw new InvalidSheetException(
+                            "The terms for grade " + grade + " must be a whole number of days, 0 or more, or blank.");
+                }
+                gradeTerms.put(grade, text.isEmpty() ? null : Integer.parseInt(text));
+            }
         }
         BigDecimal latePct = null;
         if (lateText != null) {
@@ -96,6 +112,11 @@ public class ApplySettings {
         if (terms != null) {
             store.setTerms(id, terms);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms", "value=" + terms));
+        }
+        for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+            store.setGradeTerms(id, e.getKey(), e.getValue());
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=terms-" + e.getKey(),
+                    "value=" + (e.getValue() == null ? "" : e.getValue())));
         }
         if (latePct != null) {
             Rollup before = Rollup.of(id, store);

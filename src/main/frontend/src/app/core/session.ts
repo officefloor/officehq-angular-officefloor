@@ -27,6 +27,8 @@ export interface Sheet {
   floor: string;
   /** The sheet's terms: a claim's due-by is its date plus this many days. */
   terms: number;
+  /** Each grade's own terms (days); a grade absent here uses the sheet's terms. */
+  gradeTerms: Record<string, number>;
   /** The late percent: an overdue claim's due gains this percent of its figure per full 30 days, two decimals. */
   latePct: string;
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
@@ -133,7 +135,8 @@ export interface Claim {
   stated: boolean;
   /** The name of the period whose dates contain the claim's date; null when none does. */
   period: string | null;
-  /** The claim's date plus the sheet's terms (yyyy-mm-dd). */
+  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its person's grade
+   *  in force on its date. */
   dueBy: string;
   /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   overdue: boolean;
@@ -310,6 +313,7 @@ export class Session {
     latePct?: string;
     policyDate?: string;
     periodNumberingFrom?: string;
+    gradeTerms?: Record<string, string>;
   }): Promise<string | null> {
     const sheet = this.sheet();
     if (!sheet) return 'Load a sheet first.';
@@ -320,6 +324,7 @@ export class Session {
       latePct?: string;
       policyDate?: string;
       periodNumberingFrom?: string;
+      gradeTerms?: Record<string, string>;
     } = {};
     if (changes.clerkLimit !== undefined) {
       const l = changes.clerkLimit.trim();
@@ -335,6 +340,12 @@ export class Session {
       const t = changes.terms.trim();
       if (!/^\d{1,4}$/.test(t)) return 'The terms must be a whole number of days, 0 or more.';
       body.terms = t;
+    }
+    for (const [grade, text] of Object.entries(changes.gradeTerms ?? {})) {
+      const t = text.trim();
+      if (t && !/^\d{1,4}$/.test(t))
+        return `The terms for grade ${grade} must be a whole number of days, 0 or more, or blank.`;
+      body.gradeTerms = { ...(body.gradeTerms ?? {}), [grade]: t };
     }
     if (changes.latePct !== undefined) {
       const p = changes.latePct.trim();
@@ -356,6 +367,7 @@ export class Session {
       body.clerkLimit === undefined &&
       body.floor === undefined &&
       body.terms === undefined &&
+      body.gradeTerms === undefined &&
       body.latePct === undefined &&
       body.policyDate === undefined &&
       body.periodNumberingFrom === undefined

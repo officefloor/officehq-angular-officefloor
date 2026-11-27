@@ -1,8 +1,11 @@
 import { Component, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
 import { Role, Session } from '../../core/session';
 
+/** The grades a person can have; each may have its own terms. */
+const GRADES = ['A', 'B', 'C'] as const;
+
 // The sheet's settings: the role of each user name (clerk by default, or steward), the clerk limit and the
-// floor and the terms (days from a claim's date to its due-by) and the late percent and the period numbering from-date. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
+// floor and the terms (days from a claim's date to its due-by, set for the sheet and optionally per grade) and the late percent and the period numbering from-date. The fields start at the values in force; saving changes only the settings whose field was entered (focused), edited or
 // differs from the value in force.
 @Component({
   selector: 'app-settings',
@@ -84,6 +87,17 @@ import { Role, Session } from '../../core/session';
           (input)="termsText.set(value($event)); termsEdited.set(true); settingsError.set(null)"
           (focus)="termsEdited.set(true)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank = the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTermsText()[g]"
+            (input)="setGradeTermsText(g, value($event)); settingsError.set(null)"
+            (focus)="markGradeTermsEdited(g)"
+          />
+        }
         <label for="setting-late-pct">Late percent (an overdue claim's due gains it per full 30 days)</label>
         <input
           id="setting-late-pct"
@@ -129,6 +143,15 @@ import { Role, Session } from '../../core/session';
         Terms in force:
         <span data-testid="setting-terms-current">{{ terms() }}</span> days
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Terms in force for grade {{ g }}:
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] ?? terms() }}</span> days
+          @if (gradeTerms()[g] === undefined) {
+            <span>(the sheet's terms)</span>
+          }
+        </p>
+      }
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ latePct() }}</span>%
@@ -158,6 +181,7 @@ export class Settings {
   readonly clerkLimit = input.required<string | null>();
   readonly floor = input.required<string>();
   readonly terms = input.required<number>();
+  readonly gradeTerms = input.required<Record<string, number>>();
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
@@ -172,6 +196,12 @@ export class Settings {
   protected readonly floorEdited = signal(false);
   protected readonly termsText = linkedSignal(() => String(this.terms()));
   protected readonly termsEdited = signal(false);
+  protected readonly grades = GRADES;
+  protected readonly gradeTermsText = linkedSignal<Record<string, string>>(() => {
+    const own = this.gradeTerms();
+    return Object.fromEntries(GRADES.map((g) => [g, own[g] === undefined ? '' : String(own[g])]));
+  });
+  protected readonly gradeTermsEdited = signal<ReadonlySet<string>>(new Set());
   protected readonly latePctText = linkedSignal(() => this.latePct());
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
@@ -192,6 +222,7 @@ export class Settings {
         this.limitEdited.set(false);
         this.floorEdited.set(false);
         this.termsEdited.set(false);
+        this.gradeTermsEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
@@ -202,6 +233,27 @@ export class Settings {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected setGradeTermsText(grade: string, text: string): void {
+    this.gradeTermsText.update((t) => ({ ...t, [grade]: text }));
+    this.markGradeTermsEdited(grade);
+  }
+
+  protected markGradeTermsEdited(grade: string): void {
+    this.gradeTermsEdited.update((s) => new Set([...s, grade]));
+  }
+
+  /** The grade terms to save: those whose field was entered, edited or differs from the grade's own terms. */
+  private changedGradeTerms(): Record<string, string> | undefined {
+    const own = this.gradeTerms();
+    const text = this.gradeTermsText();
+    const changed: Record<string, string> = {};
+    for (const g of GRADES) {
+      const current = own[g] === undefined ? '' : String(own[g]);
+      if (this.gradeTermsEdited().has(g) || text[g].trim() !== current) changed[g] = text[g];
+    }
+    return Object.keys(changed).length ? changed : undefined;
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -228,6 +280,7 @@ export class Settings {
         floor: this.floorEdited() || this.floorText().trim() !== this.floor() ? this.floorText() : undefined,
         terms:
           this.termsEdited() || this.termsText().trim() !== String(this.terms()) ? this.termsText() : undefined,
+        gradeTerms: this.changedGradeTerms(),
         latePct:
           this.latePctEdited() || this.latePctText().trim() !== this.latePct() ? this.latePctText() : undefined,
         policyDate:
@@ -244,6 +297,7 @@ export class Settings {
         this.limitEdited.set(false);
         this.floorEdited.set(false);
         this.termsEdited.set(false);
+        this.gradeTermsEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
         this.numberingEdited.set(false);
