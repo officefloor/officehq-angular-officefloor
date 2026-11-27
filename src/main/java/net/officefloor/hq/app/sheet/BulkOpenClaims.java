@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Open the selected claims together. They are taken in list order (people in the order they were added, each
+ * Open the selected claims together. They are taken in list order (people in their list positions, each
  * person's claims newest first), so they are numbered in that order. Each one is opened as a single open would
  * be, with its own audit lines; one that cannot be opened (or is not on the sheet) is refused and left as it
  * is. Responds with the sheet and how many were opened and refused.

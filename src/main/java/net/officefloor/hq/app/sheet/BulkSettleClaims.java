@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Settle the selected claims together, all or nothing. They are taken in list order (people in the order they
- * were added, each person's claims newest first), so they are numbered in that order. If any selected claim
+ * Settle the selected claims together, all or nothing. They are taken in list order (people in their list
+ * positions, each person's claims newest first), so they are numbered in that order. If any selected claim
  * cannot be settled by the user (any refusal a single settle would give, or not on the sheet; going to PENDING
  * is not a refusal), none is settled, every one counts as refused and nothing is written. Otherwise each is
  * settled as a single settle would be, with its own audit lines; the bulk settle is the sheet's next batch, each

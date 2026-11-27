@@ -6,7 +6,7 @@ import java.util.Objects;
 import net.officefloor.hq.app.Audit;
 
 /**
- * The sheet's figures at one moment: each person's claimed, due-total and overdue-total (in the order they were added) and
+ * The sheet's figures at one moment: each person's claimed, due-total and overdue-total (in list order: by their positions) and
  * the sheet's totals. Taken before and after a change, it audits what the change moved: one ROLLUP line per
  * person whose figures changed (a new person counts as changed), then a TOTALS line when the totals changed.
  */

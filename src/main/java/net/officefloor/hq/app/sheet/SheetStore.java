@@ -523,7 +523,7 @@ public class SheetStore {
     }
 
     /**
-     * The sheet's people, in the order they were added, each with their claims (newest first), and each
+     * The sheet's people, in list order (by their positions; new people go to the end), each with their claims (newest first), and each
      * claim's due (its settled due when fixed at settling, else at the rate in force on its date) and
      * person's dueTotal (the sum of their counted claims' dues; null when their grade has no rate in force on
      * {@code today} and none of those claims keeps a settled due).
@@ -698,7 +698,7 @@ public class SheetStore {
                 .thenComparing(java.util.Comparator.naturalOrder())));
         java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
-                + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+                + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY list_pos, id", (rs, n) -> {
             long pid = rs.getLong("id");
             boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
                     || aliases.getOrDefault(pid, List.of()).stream()
@@ -2234,12 +2234,55 @@ public class SheetStore {
     public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
             throws InvalidSheetException {
         checkNewPerson(id, name, contact);
-        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days, contact) VALUES (?, ?, ?, ?, ?)", id,
-                name, grade, terms, contact);
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days, contact, list_pos) VALUES (?, ?, ?, ?, ?, ?)",
+                id, name, grade, terms, contact, nextListPos(id));
         // The first grade a person is given applies from the beginning of time.
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) "
                 + "SELECT sheet_id, id, grade, NULL FROM person WHERE sheet_id = ? AND id = "
                 + "(SELECT MAX(id) FROM person WHERE sheet_id = ?)", id, id);
+    }
+
+    /** The list position after every person on the sheet: where a new person goes. */
+    private long nextListPos(String id) {
+        Long max = jdbc.queryForObject("SELECT MAX(list_pos) FROM person WHERE sheet_id = ?", Long.class, id);
+        return max == null ? 1 : max + 1;
+    }
+
+    /**
+     * Swap the person with the one above ({@code up}) or below them in the list. Returns their new position
+     * (counting from 1); refused when the person is not on the sheet or is already at the top (up) or bottom
+     * (down), and nothing changes.
+     */
+    public synchronized int movePerson(String id, long personId, boolean up) throws InvalidSheetException {
+        List<long[]> order = jdbc.query("SELECT id, list_pos FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
+                (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) }, id);
+        int at = -1;
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i)[0] == personId) {
+                at = i;
+            }
+        }
+        if (at < 0) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        int to = up ? at - 1 : at + 1;
+        if (to < 0) {
+            throw new InvalidSheetException("The person is at the top of the list and cannot move up.");
+        }
+        if (to >= order.size()) {
+            throw new InvalidSheetException("The person is at the bottom of the list and cannot move down.");
+        }
+        // positions are renumbered 1..n in list order, with the two swapped, so ties never blur the order
+        long[] other = order.get(to);
+        order.set(to, order.get(at));
+        order.set(at, other);
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i)[1] != i + 1) {
+                jdbc.update("UPDATE person SET list_pos = ? WHERE id = ? AND sheet_id = ?", i + 1, order.get(i)[0],
+                        id);
+            }
+        }
+        return to + 1;
     }
 
     /** Whether another person on the sheet (not {@code exceptId}) has the contact; a null contact is never taken. */
@@ -2467,6 +2510,7 @@ public class SheetStore {
         personSet.put("STATEMENT_COUNT", 0);
         personSet.put("STATED_TOTAL", null);
         personSet.put("STATEMENT_DATE", null);
+        personSet.put("LIST_POS", nextListPos(to));
         long newPerson = copyRow("PERSON", personId, personSet, to);
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) SELECT ?, ?, grade, from_date "
                 + "FROM person_grade WHERE sheet_id = ? AND person_id = ?", to, newPerson, id, personId);

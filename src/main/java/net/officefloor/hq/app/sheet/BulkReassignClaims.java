@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
- * Move the selected claims to one person together. They are taken in list order (people in the order they were
- * added, each person's claims newest first, as listed before the move). Each one is moved as a single move would
+ * Move the selected claims to one person together. They are taken in list order (people in their list
+ * positions, each person's claims newest first, as listed before the move). Each one is moved as a single move would
  * be, with its own CLAIM_REASSIGNED and rollup lines; one that cannot be moved (or is not on the sheet) is
  * refused and left as it is. Responds with the sheet and how many were moved and refused.
  */

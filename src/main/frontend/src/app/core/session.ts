@@ -1286,6 +1286,29 @@ export class Session {
   }
 
   /**
+   * Swap a person with the one above ('up') or below ('down') them in the list. Returns an error, or null once
+   * the sheet shows it.
+   */
+  async movePerson(personId: number, direction: 'up' | 'down'): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/move`,
+          { direction },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The person could not be moved.';
+    }
+  }
+
+  /**
    * Put a person on hold from a date (blank = the sheet's today) to an optional to-date (blank = none).
    * Returns an error, or null once the sheet shows it.
    */

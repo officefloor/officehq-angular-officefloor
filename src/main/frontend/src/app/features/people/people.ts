@@ -155,6 +155,7 @@ import { ImportPeople } from './import-people';
         <thead>
           <tr>
             <th scope="col"><span class="visually-hidden">Select</span></th>
+            <th scope="col">Move</th>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
@@ -190,6 +191,26 @@ import { ImportPeople } from './import-people';
                   [checked]="session.selectedPeople().has(p.id)"
                   (change)="session.selectPerson(p.id, checked($event))"
                 />
+              </td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="person-move-up"
+                  [attr.aria-label]="'Move ' + p.name + ' up'"
+                  [disabled]="movingId() === p.id"
+                  (click)="move(p, 'up')"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-move-down"
+                  [attr.aria-label]="'Move ' + p.name + ' down'"
+                  [disabled]="movingId() === p.id"
+                  (click)="move(p, 'down')"
+                >
+                  ↓
+                </button>
               </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
@@ -517,6 +538,7 @@ export class People {
   protected readonly personError = signal<{ id: number; message: string } | null>(null);
   protected readonly statingId = signal<number | null>(null);
   protected readonly watchingId = signal<number | null>(null);
+  protected readonly movingId = signal<number | null>(null);
   protected readonly retiringId = signal<number | null>(null);
   /** The row whose merge is being sent; null when none. */
   protected readonly mergingId = signal<number | null>(null);
@@ -796,6 +818,20 @@ export class People {
   protected watched(p: Person): boolean {
     const user = this.session.user()?.trim();
     return !!user && p.watchers.includes(user);
+  }
+
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.movingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.patronError.set(null);
+    this.movingId.set(p.id);
+    try {
+      const err = await this.session.movePerson(p.id, direction);
+      if (err) this.personError.set({ id: p.id, message: err });
+    } finally {
+      this.movingId.set(null);
+    }
   }
 
   protected async toggleWatch(p: Person): Promise<void> {
