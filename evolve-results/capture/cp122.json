@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f137c5740ec47f7d3fc14eb6c06c3b49a2974a68",
+  "reset_sha": "",
+  "preagent_sha": "5632da49b831e4f2315b4f6fe0f30f8922c4f2a3",
+  "prev_sha": "5632da49b831e4f2315b4f6fe0f30f8922c4f2a3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7430432,
+    "input_tokens": 32,
+    "output_tokens": 9310,
+    "cache_read_tokens": 666896,
+    "cache_creation_tokens": 52917,
+    "num_turns": 16,
+    "duration_ms": 262106,
+    "duration_api_ms": 85151,
+    "model": "claude-opus-5-5",
+    "session_id": "3dcb0ec0-e7c7-48f6-9d89-30e164cc2aff",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now have an optional from-date and to-date, and all 4 tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration, `V71__pool_member_dated.sql`, adds a from-date and a to-date column to the person-member and pool-member tables, and to their snapshot copies.\n- **Adding a member:** `AddPoolMember.java` refuses a to-date before the from-date and writes nothing in that case. When a date is given, `from=<date>` and/or `to=<date>` go at the end of the `POOL_MEMBER_ADDED` line.\n- **Totals and cuts:** in `SheetStore.java`, a member is current only when the sheet's today falls between its dates, counting both end dates. Members that aren't current count toward neither the pool's total nor whether it's balanced, and they show no cut.\n- **Screen:** each pool's add-member form has two new fields, `pool-member-from` and `pool-member-to`. The form checks the dates before sending and shows `pool-error` if one is wrong. Each member row now shows its dates, marks a member that isn't current, and leaves that member's cut empty.\n\nSome decisions the spec doesn't cover:\n- **Pools inside pools:** dates also work when the member is another pool. A sub-pool that isn't current gets no money from the pool above it.\n- **Blank from-date:** I left it open rather than filling in the sheet's today, even though `AGENTS.md` says a blank from-date defaults to today. The expected audit line for Cam has only `to=`, so a default would have broken it.\n- **Merging people:** when two people are merged, a membership moved to the other person is created without dates, and an existing one keeps its own dates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7430432,
+        "num_turns": 16,
+        "duration_ms": 262106,
+        "duration_api_ms": 85151,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
