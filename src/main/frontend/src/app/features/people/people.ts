@@ -99,9 +99,32 @@ import { PasteClaims } from './paste-claims';
         }
       </div>
 
+      <div role="group" aria-label="Grade selected people">
+        <label for="bulk-grade">Grade for selected people</label>
+        <select id="bulk-grade" data-testid="bulk-grade" [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set(value($event)); bulkGradeError.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">From (yyyy-mm-dd, blank = today)</label>
+        <input id="bulk-grade-from" data-testid="bulk-grade-from" [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set(value($event)); bulkGradeError.set(null)" />
+        <button type="button" data-testid="bulk-grade-apply" [disabled]="bulkGrading()" (click)="bulkGrade()">
+          Grade selected people
+        </button>
+        @if (bulkGraded() !== null) {
+          <span aria-live="polite">Changed <span data-testid="bulk-graded">{{ bulkGraded() }}</span></span>
+        }
+        @if (bulkGradeError(); as ge) {
+          <p role="alert" data-testid="person-error">{{ ge }}</p>
+        }
+      </div>
+
       <table>
         <thead>
           <tr>
+            <th scope="col"><span class="visually-hidden">Select</span></th>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
@@ -124,6 +147,15 @@ import { PasteClaims } from './paste-claims';
         <tbody>
           @for (p of listed(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
+              <td>
+                <input
+                  type="checkbox"
+                  data-testid="person-select"
+                  [attr.aria-label]="'Select ' + p.name"
+                  [checked]="session.selectedPeople().has(p.id)"
+                  (change)="session.selectPerson(p.id, checked($event))"
+                />
+              </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
@@ -299,7 +331,7 @@ import { PasteClaims } from './paste-claims';
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row" colspan="2">Claimed total</th>
+            <th scope="row" colspan="3">Claimed total</th>
             <td data-testid="rollup-claimed-total">{{ claimedTotal() }}</td>
             <td data-testid="rollup-due-total">{{ dueTotal() }}</td>
             <td colspan="4"></td>
@@ -393,6 +425,28 @@ export class People {
       else this.bulkResult.set(result);
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+
+  /** How many people the last bulk grade changed; cleared while the next one runs. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  protected readonly bulkGradeError = signal<string | null>(null);
+  protected readonly bulkGrading = signal(false);
+  protected readonly bulkGradeValue = signal<string>('A');
+  /** The bulk grade's from-date (blank = the sheet's today). */
+  protected readonly bulkGradeFrom = signal('');
+
+  protected async bulkGrade(): Promise<void> {
+    if (this.bulkGrading()) return;
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkGrading.set(true);
+    try {
+      const result = await this.session.bulkGrade(this.bulkGradeValue(), this.bulkGradeFrom().trim());
+      if (typeof result === 'string') this.bulkGradeError.set(result);
+      else this.bulkGraded.set(result);
+    } finally {
+      this.bulkGrading.set(false);
     }
   }
 

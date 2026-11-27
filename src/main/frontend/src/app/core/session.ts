@@ -282,6 +282,44 @@ export class Session {
     this.selectedClaims.set(next);
   }
 
+  /** The ids of the people selected for a bulk grade; belongs to the screen. */
+  readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
+
+  /** Select or unselect a person for a bulk grade. */
+  selectPerson(personId: number, on: boolean): void {
+    const next = new Set(this.selectedPeople());
+    if (on) next.add(personId);
+    else next.delete(personId);
+    this.selectedPeople.set(next);
+  }
+
+  /**
+   * Give the selected people a grade from a date (yyyy-mm-dd; blank = the sheet's today), in list order, as the
+   * person form would. Returns how many were changed, or an error. The selection is cleared once done.
+   */
+  async bulkGrade(grade: string, from: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const personIds = [...this.selectedPeople()];
+    if (personIds.length === 0) return 'Select the people to grade.';
+    if (!['A', 'B', 'C'].includes(grade)) return 'The grade must be A, B or C.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; changed: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/bulk-grade`,
+          { personIds, grade, from },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedPeople.set(new Set());
+      return result.changed;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The people could not be graded.';
+    }
+  }
+
   /**
    * Open the selected claims together, numbered in list order; those that cannot be opened are left as they
    * are. Returns how many were opened and refused, or an error. The selection is cleared once done.
@@ -377,7 +415,10 @@ export class Session {
           headers: { 'X-User': this.user() ?? '' },
         }),
       );
-      if (this.sheet()?.id !== sheet.id) this.selectedClaims.set(new Set());
+      if (this.sheet()?.id !== sheet.id) {
+        this.selectedClaims.set(new Set());
+        this.selectedPeople.set(new Set());
+      }
       this.sheet.set(sheet);
       return null;
     } catch (e) {
