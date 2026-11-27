@@ -251,6 +251,33 @@ export class Session {
     }
   }
 
+  /**
+   * Settle the selected claims together, in list order, by the rules of a single settle; those that cannot be
+   * settled are left as they are. Returns how many were settled and refused, or an error. The selection is
+   * cleared once done.
+   */
+  async bulkSettle(): Promise<{ settled: number; refused: number } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const claimIds = [...this.selectedClaims()];
+    if (claimIds.length === 0) return 'Select the claims to settle.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; settled: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-settle`,
+          { claimIds },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { settled: result.settled, refused: result.refused };
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be settled.';
+    }
+  }
+
   /** Sign in by name; there is no password. Returns an error message, or null when signed in. */
   signIn(name: string): string | null {
     const n = name.trim();

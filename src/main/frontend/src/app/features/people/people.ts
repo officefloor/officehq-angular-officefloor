@@ -75,6 +75,18 @@ import { QuickAdd } from './quick-add';
         @if (bulkError(); as be) {
           <p role="alert" data-testid="bulk-open-error">{{ be }}</p>
         }
+        <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
+          Settle selected claims
+        </button>
+        @if (settleResult(); as r) {
+          <span aria-live="polite">
+            Settled <span data-testid="bulk-settled">{{ r.settled }}</span>, refused
+            <span data-testid="bulk-settle-refused">{{ r.refused }}</span>
+          </span>
+        }
+        @if (settleError(); as se) {
+          <p role="alert" data-testid="bulk-settle-error">{{ se }}</p>
+        }
       </div>
 
       <table>
@@ -323,6 +335,25 @@ export class People {
       else this.bulkResult.set(result);
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+
+  /** How many the last bulk settle settled and refused; cleared while the next one runs. */
+  protected readonly settleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly settleError = signal<string | null>(null);
+  protected readonly bulkSettling = signal(false);
+
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettling()) return;
+    this.settleResult.set(null);
+    this.settleError.set(null);
+    this.bulkSettling.set(true);
+    try {
+      const result = await this.session.bulkSettle();
+      if (typeof result === 'string') this.settleError.set(result);
+      else this.settleResult.set(result);
+    } finally {
+      this.bulkSettling.set(false);
     }
   }
 

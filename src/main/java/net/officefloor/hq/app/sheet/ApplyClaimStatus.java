@@ -55,6 +55,14 @@ public class ApplyClaimStatus {
         change(id, cid, ACTIONS.get("open"), "", user, store, audit);
     }
 
+    /**
+     * Settle one claim of the sheet as {@code user}, by exactly the rules of a single settle (it may go to
+     * PENDING): refused (nothing written) as a single settle would be.
+     */
+    static void settle(String id, long cid, String user, SheetStore store, Audit audit) throws InvalidSheetException {
+        change(id, cid, ACTIONS.get("settle"), "", user, store, audit);
+    }
+
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
     private static void change(String id, long cid, Transition t, String reason, String user, SheetStore store,
             Audit audit) throws InvalidSheetException {
