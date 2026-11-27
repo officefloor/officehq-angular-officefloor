@@ -638,17 +638,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return list;
     }
 
-    /** The policy versions, oldest first, each with how many of the people's claims fall under it. */
+    /**
+     * The policy versions, oldest first, each with how many of the people's claims fall under it and the due of
+     * those of them that count toward the live totals, added up.
+     */
     private static List<PolicyVersionResponse> policyVersions(List<SheetStore.PolicyVersion> versions,
             List<PersonResponse> people) {
         Map<Integer, Integer> counts = new HashMap<>();
+        Map<Integer, BigDecimal> dues = new HashMap<>();
         for (PersonResponse p : people) {
             for (ClaimResponse c : p.claims()) {
                 counts.merge(c.policy(), 1, Integer::sum);
+                if (c.counted() && c.due() != null) {
+                    dues.merge(c.policy(), new BigDecimal(c.due()), BigDecimal::add);
+                }
             }
         }
         return versions.stream().map(v -> new PolicyVersionResponse(v.version(),
                 v.from() == null ? null : v.from().toString(), v.key(), v.value(),
-                counts.getOrDefault(v.version(), 0))).toList();
+                counts.getOrDefault(v.version(), 0),
+                dues.getOrDefault(v.version(), BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_UP)
+                        .toPlainString())).toList();
     }
 }

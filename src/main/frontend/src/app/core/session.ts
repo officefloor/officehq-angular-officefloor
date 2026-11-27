@@ -3146,11 +3146,12 @@ export class Session {
 }
 
 /** One policy version: its number, from-date (null = from the start), the setting it changed and its value
- *  (null = cleared), and how many claims fall under it. */
+ *  (null = cleared), how many claims fall under it, and the due of those that count, added up. */
 export interface PolicyVersionLine {
   version: number;
   from: string | null;
   key: string;
   value: string | null;
   claims: number;
+  dueTotal: string;
 }
