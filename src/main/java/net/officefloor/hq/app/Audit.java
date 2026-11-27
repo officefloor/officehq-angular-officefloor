@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,12 +24,20 @@ public class Audit {
 
     private final Path file;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final ObjectProvider<AuditAttribution> attributions;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path,
+            ObjectProvider<AuditAttribution> attributions) {
         this.file = Path.of(path);
+        this.attributions = attributions;
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A record of the form
+     * {@code EVENT sheet=<id> by=<user> ...} is ended with any field an {@link AuditAttribution} gives it.
+     */
     public synchronized void record(String entry) {
+        entry = attribute(entry);
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {
@@ -39,6 +48,24 @@ public class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private String attribute(String entry) {
+        String[] parts = entry.split(" ", 4);
+        if (parts.length < 3 || !parts[1].startsWith("sheet=") || !parts[2].startsWith("by=")) {
+            return entry;
+        }
+        String event = parts[0];
+        String sheetId = parts[1].substring("sheet=".length());
+        String user = parts[2].substring("by=".length());
+        StringBuilder line = new StringBuilder(entry);
+        for (AuditAttribution a : attributions) {
+            String field = a.suffix(event, sheetId, user);
+            if (field != null && !field.isEmpty()) {
+                line.append(' ').append(field);
+            }
+        }
+        return line.toString();
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */

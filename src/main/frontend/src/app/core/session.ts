@@ -49,10 +49,20 @@ export interface Sheet {
   /** The grace days (whole days); null when off. When the sheet's today changes, every open period whose to-date
    *  plus the grace days is before the new today is closed. */
   graceDays: number | null;
+  /** The delegations of the steward role, in the order they were made. */
+  delegations: Delegation[];
   /** How many counted claims are overdue across the sheet. */
   overdueCount: number;
   /** The dues of the sheet's counted overdue claims added up, two decimals. */
   overdueTotal: string;
+}
+
+/** A steward's delegation of the steward role to a user, from a date to a date (yyyy-mm-dd, inclusive). */
+export interface Delegation {
+  user: string;
+  steward: string;
+  from: string;
+  to: string;
 }
 
 /** A role assigned to a user name on a sheet. */
@@ -394,6 +404,35 @@ export class Session {
     const r = role.trim();
     if (r !== 'clerk' && r !== 'steward' && r !== 'viewer') return 'The role must be clerk, steward or viewer.';
     return this.putSheet('/roles', { user: u, role: r }, 'The role could not be set.');
+  }
+
+  /** Delegate the steward role to a user from a date (blank = the sheet's today) to a date, inclusive. Returns
+   *  an error, or null once the sheet shows it. */
+  async delegate(user: string, from: string, to: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const u = user.trim();
+    if (!u) return 'A user name is required.';
+    const f = from.trim();
+    const t = to.trim();
+    if (f && !/^\d{4}-\d{2}-\d{2}$/.test(f)) return 'The from-date must be a date (yyyy-mm-dd).';
+    if (!t) return 'A to-date is required.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return 'The to-date must be a date (yyyy-mm-dd).';
+    if (t < (f || sheet.today)) return 'The to-date must not be before the from-date.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/delegations`,
+          { user: u, from: f, to: t },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The delegation could not be made.';
+    }
   }
 
   /** Save the clerk limit (blank = no limit). Returns an error, or null once the sheet shows it. */

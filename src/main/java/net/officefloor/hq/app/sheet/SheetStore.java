@@ -77,8 +77,47 @@ public class SheetStore {
         }
     }
 
-    /** The role of a user name on the sheet: clerk unless another was set. */
+    /**
+     * The role a user name acts in on the sheet: steward while a delegation to it covers the sheet's today,
+     * otherwise the role set (clerk unless another was set).
+     */
     public String role(String id, String user) {
+        String role = assignedRole(id, user);
+        if (!"steward".equals(role) && delegator(id, user) != null) {
+            return "steward";
+        }
+        return role;
+    }
+
+    /** The steward who delegated the steward role to the user for a range covering the sheet's today (the
+     *  latest such delegation), or null when none does. */
+    public String delegator(String id, String user) {
+        if (user == null) {
+            return null;
+        }
+        List<String> r = jdbc.queryForList("SELECT d.steward_name FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
+                + " WHERE d.sheet_id = ? AND d.user_name = ? AND d.from_date <= s.today AND d.to_date >= s.today"
+                + " ORDER BY d.id DESC", String.class, id, user.trim());
+        return r.isEmpty() ? null : r.get(0);
+    }
+
+    /** Record that the steward delegates the steward role to the user from the from-date to the to-date. */
+    public synchronized void addDelegation(String id, String user, String steward, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, steward_name, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?)", id, user, steward, Date.valueOf(from), Date.valueOf(to));
+    }
+
+    /** The sheet's delegations of the steward role, in the order they were made. */
+    public List<DelegationResponse> delegations(String id) {
+        return jdbc.query("SELECT user_name, steward_name, from_date, to_date FROM sheet_delegation"
+                + " WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> new DelegationResponse(rs.getString("user_name"), rs.getString("steward_name"),
+                        rs.getDate("from_date").toLocalDate().toString(),
+                        rs.getDate("to_date").toLocalDate().toString()), id);
+    }
+
+    /** The role set for a user name on the sheet: clerk unless another was set (a delegation aside). */
+    public String assignedRole(String id, String user) {
         if (user == null) {
             return "clerk";
         }
