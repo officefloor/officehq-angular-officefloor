@@ -29,6 +29,7 @@ package net.officefloor.hq.app.sheet;
  * like the floor, from key review-threshold).
  * escalateAfter is the escalation gap (whole days; blank = off; not dated).
  * reviewSla is the review SLA (whole days; blank = none; not dated).
+ * pendingSla is the pending SLA (whole days; blank = none; not dated).
  * proofKinds is the proof kinds (a comma separated list of receipt, photo; blank = none; not dated).
  * defaultGrade is the default grade (A, B or C; blank = A; not dated): the grade a quick-added person and an
  * import line with a blank grade get.
@@ -46,5 +47,5 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
         String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter,
         String reviewSla, String proofKinds, String defaultGrade, java.util.Map<String, String> gradeClerkLimit,
-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
 }

@@ -85,6 +85,8 @@ export interface Sheet {
   /** The review SLA (whole days); null when none. A REVIEW claim whose review day plus it is before the sheet's
    *  today is late for review. */
   reviewSla?: number | null;
+  /** The pending SLA (whole days); null when none. */
+  pendingSla?: number | null;
   /** The most OPEN or PENDING claims a person may have; null when none. */
   maxOpen?: number | null;
   /** The entry date (yyyy-mm-dd); null when off. While set, it is the default date of a new claim in place of the
@@ -503,6 +505,8 @@ export interface Claim {
   /** Whether the claim is late for review: REVIEW, with the day it went to REVIEW plus the review SLA before the
    *  sheet's today. */
   reviewLate?: boolean;
+  /** Whether a PENDING claim is late: the day it went to PENDING plus the pending SLA is before the sheet's today. */
+  pendingLate?: boolean;
   /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
   waived?: boolean;
   /** Whether the claim is held: a held claim still counts in every total. */
@@ -1546,6 +1550,7 @@ export class Session {
     scoreHigh?: string;
     scoreLog?: string;
     reviewSla?: string;
+    pendingSla?: string;
     maxOpen?: string;
     entryDate?: string;
     pot?: string;
@@ -1586,6 +1591,7 @@ export class Session {
       scoreHigh?: string;
       scoreLog?: string;
       reviewSla?: string;
+      pendingSla?: string;
       maxOpen?: string;
       entryDate?: string;
       pot?: string;
@@ -1711,6 +1717,11 @@ export class Session {
       if (g && !/^\d{1,4}$/.test(g)) return 'The review SLA must be a whole number of days, 0 or more, or blank.';
       body.reviewSla = g;
     }
+    if (changes.pendingSla !== undefined) {
+      const g = changes.pendingSla.trim();
+      if (g && !/^\d{1,4}$/.test(g)) return 'The pending SLA must be a whole number of days, 0 or more, or blank.';
+      body.pendingSla = g;
+    }
     if (changes.maxOpen !== undefined) {
       const g = changes.maxOpen.trim();
       if (g && !/^\d{1,6}$/.test(g)) return 'The maximum of open claims must be a whole number, 0 or more, or blank.';
@@ -1776,6 +1787,7 @@ export class Session {
       body.scoreHigh === undefined &&
       body.scoreLog === undefined &&
       body.reviewSla === undefined &&
+      body.pendingSla === undefined &&
       body.maxOpen === undefined &&
       body.entryDate === undefined &&
       body.pot === undefined &&

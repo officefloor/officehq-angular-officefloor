@@ -147,6 +147,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             <span data-testid="claim-reminded">{{ (c.reminded ?? '') | figure }}</span>
             — review late
             <span data-testid="claim-review-late">{{ (c.reviewLate ? 'yes' : 'no') | figure }}</span>
+            — pending late
+            <span data-testid="claim-pending-late">{{ (c.pendingLate ? 'yes' : 'no') | figure }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>

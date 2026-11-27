@@ -45,6 +45,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * rollup is audited.
  * The review SLA (review-sla; whole days, 0 or more; blank = none; not dated): a REVIEW claim whose review day plus
  * it is before the sheet's today is late for review.
+ * The pending SLA (pending-sla; whole days, 0 or more; blank = none; not dated): a PENDING claim whose pending day
+ * (the sheet's today it last went to PENDING) plus it is before the sheet's today is late pending.
  * The escalation gap (escalate-after; whole days, 0 or more; blank = off; not dated): see {@link RemindClaim}.
  */
 public class ApplySettings {
@@ -313,6 +315,14 @@ public class ApplySettings {
             }
             sla = Integer.parseInt(slaText);
         }
+        String pendingSlaText = request == null || request.pendingSla() == null ? null : request.pendingSla().trim();
+        Integer pendingSla = null;
+        if (pendingSlaText != null && !pendingSlaText.isEmpty()) {
+            if (!pendingSlaText.matches("\\d{1,4}")) {
+                throw new InvalidSheetException("The pending SLA must be a whole number of days, 0 or more, or blank.");
+            }
+            pendingSla = Integer.parseInt(pendingSlaText);
+        }
         String maxOpenText = request == null || request.maxOpen() == null ? null : request.maxOpen().trim();
         Integer maxOpen = null;
         if (maxOpenText != null && !maxOpenText.isEmpty()) {
@@ -498,6 +508,11 @@ public class ApplySettings {
             store.setReviewSla(id, sla);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=review-sla",
                     "value=" + (sla == null ? "" : sla.toString())));
+        }
+        if (pendingSlaText != null) {
+            store.setPendingSla(id, pendingSla);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=pending-sla",
+                    "value=" + (pendingSla == null ? "" : pendingSla.toString())));
         }
         if (maxOpenText != null) {
             store.setMaxOpen(id, maxOpen);

@@ -550,6 +550,17 @@ public class SheetStore {
         return d.isEmpty() ? null : d.get(0);
     }
 
+    /** The sheet's pending SLA (whole days); null when none. */
+    public Integer pendingSla(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT pending_sla FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /** Change the sheet's pending SLA (null = none). */
+    public synchronized void setPendingSla(String id, Integer days) {
+        jdbc.update("UPDATE sheet SET pending_sla = ? WHERE id = ?", days, id);
+    }
+
     /** Change the sheet's review SLA (null = none). */
     public synchronized void setReviewSla(String id, Integer days) {
         jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, id);
@@ -816,6 +827,12 @@ public class SheetStore {
                 && reviewDay.toLocalDate().plusDays(sla).isBefore(today);
     }
 
+    /** Whether a PENDING claim's pending day plus the pending SLA is before {@code today}. */
+    static boolean pendingLate(String status, Date pendingDay, Integer sla, LocalDate today) {
+        return "PENDING".equals(status) && pendingDay != null && sla != null
+                && pendingDay.toLocalDate().plusDays(sla).isBefore(today);
+    }
+
     /**
      * The sheet's people, in list order (by their positions; new people go to the end), each with their claims (newest first), and each
      * claim's due (its settled due when fixed at settling, else at the rate in force on its date) and
@@ -847,6 +864,7 @@ public class SheetStore {
                 }, id);
         Map<Long, List<String>> watchers = allWatchers(id);
         Integer reviewSla = reviewSla(id);
+        Integer pendingSla = pendingSla(id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
@@ -860,7 +878,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo, held, review_assignee FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo, held, review_assignee, pending_day FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -915,7 +933,8 @@ public class SheetStore {
                             proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld,
                             String.join(", ", claimShares.getOrDefault(rs.getLong("id"), List.of()).stream()
                                     .map(h -> h.name() + " " + h.share().toPlainString()).toList()),
-                            rs.getString("review_assignee")));
+                            rs.getString("review_assignee"),
+                            pendingLate(status, rs.getDate("pending_day"), pendingSla, today)));
                     if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
                         sums.merge(pid, amount, BigDecimal::add);
                     }
@@ -2843,6 +2862,10 @@ public class SheetStore {
         } else if ("OPEN".equals(to) && "DRAFT".equals(from)) {
             // Its number waits for settlement.
             jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, id);
+        } else if ("PENDING".equals(to)) {
+            // The sheet's today it (last) went to PENDING, for the pending SLA.
+            jdbc.update("UPDATE claim SET pending_day = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(today(id)),
+                    claimId, id);
         } else if ("SETTLED".equals(to)) {
             // Fix the due it had (at its person's grade's rate, with its late charge); with no rate it stays live.
             jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?",

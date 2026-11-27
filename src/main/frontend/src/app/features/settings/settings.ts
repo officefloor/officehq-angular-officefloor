@@ -362,6 +362,15 @@ const STANDING: Record<string, string> = {
           (input)="slaText.set(value($event)); slaEdited.set(true); settingsError.set(null)"
           (focus)="slaEdited.set(true)"
         />
+        <label for="setting-pending-sla">Pending SLA (days; a claim pending longer than this after the day it went to pending is late; blank = none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSlaText()"
+          (input)="pendingSlaText.set(value($event)); pendingSlaEdited.set(true); settingsError.set(null)"
+          (focus)="pendingSlaEdited.set(true)"
+        />
         <label for="setting-max-open">Max open claims (per person; opening a claim is refused while they already have this many open or pending; blank = none)</label>
         <input
           id="setting-max-open"
@@ -590,6 +599,13 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Pending SLA:
+        <span data-testid="setting-pending-sla-current">{{ (pendingSla() ?? '') | figure }}</span>
+        @if (pendingSla() === null) {
+          <span>(none: a pending claim is never late)</span>
+        }
+      </p>
+      <p>
         Max open claims:
         <span data-testid="setting-max-open-current">{{ (maxOpen() ?? '') | figure }}</span>
         @if (maxOpen() === null) {
@@ -684,6 +700,8 @@ export class Settings {
   /** The review SLA (whole days); null when none. */
   readonly reviewSla = input<number | null>(null);
   readonly maxOpen = input<number | null>(null);
+  /** The pending SLA (whole days); null when none. */
+  readonly pendingSla = input<number | null>(null);
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
   readonly alertThreshold = input.required<string | null>();
@@ -746,6 +764,8 @@ export class Settings {
   protected readonly scoreLogEdited = signal(false);
   protected readonly slaText = linkedSignal(() => (this.reviewSla() === null ? '' : String(this.reviewSla())));
   protected readonly slaEdited = signal(false);
+  protected readonly pendingSlaText = linkedSignal(() => (this.pendingSla() === null ? '' : String(this.pendingSla())));
+  protected readonly pendingSlaEdited = signal(false);
   protected readonly maxOpenText = linkedSignal(() => (this.maxOpen() === null ? '' : String(this.maxOpen())));
   protected readonly maxOpenEdited = signal(false);
   protected readonly entryText = linkedSignal(() => this.entryDate() ?? '');
@@ -800,6 +820,7 @@ export class Settings {
         this.scoreHighEdited.set(false);
         this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
+        this.pendingSlaEdited.set(false);
         this.maxOpenEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -1027,6 +1048,11 @@ export class Settings {
           this.slaEdited() || this.slaText().trim() !== (this.reviewSla() === null ? '' : String(this.reviewSla()))
             ? this.slaText()
             : undefined,
+        pendingSla:
+          this.pendingSlaEdited() ||
+          this.pendingSlaText().trim() !== (this.pendingSla() === null ? '' : String(this.pendingSla()))
+            ? this.pendingSlaText()
+            : undefined,
         maxOpen:
           this.maxOpenEdited() || this.maxOpenText().trim() !== (this.maxOpen() === null ? '' : String(this.maxOpen()))
             ? this.maxOpenText()
@@ -1078,6 +1104,7 @@ export class Settings {
         this.scoreHighEdited.set(false);
         this.scoreLogEdited.set(false);
         this.slaEdited.set(false);
+        this.pendingSlaEdited.set(false);
         this.maxOpenEdited.set(false);
         this.entryEdited.set(false);
         this.potEdited.set(false);
@@ -1112,6 +1139,7 @@ export class Settings {
         this.scoreHighText.set(this.scoreHigh() === null ? '' : String(this.scoreHigh()));
         this.scoreLogText.set(this.scoreLog());
         this.slaText.set(this.reviewSla() === null ? '' : String(this.reviewSla()));
+        this.pendingSlaText.set(this.pendingSla() === null ? '' : String(this.pendingSla()));
         this.maxOpenText.set(this.maxOpen() === null ? '' : String(this.maxOpen()));
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
