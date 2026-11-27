@@ -11,6 +11,6 @@ public class ListSettings {
             ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString()));
+                settings.floor(id).toPlainString(), settings.terms(id)));
     }
 }

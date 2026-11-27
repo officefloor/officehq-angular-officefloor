@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Change a sheet setting. clerk-limit takes an amount with at most two decimals, or blank for no limit;
- * floor takes an amount with at most two decimals (a claim's live due is at least it). A change of the
+ * floor takes an amount with at most two decimals (a claim's live due is at least it); terms takes a
+ * whole number of days (a claim's due-by is its date plus them). A change of the
  * floor audits the figures it moved. A refused change writes nothing.
  */
 public class ChangeSetting {
@@ -23,10 +24,15 @@ public class ChangeSetting {
         String by = SheetIds.user(request == null ? null : request.by());
         String key = request == null || request.key() == null ? "" : request.key().trim();
         boolean floor = SettingRepository.FLOOR.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor) throw new InvalidSheetException("Unknown setting.");
+        boolean terms = SettingRepository.TERMS.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (raw.isEmpty() && !floor) {
+        if (terms) {
+            if (!raw.matches("\\d{1,4}"))
+                throw new InvalidSheetException("Enter the terms as a whole number of days.");
+            value = String.valueOf(Integer.parseInt(raw));
+        } else if (raw.isEmpty() && !floor) {
             value = null;
         } else {
             if (!raw.matches("\\d{1,9}(\\.\\d{1,2})?"))
@@ -41,6 +47,6 @@ public class ChangeSetting {
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
         response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString()));
+                settings.floor(id).toPlainString(), settings.terms(id)));
     }
 }

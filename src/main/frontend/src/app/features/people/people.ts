@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -71,6 +71,8 @@ function countsLive(c: Claim, held: boolean): boolean {
       </form>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <form aria-label="Quick add a claim" (submit)="quickAdd($event)">
         <label for="quick-name">Quick add: name</label>
         <input
@@ -117,6 +119,8 @@ function countsLive(c: Claim, held: boolean): boolean {
             </button>
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+            — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
+            totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
             — last stated <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
             on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
@@ -216,6 +220,31 @@ export class People {
   protected readonly dueTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
   );
+  /**
+   * Each person's overdue claims that count (OPEN, person not held, due-by before the sheet's today):
+   * how many, and the sum of their figures (a claim with no figure adds nothing).
+   */
+  private readonly overdueByPerson = computed(() => {
+    const people = new Map(this.people().map((p) => [p.id, p]));
+    const terms = this.session.terms();
+    const today = this.session.today();
+    const by = new Map<number, { count: number; cents: number }>();
+    for (const c of this.claims()) {
+      const p = people.get(c.personId);
+      if (p === undefined || !countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
+      const o = by.get(p.id) ?? { count: 0, cents: 0 };
+      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor());
+      by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
+    }
+    return by;
+  });
+  protected readonly overdueCount = computed(() =>
+    this.people().reduce((sum, p) => sum + this.overdueOf(p.id).count, 0),
+  );
+  protected readonly overdueTotal = computed(() =>
+    money(this.people().reduce((sum, p) => sum + this.overdueOf(p.id).cents, 0)),
+  );
+  protected readonly money = money;
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
   /**
@@ -350,6 +379,10 @@ export class People {
     } finally {
       this.holding.set(null);
     }
+  }
+
+  protected overdueOf(personId: number): { count: number; cents: number } {
+    return this.overdueByPerson().get(personId) ?? { count: 0, cents: 0 };
   }
 
   protected claimedOf(personId: number): string {

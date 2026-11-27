@@ -10,6 +10,9 @@ import org.springframework.stereotype.Repository;
 public class SettingRepository {
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
+    public static final String TERMS = "terms";
+    /** The terms (days) of a sheet that never set them. */
+    public static final int DEFAULT_TERMS = 14;
     /** The floor of a sheet that never set one. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
@@ -60,5 +63,11 @@ public class SettingRepository {
     public BigDecimal floor(String sheetId) {
         String v = get(sheetId, FLOOR);
         return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** The terms in days: a claim's due-by is its date plus these. 14 until set. */
+    public int terms(String sheetId) {
+        String v = get(sheetId, TERMS);
+        return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
     }
 }

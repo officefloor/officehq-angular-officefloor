@@ -75,6 +75,24 @@ export function hasFixedFigure(c: Claim): boolean {
   return c.settledDue !== null || (c.stated && c.statedDue !== null);
 }
 
+/** A yyyy-mm-dd date plus a number of days, as yyyy-mm-dd (calendar arithmetic, no clock). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+
+/** A claim's due-by: its date plus the sheet's terms (days). */
+export function dueBy(c: Claim, terms: number): string {
+  return addDays(c.date, terms);
+}
+
+/** Whether a claim is overdue: OPEN and its due-by is before the sheet's today. */
+export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
+  return c.status === 'OPEN' && today !== null && dueBy(c, terms) < today;
+}
+
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
 export function dueText(d: number | null): string {
   return d === null ? 'n/a' : money(d);
@@ -122,6 +140,8 @@ export function dueText(d: number | null): string {
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
           — due <span data-testid="claim-due">{{ due(c) }}</span>
+          — due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span>
+          — overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periodName(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
@@ -184,6 +204,14 @@ export class Claims {
 
   protected due(c: Claim): string {
     return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date), this.session.floor()));
+  }
+
+  protected dueByOf(c: Claim): string {
+    return dueBy(c, this.session.terms());
+  }
+
+  protected overdue(c: Claim): boolean {
+    return isOverdue(c, this.session.terms(), this.session.today());
   }
 
   protected edit(c: Claim): void {

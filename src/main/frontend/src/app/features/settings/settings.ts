@@ -15,6 +15,8 @@ interface SettingsResponse {
   clerkLimit: string | null;
   /** Two decimals: a claim's live due is at least this. */
   floor: string;
+  /** Days: a claim's due-by is its date plus these. */
+  terms: number;
 }
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
@@ -23,7 +25,7 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
-// The sheet's settings: each user's role (clerk unless assigned), the clerk limit and the floor.
+// The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor and the terms.
 @Component({
   selector: 'app-settings',
   template: `
@@ -79,6 +81,14 @@ function errorText(err: unknown, fallback: string): string {
           [value]="floorInput()"
           (input)="floorInput.set(inputValue($event)); floorTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="termsInput()"
+          (input)="termsInput.set(inputValue($event)); termsTouched.set(true); settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -86,6 +96,7 @@ function errorText(err: unknown, fallback: string): string {
       </form>
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span></p>
       <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
+      <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
     </section>
   `,
 })
@@ -104,6 +115,8 @@ export class Settings {
   protected readonly limitTouched = signal(false);
   protected readonly floorInput = signal('');
   protected readonly floorTouched = signal(false);
+  protected readonly termsInput = signal('');
+  protected readonly termsTouched = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
@@ -117,6 +130,7 @@ export class Settings {
         this.roles.set([]);
         this.clerkLimit.set(null);
         this.session.floor.set('1.00');
+        this.session.terms.set(14);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -146,6 +160,7 @@ export class Settings {
     this.roles.set(s.roles);
     this.clerkLimit.set(s.clerkLimit);
     this.session.floor.set(s.floor);
+    this.session.terms.set(s.terms);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -200,7 +215,8 @@ export class Settings {
     // Save the settings typed since the last save; with none typed, the clerk limit as it stands.
     const changes: { key: string; value: string }[] = [];
     const floor = this.floorInput().trim();
-    if (this.limitTouched() || !this.floorTouched()) {
+    const terms = this.termsInput().trim();
+    if (this.limitTouched() || (!this.floorTouched() && !this.termsTouched())) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
         this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
@@ -215,6 +231,13 @@ export class Settings {
       }
       changes.push({ key: 'floor', value: floor });
     }
+    if (this.termsTouched()) {
+      if (!/^\d{1,4}$/.test(terms)) {
+        this.settingsError.set('Enter the terms as a whole number of days.');
+        return;
+      }
+      changes.push({ key: 'terms', value: terms });
+    }
     this.settingsBusy.set(true);
     try {
       for (const { key, value } of changes) {
@@ -225,9 +248,12 @@ export class Settings {
         if (key === 'clerk-limit') {
           this.limitInput.set('');
           this.limitTouched.set(false);
-        } else {
+        } else if (key === 'floor') {
           this.floorInput.set('');
           this.floorTouched.set(false);
+        } else {
+          this.termsInput.set('');
+          this.termsTouched.set(false);
         }
       }
     } catch (err) {
