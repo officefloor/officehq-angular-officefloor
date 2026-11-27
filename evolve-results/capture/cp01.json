@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8dacea58a0269741b0fe5fd63f918f4f301047e9",
+  "reset_sha": "",
+  "preagent_sha": "aedf2e3c180f76e16704bea76cd6006b5f089e84",
+  "prev_sha": "aedf2e3c180f76e16704bea76cd6006b5f089e84",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6154729999999999,
+    "input_tokens": 36,
+    "output_tokens": 9379,
+    "cache_read_tokens": 633625,
+    "cache_creation_tokens": 37628,
+    "num_turns": 18,
+    "duration_ms": 390656,
+    "duration_api_ms": 82749,
+    "model": "claude-opus-5-5",
+    "session_id": "cf85c27f-9d3d-4236-b964-c6aa34d92a71",
+    "stop_reason": "success",
+    "result_text": "I've built sign-in and sheet loading, and the acceptance test now passes with `bin/e2e`.\n\n**What the screen does now (`/`):**\n- **Sign in:** you type a name into `signin-name` and press `signin-submit`. There is no password. If the name is blank, `signin-error` shows. Once signed in, the name shows in `current-user`.\n- **Load a sheet:** you type an id into `sheet-id-input` and press `sheet-load`. The active id then shows in `sheet-current-id`. A refused load shows `sheet-error`, and that error clears as soon as you edit the field or load again. Each completed load bumps a counter, so screens added later for a sheet can re-read it even when the same id is loaded twice.\n\n**Stored data and server:**\n- A new database table, `sheet`, created by `db/migration/V1__sheet.sql`, holds one row per sheet id. A row is added the first time an id is loaded, so a new sheet starts empty.\n- The endpoint is `POST /api/sheets/{sheetId}/load`, built the OfficeFloor way the design notes describe (`LoadSheet` and its YAML file). It refuses a blank id or a missing user with a 400 and a message, which the screen shows in `sheet-error`.\n- I filled in the test-support reset so it also empties the `sheet` table.\n\n**Things to know:**\n- **Who's signed in lives only in the browser.** It's held in a front-end service (`core/session.ts`) and not saved anywhere on the server. The name is sent along with each sheet load.\n- **The user's name goes in the request body.** I first tried passing it as a request header, then as a query parameter, but the server received it as empty both times. I sent it as JSON instead, which works. Later endpoints that need the user will have to do the same unless that is sorted out.\n\nNo audit records are written, because the test doesn't expect any for this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6154729999999999,
+        "num_turns": 18,
+        "duration_ms": 390656,
+        "duration_api_ms": 82749,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
