@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index dc943ea5..f3b50f0d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -99,6 +99,8 @@ export interface Sheet {
+   consolidatedPeopleCount: number;
+   consolidatedDueTotal: string;
+   consolidatedOverdueTotal: string;
++  /** The people's cut totals added up (two decimals). */
++  cutTotal: string;
+ }
+ 
+ /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
+@@ -263,6 +265,8 @@ export interface Person {
+   /** The dues of the person's OPEN and PENDING claims that count, two decimals. With settledTotal, adds up to the
+    *  due-total before the cap. */
+   openTotal: string;
++  /** Their cuts across every pool they are a member of, added up (two decimals). */
++  cutTotal: string;
+ }
+ 
+ /** A person's due-total for one period, two decimals. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6d395220..af026acc 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -125,6 +125,7 @@ import { AuditViewer } from '../audit/audit-viewer';
+           [overdueTotal]="sheet.overdueTotal"
+           [settledTotal]="sheet.settledTotal"
+           [openTotal]="sheet.openTotal"
++          [cutTotal]="sheet.cutTotal"
+           [tagDues]="sheet.tagDues ?? []"
+           [monthDues]="sheet.monthDues ?? []"
+         />
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5bc45227..806ffb22 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -166,6 +166,7 @@ import { ImportPeople } from './import-people';
+             <th scope="col">Due total</th>
+             <th scope="col">Settled / open</th>
+             <th scope="col">Excess</th>
++            <th scope="col">Cut total</th>
+             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
+             <th scope="col">Periods</th>
+             <th scope="col">Statements</th>
+@@ -245,6 +246,7 @@ import { ImportPeople } from './import-people';
+                 <span data-testid="person-open-total">{{ p.openTotal }}</span>
+               </td>
+               <td data-testid="person-excess">{{ p.excess }}</td>
++              <td data-testid="person-cut-total">{{ p.cutTotal }}</td>
+               <td>
+                 <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>
+                 /
+@@ -472,7 +474,11 @@ import { ImportPeople } from './import-people';
+               totalling
+               <span data-testid="rollup-overdue-total">{{ overdueTotal() }}</span>
+             </td>
+-            <td colspan="4"></td>
++            <td>
++              Cut total
++              <span data-testid="rollup-cut-total">{{ cutTotal() }}</span>
++            </td>
++            <td colspan="3"></td>
+           </tr>
+         </tfoot>
+       </table>
+@@ -519,6 +525,7 @@ export class People {
+   readonly overdueTotal = input.required<string>();
+   readonly settledTotal = input.required<string>();
+   readonly openTotal = input.required<string>();
++  readonly cutTotal = input.required<string>();
+   readonly tagDues = input<TagDue[]>([]);
+   readonly monthDues = input<MonthDue[]>([]);
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 54ab0649..3b0666e1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -25,7 +25,8 @@ import java.util.List;
+  * by the claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today included),
+  * 31 to 60, and 61 or more; two decimals. settledTotal is the dues of their SETTLED claims that count (at their
+  * frozen figures, corrections included) and openTotal the dues of their OPEN and PENDING claims that count; two
+- * decimals, the two adding up to the due-total before the cap.
++ * decimals, the two adding up to the due-total before the cap. cutTotal is their cuts across every pool they are a
++ * member of, added up (a pool that shows no cut for them adds nothing); two decimals.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+@@ -34,12 +35,20 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
+         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
+         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+-        boolean clashing) {
++        boolean clashing, String cutTotal) {
+ 
+     /** This person with their per-period due-totals. */
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing);
++                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal);
++    }
++
++    /** This person with their cut total. */
++    PersonResponse withCutTotal(String total) {
++        return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
++                statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
++                periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
++                clashing, total);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 006b6604..0fba4797 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -42,6 +42,7 @@ import java.util.Map;
+  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
+  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
+  * the claims dated in it that count (a plain sum, two decimals).
++ * cutTotal adds up the people's cut totals (a plain sum, two decimals).
+  */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         List<RateResponse> rates, String dueTotal, List<RateResponse> rateList, List<PeriodResponse> periods,
+@@ -54,7 +55,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         Map<String, Integer> gradeGrace, List<TagDueResponse> tagDues, List<VoidReasonResponse> voidReasons,
+         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
+         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
+-        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal) {
++        int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -62,7 +63,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal);
++                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal);
+     }
+ 
+     /** The same sheet with its consolidated figures. */
+@@ -71,7 +72,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+-                peopleCount, due, overdue);
++                peopleCount, due, overdue, cutTotal);
+     }
+ 
+     /**
+@@ -120,8 +121,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         BigDecimal limit = store.clerkLimit(id);
+         List<Period> periodList = store.periods(id).stream()
+                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
+-        List<PersonResponse> people = withPeriods(store.people(id, rates, today), periodList,
+-                store.closedPersonTotals(id), today);
++        List<PoolResponse> pools = store.pools(id);
++        List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
++                store.closedPersonTotals(id), today), pools);
+         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+@@ -146,8 +148,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 store.holidays(id).stream().map(LocalDate::toString).toList(),
+                 store.gradeGrace(id), tagDues(store.tags(id), people), store.voidReasonCounts(id),
+                 store.gradeProofThreshold(id), monthDues(people), store.lastSettleBatch(id),
+-                store.templates(id), store.pools(id), store.pot(id) == null ? null : store.pot(id).toPlainString(),
+-                store.parent(id), 0, null, null);
++                store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
++                store.parent(id), 0, null, null,
++                sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString());
+     }
+ 
+     /**
+@@ -189,6 +192,23 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(e -> new MonthDueResponse(e.getKey(), e.getValue().setScale(2).toPlainString())).toList();
+     }
+ 
++    /**
++     * Each person with their cut total: their cuts across every pool they are a member of, added up (a pool that
++     * shows no cut for them adds nothing), two decimals.
++     */
++    private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools) {
++        Map<Long, BigDecimal> sums = new HashMap<>();
++        for (PoolResponse pool : pools) {
++            for (PoolMemberResponse m : pool.members()) {
++                if (m.personId() != null && m.cut() != null && !m.cut().isEmpty()) {
++                    sums.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
++                }
++            }
++        }
++        return people.stream().map(p -> p.withCutTotal(
++                sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2).toPlainString())).toList();
++    }
++
+     /** The plain sum of the people's figures (not trimmed), two decimals. */
+     private static BigDecimal sum(List<BigDecimal> figures) {
+         return figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 3aa4f6fb..e2eaa6b3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -725,7 +725,7 @@ public class SheetStore {
+                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
+                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
+-                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing);
++                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00");
+         }, id);
+     }
+ 
