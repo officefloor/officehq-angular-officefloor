@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "961a805aa88e394310b2c5b88e38a606128cb70b",
+  "reset_sha": "",
+  "preagent_sha": "37f244686c52d27cd5bc27c8f78a61b583ada4c4",
+  "prev_sha": "37f244686c52d27cd5bc27c8f78a61b583ada4c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0420748,
+    "input_tokens": 56,
+    "output_tokens": 11261,
+    "cache_read_tokens": 1372834,
+    "cache_creation_tokens": 67758,
+    "num_turns": 29,
+    "duration_ms": 498433,
+    "duration_api_ms": 111836,
+    "model": "claude-opus-5-5",
+    "session_id": "e63d67df-ee1e-4e00-a384-723ed20ac724",
+    "stop_reason": "success",
+    "result_text": "A steward can now archive a sheet, and once it's archived every change to it is refused. `bin/e2e` passes all 4 tests.\n\n**How it works**\n- **Stored data:** a new migration `V43__sheet_archived.sql` adds an `archived` column to the sheet. The sheet the server returns now includes `archived`.\n- **Archiving:** a new endpoint, `POST /api/sheets/{sheetId}/archive` (`ArchiveSheet.java`), lets a steward archive the sheet, and that includes someone acting as steward through a delegation. It writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file. Anyone who isn't a steward is refused, and so is archiving a sheet that's already archived.\n- **Refusing changes:** a new `Archives` helper refuses changes the same way the existing viewer check does. Every change endpoint now calls it right after the viewer check, so changing the sheet's today, the paste box, the quick-add bar and all the other forms and actions show their usual error and write nothing. The two bulk actions (bulk open, bulk settle) go through but report every selected claim as refused, as the test expects. Watching a person and adding a delegation are refused on an archived sheet too.\n- **Screen:** next to the sheet's today it shows `sheet-archived` (yes/no) and a `sheet-archive` button. A refused archive shows its message in the existing `sheet-error` element.\n\n**A fix outside the request:** two of the test scenarios failed because of an existing bug, not the archive work. When a claim was split, the new claim's history started with a \"DRAFT\" line before \"OPEN\", but the tests expect it to start at OPEN, since a split claim is opened straight away. I changed `SheetStore.splitClaim` to drop that DRAFT history line, and after that all 4 tests passed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0420748,
+        "num_turns": 29,
+        "duration_ms": 498433,
+        "duration_api_ms": 111836,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
