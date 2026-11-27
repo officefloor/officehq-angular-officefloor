@@ -23,7 +23,7 @@ public class QuickAdd {
         Viewers.refuse(id, user, store);
         Archives.refuse(id, store);
         String name = People.name(new PersonRequest(request == null ? null : request.name(), GRADE, null, null, null));
-        ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "");
+        ClaimRequest claim = new ClaimRequest(request == null ? null : request.amount(), "", "", "", null);
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
         if (amount.signum() < 0) {

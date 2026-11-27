@@ -27,7 +27,7 @@ public class SplitClaim {
         Archives.refuse(id, store);
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         BigDecimal amount = Claims.amount(new ClaimRequest(request == null ? null : request.amount(), null, null,
-                null));
+                null, null));
         store.ensure(id);
         String status = store.claimStatus(id, cid);
         if (status == null) {

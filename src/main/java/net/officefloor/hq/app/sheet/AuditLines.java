@@ -9,6 +9,9 @@ final class AuditLines {
         StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=")
                 .append(user == null ? "" : user.trim());
         for (String field : fields) {
+            if (field == null) {
+                continue; // an optional field that was not given
+            }
             line.append(' ').append(field);
         }
         return line.toString();

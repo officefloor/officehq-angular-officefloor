@@ -51,6 +51,25 @@ final class Claims {
         }
     }
 
+    /** The external reference, surrounding spaces removed; null when blank (no reference). */
+    static String ref(ClaimRequest request) throws InvalidSheetException {
+        String ref = request == null || request.ref() == null ? "" : request.ref().strip();
+        if (ref.isEmpty()) {
+            return null;
+        }
+        if (ref.length() > 200) {
+            throw new InvalidSheetException("A reference must be at most 200 characters.");
+        }
+        return ref;
+    }
+
+    /** Refuse a reference already used on the sheet (without regard to case) by a claim other than {@code except}. */
+    static void checkRef(String id, String ref, long except, SheetStore store) throws InvalidSheetException {
+        if (ref != null && store.refUsed(id, ref, except)) {
+            throw new InvalidSheetException("The reference " + ref + " is already used on this sheet.");
+        }
+    }
+
     static String note(ClaimRequest request) throws InvalidSheetException {
         String note = request == null || request.note() == null ? "" : request.note().strip();
         if (note.length() > 2000) {

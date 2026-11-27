@@ -24,6 +24,7 @@ public class ApplyClaim {
         long cid = Claims.id(claimId, "No such claim on this sheet.");
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);
+        String ref = Claims.ref(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.today(id));
@@ -44,8 +45,12 @@ public class ApplyClaim {
             store.checkNotRetired(id, pid, date);
         }
         String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
-        if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
-            throw new InvalidSheetException("Only a draft claim can be edited.");
+        synchronized (store) {
+            Claims.checkRef(id, ref, cid, store);
+            if (!store.updateDraftClaim(id, cid, amount, date, note, corrects)) {
+                throw new InvalidSheetException("Only a draft claim can be edited.");
+            }
+            store.setClaimRef(id, cid, ref);
         }
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_EDITED", id, user, "person=" + store.claimPersonName(id, cid),
                 "amount=" + amount.toPlainString(), "date=" + date));

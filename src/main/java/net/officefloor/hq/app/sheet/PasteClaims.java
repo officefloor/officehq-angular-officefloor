@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * is refused and nothing is added. Responds with the sheet and how many claims were added.
  */
 public class PasteClaims {
-    private record Line(long personId, BigDecimal amount, LocalDate date, String note) {
+    private record Line(long personId, BigDecimal amount, LocalDate date, String note, String ref) {
     }
 
     public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request,
@@ -31,6 +31,7 @@ public class PasteClaims {
         synchronized (store) {
             LocalDate today = store.claimDefaultDate(id);
             List<Line> lines = new ArrayList<>();
+            java.util.Set<String> refs = new java.util.HashSet<>();
             int n = 0;
             for (String raw : text.split("\\r?\\n", -1)) {
                 n++;
@@ -38,7 +39,11 @@ public class PasteClaims {
                     continue;
                 }
                 try {
-                    lines.add(check(id, raw, today, store));
+                    Line line = check(id, raw, today, store);
+                    if (line.ref() != null && !refs.add(line.ref().toLowerCase(java.util.Locale.ROOT))) {
+                        throw new InvalidSheetException("The reference " + line.ref() + " is given twice in this paste.");
+                    }
+                    lines.add(line);
                 } catch (InvalidSheetException e) {
                     throw new InvalidSheetException("Line " + n + ": " + e.getMessage());
                 }
@@ -52,8 +57,12 @@ public class PasteClaims {
                 if (!store.addClaim(id, l.personId(), l.amount(), l.date(), l.note(), null, by)) {
                     throw new InvalidSheetException("No such person on this sheet.");
                 }
+                if (l.ref() != null) {
+                    store.setNewestClaimRef(id, l.ref());
+                }
                 audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, l.personId()),
-                        "amount=" + l.amount().toPlainString(), "date=" + l.date()));
+                        "amount=" + l.amount().toPlainString(), "date=" + l.date(),
+                        l.ref() == null ? null : "ref=" + l.ref()));
                 Claims.lateEntry(id, user, store, audit, l.personId(), store.personName(id, l.personId()), l.amount(), l.date());
                 Rollup.record(before, id, user, store, audit);
             }
@@ -71,8 +80,15 @@ public class PasteClaims {
         if (name.isEmpty()) {
             throw new InvalidSheetException("A name is required.");
         }
-        ClaimRequest claim = new ClaimRequest(parts[1], parts.length > 2 ? parts[2] : "",
-                parts.length > 3 ? parts[3] : "", "");
+        // the note may end with " #<reference>": that part is the claim's external reference, not its note
+        String rawNote = parts.length > 3 ? parts[3].strip() : "";
+        String rawRef = null;
+        int hash = rawNote.lastIndexOf(" #");
+        if (hash >= 0) {
+            rawRef = rawNote.substring(hash + 2);
+            rawNote = rawNote.substring(0, hash);
+        }
+        ClaimRequest claim = new ClaimRequest(parts[1], parts.length > 2 ? parts[2] : "", rawNote, "", rawRef);
         BigDecimal amount = Claims.amount(claim);
         String note = Claims.note(claim);
         Long pid = store.personIdByName(id, name);
@@ -83,6 +99,8 @@ public class PasteClaims {
         store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
         store.checkNotRetired(id, pid, date);
         Claims.corrects(claim, amount, id, pid, store);
-        return new Line(pid, amount, date, note);
+        String ref = Claims.ref(claim);
+        Claims.checkRef(id, ref, -1, store);
+        return new Line(pid, amount, date, note, ref);
     }
 }

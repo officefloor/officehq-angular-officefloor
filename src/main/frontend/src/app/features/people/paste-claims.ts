@@ -1,13 +1,13 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The paste box: lines of name,amount,date,note each add a DRAFT claim for the named person on the sheet.
+// The paste box: lines of name,amount,date,note each add a DRAFT claim for the named person on the sheet. A note ending " #<ref>" gives the claim that reference.
 // Every line is checked first; if any fails, nothing is added.
 @Component({
   selector: 'app-paste-claims',
   template: `
     <form aria-label="Paste claims" (submit)="submit($event)">
-      <label for="paste-claims">Paste claims (name,amount,date,note per line)</label>
+      <label for="paste-claims">Paste claims (name,amount,date,note per line; end the note with " #ref" for a reference)</label>
       <textarea
         id="paste-claims"
         data-testid="paste-claims"

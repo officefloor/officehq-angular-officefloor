@@ -246,6 +246,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
   reminded: string | null;
+  /** The claim's external reference; null when it has none. */
+  ref: string | null;
 }
 
 /** A line of a claim's status log. */
@@ -272,6 +274,8 @@ export interface ClaimInput {
   note: string;
   /** For a correction (a negative amount), the number of the settled claim it corrects. */
   corrects: string;
+  /** The claim's external reference (surrounding spaces removed; blank = none); unique on the sheet. */
+  ref: string;
 }
 
 /** A claim's amount: a number with at most two decimals; a negative one is a correction. */
@@ -1291,7 +1295,7 @@ export class Session {
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { amount, date, note: c.note, corrects },
+          body: { amount, date, note: c.note, corrects, ref: c.ref.trim() },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

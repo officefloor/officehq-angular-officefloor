@@ -486,7 +486,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -525,7 +525,8 @@ public class SheetStore {
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
                             rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
                             rs.getBoolean("late_entry"),
-                            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString()));
+                            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toString(),
+                            rs.getString("ref")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -1143,6 +1144,23 @@ public class SheetStore {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "
                 + "AND number = ? AND status = 'SETTLED'", Integer.class, id, personId, number);
         return n != null && n > 0;
+    }
+
+    /** Whether a claim on the sheet other than {@code exceptClaimId} carries the reference, without regard to case. */
+    public boolean refUsed(String id, String ref, long exceptClaimId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id <> ? "
+                + "AND LOWER(ref) = LOWER(?)", Integer.class, id, exceptClaimId, ref);
+        return n != null && n > 0;
+    }
+
+    /** Set the external reference (null = none) of the sheet's newest claim. */
+    public synchronized void setNewestClaimRef(String id, String ref) {
+        jdbc.update("UPDATE claim SET ref = ? WHERE id = (SELECT MAX(id) FROM claim WHERE sheet_id = ?)", ref, id);
+    }
+
+    /** Set a claim's external reference (null = none). */
+    public synchronized void setClaimRef(String id, long claimId, String ref) {
+        jdbc.update("UPDATE claim SET ref = ? WHERE id = ? AND sheet_id = ?", ref, claimId, id);
     }
 
     /** Change a draft claim on the sheet; false when the sheet has no such claim or it is no longer a draft. */

@@ -21,17 +21,24 @@ public class AddClaim {
         long pid = Claims.id(personId, "No such person on this sheet.");
         BigDecimal amount = Claims.amount(request);
         String note = Claims.note(request);
+        String ref = Claims.ref(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.claimDefaultDate(id));
         store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
         store.checkNotRetired(id, pid, date);
         String corrects = Claims.corrects(request, amount, id, pid, store);
-        if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
-            throw new InvalidSheetException("No such person on this sheet.");
+        synchronized (store) {
+            Claims.checkRef(id, ref, -1, store);
+            if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
+                throw new InvalidSheetException("No such person on this sheet.");
+            }
+            if (ref != null) {
+                store.setNewestClaimRef(id, ref);
+            }
         }
         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
-                "amount=" + amount.toPlainString(), "date=" + date));
+                "amount=" + amount.toPlainString(), "date=" + date, ref == null ? null : "ref=" + ref));
         Claims.lateEntry(id, user, store, audit, pid, store.personName(id, pid), amount, date);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
