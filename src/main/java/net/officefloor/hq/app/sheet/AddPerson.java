@@ -16,10 +16,13 @@ public class AddPerson {
         Archives.refuse(id, store);
         String name = People.name(request);
         String grade = People.grade(request);
+        Integer terms = People.terms(request);
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
-        store.addPerson(id, name, grade);
-        audit.record(AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade));
+        store.addPerson(id, name, grade, terms);
+        audit.record(terms == null
+                ? AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade)
+                : AuditLines.line("PERSON_ADDED", id, user, "name=" + name, "grade=" + grade, "terms=" + terms));
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

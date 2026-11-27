@@ -404,8 +404,8 @@ public class SheetStore {
                 }, id);
         patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
                 .thenComparing(java.util.Comparator.naturalOrder())));
-        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from "
-                + "FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
+        return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
+                + "terms_days FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
             String grade = gradeOn(grades.get(pid), today);
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
@@ -424,7 +424,7 @@ public class SheetStore {
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     holds.getOrDefault(pid, List.of()),
                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
-                    watchers.getOrDefault(pid, List.of()));
+                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class));
         }, id);
     }
 
@@ -654,8 +654,10 @@ public class SheetStore {
     /** Add a claim (a correction of claim number {@code corrects} when not null); false when no such person. */
     public synchronized boolean addClaim(String id, long personId, BigDecimal amount, LocalDate date, String note,
             String corrects, String user) {
-        // the due-by is fixed now: the claim's date plus the terms of its person's grade in force on that date
-        LocalDate dueBy = date.plusDays(termsFor(id, gradeOn(id, personId, date), date));
+        // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in
+        // force on that date, else the sheet's terms in force on it
+        Integer own = personTerms(id, personId);
+        LocalDate dueBy = date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
         long listKey = nextListKey();
         if (jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
                 + "due_by) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
@@ -1078,15 +1080,24 @@ public class SheetStore {
     }
 
     /** Add a person to the sheet; refused when the name is already in use on the sheet. */
-    public synchronized void addPerson(String id, String name, String grade) throws InvalidSheetException {
+    public synchronized void addPerson(String id, String name, String grade, Integer terms)
+            throws InvalidSheetException {
         if (nameTaken(id, name, -1)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", id, name, grade);
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days) VALUES (?, ?, ?, ?)", id, name, grade,
+                terms);
         // The first grade a person is given applies from the beginning of time.
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date) "
                 + "SELECT sheet_id, id, grade, NULL FROM person WHERE sheet_id = ? AND id = "
                 + "(SELECT MAX(id) FROM person WHERE sheet_id = ?)", id, id);
+    }
+
+    /** A person's own terms (whole days); null when they have none or there is no such person. */
+    public Integer personTerms(String id, long personId) {
+        List<Integer> t = jdbc.query("SELECT terms_days FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> (Integer) rs.getObject("terms_days", Integer.class), personId, id);
+        return t.isEmpty() ? null : t.get(0);
     }
 
     /** Each person's grades on the sheet, by from-date ({@link LocalDate#MIN} = from the beginning of time). */
@@ -1123,7 +1134,7 @@ public class SheetStore {
      * Returns the person's grade in force on the sheet's today after the save; null when there is no such person.
      */
     public synchronized String updatePerson(String id, long personId, String name, String grade, LocalDate from,
-            Long version) throws InvalidSheetException {
+            Integer terms, Long version) throws InvalidSheetException {
         List<Long> current = jdbc.queryForList("SELECT version FROM person WHERE id = ? AND sheet_id = ?",
                 Long.class, personId, id);
         if (current.isEmpty()) {
@@ -1135,9 +1146,9 @@ public class SheetStore {
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
-        if (jdbc.update("UPDATE person SET name = ?, version = version + 1 "
+        if (jdbc.update("UPDATE person SET name = ?, terms_days = ?, version = version + 1 "
                 + "WHERE id = ? AND sheet_id = ? AND version = ?",
-                name, personId, id, current.get(0)) != 1) {
+                name, terms, personId, id, current.get(0)) != 1) {
             throw new PersonConflictException();
         }
         LocalDate today = today(id);

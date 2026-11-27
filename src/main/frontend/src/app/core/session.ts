@@ -109,6 +109,8 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The person's own terms in days; null when they have none. */
+  terms: number | null;
   /** The sum of the person's claim amounts, with two decimals. */
   claimed: string;
   /** Claimed at the person's grade's rate, two decimals; null when the grade has no rate. */
@@ -244,6 +246,8 @@ export interface PersonInput {
   grade: string;
   /** The date the grade applies from (yyyy-mm-dd; blank = the sheet's today). Used by an edit. */
   gradeFrom?: string;
+  /** The person's own terms in whole days (blank = none). */
+  terms?: string;
 }
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -1029,10 +1033,12 @@ export class Session {
     if (!sheet) return 'Load a sheet first.';
     if (!p.name.trim()) return 'A name is required.';
     if (!['A', 'B', 'C'].includes(p.grade)) return 'The grade must be A, B or C.';
+    if (!/^\d{0,4}$/.test((p.terms ?? '').trim()))
+      return 'The terms must be a whole number of days, 0 or more, or blank.';
     try {
       const updated = await firstValueFrom(
         this.http.request<Sheet>(method.toUpperCase(), `/api/sheets/${encodeURIComponent(sheet.id)}${path}`, {
-          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', version: version ?? null },
+          body: { name: p.name, grade: p.grade, gradeFrom: p.gradeFrom ?? '', terms: p.terms ?? '', version: version ?? null },
           headers: { 'X-User': this.user() ?? '' },
         }),
       );

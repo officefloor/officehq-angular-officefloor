@@ -41,6 +41,14 @@ import { PasteClaims } from './paste-claims';
           [value]="gradeFrom()"
           (input)="gradeFrom.set(value($event)); error.set(null)"
         />
+        <label for="person-form-terms">Terms (days, blank = none)</label>
+        <input
+          id="person-form-terms"
+          data-testid="person-form-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="terms.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="saving()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -96,6 +104,7 @@ import { PasteClaims } from './paste-claims';
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
+            <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
             <th scope="col">Excess</th>
@@ -116,6 +125,7 @@ import { PasteClaims } from './paste-claims';
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
               <td data-testid="person-excess">{{ p.excess }}</td>
@@ -300,6 +310,7 @@ export class People {
   protected readonly grade = signal<string>('A');
   /** The date the form's grade applies from (blank = the sheet's today). */
   protected readonly gradeFrom = signal('');
+  protected readonly terms = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the open editor loaded. */
   private readonly editingVersion = signal(0);
@@ -504,6 +515,7 @@ export class People {
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.gradeFrom.set('');
+    this.terms.set(p.terms === null || p.terms === undefined ? '' : String(p.terms));
     this.error.set(null);
   }
 
@@ -512,6 +524,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set(null);
   }
 
@@ -522,7 +535,7 @@ export class People {
     this.saving.set(true);
     try {
       const id = this.editingId();
-      const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom() };
+      const input = { name: this.name(), grade: this.grade(), gradeFrom: this.gradeFrom(), terms: this.terms() };
       const err =
         id === null
           ? await this.session.addPerson(input)
@@ -532,6 +545,9 @@ export class People {
         const current = id === null ? undefined : this.session.sheet()?.people.find((x) => x.id === id);
         if (current && current.version !== this.editingVersion()) {
           this.edit(current);
+        } else if (id !== null) {
+          // a refused edit changes nothing: the form returns to adding, showing why it was refused
+          this.reset();
         }
         this.error.set(err);
       } else this.reset();

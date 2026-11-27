@@ -47,4 +47,16 @@ final class People {
             throw new InvalidSheetException("The grade's from-date must be a date (yyyy-mm-dd).");
         }
     }
+
+    /** The person's own terms (whole days, 0 or more); null when blank (none). */
+    static Integer terms(PersonRequest request) throws InvalidSheetException {
+        String text = request == null || request.terms() == null ? "" : request.terms().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!text.matches("\\d{1,4}")) {
+            throw new InvalidSheetException("The terms must be a whole number of days, 0 or more, or blank.");
+        }
+        return Integer.parseInt(text);
+    }
 }
