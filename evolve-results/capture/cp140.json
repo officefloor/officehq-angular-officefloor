@@ -1,0 +1,72 @@
+{
+  "checkpoint": 140,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp140_remainder-to-smallest",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "The remainder of a pool's cuts now goes to the member with the smallest non-zero cut, the latest\nadded on a tie (a member with no cut gets none; a pool with no non-zero cut gives it to the last\nmember with a share).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe remainder of a pool's cuts now goes to the member with the smallest non-zero cut, the latest\nadded on a tie (a member with no cut gets none; a pool with no non-zero cut gives it to the last\nmember with a share).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6fd39bb1ffd4dde6449a527295fe77b133abd655",
+  "reset_sha": "",
+  "preagent_sha": "269f35b3638dbc4613ed3b63e21b31371dbcda85",
+  "prev_sha": "269f35b3638dbc4613ed3b63e21b31371dbcda85",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2832494,
+    "input_tokens": 18,
+    "output_tokens": 3098,
+    "cache_read_tokens": 224247,
+    "cache_creation_tokens": 22046,
+    "num_turns": 9,
+    "duration_ms": 390564,
+    "duration_api_ms": 29558,
+    "model": "claude-opus-5-5",
+    "session_id": "0d49e5d4-8fb4-4d95-858c-0d449bc3faf7",
+    "stop_reason": "success",
+    "result_text": "The remainder of a pool's cuts now goes to the member with the smallest non-zero cut, and `bin/e2e` passes all 4 tests.\n\nThe change is in `cuts(...)` in `src/main/java/net/officefloor/hq/app/sheet/SheetStore.java`. Cuts are only worked out on the server, so the stored data and the front end didn't need changing. The rule now works like this:\n\n- **Who gets the remainder:** the member with the smallest non-zero cut, and the one added latest if several tie.\n- **Members with no cut:** a retired or held member never gets the remainder.\n- **No non-zero cuts at all:** the remainder goes to the last member who has a share.\n\nFor example, with a pot of 10.01 split 33.33/33.33/33.34, each share rounds to 3.34, which adds up to 0.01 too much. All three tie, so the last one added (Cam) drops to 3.33.\n\nI also updated the method's comment to describe the new rule; it previously said the remainder went to the member with the largest share.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2832494,
+        "num_turns": 9,
+        "duration_ms": 390564,
+        "duration_api_ms": 29558,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp140.agent.jsonl",
+  "agent_diff_file": "cp140.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,54 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index d4f79cbd..fd1a6dc7 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1685,7 +1685,8 @@ public class SheetStore {
+      * The members with their cuts of the pot. A retired member, or a person with a hold in force on the sheet's today,
+      * gets no cut (0.00); each other member's cut is the pot times their share divided by the shares of the members
+      * with a cut added up, rounded half to even to two decimals. The remainder (the pot minus the cuts added up) goes
+-     * to the member with the largest share (one without a cut counting 0.00), the earliest added on a tie. When no
++     * to the member with the smallest non-zero cut, the latest added on a tie (a member without a cut gets none); when
++     * no cut is non-zero, to the last member with a share. When no
+      * member is left with a cut (all held, or held and retired), each shows 0.00. A pool whose every member is
+      * retired shows no cuts at all (worked out by the caller).
+      */
+@@ -1699,20 +1700,32 @@ public class SheetStore {
+             shares.add(share);
+             base = base.add(share);
+         }
+-        int largest = -1;
+-        BigDecimal largestShare = null;
+         for (int i = 0; i < members.size(); i++) {
+             BigDecimal share = shares.get(i);
+             cuts.add(share.signum() == 0 || base.signum() == 0 ? BigDecimal.ZERO.setScale(2)
+                     : pot.multiply(share).divide(base, 2, java.math.RoundingMode.HALF_EVEN));
+-            if (largestShare == null || share.compareTo(largestShare) > 0) {
+-                largest = i;
+-                largestShare = share;
++        }
++        // The remainder goes to the member with the smallest non-zero cut, the latest added on a tie; when no cut is
++        // non-zero, to the last member with a share.
++        int target = -1;
++        BigDecimal smallest = null;
++        for (int i = 0; i < members.size(); i++) {
++            BigDecimal cut = cuts.get(i);
++            if (shares.get(i).signum() != 0 && cut.signum() != 0 && (smallest == null || cut.compareTo(smallest) <= 0)) {
++                target = i;
++                smallest = cut;
++            }
++        }
++        if (target < 0) {
++            for (int i = 0; i < members.size(); i++) {
++                if (shares.get(i).signum() != 0) {
++                    target = i;
++                }
+             }
+         }
+-        if (largest >= 0 && base.signum() > 0) {
++        if (target >= 0 && base.signum() > 0) {
+             BigDecimal sum = cuts.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
++            cuts.set(target, cuts.get(target).add(pot.subtract(sum)));
+         }
+         List<PoolMemberResponse> out = new ArrayList<>();
+         for (int i = 0; i < members.size(); i++) {
