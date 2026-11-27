@@ -90,6 +90,23 @@ final class DatedSettings {
         return own != null ? own : amountOn("proof-threshold", date);
     }
 
+    /** The rounding mode in force on a date; null when none (blank or never set). */
+    java.math.RoundingMode roundingOn(LocalDate date) {
+        String v = on("rounding", date);
+        if ("half-up".equals(v)) {
+            return java.math.RoundingMode.HALF_UP;
+        }
+        if ("half-even".equals(v)) {
+            return java.math.RoundingMode.HALF_EVEN;
+        }
+        return null;
+    }
+
+    /** The rounding mode as text in force on a date; null when none. */
+    String roundingTextOn(LocalDate date) {
+        return roundingOn(date) == null ? null : on("rounding", date);
+    }
+
     BigDecimal amountOn(String key, LocalDate date) {
         String v = on(key, date);
         return v == null ? null : new BigDecimal(v).setScale(2);

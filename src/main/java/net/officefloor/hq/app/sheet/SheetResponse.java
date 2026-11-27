@@ -46,6 +46,7 @@ import java.util.Map;
  * fiscalStartMonth is the fiscal year start month (1 to 12; not dated); each period shows the fiscal year its
  * from-date falls in.
  * alertThreshold is the alert threshold, two decimals (null = off; not dated).
+ * rounding is the rounding mode in force on the sheet's today (half-up or half-even; null = none; dated).
  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -60,7 +61,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
-        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold) {
+        List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -68,7 +69,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -77,7 +78,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding);
     }
 
     /**
@@ -157,7 +158,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.parent(id), 0, null, null,
                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
                 store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList(), store.fiscalStartMonth(id),
-                store.alertThreshold(id) == null ? null : store.alertThreshold(id).toPlainString());
+                store.alertThreshold(id) == null ? null : store.alertThreshold(id).toPlainString(),
+                store.rounding(id));
     }
 
     /**

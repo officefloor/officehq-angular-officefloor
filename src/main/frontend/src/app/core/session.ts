@@ -42,6 +42,9 @@ export interface Sheet {
   /** The policy date (yyyy-mm-dd) as set; null when blank (the policy date is then the sheet's today). A claim
    *  dated before it rounds half up, one on or after it half to even. */
   policyDate: string | null;
+  /** The rounding mode in force on the sheet's today (half-up or half-even); null when none. Dated: a claim whose
+   *  date has one in force rounds its live figures by it, else by the policy date. */
+  rounding?: string | null;
   /** The period numbering from-date (yyyy-mm-dd); null when off. While on and the sheet's today is on or after
    *  it, a claim opened is numbered within its period (<period>-<n>, or X-<n> in no period). */
   periodNumberingFrom: string | null;
@@ -1078,6 +1081,7 @@ export class Session {
     terms?: string;
     latePct?: string;
     policyDate?: string;
+    rounding?: string;
     periodNumberingFrom?: string;
     gradeTerms?: Record<string, string>;
     gradeGrace?: Record<string, string>;
@@ -1105,6 +1109,7 @@ export class Session {
       terms?: string;
       latePct?: string;
       policyDate?: string;
+      rounding?: string;
       periodNumberingFrom?: string;
       gradeTerms?: Record<string, string>;
       gradeGrace?: Record<string, string>;
@@ -1163,6 +1168,11 @@ export class Session {
       const d = changes.policyDate.trim();
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'The policy date must be a date (yyyy-mm-dd), or blank.';
       body.policyDate = d;
+    }
+    if (changes.rounding !== undefined) {
+      const r = changes.rounding.trim();
+      if (r && r !== 'half-up' && r !== 'half-even') return 'The rounding mode must be half-up or half-even, or blank.';
+      body.rounding = r;
     }
     if (changes.periodNumberingFrom !== undefined) {
       const d = changes.periodNumberingFrom.trim();
@@ -1248,6 +1258,7 @@ export class Session {
       body.gradeProofThreshold === undefined &&
       body.latePct === undefined &&
       body.policyDate === undefined &&
+      body.rounding === undefined &&
       body.periodNumberingFrom === undefined
     )
       return null;

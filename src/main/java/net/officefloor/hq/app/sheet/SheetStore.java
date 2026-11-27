@@ -294,6 +294,11 @@ public class SheetStore {
         return dated(id).amountOn("clerk-limit", today(id));
     }
 
+    /** The sheet's rounding mode in force on its today (half-up or half-even); null when there is none. */
+    public String rounding(String id) {
+        return dated(id).roundingTextOn(today(id));
+    }
+
     /** The sheet's cap in force on its today: a person's due-total is at most it; null when there is none. */
     public BigDecimal cap(String id) {
         return dated(id).amountOn("cap", today(id));
@@ -411,14 +416,18 @@ public class SheetStore {
 
     /**
      * How a claim's live figures round: a claim dated before the policy date rounds half up, one dated on or
-     * after it half to even. A correction rounds by the date of the claim it corrects (its own when that is
-     * not found).
+     * after it half to even — unless a rounding mode is in force on that date, which then decides. A correction
+     * rounds by the date of the claim it corrects (its own when that is not found).
      */
     static RoundingMode rounding(LocalDate date, String corrects, Map<String, LocalDate> numberDates,
-            LocalDate policy) {
+            LocalDate policy, DatedSettings dated) {
         LocalDate by = date;
         if (corrects != null && numberDates.containsKey(corrects)) {
             by = numberDates.get(corrects);
+        }
+        RoundingMode set = dated.roundingOn(by);
+        if (set != null) {
+            return set;
         }
         return by.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
@@ -587,7 +596,7 @@ public class SheetStore {
                     String grade = gradeOn(grades.get(pid), date); // the grade in force on the claim's date
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date)); // due-by plus its grade's grace
                     boolean overdue = !deferred && UNSETTLED.contains(status) && lateFrom.isBefore(today);
-                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
+                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     String due = floored(withCharge(figure(frozen, binds, bound, amount, grade, date, rates, mode),
                             frozen == null && overdue && amount.signum() >= 0, lateFrom, today, dated, mode),
                             frozen, amount, dated.floorOn(date));
@@ -2025,7 +2034,7 @@ public class SheetStore {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
-                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
+                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     String status = rs.getString("status");
                     String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
@@ -2063,7 +2072,7 @@ public class SheetStore {
                     LocalDate date = rs.getDate("claim_date").toLocalDate();
                     LocalDate dueBy = dueBy(rs.getDate("due_by"), date, dated.termsOn(date));
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
-                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy);
+                    RoundingMode mode = rounding(date, rs.getString("corrects"), numberDates, policy, dated);
                     String grade = gradeOn(grades.get(rs.getLong("person_id")), date);
                     LocalDate lateFrom = dueBy.plusDays(dated.graceFor(grade, date));
                     String fig = figure(null, false, null, amount, grade, date, rates, mode);

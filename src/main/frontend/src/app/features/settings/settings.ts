@@ -242,6 +242,21 @@ const STANDING: Record<string, string> = {
             (input)="setFrom('proof-threshold-' + g, value($event))"
           />
         }
+        <label for="setting-rounding">Rounding mode (half-up or half-even; blank = none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="roundingText()"
+          (input)="roundingText.set(value($event)); roundingEdited.set(true); settingsError.set(null)"
+          (focus)="roundingEdited.set(true)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank = the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          [value]="fromText()['rounding'] ?? ''"
+          (input)="setFrom('rounding', value($event))"
+        />
         <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to be opened; blank = none)</label>
         <input
           id="setting-note-threshold"
@@ -403,6 +418,13 @@ const STANDING: Record<string, string> = {
         </p>
       }
       <p>
+        Rounding mode in force:
+        <span data-testid="setting-rounding-current">{{ rounding() ?? '' }}</span>
+        @if (rounding() === null) {
+          <span>(none: the policy date decides)</span>
+        }
+      </p>
+      <p>
         Note threshold in force:
         <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span>
         @if (noteThreshold() === null) {
@@ -472,6 +494,7 @@ export class Settings {
   readonly gradeProofThreshold = input.required<Record<string, string>>();
   readonly latePct = input.required<string>();
   readonly policyDate = input.required<string | null>();
+  readonly rounding = input.required<string | null>();
   readonly periodNumberingFrom = input.required<string | null>();
   readonly cap = input.required<string | null>();
   readonly proofThreshold = input.required<string | null>();
@@ -508,6 +531,8 @@ export class Settings {
   protected readonly latePctEdited = signal(false);
   protected readonly policyDateText = linkedSignal(() => this.policyDate() ?? '');
   protected readonly policyDateEdited = signal(false);
+  protected readonly roundingText = linkedSignal(() => this.rounding() ?? '');
+  protected readonly roundingEdited = signal(false);
   protected readonly numberingText = linkedSignal(() => this.periodNumberingFrom() ?? '');
   protected readonly numberingEdited = signal(false);
   protected readonly capText = linkedSignal(() => this.cap() ?? '');
@@ -553,6 +578,7 @@ export class Settings {
         this.gradeProofEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
+        this.roundingEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
@@ -710,6 +736,10 @@ export class Settings {
           this.policyDateEdited() || this.policyDateText().trim() !== (this.policyDate() ?? '')
             ? this.policyDateText()
             : undefined,
+        rounding:
+          this.roundingEdited() || this.roundingText().trim() !== (this.rounding() ?? '')
+            ? this.roundingText()
+            : undefined,
         periodNumberingFrom:
           this.numberingEdited() || this.numberingText().trim() !== (this.periodNumberingFrom() ?? '')
             ? this.numberingText()
@@ -753,6 +783,7 @@ export class Settings {
         this.gradeProofEdited.set(new Set());
         this.latePctEdited.set(false);
         this.policyDateEdited.set(false);
+        this.roundingEdited.set(false);
         this.numberingEdited.set(false);
         this.capEdited.set(false);
         this.proofEdited.set(false);
@@ -776,6 +807,7 @@ export class Settings {
         this.gradeProofText.set(this.gradeProofTexts());
         this.latePctText.set(this.latePct());
         this.policyDateText.set(this.policyDate() ?? '');
+        this.roundingText.set(this.rounding() ?? '');
         this.numberingText.set(this.periodNumberingFrom() ?? '');
         this.capText.set(this.cap() ?? '');
         this.proofText.set(this.proofThreshold() ?? '');

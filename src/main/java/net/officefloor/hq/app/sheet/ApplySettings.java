@@ -32,6 +32,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
  * fiscal year (see {@link FiscalYears}).
  * The alert threshold (0.00 or more, at most two decimals; blank = off; not dated): see {@link Rollup}.
+ * The rounding mode (half-up or half-even; blank = none; dated like the floor): a claim whose date has one in force
+ * rounds its live figures by it, else by the policy date; anything else is refused. It moves live dues, so its
+ * rollup is audited.
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -223,6 +226,11 @@ public class ApplySettings {
             }
             alert = new BigDecimal(alertText).setScale(2);
         }
+        String roundingText = request == null || request.rounding() == null ? null : request.rounding().trim();
+        if (roundingText != null && !roundingText.isEmpty() && !roundingText.equals("half-up")
+                && !roundingText.equals("half-even")) {
+            throw new InvalidSheetException("The rounding mode must be half-up or half-even, or blank.");
+        }
         String graceText = request == null || request.graceDays() == null ? null : request.graceDays().trim();
         Integer grace = null;
         if (graceText != null && !graceText.isEmpty()) {
@@ -311,6 +319,13 @@ public class ApplySettings {
             store.setPolicyDate(id, policy);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=policy-date",
                     "value=" + (policy == null ? "" : policy.toString())));
+            Rollup.record(before, id, user, store, audit);
+        }
+        if (roundingText != null) {
+            Rollup before = Rollup.of(id, store);
+            store.setDated(id, "rounding", from.getOrDefault("rounding", today),
+                    roundingText.isEmpty() ? null : roundingText);
+            audit.record(changed(id, user, "rounding", roundingText, from));
             Rollup.record(before, id, user, store, audit);
         }
         if (numberingText != null) {

@@ -28,10 +28,11 @@ public class ApplySheetToday {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate left = store.today(id);
+        // the sheet's own snapshot (as of the day left) is kept first, so it holds none of the lines written now
+        store.setToday(id, today);
         if (!today.equals(left)) {
             before.snapshot(id, user, audit, store, left); // each person's due-total on the day being left
         }
-        store.setToday(id, today);
         ClosePeriod.autoClose(id, user, store, audit);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
