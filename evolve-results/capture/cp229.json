@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f5f6b81745ede4379785403c2bc90ba9794ce2b3",
+  "reset_sha": "",
+  "preagent_sha": "ab7e73ef6fbc981be14dbf009157f2289e89f822",
+  "prev_sha": "ab7e73ef6fbc981be14dbf009157f2289e89f822",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.3828062,
+    "input_tokens": 98,
+    "output_tokens": 23089,
+    "cache_read_tokens": 4644891,
+    "cache_creation_tokens": 123957,
+    "num_turns": 50,
+    "duration_ms": 873340,
+    "duration_api_ms": 233449,
+    "model": "claude-opus-5-5",
+    "session_id": "d5d324f7-77e5-45ba-ad9e-78a870e20772",
+    "stop_reason": "success",
+    "result_text": "You can now add grades to a sheet: there's a code entry and an \"Add grade\" button in the Grades section. `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- A code is accepted if, after trimming spaces, it is one to three capital letters and not already a grade (so `\" XY \"` becomes `XY`). Anything else, like `dd`, `ABCD`, `E1` or a repeat, shows `grade-error` and writes nothing.\n- A successful add writes `GRADE_ADDED sheet=<id> by=<user> grade=<grade>` to the audit file.\n- Each sheet starts with A, B and C, and added grades come after them in alphabetical order.\n- A new grade shows up in every grade select (people, bulk grade, rates, rate preview, retire and merge), in the per-grade settings, the summary, the current rates, the rate calendar, the consolidated per-grade totals and the sheet comparison.\n- Grades aren't tied to a date. A view of the sheet as of an earlier date still shows the grades the sheet has now; the test expects this.\n\n**What changed**\n- **Stored data:** migration `V115__sheet_grade.sql` adds a `sheet_grade` table and its mirror in the snapshot schema. It also widens every grade column (person, person grade, rates, grade terms, retired grades, default grade) from 1 to 3 characters.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/grades` (`AddGrade.java`). Every check that used to accept only A, B or C now checks against the sheet's own grades instead: people, rates, rate import and preview, settings, retire, merge, compare and the consolidated figures. Cloning a sheet copies its added grades.\n- **Front end:** the sheet now carries its `grades` list, and every component builds its lists from that instead of a fixed A/B/C. The grade type is now a plain string.\n\n**Choices you may want to revisit**\n- If a person is moved to another sheet that lacks one of their grades, that grade is added to the other sheet automatically. No `GRADE_ADDED` line is written for it. The alternative would be to refuse the move.\n- The add form shares its error element with the retire and merge forms, so the error appears under the retire form.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.3828062,
+        "num_turns": 50,
+        "duration_ms": 873340,
+        "duration_api_ms": 233449,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
