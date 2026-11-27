@@ -2099,6 +2099,15 @@ public class SheetStore {
         return true;
     }
 
+    /**
+     * Set the due-by of a claim still in {@code status} to {@code dueBy}. It no longer carries the terms it was
+     * fixed with, so a holiday added later does not re-fix it. False when it is no longer in {@code status}.
+     */
+    public synchronized boolean setClaimDueBy(String id, long claimId, String status, LocalDate dueBy) {
+        return jdbc.update("UPDATE claim SET due_by = ?, due_terms = NULL WHERE id = ? AND sheet_id = ? AND status = ?",
+                Date.valueOf(dueBy), claimId, id, status) == 1;
+    }
+
     /** Whether claim number {@code number} on the sheet is a SETTLED claim of the person. */
     public boolean isSettledClaimOf(String id, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? "

@@ -392,6 +392,23 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             >
               Re-date
             </button>
+            <label [for]="'claim-due-by-new-' + c.id">New due-by</label>
+            <input
+              [id]="'claim-due-by-new-' + c.id"
+              type="date"
+              data-testid="claim-due-by-new"
+              [value]="dueByDate(c.id)"
+              (input)="setDueByDate(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-set-due-by"
+              [attr.aria-label]="'Set due-by of claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="setDueBy(c)"
+            >
+              Set due-by
+            </button>
             <label [for]="'claim-split-amount-' + c.id">Split off</label>
             <input
               [id]="'claim-split-amount-' + c.id"
@@ -829,6 +846,30 @@ export class Claims implements OnInit {
     this.busyId.set(c.id);
     try {
       const err = await this.session.redateClaim(c.id, this.redateDate(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The due-by typed for each claim, by claim id. */
+  protected readonly dueByDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected dueByDate(id: number): string {
+    return this.dueByDates().get(id) ?? '';
+  }
+
+  protected setDueByDate(id: number, date: string): void {
+    this.claimError.set(null);
+    this.dueByDates.update((m) => new Map(m).set(id, date));
+  }
+
+  protected async setDueBy(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.setClaimDueBy(c.id, this.dueByDate(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);

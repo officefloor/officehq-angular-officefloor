@@ -2877,6 +2877,30 @@ export class Session {
   }
 
   /**
+   * Set a claim's due-by directly (a steward, on a DRAFT, OPEN or PENDING claim). Returns an error, or null once
+   * the sheet shows it.
+   */
+  async setClaimDueBy(claimId: number, date: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (date.trim() === '') return 'Enter the new due-by for the claim.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/due-by`,
+          { date: date.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The due-by could not be set.';
+    }
+  }
+
+  /**
    * Split an amount off an OPEN claim into a new OPEN claim. Returns an error, or null once the sheet shows it.
    */
   async splitClaim(claimId: number, amount: string): Promise<string | null> {
