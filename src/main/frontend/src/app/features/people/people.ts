@@ -546,6 +546,14 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 </button>
                 <button
                   type="button"
+                  data-testid="person-export-statement"
+                  [attr.aria-label]="'Download statement of ' + p.name + ' as CSV'"
+                  (click)="exportStatement(p)"
+                >
+                  Statement CSV
+                </button>
+                <button
+                  type="button"
                   data-testid="person-unstate"
                   [attr.aria-label]="'Cancel last statement of ' + p.name"
                   [disabled]="statingId() === p.id"
@@ -895,6 +903,18 @@ export class People {
       }
     }
     this.downloadCsv(lines, `claims-${this.sheetId()}.csv`);
+  }
+
+  /** Download a person's statement as CSV: the claims bound by their last statement, oldest
+   *  first, each with its bound figure as the claim shows it. */
+  protected exportStatement(p: Person): void {
+    this.personError.set(null);
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of [...p.claims].reverse()) {
+      if (!c.stated) continue;
+      lines.push([c.number ?? '', c.date, c.amount, c.due ?? 'n/a', c.status].map(csvField).join(','));
+    }
+    this.downloadCsv(lines, `statement-${this.sheetId()}-${p.id}.csv`);
   }
 
   private downloadCsv(lines: string[], fileName: string): void {
