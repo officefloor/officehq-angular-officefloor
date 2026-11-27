@@ -1,0 +1,138 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 9318bd9d..b3d5a3f1 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -366,6 +366,8 @@ export interface Person {
+   flag: string | null;
+   /** The user who may approve or reject the person's PENDING claims as a steward may; null when none. */
+   approver: string | null;
++  /** Settled figures / 100, minus 5 per overdue counted claim, rounded half to even to a whole number. */
++  score: number;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** The person's holds, in the order they were added: their claims still count in every total; a hold
+@@ -591,6 +593,9 @@ export class Session {
+   /** The signed-in user's locale (en unless chosen); saved per user. Only how figures are shown changes. */
+   readonly locale = signal<Locale>('en');
+   readonly sheet = signal<Sheet | null>(null);
++  /** Ids of the people this screen's user added by quick add since the sheet was last loaded; a restricted
++   *  user's list keeps showing them until the sheet is loaded again. */
++  readonly addedHere = signal<ReadonlySet<number>>(new Set());
+   /** Whether retired people are listed; belongs to the screen, so loading a sheet leaves it as it is. */
+   readonly showRetired = signal(false);
+   /** How the people list is sorted on screen; belongs to the signed-in user's screen, so loading a sheet leaves it
+@@ -901,6 +906,7 @@ export class Session {
+         this.selectedClaims.set(new Set());
+         this.selectedPeople.set(new Set());
+       }
++      this.addedHere.set(new Set());
+       this.sheet.set(sheet);
+       return null;
+     } catch (e) {
+@@ -2283,6 +2289,9 @@ export class Session {
+           { headers: { 'X-User': this.user() ?? '' } },
+         ),
+       );
++      const known = new Set(sheet.people.map((p) => p.id));
++      const added = updated.people.filter((p) => !known.has(p.id)).map((p) => p.id);
++      if (added.length) this.addedHere.update((ids) => new Set([...ids, ...added]));
+       this.sheet.set(updated);
+       return null;
+     } catch (e) {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c299fdcf..96787b1d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -269,6 +269,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+             @if (shown('claimed')) { <th scope="col">Claimed</th> }
+             @if (shown('due-total')) { <th scope="col">Due total</th> }
+             <th scope="col">Settled / open</th>
++            <th scope="col">Score</th>
+             @if (shown('excess')) { <th scope="col">Excess</th> }
+             <th scope="col">Cut total</th>
+             <th scope="col">Aged due (0–30 / 31–60 / 61+ days)</th>
+@@ -363,6 +364,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                 /
+                 <span data-testid="person-open-total">{{ p.openTotal | figure }}</span>
+               </td>
++              <td data-testid="person-score">{{ p.score }}</td>
+               @if (shown('excess')) {
+                 <td data-testid="person-excess">{{ p.excess | figure }}</td>
+               }
+@@ -905,7 +907,8 @@ export class People {
+   /**
+    * For a restricted user, the ids of the people they may see on the list: the person with the user's name (or
+    * alias; trimmed, ignoring case) and the leads and members of every crew that person leads or belongs to. None
+-   * when no person has the user's name. Null for any other role: everyone is listed.
++   * when no person has the user's name. The people the user quick-added since the sheet was loaded are listed too,
++   * until it is loaded again. Null for any other role: everyone is listed.
+    */
+   private readonly visibleIds = computed<Set<number> | null>(() => {
+     const sheet = this.session.sheet();
+@@ -914,7 +917,7 @@ export class People {
+     const key = (user ?? '').trim().toLowerCase();
+     const same = (n: string) => n.trim().toLowerCase() === key;
+     const me = this.people().find((p) => same(p.name) || (p.aliases ?? []).some(same));
+-    const ids = new Set<number>();
++    const ids = new Set<number>(this.session.addedHere());
+     if (!me) return ids;
+     ids.add(me.id);
+     for (const c of sheet.crews ?? []) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 880a581c..f30069f9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -35,7 +35,8 @@ import java.util.List;
+  * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
+  * brought over among them. flag is the reason the person is flagged while the flag is in force (the sheet's today on
+  * or before its until date); null otherwise. approver is the user who may approve or reject the person's PENDING
+- * claims as a steward may; null when none.
++ * claims as a steward may; null when none. score is their settled figures (settledTotal) divided by 100, minus 5 for
++ * every overdue claim of theirs that counts (overdueCount), rounded half to even to a whole number.
+  */
+ public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
+         List<ClaimResponse> claims, long version,
+@@ -45,13 +46,19 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
+         String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+         boolean clashing, String cutTotal, String origin, List<String> retirements, List<String> tags,
+-        List<String> snapshots, List<String> statementLines, String flag, String approver) {
++        List<String> snapshots, List<String> statementLines, String flag, String approver, long score) {
++
++    /** A person's score: settled figures / 100, minus 5 per overdue counted claim, rounded half to even. */
++    static long score(java.math.BigDecimal settledTotal, int overdueCount) {
++        return settledTotal.movePointLeft(2).subtract(java.math.BigDecimal.valueOf(5L * overdueCount))
++                .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
++    }
+ 
+     /** This person with their per-period due-totals. */
+     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver);
++                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing, cutTotal, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
+     }
+ 
+     /** This person with their cut total. */
+@@ -59,6 +66,6 @@ public record PersonResponse(long id, String name, String grade, String claimed,
+         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                 periods, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases,
+-                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver);
++                clashing, total, origin, retirements, tags, snapshots, statementLines, flag, approver, score);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index b582c29b..b903842a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -918,7 +918,8 @@ public class SheetStore {
+                     rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing, "0.00",
+                     rs.getString("origin"), retirements.getOrDefault(pid, List.of()), tagList(rs.getString("tags")),
+                     snapshots.getOrDefault(pid, List.of()), statementLines.getOrDefault(pid, List.of()),
+-                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"));
++                    flagOn(rs.getString("flag_reason"), rs.getDate("flag_until"), today), rs.getString("approver"),
++                    PersonResponse.score(settledDues.getOrDefault(pid, BigDecimal.ZERO), overdueCounts.getOrDefault(pid, 0)));
+         }, id);
+     }
+ 
