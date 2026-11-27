@@ -188,6 +188,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs the claim has. */
   proofs: number;
+  /** For a claim split off another, the number of the claim it was split from; null otherwise. */
+  splitFrom: string | null;
 }
 
 /** A line of a claim's status log. */
@@ -820,6 +822,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be deferred.';
+    }
+  }
+
+  /**
+   * Split an amount off an OPEN claim into a new OPEN claim. Returns an error, or null once the sheet shows it.
+   */
+  async splitClaim(claimId: number, amount: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (amount.trim() === '') return 'Enter the amount to split off.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/split`,
+          { amount: amount.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claim could not be split.';
     }
   }
 

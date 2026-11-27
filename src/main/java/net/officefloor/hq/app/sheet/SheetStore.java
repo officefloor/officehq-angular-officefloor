@@ -272,7 +272,7 @@ public class SheetStore {
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -299,7 +299,7 @@ public class SheetStore {
                             rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
-                            rs.getInt("proofs")));
+                            rs.getInt("proofs"), rs.getString("split_from")));
                     if (counted) {
                         sums.merge(pid, amount, BigDecimal::add);
                         if (due != null) {
@@ -615,6 +615,32 @@ public class SheetStore {
                 Long.class, id, listKey);
         logStatus(id, claimId, "DRAFT", user);
         return true;
+    }
+
+    /**
+     * Split {@code amount} off an OPEN claim on the sheet as {@code user}: the claim keeps the rest and loses any
+     * figure a statement bound it to; a new claim with the amount, the same person, date and note, its due-by
+     * fixed now and split-from the claim's number, is opened (taking the next number) by {@code user}. Returns
+     * the new claim's id; null when the claim is no longer OPEN or its amount is no longer above {@code amount}.
+     */
+    public synchronized Long splitClaim(String id, long claimId, BigDecimal amount, String user) {
+        if (jdbc.update("UPDATE claim SET amount = amount - ?, stated = FALSE, stated_due = NULL "
+                + "WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount > ?",
+                amount, claimId, id, amount) != 1) {
+            return null;
+        }
+        record Source(long personId, LocalDate date, String note, String number) {
+        }
+        Source src = jdbc.queryForObject("SELECT person_id, claim_date, note, number FROM claim "
+                + "WHERE id = ? AND sheet_id = ?", (rs, n) -> new Source(rs.getLong(1),
+                        rs.getDate(2).toLocalDate(), rs.getString(3), rs.getString(4)), claimId, id);
+        if (!addClaim(id, src.personId(), amount, src.date(), src.note(), null, user)) {
+            return null;
+        }
+        long newId = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
+        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", src.number(), newId, id);
+        setClaimStatus(id, newId, "DRAFT", "OPEN", user);
+        return newId;
     }
 
     /** Write a line to a claim's status log: its status now, by whom, the sheet's today and its due now. */

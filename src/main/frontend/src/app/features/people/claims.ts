@@ -90,6 +90,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
             — proofs
             <span data-testid="claim-proofs">{{ c.proofs }}</span>
+            — split from
+            <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
             <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
               @for (l of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ l.status }} by {{ l.by ?? '' }} on {{ l.on }} due={{ l.due ?? 'n/a' }}</li>
@@ -138,6 +140,23 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               (click)="defer(c)"
             >
               Defer
+            </button>
+            <label [for]="'claim-split-amount-' + c.id">Split off</label>
+            <input
+              [id]="'claim-split-amount-' + c.id"
+              data-testid="claim-split-amount"
+              inputmode="decimal"
+              [value]="splitAmount(c.id)"
+              (input)="setSplitAmount(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-split"
+              [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="split(c)"
+            >
+              Split
             </button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select
@@ -264,6 +283,31 @@ export class Claims {
     try {
       const err = await this.session.deferClaim(c.id, this.deferDate(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected splitAmount(id: number): string {
+    return this.splitAmounts().get(id) ?? '';
+  }
+
+  protected setSplitAmount(id: number, amount: string): void {
+    this.claimError.set(null);
+    this.splitAmounts.update((m) => new Map(m).set(id, amount));
+  }
+
+  protected async split(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.splitClaim(c.id, this.splitAmount(c.id));
+      if (err) this.claimError.set({ id: c.id, message: err });
+      else this.setSplitAmount(c.id, '');
     } finally {
       this.busyId.set(null);
     }
