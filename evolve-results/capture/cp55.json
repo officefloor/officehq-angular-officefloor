@@ -1,0 +1,64 @@
+{
+  "checkpoint": 55,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp55_auto-close",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has grace days (settings, a whole number, blank means off, not dated; SETTING_CHANGED\nkey=grace-days value=<days>). When the sheet's today is changed, every open period whose to-date\nplus the grace days is before the new today is closed, in order of their to-dates, exactly as a\nclose by hand would, each writing PERIOD_CLOSED with auto=yes at its end; these lines come after\nthe new today is set and before the rollup lines of the today change.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d9e0a1e3effeee3b22285cdcfdff14f82640d337",
+  "reset_sha": "",
+  "preagent_sha": "0caf03855a154e4e9a4506743c524daeff33dfe3",
+  "prev_sha": "0caf03855a154e4e9a4506743c524daeff33dfe3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8646499999999999,
+    "input_tokens": 28,
+    "output_tokens": 8045,
+    "cache_read_tokens": 693390,
+    "cache_creation_tokens": 70620,
+    "num_turns": 15,
+    "duration_ms": 247887,
+    "duration_api_ms": 75077,
+    "model": "claude-opus-5-5",
+    "session_id": "45b945b0-c736-46cb-a798-66dad9bec64a",
+    "stop_reason": "success",
+    "result_text": "I added the grace-days setting and the automatic period close. `bin/e2e` passes all 4 tests in the spec.\n\n**What it does now**\n- **The setting:** Settings has a whole-number grace-days field, not dated. Blank turns it off, and anything else is refused with the settings error. Saving it writes `SETTING_CHANGED key=grace-days value=<days>`, or `value=` when blank.\n- **The auto-close:** when the sheet's today changes and grace days are on, every open period whose to-date plus the grace days is before the new today is closed, earliest to-date first. Each close goes through the same code as a close by hand, so the totals are fixed the same way, and writes `PERIOD_CLOSED \u2026 auto=yes`. The order in the audit file is: today set, then the auto-close lines, then the today change's rollup lines.\n\n**Changes by layer**\n- **Stored data:** a new migration, `V39__sheet_grace_days.sql`, adds a nullable `grace_days` column to the sheet.\n- **Server:**\n  - `SheetStore` reads and writes the new column.\n  - `SettingsRequest` and `SheetResponse` carry `graceDays`.\n  - `ApplySettings` checks and saves it.\n  - In `ClosePeriod`, the close-and-audit step is now a shared helper used by both the manual close and the new `autoClose`.\n  - `ApplySheetToday` runs `autoClose` right after setting today.\n- **Front end:** `session.ts` sends the new field, `settings.ts` has the input (`setting-grace-days`) and the value display (`setting-grace-days-current`), and `home.ts` passes the value through.\n\n**One decision for you:** the auto-close does not check the permission matrix's close permission. I treated it as a system action, so it runs even for a user whose role couldn't close a period by hand. The request says \"exactly as a close by hand would\" but doesn't settle this, and the tests don't cover it. If you'd rather it follow the user's permission, it's a small change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8646499999999999,
+        "num_turns": 15,
+        "duration_ms": 247887,
+        "duration_api_ms": 75077,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp55.agent.jsonl",
+  "agent_diff_file": "cp55.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
