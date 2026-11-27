@@ -58,6 +58,8 @@ import java.util.Map;
  * reviewSla is the review SLA (whole days; null = none; not dated): a REVIEW claim is late once its review day plus it
  * is before the sheet's today.
  * proofKinds is the sheet's proof kinds, comma separated ('' = none; not dated).
+ * notes holds the sheet's notes, newest first (in a view as of a date, those added while the sheet's today was on
+ * or before it).
  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -74,7 +76,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
         List<PlanResponse> plans, int fiscalStartMonth, String alertThreshold, String rounding,
         String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
-        List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds) {
+        List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
+        List<NoteResponse> notes) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -82,7 +85,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -91,7 +94,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
     }
 
     /**
@@ -175,7 +178,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         .toList()).toPlainString(),
                 store.reviewThreshold(id, today) == null ? null : store.reviewThreshold(id, today).toPlainString(),
                 store.escalateAfter(id), crews(store.crews(id), people), rates.calendar(today.getYear()), store.reviewSla(id),
-                String.join(",", store.proofKindsSetting(id)));
+                String.join(",", store.proofKindsSetting(id)), store.notes(id));
     }
 
     /**

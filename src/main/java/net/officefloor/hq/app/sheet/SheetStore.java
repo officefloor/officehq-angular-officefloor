@@ -2170,6 +2170,29 @@ public class SheetStore {
         return true;
     }
 
+    /**
+     * The sheet's notes, newest first: those added while the sheet's today was on or before the sheet's today as
+     * this store shows it (in a view as of a date, that date).
+     */
+    public List<NoteResponse> notes(String id) {
+        String live = id; // a view read from a snapshot reads the notes as they stand, up to its date
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            live = id.substring(0, id.lastIndexOf('~'));
+        }
+        return jdbc.query("SELECT note_date, user_name, text FROM PUBLIC.sheet_note WHERE sheet_id = ? AND note_date <= ? "
+                + "ORDER BY seq DESC", (rs, i) -> new NoteResponse(rs.getDate(1).toLocalDate().toString(),
+                        rs.getString(2) == null ? "" : rs.getString(2), rs.getString(3)),
+                live, Date.valueOf(today(id)));
+    }
+
+    /** Add a note to the sheet: its user, the sheet's today then and its text. */
+    public synchronized void addNote(String id, String user, LocalDate on, String text) {
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM sheet_note WHERE sheet_id = ?",
+                Long.class, id);
+        jdbc.update("INSERT INTO sheet_note (sheet_id, seq, user_name, note_date, text) VALUES (?, ?, ?, ?, ?)", id,
+                seq, user, Date.valueOf(on), text);
+    }
+
     /** Note the reason a claim was voided with. */
     /** The number of the sheet's last settle batch; null when there has been none. */
     public Integer lastSettleBatch(String id) {
@@ -3389,7 +3412,7 @@ public class SheetStore {
         copyTable("SHEET", "ID", id, null, Set.of("CREATED_AT"), sheetSet, false);
         // the sheet-wide lists
         for (String table : List.of("SHEET_SETTING", "SHEET_PERMISSION", "SHEET_ROLE", "GRADE_RATE", "GRADE_TERMS",
-                "SHEET_HOLIDAY", "SHEET_VOID_REASON", "CLAIM_TEMPLATE", "SHEET_TAG", "POOL", "POOL_SUB")) {
+                "SHEET_HOLIDAY", "SHEET_VOID_REASON", "SHEET_NOTE", "CLAIM_TEMPLATE", "SHEET_TAG", "POOL", "POOL_SUB")) {
             copyTable(table, "SHEET_ID", id, to, Set.of(), Map.of(), false);
         }
         // the people, in list order, with a fresh start of their statements

@@ -103,6 +103,8 @@ export interface Sheet {
   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. While the
    *  list is not empty, voiding a claim needs a reason from it. */
   voidReasons: VoidReason[];
+  /** The sheet's notes, newest first (as of a date, those added while the sheet's today was on or before it). */
+  notes: Note[];
   /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); null when none. */
   settleBatch: number | null;
   /** The sheet's claim templates, by name. */
@@ -210,6 +212,13 @@ export interface ClaimTemplate {
   name: string;
   amount: string;
   note: string;
+}
+
+/** A note on the sheet: the sheet's today when it was added, the user who added it and its text. */
+export interface Note {
+  date: string;
+  user: string;
+  text: string;
 }
 
 /** A void reason on the sheet's list and how many VOID claims were voided with it. */
@@ -1242,6 +1251,28 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The member could not be added.';
+    }
+  }
+
+  /** Add a note to the sheet. Returns an error, or null once the sheet shows it. */
+  async addNote(text: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const t = text.trim();
+    if (!t) return 'A note cannot be blank.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/notes`,
+          { text: t },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The note could not be added.';
     }
   }
 
