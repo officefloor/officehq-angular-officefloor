@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, counts, dueCents, dueText, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, money } from '../claims/claims';
 import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
 
 interface Person {
@@ -142,9 +142,21 @@ export class People {
     return rateAt(this.rates(), grade, this.session.today());
   }
 
-  /** A person's due-total in cents: their claimed times their grade's rate in force today; null when no rate. */
+  /**
+   * A person's due-total in cents: the sum of the figures of their claims that count (each already
+   * rounded; a claim with no figure adds nothing). Null ("n/a") when their grade has no rate today,
+   * unless a settled claim that counts keeps a figure.
+   */
   protected dueOf(p: Person): number | null {
-    return dueCents(this.claimedCents().get(p.id) ?? 0, this.rateOf(p.grade));
+    let sum = 0;
+    let settledFigure = false;
+    for (const c of this.claims()) {
+      if (c.personId !== p.id || !counts(c)) continue;
+      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date));
+      if (d !== null) sum += d;
+      if (c.settledDue !== null) settledFigure = true;
+    }
+    return this.rateOf(p.grade) === null && !settledFigure ? null : sum;
   }
 
   protected rateSaved(r: Rate): void {

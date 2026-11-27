@@ -41,12 +41,15 @@ export function money(c: number): string {
 }
 
 /**
- * What is due on an amount of `c` cents at a percent rate ("12.50"), rounded half up to two
+ * What is due on an amount of `c` cents at a percent rate ("12.50"), rounded half to even to two
  * decimals; "n/a" when there is no rate. Whole-number math (cents × basis points), so it never drifts.
  */
 export function dueCents(c: number, pct: string | null): number | null {
   if (pct === null) return null;
-  return Math.floor((c * cents(pct) + 5000) / 10000);
+  const n = c * cents(pct);
+  const q = Math.floor(n / 10000);
+  const r = n - q * 10000;
+  return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
 }
 
 /** A claim's due in cents: fixed once settled, otherwise its amount at the rate in force on its date; null when no rate. */

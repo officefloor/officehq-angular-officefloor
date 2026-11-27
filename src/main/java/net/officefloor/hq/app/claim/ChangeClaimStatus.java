@@ -67,7 +67,7 @@ public class ChangeClaimStatus {
         if (action.equals("settle")) {
             BigDecimal rate = claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
             settledDue = rate == null ? null
-                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+                    : new BigDecimal(claim.amount()).multiply(rate).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
             claims.setSettledDue(id, cid, settledDue);
         }
         // Numbered only once the status change went through, so a refused open uses no number.
