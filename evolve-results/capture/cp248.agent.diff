@@ -1,0 +1,373 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 29062614..5e07ad74 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -137,6 +137,9 @@ export interface Sheet {
+   consolidatedSettledTotal: string;
+   consolidatedOpenTotal: string;
+   consolidatedCutTotal: string;
++  /** The sheet's current policy version: every change to the rounding mode, floor, cap, terms, late percent or
++   *  clerk limit is a new one, numbered from 1 (0 = none yet). */
++  policyVersion?: number;
+   /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
+   consolidatedGradeDueTotals: Record<string, string> | null;
+   /** Per claim status, the count of claims in it over the sheet and its descendants. */
+@@ -525,6 +528,8 @@ export interface Claim {
+   reviewLate?: boolean;
+   /** Whether a PENDING claim is late: the day it went to PENDING plus the pending SLA is before the sheet's today. */
+   pendingLate?: boolean;
++  /** The policy version in force on the claim's date: how many versions have no from-date or one on or before it. */
++  policy?: number;
+   /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
+   waived?: boolean;
+   /** Whether the claim is held: a held claim still counts in every total. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index dbda1484..fe6bdadf 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -160,7 +160,7 @@ import { SheetCompare } from '../compare/sheet-compare';
+ 
+         <app-rates [sheetId]="sheet.id" [rates]="sheet.rates" [rateList]="sheet.rateList" [today]="session.preview() ?? sheet.today" [rateCalendar]="sheet.rateCalendar ?? []" />
+ 
+-        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [scoreLog]="sheet.scoreLog ?? ''" [reviewSla]="sheet.reviewSla ?? null" [pendingSla]="sheet.pendingSla ?? null" [maxOpen]="sheet.maxOpen ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" />
++        <app-settings [sheetId]="sheet.id" [roles]="sheet.roles" [clerkLimit]="sheet.clerkLimit" [floor]="sheet.floor" [terms]="sheet.terms" [gradeTerms]="sheet.gradeTerms" [gradeGrace]="sheet.gradeGrace" [gradeProofThreshold]="sheet.gradeProofThreshold ?? {}" [gradeClerkLimit]="sheet.gradeClerkLimit ?? {}" [latePct]="sheet.latePct" [policyDate]="sheet.policyDate" [rounding]="sheet.rounding ?? null" [periodNumberingFrom]="sheet.periodNumberingFrom" [cap]="sheet.cap" [proofThreshold]="sheet.proofThreshold" [noteThreshold]="sheet.noteThreshold" [reviewThreshold]="sheet.reviewThreshold ?? null" [permissions]="sheet.permissions" [graceDays]="sheet.graceDays" [escalateAfter]="sheet.escalateAfter ?? null" [scoreMid]="sheet.scoreMid ?? null" [scoreHigh]="sheet.scoreHigh ?? null" [scoreLog]="sheet.scoreLog ?? ''" [reviewSla]="sheet.reviewSla ?? null" [pendingSla]="sheet.pendingSla ?? null" [maxOpen]="sheet.maxOpen ?? null" [entryDate]="sheet.entryDate" [pot]="sheet.pot" [alertThreshold]="sheet.alertThreshold ?? null" [parent]="sheet.parent" [fiscalStartMonth]="sheet.fiscalStartMonth" [proofKinds]="sheet.proofKinds ?? ''" [defaultGrade]="sheet.defaultGrade ?? ''" [policyVersion]="sheet.policyVersion ?? 0" />
+ 
+         <app-delegations [sheetId]="sheet.id" [delegations]="sheet.delegations" />
+ 
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index c3ae2137..2cb8ff13 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -107,6 +107,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
+             <span data-testid="claim-batch">{{ (c.batch ?? '') | figure }}</span>
+             — due
+             <span data-testid="claim-due">{{ (c.due ?? 'n/a') | figure }}</span>
++            — policy
++            <span data-testid="claim-policy">{{ c.policy ?? 0 }}</span>
+             — status
+             <span data-testid="claim-status">{{ c.status | figure }}</span>
+             — opened by
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 7ae2169e..6e74de12 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -455,6 +455,10 @@ const STANDING: Record<string, string> = {
+           <p role="alert" data-testid="settings-error">{{ err | figure }}</p>
+         }
+       </form>
++      <p>
++        Policy version:
++        <span data-testid="policy-version">{{ policyVersion() }}</span>
++      </p>
+       <p>
+         Clerk limit in force:
+         <span data-testid="setting-clerk-limit-current">{{ (clerkLimit() ?? '') | figure }}</span>
+@@ -676,6 +680,8 @@ export class Settings {
+   readonly sheetId = input.required<string>();
+   readonly roles = input.required<Role[]>();
+   readonly clerkLimit = input.required<string | null>();
++  /** The sheet's current policy version: how many changes to its policy settings have been made (0 = none). */
++  readonly policyVersion = input<number>(0);
+   readonly floor = input.required<string>();
+   readonly terms = input.required<number>();
+   readonly gradeTerms = input.required<Record<string, number>>();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+index d6a29f28..3b72b09b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySettings.java
+@@ -47,6 +47,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+  * it is before the sheet's today is late for review.
+  * The pending SLA (pending-sla; whole days, 0 or more; blank = none; not dated): a PENDING claim whose pending day
+  * (the sheet's today it last went to PENDING) plus it is before the sheet's today is late pending.
++ * The rounding mode, floor, cap, terms, late percent and clerk limit are the policy: every save of one of them is a
++ * new policy version (see {@link SheetStore#addPolicyVersion}) from the same from-date.
+  * The escalation gap (escalate-after; whole days, 0 or more; blank = off; not dated): see {@link RemindClaim}.
+  */
+ public class ApplySettings {
+@@ -398,6 +400,7 @@ public class ApplySettings {
+         if (limitText != null) {
+             store.setDated(id, "clerk-limit", from.getOrDefault("clerk-limit", today),
+                     limit == null ? null : limit.toPlainString());
++            store.addPolicyVersion(id, "clerk-limit", from.getOrDefault("clerk-limit", today));
+             audit.record(changed(id, user, "clerk-limit", limit == null ? "" : limit.toPlainString(), from));
+         }
+         for (java.util.Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
+@@ -409,11 +412,13 @@ public class ApplySettings {
+         if (floor != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "floor", from.getOrDefault("floor", today), floor.toPlainString());
++            store.addPolicyVersion(id, "floor", from.getOrDefault("floor", today));
+             audit.record(changed(id, user, "floor", floor.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+         if (terms != null) {
+             store.setDated(id, "terms", from.getOrDefault("terms", today), String.valueOf(terms));
++            store.addPolicyVersion(id, "terms", from.getOrDefault("terms", today));
+             audit.record(changed(id, user, "terms", String.valueOf(terms), from));
+         }
+         for (java.util.Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
+@@ -431,6 +436,7 @@ public class ApplySettings {
+         if (latePct != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "late-pct", from.getOrDefault("late-pct", today), latePct.toPlainString());
++            store.addPolicyVersion(id, "late-pct", from.getOrDefault("late-pct", today));
+             audit.record(changed(id, user, "late-pct", latePct.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+@@ -445,6 +451,7 @@ public class ApplySettings {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "rounding", from.getOrDefault("rounding", today),
+                     roundingText.isEmpty() ? null : roundingText);
++            store.addPolicyVersion(id, "rounding", from.getOrDefault("rounding", today));
+             audit.record(changed(id, user, "rounding", roundingText, from));
+             Rollup.record(before, id, user, store, audit);
+         }
+@@ -456,6 +463,7 @@ public class ApplySettings {
+         if (capText != null) {
+             Rollup before = Rollup.of(id, store);
+             store.setDated(id, "cap", from.getOrDefault("cap", today), cap == null ? null : cap.toPlainString());
++            store.addPolicyVersion(id, "cap", from.getOrDefault("cap", today));
+             audit.record(changed(id, user, "cap", cap == null ? "" : cap.toPlainString(), from));
+             Rollup.record(before, id, user, store, audit);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index 35552b2a..08d939fa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -23,7 +23,8 @@ import java.util.List;
+  * total; the flag stays when its status moves on), and its shares as "<name> <share>", comma and space separated, in
+  * the order shared (blank when none), and the user its review is assigned to (null when never assigned; kept when
+  * its status moves on), and whether it is late pending (PENDING, with the sheet's today it last went to PENDING plus
+- * the sheet's pending SLA before the sheet's today).
++ * the sheet's pending SLA before the sheet's today), and the policy version in force on its date (how many policy
++ * versions have no from-date or one on or before it).
+  */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+         String status, String number, String openedBy, boolean stated, String period,
+@@ -32,5 +33,5 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
+         List<String> tags, List<ClaimComment> comments, Integer batch, List<ClaimLine> lines,
+         boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds, boolean held,
+-        String shares, String reviewAssignee, boolean pendingLate) {
++        String shares, String reviewAssignee, boolean pendingLate, int policy) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 35891951..81ea0473 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -101,7 +101,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
+         Map<String, Integer> consolidatedStatusCounts, Integer scoreMid, Integer scoreHigh, String scoreLog, Integer maxOpen,
+         int consolidatedOverdueCount, List<String> retiredGrades, List<String> grades, Integer pendingSla,
+-        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal) {
++        String consolidatedSettledTotal, String consolidatedOpenTotal, String consolidatedCutTotal, int policyVersion) {
+ 
+     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
+     SheetResponse withId(String sheetId) {
+@@ -110,7 +110,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
++                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
+     }
+ 
+     /** The same sheet with another today shown (a preview shows the sheet's real today). */
+@@ -120,7 +120,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, consolidatedOverdueCount, retiredGrades, grades, pendingSla,
+-                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal);
++                consolidatedSettledTotal, consolidatedOpenTotal, consolidatedCutTotal, policyVersion);
+     }
+ 
+     /**
+@@ -141,7 +141,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
+                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
+                 peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts, scoreMid, scoreHigh, scoreLog, maxOpen, overdueCountTree, retiredGrades, grades, pendingSla,
+-                settledTree, openTree, cutTree);
++                settledTree, openTree, cutTree, policyVersion);
+     }
+ 
+     /**
+@@ -274,7 +274,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
+         List<PoolResponse> pools = withCutHistory(store.pools(id), periodList, today, id, store);
+         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
+-                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools, store.cap(id));
++                store.closedPersonTotals(id), store.closedPersonCarried(id), store.openings(id), today), pools,
++                p -> store.capFor(id, p.claims()));
+         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+@@ -316,7 +317,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null,
+                 store.scoreMid(id), store.scoreHigh(id), store.scoreLog(id) ? "on" : "", store.maxOpen(id),
+                 people.stream().mapToInt(PersonResponse::overdueCount).sum(), store.retiredGrades(id), store.gradeList(id), store.pendingSla(id),
+-                null, null, null);
++                null, null, null, store.policyVersion(id));
+     }
+ 
+     /**
+@@ -440,7 +441,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      * shows no cut for them adds nothing), two decimals.
+      */
+     private static List<PersonResponse> withCutTotals(List<PersonResponse> people, List<PoolResponse> pools,
+-            BigDecimal cap) {
++            java.util.function.Function<PersonResponse, BigDecimal> caps) {
+         Map<Long, BigDecimal> sums = new HashMap<>();
+         for (PoolResponse pool : pools) {
+             for (PoolMemberResponse m : pool.members()) {
+@@ -451,6 +452,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         }
+         return people.stream().map(p -> {
+             BigDecimal cut = sums.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2);
++            BigDecimal cap = caps.apply(p); // the cap in force on the date of the person's latest claim that counts
+             if (cap == null || p.dueTotal() == null) {
+                 return p.withCutTotal(cut.toPlainString());
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 93c27126..06973e71 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -306,22 +306,71 @@ public class SheetStore {
+                 id, key, Date.valueOf(from), value);
+     }
+ 
++    /** The settings versioned together as the sheet's policy: every change to one of them is a new version. */
++    static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
++
++    /** Record a new policy version (numbered after the last) for a change to a policy setting from a from-date. */
++    public synchronized void addPolicyVersion(String id, String key, LocalDate from) {
++        jdbc.update("INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
++                + "SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?",
++                id, key, from == null ? null : Date.valueOf(from), id);
++    }
++
++    /** The sheet's current policy version: how many have been made (0 = none). */
++    public int policyVersion(String id) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM policy_version WHERE sheet_id = ?", Integer.class, id);
++        return n == null ? 0 : n;
++    }
++
++    /** The from-dates of the sheet's policy versions (null = no from-date: in force always). */
++    private List<LocalDate> policyFroms(String id) {
++        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ?", (rs, i) -> {
++            Date d = rs.getDate("from_date");
++            return d == null ? null : d.toLocalDate();
++        }, id);
++    }
++
++    /** The policy version in force on a date: how many versions have no from-date or one on or before it. */
++    static int policyVersionOn(List<LocalDate> froms, LocalDate date) {
++        return (int) froms.stream().filter(f -> f == null || !f.isAfter(date)).count();
++    }
++
++    /** The date a person's cap is taken on: the date of their latest claim that counts; null when none counts. */
++    static LocalDate capDate(List<ClaimResponse> claims) {
++        LocalDate latest = null;
++        for (ClaimResponse c : claims) {
++            LocalDate d = LocalDate.parse(c.date());
++            if (c.counted() && (latest == null || d.isAfter(latest))) {
++                latest = d;
++            }
++        }
++        return latest;
++    }
++
++    /** A person's cap: the one in force on the date of their latest claim that counts (else on the sheet's today). */
++    BigDecimal capFor(String id, List<ClaimResponse> claims) {
++        LocalDate on = capDate(claims);
++        return dated(id).amountOn("cap", on == null ? today(id) : on);
++    }
++
+     /** The sheet's clerk limit in force on its today; null when there is none. */
+     public BigDecimal clerkLimit(String id) {
+         return dated(id).amountOn("clerk-limit", today(id));
+     }
+ 
+     /**
+-     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the sheet's
+-     * today when one is set, else the sheet's; null when there is none.
++     * The clerk limit in force for a claim: its person's grade's (the grade on the sheet's today) on the claim's
++     * date when one is set, else the sheet's on the claim's date; null when there is none.
+      */
+     public BigDecimal claimClerkLimit(String id, long claimId) {
+         LocalDate today = today(id);
++        LocalDate date = claimDate(id, claimId);
++        LocalDate on = date == null ? today : date;
+         Long personId = claimPersonId(id, claimId);
+         String grade = personId == null ? null : gradeOn(id, personId, today);
+         DatedSettings d = dated(id);
+-        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, today);
+-        return own != null ? own : d.amountOn("clerk-limit", today);
++        BigDecimal own = grade == null ? null : d.amountOn("clerk-limit-" + grade, on);
++        return own != null ? own : d.amountOn("clerk-limit", on);
+     }
+ 
+     /** Each grade's own clerk limit in force on the sheet's today, two decimals (grades without are absent). */
+@@ -865,6 +914,7 @@ public class SheetStore {
+         Map<Long, List<ClaimComment>> comments = claimComments(id);
+         Map<Long, List<ClaimLine>> lines = claimLines(id);
+         Map<Long, List<ClaimShare>> claimShares = claimShares(id);
++        List<LocalDate> policyFroms = policyFroms(id);
+         jdbc.query("SELECT id FROM person WHERE sheet_id = ?",
+                 rs -> {
+                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
+@@ -951,7 +1001,8 @@ public class SheetStore {
+                             String.join(", ", claimShares.getOrDefault(rs.getLong("id"), List.of()).stream()
+                                     .map(h -> h.name() + " " + h.share().toPlainString()).toList()),
+                             rs.getString("review_assignee"),
+-                            pendingLate(status, rs.getDate("pending_day"), pendingSla, today)));
++                            pendingLate(status, rs.getDate("pending_day"), pendingSla, today),
++                            policyVersionOn(policyFroms, date)));
+                     if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
+                         sums.merge(pid, amount, BigDecimal::add);
+                     }
+@@ -1017,7 +1068,6 @@ public class SheetStore {
+         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
+         // grade or at a rate that has since ended, keeps a figure.
+         // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
+-        BigDecimal cap = dated.amountOn("cap", today);
+         Map<Long, String> dueTotals = new LinkedHashMap<>();
+         Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
+         grades.forEach((pid, graded) -> {
+@@ -1026,6 +1076,9 @@ public class SheetStore {
+                 return;
+             }
+             BigDecimal sum = dues.getOrDefault(pid, BigDecimal.ZERO).setScale(2);
++            // the cap in force on the date of the person's latest claim that counts (else on today)
++            LocalDate capOn = capDate(claims.getOrDefault(pid, List.of()));
++            BigDecimal cap = dated.amountOn("cap", capOn == null ? today : capOn);
+             if (cap != null && sum.compareTo(cap) > 0) {
+                 excesses.put(pid, sum.subtract(cap));
+                 sum = cap;
+diff --git a/src/main/resources/db/migration/V118__policy_version.sql b/src/main/resources/db/migration/V118__policy_version.sql
+new file mode 100644
+index 00000000..aa108841
+--- /dev/null
++++ b/src/main/resources/db/migration/V118__policy_version.sql
+@@ -0,0 +1,22 @@
++-- The policy settings (rounding, floor, cap, terms, late-pct, clerk-limit) are versioned together: every change to
++-- one of them is a new version, numbered from 1 per sheet in the order made, in force from its from-date (null =
++-- always). Kept per sheet, so mirrored in the ASOF snapshot schema (see V48).
++CREATE TABLE policy_version (
++    sheet_id    VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    version     INT          NOT NULL,
++    setting_key VARCHAR(100) NOT NULL,
++    from_date   DATE,
++    PRIMARY KEY (sheet_id, version)
++);
++CREATE TABLE ASOF.policy_version (
++    sheet_id    VARCHAR(400),
++    version     INT,
++    setting_key VARCHAR(100),
++    from_date   DATE
++);
++CREATE INDEX "ASOF_POLICY_VERSION_SHEET" ON ASOF.policy_version (sheet_id);
++-- the changes already recorded become the first versions, in from-date order
++INSERT INTO policy_version (sheet_id, version, setting_key, from_date)
++SELECT sheet_id, ROW_NUMBER() OVER (PARTITION BY sheet_id ORDER BY from_date, setting_key), setting_key, from_date
++FROM sheet_setting
++WHERE setting_key IN ('rounding', 'floor', 'cap', 'terms', 'late-pct', 'clerk-limit');
