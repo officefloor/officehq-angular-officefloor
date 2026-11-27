@@ -1,0 +1,110 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+index 9c6c0bae..409bbe71 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/AddClaim.java
+@@ -28,8 +28,8 @@ public class AddClaim {
+         LocalDate date = Claims.date(request, store.claimDefaultDate(id));
+         store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
+         store.checkNotRetired(id, pid, date);
+-        String corrects = Claims.corrects(request, amount, id, pid, store);
+         synchronized (store) {
++            String corrects = Claims.corrects(request, amount, id, pid, store);
+             Claims.checkRef(id, ref, -1, store);
+             if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
+                 throw new InvalidSheetException("No such person on this sheet.");
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+index e3ac0ae5..14fc9796 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaim.java
+@@ -50,8 +50,8 @@ public class ApplyClaim {
+         if (pid != null) {
+             store.checkNotRetired(id, pid, date);
+         }
+-        String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store);
+         synchronized (store) {
++            String corrects = Claims.corrects(request, amount, id, pid == null ? -1 : pid, store, cid);
+             Claims.checkRef(id, ref, cid, store);
+             if (!store.updateDraftClaim(id, cid, amount, date, note, corrects,
+                     user == null ? null : user.trim())) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 033434da..9d81b324 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -153,6 +153,13 @@ public class ApplyClaimStatus {
+             if (deletedOn == null || !deletedOn.equals(store.today(id))) {
+                 throw new InvalidSheetException("A deleted claim can be restored only on the day it was deleted.");
+             }
++            String corrected = store.claimCorrects(id, cid);
++            Long pid = store.claimPersonId(id, cid);
++            BigDecimal amount = store.claimAmountOf(id, cid);
++            if (corrected != null && pid != null && amount != null
++                    && amount.negate().compareTo(store.correctableRemaining(id, pid, corrected, cid)) > 0) {
++                throw new InvalidSheetException("A correction may not exceed what remains of claim " + corrected + ".");
++            }
+         }
+         String by = user == null ? null : user.trim();
+         if (t.permission() != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claims.java b/src/main/java/net/officefloor/hq/app/sheet/Claims.java
+index 31eb7f45..4e2db253 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claims.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claims.java
+@@ -117,6 +117,15 @@ final class Claims {
+      */
+     static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store)
+             throws InvalidSheetException {
++        return corrects(request, amount, sheetId, personId, store, -1);
++    }
++
++    /**
++     * As {@link #corrects(ClaimRequest, BigDecimal, String, long, SheetStore)}, and a correction may not exceed
++     * what remains of the claim it corrects; {@code exceptClaimId} is the claim being edited (-1 for a new one).
++     */
++    static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId, SheetStore store,
++            long exceptClaimId) throws InvalidSheetException {
+         String text = request == null || request.corrects() == null ? "" : request.corrects().trim();
+         if (amount.signum() >= 0) {
+             if (!text.isEmpty()) {
+@@ -134,6 +143,11 @@ final class Claims {
+         if (!store.isSettledClaimOf(sheetId, personId, number)) {
+             throw new InvalidSheetException("Claim " + number + " is not a settled claim of this person.");
+         }
++        BigDecimal remaining = store.correctableRemaining(sheetId, personId, number, exceptClaimId);
++        if (amount.negate().compareTo(remaining) > 0) {
++            throw new InvalidSheetException("A correction may not exceed what remains of claim " + number + " ("
++                    + remaining.setScale(2).toPlainString() + ").");
++        }
+         return number;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index cc4df0f6..3c7d3c05 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1491,6 +1491,27 @@ public class SheetStore {
+         return n != null && n > 0;
+     }
+ 
++    /** A claim's amount; null when the sheet has no such claim. */
++    public BigDecimal claimAmountOf(String id, long claimId) {
++        List<BigDecimal> a = jdbc.queryForList("SELECT amount FROM claim WHERE id = ? AND sheet_id = ?",
++                BigDecimal.class, claimId, id);
++        return a.isEmpty() ? null : a.get(0);
++    }
++
++    /**
++     * What remains of claim number {@code number} of the person to be corrected: its amount less the amounts of
++     * the corrections made against it (VOID or DELETED ones, and {@code exceptClaimId}, left out).
++     */
++    public BigDecimal correctableRemaining(String id, long personId, String number, long exceptClaimId) {
++        BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? "
++                + "AND person_id = ? AND number = ? AND status = 'SETTLED'", BigDecimal.class, id, personId, number);
++        BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? "
++                + "AND corrects = ? AND id <> ? AND status NOT IN ('VOID', 'DELETED')", BigDecimal.class, id, number,
++                exceptClaimId);
++        // corrections carry negative amounts, so adding them takes them off the target
++        return (target == null ? BigDecimal.ZERO : target).add(corrected == null ? BigDecimal.ZERO : corrected);
++    }
++
+     /** Whether a claim on the sheet other than {@code exceptClaimId} carries the reference, without regard to case. */
+     public boolean refUsed(String id, String ref, long exceptClaimId) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND id <> ? "
