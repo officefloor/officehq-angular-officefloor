@@ -1237,6 +1237,29 @@ export class Session {
     }
   }
 
+  /**
+   * Merge a grade into another (steward only): everyone whose grade today is the merged grade gets the other from
+   * the sheet's today. Returns how many people were moved, or an error.
+   */
+  async mergeGrade(from: string, into: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; merged: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/grade-merge`,
+          { from: from.trim(), into: into.trim() },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.merged;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The grades could not be merged.';
+    }
+  }
+
   /** Save a claim template (replacing one of the same name). Returns an error, or null once the sheet shows it. */
   async saveTemplate(name: string, amount: string, note: string): Promise<string | null> {
     const sheet = this.sheet();

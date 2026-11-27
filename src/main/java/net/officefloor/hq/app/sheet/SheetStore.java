@@ -3448,6 +3448,11 @@ public class SheetStore {
         return e == null ? null : e.getValue();
     }
 
+    /** The person's grade in force on the sheet's today. */
+    public String gradeToday(String id, long personId) {
+        return gradeOn(id, personId, today(id));
+    }
+
     /** A person's grade in force on {@code date}; null when none. */
     private String gradeOn(String id, long personId, LocalDate date) {
         return gradeOn(grades(id).get(personId), date);

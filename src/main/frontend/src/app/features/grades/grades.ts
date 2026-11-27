@@ -25,6 +25,26 @@ const GRADES = ['A', 'B', 'C'] as const;
           <p role="alert" data-testid="grade-error">{{ err | figure }}</p>
         }
       </form>
+      <form aria-label="Merge a grade into another" (submit)="merge($event)">
+        <label for="grade-merge-from">Grade to merge</label>
+        <select id="grade-merge-from" data-testid="grade-merge-from" [value]="mergeFrom()"
+          (change)="mergeFrom.set(value($event)); error.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeFrom()">{{ g | figure }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">Into grade</label>
+        <select id="grade-merge-into" data-testid="grade-merge-into" [value]="mergeInto()"
+          (change)="mergeInto.set(value($event)); error.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeInto()">{{ g | figure }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge" [disabled]="saving()">Merge grade</button>
+        @if (merged() !== null) {
+          <span aria-live="polite">Moved <span data-testid="grade-merged">{{ merged() | figure }}</span></span>
+        }
+      </form>
       <table>
         <caption>Grades</caption>
         <thead>
@@ -54,6 +74,9 @@ export class Grades {
   protected readonly grade = signal<string>('A');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  protected readonly mergeFrom = signal<string>('A');
+  protected readonly mergeInto = signal<string>('B');
+  protected readonly merged = signal<number | null>(null);
 
   constructor() {
     // a different sheet clears the form
@@ -62,6 +85,9 @@ export class Grades {
       untracked(() => {
         this.grade.set('A');
         this.error.set(null);
+        this.mergeFrom.set('A');
+        this.mergeInto.set('B');
+        this.merged.set(null);
       });
     });
   }
@@ -77,6 +103,21 @@ export class Grades {
     this.saving.set(true);
     try {
       this.error.set(await this.session.retireGrade(this.grade()));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async merge(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.error.set(null);
+    this.merged.set(null);
+    this.saving.set(true);
+    try {
+      const result = await this.session.mergeGrade(this.mergeFrom(), this.mergeInto());
+      if (typeof result === 'string') this.error.set(result);
+      else this.merged.set(result);
     } finally {
       this.saving.set(false);
     }

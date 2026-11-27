@@ -424,10 +424,11 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 return p.withCutTotal(cut.toPlainString());
             }
             // The cap covers the due-total plus the cut total: the due-total is held to the cap less the cut total
-            // (not below 0.00); the excess is how far the figures added to the cut total are above the cap.
+            // (not below 0.00); the excess is how far the figures are above what the cap leaves (the difference
+            // between the figures and the due-total shown).
             BigDecimal figures = new BigDecimal(p.dueTotal()).add(new BigDecimal(p.excess())).setScale(2);
             BigDecimal room = cap.subtract(cut).max(BigDecimal.ZERO).setScale(2);
-            BigDecimal excess = figures.add(cut).subtract(cap).max(BigDecimal.ZERO).setScale(2);
+            BigDecimal excess = figures.subtract(room).max(BigDecimal.ZERO).setScale(2);
             return p.withCutTotal(cut.toPlainString(), figures.min(room).toPlainString(), excess.toPlainString());
         }).toList();
     }

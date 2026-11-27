@@ -14,8 +14,8 @@ import java.util.List;
  * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
  * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
  * today, added up, times their share / 100, summed and rounded half to even; 0.00 with none), and their holds in the order they were added,
- * and their excess (how far the sum of their figures plus their cut total is above the sheet's cap, two decimals;
- * 0.00 when not above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap less their cut
+ * and their excess (how far the sum of their figures is above the sheet's cap less their cut total (not below
+ * 0.00), two decimals; 0.00 when not above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap less their cut
  * total (not below 0.00). periods holds,
  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
  * the person, in the order they started watching. terms are the person's own terms in days (null = none). contact is the person's contact (null = none).
