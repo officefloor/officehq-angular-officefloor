@@ -18,11 +18,12 @@ import { AuditViewer } from '../audit/audit-viewer';
 import { TreeSearch } from '../search/tree-search';
 import { PlanGenerate } from '../plans/plan-generate';
 import { UserLocale } from '../locale/user-locale';
+import { Dashboard } from '../dashboard/dashboard';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale],
+  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -137,6 +138,8 @@ import { UserLocale } from '../locale/user-locale';
         <app-periods [sheetId]="sheet.id" [periods]="sheet.periods" />
 
         <app-plan-generate [sheetId]="sheet.id" />
+
+        <app-dashboard [sheet]="sheet" [user]="session.user()" />
 
         <app-summary [people]="sheet.people" [periods]="sheet.periods" [voidReasons]="sheet.voidReasons ?? []" />
         <app-classic-summary [periods]="sheet.periods" [dueTotal]="sheet.classicDueTotal" />

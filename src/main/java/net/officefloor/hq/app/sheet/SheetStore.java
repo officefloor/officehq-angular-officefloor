@@ -474,16 +474,18 @@ public class SheetStore {
 
     /**
      * The sheet's rates, per grade by from-date, falling back to its parent's (then the parent's parent, up to
-     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date each
-     * parent's rates are read as of that date too; otherwise as they stand now.
+     * {@link #PARENT_LEVELS} levels up) for a grade with no rate in force on a date. In a view as of a date the
+     * parent is the one the sheet had then, and each parent's rates are read as of that date too (a parent whose
+     * today never moved, as it stands); otherwise as they stand now.
      */
     public RateTable rates(String id) {
         RateTable rates = rates(jdbc, "grade_rate", id);
         RateTable child = rates;
-        String parent = parent(id);
+        String parent = ratesParent(id);
         SheetStore live = live();
         for (int level = 0; level < PARENT_LEVELS && parent != null; level++) {
-            View view = fixedToday == null ? new View(live, parent) : live.asOf(parent, fixedToday);
+            View view = fixedToday == null || !live.hasSnapshots(parent) ? new View(live, parent)
+                    : live.asOf(parent, fixedToday);
             RateTable up = rates(view.store().jdbc, "grade_rate", view.id());
             child.fallBackTo(up);
             child = up;
@@ -492,6 +494,24 @@ public class SheetStore {
             parent = next.isEmpty() ? null : next.get(0);
         }
         return rates;
+    }
+
+    /**
+     * The parent a sheet's rates fall back to: in a view read from a snapshot, the parent the sheet had when the
+     * snapshot was taken (none when the sheet then held nothing); otherwise its parent as it stands.
+     */
+    private String ratesParent(String id) {
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            List<String> p = jdbc.queryForList("SELECT parent FROM sheet WHERE id = ?", String.class, id);
+            return p.isEmpty() ? null : p.get(0);
+        }
+        return parent(id);
+    }
+
+    /** Whether the sheet's today has ever moved (so it has snapshots to be read as of a date). A parent that never
+     *  had one is read as it stands: its rates are dated by their own from- and to-dates. */
+    private boolean hasSnapshots(String id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM sheet_snapshot WHERE sheet_id = ?", Integer.class, id) > 0;
     }
 
     /**
@@ -777,7 +797,7 @@ public class SheetStore {
                 }, id);
         Map<Long, List<String>> statementLines = new LinkedHashMap<>();
         jdbc.query("SELECT person_id, statement_date, due_total FROM person_statement WHERE sheet_id = ? "
-                + "ORDER BY statement_date, seq", rs -> {
+                + "ORDER BY seq", rs -> {
                     BigDecimal due = rs.getBigDecimal("due_total");
                     statementLines.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
                             .add(rs.getDate("statement_date").toLocalDate() + " "

@@ -32,7 +32,8 @@ import java.util.List;
  * (each "<from> to <the day unretired>"), in the order they ended. snapshots are the person's snapshot lines (each
  * "<the day being left> <due-total>", n/a for none), one per SNAPSHOT written for them, oldest first.
  * statementLines are the person's statements still standing (each "<statement date> <due-total>", n/a for none),
- * oldest first by date (in the order taken on the same date), those a merge or transfer brought over among them.
+ * in the order taken (a statement as of an earlier date stays where it was taken), those a merge or transfer
+ * brought over among them.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
