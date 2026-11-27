@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * Move a DRAFT, OPEN or PENDING claim to another person on the sheet; only a role the
  * permission matrix allows to reassign (by default a steward) may. The claim keeps its
- * number and date, loses any figure a statement bound it to (it is live until its new person's next
+ * date, takes the next number of its sequence when it has one (a draft has none), loses any figure a statement bound it to (it is live until its new person's next
  * statement) and lists first under its new person. A SETTLED or VOID claim, a correction (it names a settled
  * claim of its own person), a claim whose due-by is in a closed period or after the new person's retirement is refused
  * and nothing changes. Writes CLAIM_REASSIGNED, then the ROLLUP and TOTALS lines of the figures it moved.

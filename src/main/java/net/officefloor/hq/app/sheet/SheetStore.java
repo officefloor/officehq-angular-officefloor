@@ -1198,14 +1198,23 @@ public class SheetStore {
     }
 
     /**
-     * Move a claim still in {@code status} to another person on the sheet: it keeps its number and date, loses
+     * Move a claim still in {@code status} to another person on the sheet: it keeps its date, takes the next
+     * number of its sequence when it has one, loses
      * any figure a statement bound it to and lists as the person's newest claim; false when it is no longer in
      * {@code status}.
      */
     public synchronized boolean reassignClaim(String id, long claimId, String status, long personId) {
-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
+        if (jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_key = ? "
                 + "WHERE id = ? AND sheet_id = ? AND status = ?",
-                personId, nextListKey(), claimId, id, status) == 1;
+                personId, nextListKey(), claimId, id, status) != 1) {
+            return false;
+        }
+        if (claimNumber(id, claimId) != null) {
+            // A numbered claim takes the next number of its sequence; its old one is never given out again.
+            jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", nextNumber(id, claimId),
+                    claimId, id);
+        }
+        return true;
     }
 
     /**
@@ -1361,6 +1370,34 @@ public class SheetStore {
     }
 
     /**
+     * Give out the next number for a claim on the sheet: the next in its period ({@code <period>-<n>}, or
+     * {@code X-<n>} when its due-by is in no period) while period numbering is on, else the next sheet-wide one.
+     */
+    private String nextNumber(String id, long claimId) {
+        // The sheet row's update locks it until commit, so concurrent opens number one after another.
+        jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", id);
+        LocalDate numberingFrom = periodNumberingFrom(id);
+        String number;
+        if (numberingFrom != null && !today(id).isBefore(numberingFrom)) {
+            String period = Period.of(periods(id), claimDueBy(id, claimId));
+            String key = period == null ? "X" : "P:" + period;
+            if (jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 "
+                    + "WHERE sheet_id = ? AND seq_key = ?", id, key) == 0) {
+                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)",
+                        id, key);
+            }
+            long n = jdbc.queryForObject("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? "
+                    + "AND seq_key = ?", Long.class, id, key);
+            number = (period == null ? "X" : period) + "-" + n;
+        } else {
+            jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
+            number = String.valueOf(jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?",
+                    Long.class, id));
+        }
+        return number;
+    }
+
+    /**
      * Move a claim from status {@code from} to {@code to}; false when it is no longer in {@code from}. Opening
      * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
      * its number (never given out again). While period numbering is on (its from-date set and the sheet's
@@ -1375,26 +1412,7 @@ public class SheetStore {
             return false;
         }
         if ("OPEN".equals(to) && "DRAFT".equals(from)) {
-            // The sheet row's update locks it until commit, so concurrent opens number one after another.
-            jdbc.update("UPDATE sheet SET last_number = last_number WHERE id = ?", id);
-            LocalDate numberingFrom = periodNumberingFrom(id);
-            String number;
-            if (numberingFrom != null && !today(id).isBefore(numberingFrom)) {
-                String period = Period.of(periods(id), claimDueBy(id, claimId));
-                String key = period == null ? "X" : "P:" + period;
-                if (jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 "
-                        + "WHERE sheet_id = ? AND seq_key = ?", id, key) == 0) {
-                    jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)",
-                            id, key);
-                }
-                long n = jdbc.queryForObject("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? "
-                        + "AND seq_key = ?", Long.class, id, key);
-                number = (period == null ? "X" : period) + "-" + n;
-            } else {
-                jdbc.update("UPDATE sheet SET last_number = last_number + 1 WHERE id = ?", id);
-                number = String.valueOf(jdbc.queryForObject("SELECT last_number FROM sheet WHERE id = ?",
-                        Long.class, id));
-            }
+            String number = nextNumber(id, claimId);
             jdbc.update("UPDATE claim SET number = ?, opened_by = ? WHERE id = ? AND sheet_id = ?", number, user,
                     claimId, id);
         } else if ("SETTLED".equals(to)) {
