@@ -87,14 +87,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /**
-     * The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). Its consolidated figures are not
-     * dated: they are those of the sheet and its descendants as they stand.
+     * The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). Its consolidated figures are
+     * dated too: each sheet of the tree as it stood at the end of that date, with the date as its today.
      */
     static SheetResponse asOf(String id, SheetStore store, java.time.LocalDate date) {
         SheetStore.View view = store.asOf(id, date);
-        SheetResponse live = of(id, store);
-        return of(view.id(), view.store()).withId(id).consolidated(live.consolidatedPeopleCount(),
-                live.consolidatedDueTotal(), live.consolidatedOverdueTotal());
+        return of(view.id(), view.store()).withId(id);
     }
 
     /** The sheet as the store holds it now. */
@@ -134,7 +132,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
         List<PoolResponse> pools = store.pools(id);
         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
-                store.closedPersonTotals(id), today), pools);
+                store.closedPersonTotals(id), store.closedPersonCarried(id), today), pools);
         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
@@ -249,10 +247,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /**
      * Each person with their due-total for every period: the dues (as shown now) of their claims whose due-by falls in it that
-     * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
+     * counted by their status at the end of the period's last day (claims with no due skipped), and their carried figure;
+     * for a closed or soft-closed period, both as fixed when it was closed (0.00 when none was).
      */
     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
-            Map<String, Map<Long, BigDecimal>> fixed, LocalDate today) {
+            Map<String, Map<Long, BigDecimal>> fixed, Map<String, Map<Long, BigDecimal>> fixedCarried,
+            LocalDate today) {
         List<PersonResponse> list = new ArrayList<>();
         for (PersonResponse p : people) {
             Map<String, BigDecimal> sums = new HashMap<>();
@@ -282,6 +282,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     String status = statusAtEnd(c, p, period.to(), today);
                     if ("OPEN".equals(status) || "PENDING".equals(status)) {
                         carried = carried.add(new BigDecimal(c.due()));
+                    }
+                }
+                if (period.fixed()) {
+                    Map<Long, BigDecimal> kept = fixedCarried.getOrDefault(period.name(), Map.of());
+                    if (!kept.containsKey(p.id())) {
+                        carried = BigDecimal.ZERO; // added after the period was fixed
+                    } else if (kept.get(p.id()) != null) {
+                        carried = kept.get(p.id());
                     }
                 }
                 figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString(),

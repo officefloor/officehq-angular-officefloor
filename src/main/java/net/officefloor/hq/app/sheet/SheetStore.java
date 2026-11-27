@@ -972,7 +972,7 @@ public class SheetStore {
      * missing or closed.
      */
     public synchronized boolean closePeriod(String id, String name, BigDecimal total,
-            Map<Long, BigDecimal> personTotals) {
+            Map<Long, FixedFigures> personTotals) {
         if (jdbc.update("UPDATE period SET closed = TRUE, soft_closed = FALSE, closed_total = ? "
                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) != 1) {
             return false;
@@ -986,7 +986,7 @@ public class SheetStore {
      * false when it is missing, closed or already soft-closed.
      */
     public synchronized boolean softClosePeriod(String id, String name, BigDecimal total,
-            Map<Long, BigDecimal> personTotals) {
+            Map<Long, FixedFigures> personTotals) {
         if (jdbc.update("UPDATE period SET soft_closed = TRUE, closed_total = ? "
                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE AND soft_closed = FALSE", total, id, name) != 1) {
             return false;
@@ -1006,11 +1006,29 @@ public class SheetStore {
                 id);
     }
 
-    private void fixPersonTotals(String id, String name, Map<Long, BigDecimal> personTotals) {
+    /** A person's figures fixed for a closed or soft-closed period: their due-total and carried figure. */
+    public record FixedFigures(BigDecimal total, BigDecimal carried) {
+    }
+
+    private void fixPersonTotals(String id, String name, Map<Long, FixedFigures> personTotals) {
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
         personTotals.forEach((pid, t) -> jdbc.update(
-                "INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
-                id, name, pid, t));
+                "INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                id, name, pid, t.total(), t.carried()));
+    }
+
+    /**
+     * The fixed per-person carried figures of the sheet's closed and soft-closed periods: period name to person id
+     * to carried (a null value = fixed before carried figures were kept: live).
+     */
+    public Map<String, Map<Long, BigDecimal>> closedPersonCarried(String id) {
+        Map<String, Map<Long, BigDecimal>> map = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, carried FROM period_person_total WHERE sheet_id = ?", rs -> {
+            map.computeIfAbsent(rs.getString("period_name"), k -> new HashMap<>())
+                    .put(rs.getLong("person_id"), rs.getBigDecimal("carried"));
+        }, id);
+        return map;
     }
 
     /** The fixed per-person due-totals of the sheet's closed periods: period name to person id to total. */
@@ -2764,14 +2782,16 @@ public class SheetStore {
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, fromId);
         // closed-period totals follow the claims
         for (Map<String, Object> rs : jdbc.queryForList(
-                "SELECT period_name, total FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id,
-                fromId)) {
+                "SELECT period_name, total, carried FROM period_person_total WHERE sheet_id = ? AND person_id = ?",
+                id, fromId)) {
             String period = (String) rs.get("period_name");
             BigDecimal total = (BigDecimal) rs.get("total");
-            if (jdbc.update("UPDATE period_person_total SET total = total + ? WHERE sheet_id = ? AND period_name = ? "
-                    + "AND person_id = ?", total, id, period, intoId) == 0) {
-                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) "
-                        + "VALUES (?, ?, ?, ?)", id, period, intoId, total);
+            BigDecimal carried = (BigDecimal) rs.get("carried");
+            if (jdbc.update("UPDATE period_person_total SET total = total + ?, carried = carried + ? "
+                    + "WHERE sheet_id = ? AND period_name = ? AND person_id = ?", total, carried, id, period,
+                    intoId) == 0) {
+                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried) "
+                        + "VALUES (?, ?, ?, ?, ?)", id, period, intoId, total, carried);
             }
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, fromId);

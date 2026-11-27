@@ -38,7 +38,7 @@ public class ClosePeriod {
     }
 
     /**
-     * Close an open period of the sheet as {@code sheet} shows it now, fixing its due-total and each person's, and
+     * Close an open period of the sheet as {@code sheet} shows it now, fixing its due-total and each person's (due-total and carried figure), and
      * audit PERIOD_CLOSED (ending auto=yes for an automatic close). False when it was already closed.
      */
     static boolean closeAt(SheetResponse sheet, PeriodResponse period, String user, SheetStore store, Audit audit,
@@ -81,13 +81,14 @@ public class ClosePeriod {
         }
     }
 
-    /** Each person's due-total for the period, by person id. */
-    static Map<Long, BigDecimal> figures(SheetResponse sheet, String period) {
-        Map<Long, BigDecimal> map = new HashMap<>();
+    /** Each person's due-total and carried figure for the period, by person id. */
+    static Map<Long, SheetStore.FixedFigures> figures(SheetResponse sheet, String period) {
+        Map<Long, SheetStore.FixedFigures> map = new HashMap<>();
         for (PersonResponse p : sheet.people()) {
             for (PersonPeriodResponse f : p.periods()) {
                 if (f.name().equals(period)) {
-                    map.put(p.id(), new BigDecimal(f.dueTotal()));
+                    map.put(p.id(), new SheetStore.FixedFigures(new BigDecimal(f.dueTotal()),
+                            new BigDecimal(f.carried())));
                 }
             }
         }
