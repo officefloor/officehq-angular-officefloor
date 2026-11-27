@@ -1,0 +1,139 @@
+import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Person, Pool, Session } from '../../core/session';
+
+// The sheet's pools: a name (unique) and members, each a person with a share percent. A pool shows the total of
+// its members' shares (a retired member's counts 0.00) and whether it is balanced (exactly 100.00).
+@Component({
+  selector: 'app-pools',
+  template: `
+    <section aria-labelledby="pools-heading">
+      <h2 id="pools-heading">Pools</h2>
+      <form aria-label="Add a pool" (submit)="add($event)">
+        <label for="pool-form-name">Name</label>
+        <input id="pool-form-name" data-testid="pool-form-name" [value]="name()"
+          (input)="name.set(value($event)); error.set(null)" />
+        <button type="submit" data-testid="pool-form-submit" [disabled]="saving()">Add pool</button>
+        @if (error(); as err) {
+          <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="Pools">
+        @for (p of pools(); track p.name) {
+          <li [attr.data-testid]="'pool-row-' + p.name">
+            <span data-testid="pool-name">{{ p.name }}</span>
+            — total <span data-testid="pool-total-share">{{ p.totalShare }}</span>
+            — balanced <span data-testid="pool-balanced">{{ p.balanced ? 'yes' : 'no' }}</span>
+            <ul [attr.aria-label]="'Members of ' + p.name">
+              @for (m of p.members; track m.personId) {
+                <li [attr.data-testid]="'pool-member-' + p.name + '-' + m.personId">
+                  <span data-testid="pool-member-name">{{ m.name }}</span>
+                  <span data-testid="pool-share">{{ m.share }}</span>%
+                  @if (m.retired) { (retired) }
+                </li>
+              }
+            </ul>
+            <form [attr.aria-label]="'Add a member to ' + p.name" (submit)="addMember($event, p.name)">
+              <label [for]="'pool-member-select-' + $index">Person</label>
+              <select [id]="'pool-member-select-' + $index" data-testid="pool-member-select"
+                (change)="setMember(p.name, value($event))">
+                <option value="" [selected]="!memberOf(p.name)">Choose…</option>
+                @for (person of people(); track person.id) {
+                  <option [value]="person.id" [selected]="memberOf(p.name) === '' + person.id">{{ person.name }}</option>
+                }
+              </select>
+              <label [for]="'pool-member-share-' + $index">Share %</label>
+              <input [id]="'pool-member-share-' + $index" data-testid="pool-member-share" inputmode="decimal"
+                [value]="shareOf(p.name)" (input)="setShare(p.name, value($event))" />
+              <button type="submit" data-testid="pool-member-add" [disabled]="saving()">Add member</button>
+              @if (rowErrors()[p.name]; as err) {
+                <p role="alert" data-testid="pool-error">{{ err }}</p>
+              }
+            </form>
+          </li>
+        } @empty {
+          <li>No pools.</li>
+        }
+      </ul>
+    </section>
+  `,
+})
+export class Pools {
+  private readonly session = inject(Session);
+  readonly sheetId = input.required<string>();
+  readonly pools = input.required<Pool[]>();
+  readonly people = input.required<Person[]>();
+
+  protected readonly name = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly members = signal<Record<string, string>>({});
+  protected readonly shares = signal<Record<string, string>>({});
+  protected readonly rowErrors = signal<Record<string, string | null>>({});
+
+  constructor() {
+    // a different sheet clears the forms
+    effect(() => {
+      this.sheetId();
+      untracked(() => {
+        this.name.set('');
+        this.error.set(null);
+        this.members.set({});
+        this.shares.set({});
+        this.rowErrors.set({});
+      });
+    });
+  }
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
+  protected memberOf(pool: string): string {
+    return this.members()[pool] ?? '';
+  }
+
+  protected shareOf(pool: string): string {
+    return this.shares()[pool] ?? '';
+  }
+
+  protected setMember(pool: string, v: string): void {
+    this.members.update((m) => ({ ...m, [pool]: v }));
+    this.clearRow(pool);
+  }
+
+  protected setShare(pool: string, v: string): void {
+    this.shares.update((s) => ({ ...s, [pool]: v }));
+    this.clearRow(pool);
+  }
+
+  private clearRow(pool: string): void {
+    this.rowErrors.update((r) => ({ ...r, [pool]: null }));
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.error.set(null);
+    this.saving.set(true);
+    try {
+      const err = await this.session.addPool(this.name());
+      this.error.set(err);
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async addMember(e: Event, pool: string): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.clearRow(pool);
+    this.saving.set(true);
+    try {
+      const m = this.memberOf(pool);
+      const err = await this.session.addPoolMember(pool, m ? Number(m) : null, this.shareOf(pool));
+      this.rowErrors.update((r) => ({ ...r, [pool]: err }));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+}

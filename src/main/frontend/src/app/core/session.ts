@@ -88,6 +88,25 @@ export interface Sheet {
   settleBatch: number | null;
   /** The sheet's claim templates, by name. */
   templates: ClaimTemplate[];
+  /** The sheet's pools, in the order added. */
+  pools: Pool[];
+}
+
+/** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
+ *  decimals) and whether it is balanced (the total is exactly 100.00). */
+export interface Pool {
+  name: string;
+  members: PoolMember[];
+  totalShare: string;
+  balanced: boolean;
+}
+
+/** A member of a pool: the person, the share percent (two decimals) and whether they are retired. */
+export interface PoolMember {
+  personId: number;
+  name: string;
+  share: string;
+  retired: boolean;
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */
@@ -777,6 +796,56 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The claim could not be added.';
+    }
+  }
+
+  /** Add a pool to the sheet. Returns an error, or null once the sheet shows it. */
+  async addPool(name: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const n = name.trim();
+    if (!n) return 'A pool name is required.';
+    if ((sheet.pools ?? []).some((p) => p.name === n)) return `"${n}" is already a pool.`;
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/pools`,
+          { name: n },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The pool could not be added.';
+    }
+  }
+
+  /** Add a person to a pool with a share percent. Returns an error, or null once the sheet shows it. */
+  async addPoolMember(pool: string, personId: number | null, share: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (personId === null) return 'Choose a person.';
+    const s = share.trim();
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return 'The share must be a number with at most two decimals.';
+    const v = Number(s);
+    if (!(v > 0) || v > 100) return 'The share must be more than 0.00 and at most 100.00.';
+    const p = (sheet.pools ?? []).find((x) => x.name === pool);
+    if (p?.members.some((m) => m.personId === personId)) return 'That person is already in the pool.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`,
+          { pool, personId, share: s },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The member could not be added.';
     }
   }
 

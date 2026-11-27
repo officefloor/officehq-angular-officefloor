@@ -1293,6 +1293,72 @@ public class SheetStore {
                 id, name, amount, note);
     }
 
+    /** Add a pool to the sheet; false (nothing changed) when one of that name is already there. */
+    public synchronized boolean addPool(String id, String name) {
+        if (poolExists(id, name)) {
+            return false;
+        }
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool WHERE sheet_id = ?", Long.class, id);
+        jdbc.update("INSERT INTO pool (sheet_id, seq, name) VALUES (?, ?, ?)", id, seq, name);
+        return true;
+    }
+
+    /** Whether the sheet has a pool of that name. */
+    public boolean poolExists(String id, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?", Integer.class,
+                id, name);
+        return n != null && n > 0;
+    }
+
+    /** The name of a person on the sheet; null when there is no such person. */
+    public String findPersonName(String id, long personId) {
+        List<String> n = jdbc.queryForList("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
+                personId, id);
+        return n.isEmpty() ? null : n.get(0);
+    }
+
+    /** Add a person to a pool with a share; false (nothing changed) when they are already in it. */
+    public synchronized boolean addPoolMember(String id, String pool, long personId, BigDecimal share) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE sheet_id = ? AND pool_name = ? "
+                + "AND person_id = ?", Integer.class, id, pool, personId);
+        if (n != null && n > 0) {
+            return false;
+        }
+        Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM pool_member WHERE sheet_id = ?",
+                Long.class, id);
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, seq, share) VALUES (?, ?, ?, ?, ?)",
+                id, pool, personId, seq, share);
+        return true;
+    }
+
+    /**
+     * The sheet's pools in the order added, each with its members in the order added. A retired member (a
+     * retirement date set, whatever the date) counts 0.00 toward the total; a pool is balanced when its total is
+     * exactly 100.00.
+     */
+    public List<PoolResponse> pools(String id) {
+        Map<String, List<PoolMemberResponse>> members = new LinkedHashMap<>();
+        List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY seq", String.class,
+                id);
+        names.forEach(n -> members.put(n, new ArrayList<>()));
+        jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from FROM pool_member m "
+                + "JOIN person p ON p.id = m.person_id AND p.sheet_id = m.sheet_id WHERE m.sheet_id = ? ORDER BY m.seq",
+                rs -> {
+                    List<PoolMemberResponse> list = members.get(rs.getString(1));
+                    if (list != null) {
+                        list.add(new PoolMemberResponse(rs.getLong(2), rs.getString(3),
+                                rs.getBigDecimal(4).setScale(2).toPlainString(), rs.getDate(5) != null));
+                    }
+                }, id);
+        BigDecimal hundred = new BigDecimal("100.00");
+        return names.stream().map(n -> {
+            List<PoolMemberResponse> list = members.get(n);
+            BigDecimal total = list.stream().filter(m -> !m.retired()).map(m -> new BigDecimal(m.share()))
+                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            return new PoolResponse(n, list, total.toPlainString(), total.compareTo(hundred) == 0);
+        }).toList();
+    }
+
     /** The sheet's void reasons, in the order added. */
     public List<String> voidReasons(String id) {
         return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY seq",
