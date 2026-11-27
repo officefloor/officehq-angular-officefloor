@@ -3,7 +3,7 @@ import { FigurePipe } from '../../core/figure.pipe';
 import { Period, Person, VoidReason } from '../../core/session';
 
 /** Two-decimal money strings added up exactly, in cents. */
-function addMoney(values: readonly (string | null)[]): string {
+export function addMoney(values: readonly (string | null)[]): string {
   let cents = 0;
   for (const v of values) {
     if (v == null || v === '') continue;

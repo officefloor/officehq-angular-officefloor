@@ -1,12 +1,13 @@
 import { Component, computed, input } from '@angular/core';
 import { FigurePipe } from '../../core/figure.pipe';
-import { Person } from '../../core/session';
-import { countByStatus } from '../summary/summary';
+import { Crew, Person } from '../../core/session';
+import { addMoney, countByStatus } from '../summary/summary';
 
 // Counters shown at all times: people on the sheet (retired included), claims per status (the
 // summary's counts), and the sheet's due-total and overdue-total (the sheet's totals). Also the signed-in user's
 // own figures: the due-total and overdue-total of the person whose name or alias is the user's name (as names
-// are compared: trimmed, ignoring case); blank when no person has it.
+// are compared: trimmed, ignoring case); blank when no person has it. And the user's crew total: the due-totals of
+// the crews that person leads, added up; blank when the person leads no crew.
 @Component({
   imports: [FigurePipe],
   selector: 'app-header',
@@ -39,6 +40,10 @@ import { countByStatus } from '../summary/summary';
           <dt>My overdue-total</dt>
           <dd data-testid="my-overdue-total">{{ (me()?.overdueTotal ?? '') | figure }}</dd>
         </div>
+        <div>
+          <dt>My crew due-total</dt>
+          <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -51,6 +56,7 @@ import { countByStatus } from '../summary/summary';
 export class Header {
   readonly people = input.required<Person[]>();
   readonly user = input<string | null>(null);
+  readonly crews = input<Crew[]>([]);
   readonly dueTotal = input.required<string>();
   readonly overdueTotal = input.required<string>();
 
@@ -61,6 +67,14 @@ export class Header {
     const key = nameKey(user);
     if (key === '') return null;
     return this.people().find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key)) ?? null;
+  });
+
+  /** The due-totals of the crews the user's person leads, added up; blank when they lead none. */
+  protected readonly myCrewDueTotal = computed(() => {
+    const me = this.me();
+    if (me === null) return '';
+    const led = this.crews().filter((c) => c.leadId === me.id);
+    return led.length === 0 ? '' : addMoney(led.map((c) => (/^-?\d+\.\d{2}$/.test(c.dueTotal) ? c.dueTotal : null)));
   });
 
   protected readonly byStatus = computed(() => countByStatus(this.people()));
