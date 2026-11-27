@@ -395,7 +395,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /**
      * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
      * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
-     * left out when deferred now or held now (by a hold, or a retirement today has reached) as the live rules say
+     * left out when deferred now or held now by a retirement today has reached (a hold no longer leaves it out) as the live rules say
      * (by its status now).
      */
     private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
@@ -419,11 +419,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         if (status == null || c.deferred()) {
             return null;
         }
-        // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
-        // PENDING is not held back by a hold).
-        // A person whose retirement date today has reached is held over every claim.
-        boolean heldNow = (c.held() || SheetStore.held(p.holds(), LocalDate.parse(c.date()))
-                || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
+        // Left out as the live rules say: by the claim's status now, as deferred is. Only a person whose
+        // retirement date today has reached is held over every claim; a hold no longer takes a claim out.
+        boolean heldNow = (SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
         return !heldNow && SheetStore.counts(status, false, false) ? status : null;

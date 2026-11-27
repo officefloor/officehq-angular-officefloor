@@ -360,8 +360,8 @@ export interface Person {
   approver: string | null;
   /** Whether the person has any hold. */
   held: boolean;
-  /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
-   *  statement bound them, count in no live total. */
+  /** The person's holds, in the order they were added: their claims still count in every total; a hold
+   *  only takes their cut of a pool. */
   holds: Hold[];
   /** How many of the person's counted claims are overdue. */
   overdueCount: number;
@@ -471,7 +471,7 @@ export interface Claim {
   reviewLate?: boolean;
   /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
   waived?: boolean;
-  /** Whether the claim is held: an OPEN or PENDING claim held leaves the live totals unless a statement bound it. */
+  /** Whether the claim is held: a held claim still counts in every total. */
   held?: boolean;
   /** The claim's external reference; null when it has none. */
   ref: string | null;

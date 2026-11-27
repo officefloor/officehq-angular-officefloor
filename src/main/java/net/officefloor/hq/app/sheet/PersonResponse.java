@@ -8,8 +8,8 @@ import java.util.List;
  * settled claim keeps a due), and their statements: how many were taken, the last one's due-total (null
  * when none was taken or it was n/a) and its date (null when none was taken), and whether they are retired
  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
- * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
- * them, count in no live total), and how many of their counted claims are
+ * on hold (whether they have any hold; their claims still count in every total, a hold in force on the
+ * sheet's today only takes their cut of a pool), and how many of their counted claims are
  * overdue and the sum of those claims' dues (two decimals), and their patrons as "<name> (<grade today>) <share>" (sorted by name; 100.00 split
  * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
  * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's

@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Toggle the hold on an OPEN or PENDING claim: a claim not held is held (CLAIM_HELD), a held one is released
- * (CLAIM_RELEASED). A held claim leaves the live totals as a held person's claims do (a figure a statement bound
- * stays in). Any other status is refused and nothing changes. Writes the line naming the claim, then the ROLLUP
+ * (CLAIM_RELEASED). A held claim still counts in every total; a hold only
+ * matters to the pools' cuts. Any other status is refused and nothing changes. Writes the line naming the claim, then the ROLLUP
  * and TOTALS lines of any figures it moved.
  */
 public class HoldClaim {

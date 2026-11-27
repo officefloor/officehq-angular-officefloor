@@ -24,7 +24,7 @@ public class SheetStore {
     /** The statuses whose claims count toward claimed and the totals. */
     private static final Set<String> COUNTED = Set.of("OPEN", "PENDING", "SETTLED");
 
-    /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a hold. */
+    /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a retirement. */
     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
 
     /** Whether a statement's binding holds for a claim of this status: it holds for every claim a statement bound, PENDING included. */
@@ -742,9 +742,8 @@ public class SheetStore {
                             frozen == null && overdue && !waived && !boundCharged && amount.signum() >= 0, lateFrom,
                             today, dated, mode);
                     boolean claimHeld = rs.getBoolean("held");
-                    boolean counted = !deferred && counts(status, binds,
-                            claimHeld || retiredNow.contains(pid) || held(holds.get(pid), date));
-                    // a hold (the person's or the claim's) leaves the claim in claimed: only its due leaves the totals
+                    // a hold (the person's or the claim's) no longer leaves the totals: it only takes the pools' cuts
+                    boolean counted = !deferred && counts(status, binds, retiredNow.contains(pid));
                     boolean inClaimed = !deferred && counts(status, binds, retiredNow.contains(pid));
                     // settled claims dated within the 90 days up to and including today, at their frozen figure
                     if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
@@ -940,8 +939,8 @@ public class SheetStore {
     }
 
     /**
-     * Whether a claim of this status counts toward the live totals: an open claim dated within one of its
-     * person's holds is left out, unless a statement bound it.
+     * Whether a claim of this status counts toward the live totals: an open claim of a person whose
+     * retirement today has reached ({@code inHold}) is left out, unless a statement bound it. A hold does not.
      */
     static boolean counts(String status, boolean bound, boolean inHold) {
         return COUNTED.contains(status) && !(inHold && !bound && UNSETTLED.contains(status));

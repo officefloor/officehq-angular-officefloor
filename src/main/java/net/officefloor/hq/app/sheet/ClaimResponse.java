@@ -12,15 +12,15 @@ import java.util.List;
  * and the name of the period whose dates contain its due-by (null when none does), and its due-by (its date
  * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today), and
  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
- * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim dated within one of
- * its person's holds that no statement bound, and not deferred), and whether it is deferred (OPEN with a
+ * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim of a person whose
+ * retirement today has reached that no statement bound, and not deferred; a hold does not take it out), and whether it is deferred (OPEN with a
  * deferred-until date the sheet's today has not reached) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
  * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
  * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none),
- * and its proofs count per kind (receipt, photo), and whether it is held (an OPEN or PENDING claim held leaves the
- * live totals as a held person's claims do, unless a statement bound it; the flag stays when its status moves on).
+ * and its proofs count per kind (receipt, photo), and whether it is held (a held claim still counts in every
+ * total; the flag stays when its status moves on).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
