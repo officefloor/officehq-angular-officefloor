@@ -40,7 +40,9 @@ import java.util.Map;
  * sheet's id (null = none; not dated). consolidatedPeopleCount, consolidatedDueTotal and consolidatedOverdueTotal add
  * up, over the sheet and all its descendants (the sheets naming it as their parent, then theirs, and so on), each
  * sheet's people (retired included), due-total and overdue-total as that sheet shows them; a sheet with no children
- * shows its own.
+ * shows its own. consolidatedGradeDueTotals holds, per grade, the due-totals of the people on that grade (retired
+ * left out) added up over the same tree; consolidatedStatusCounts holds, per claim status, the count of claims in
+ * that status over the tree.
  * voidReasons holds the sheet's void reasons in the order added, each with the count of VOID claims voided with it.
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
@@ -82,7 +84,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String classicDueTotal, String reviewThreshold, Integer escalateAfter, List<CrewResponse> crews,
         List<RateMonthResponse> rateCalendar, Integer reviewSla, String proofKinds,
         List<NoteResponse> notes, String defaultGrade, Map<String, String> gradeClerkLimit,
-        String aged0to30, String aged31to60, String aged61) {
+        String aged0to30, String aged31to60, String aged61, Map<String, String> consolidatedGradeDueTotals,
+        Map<String, Integer> consolidatedStatusCounts) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -90,16 +93,17 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, consolidatedGradeDueTotals, consolidatedStatusCounts);
     }
 
     /** The same sheet with its consolidated figures. */
-    private SheetResponse consolidated(int peopleCount, String due, String overdue) {
+    private SheetResponse consolidated(int peopleCount, String due, String overdue, Map<String, String> gradeDues,
+            Map<String, Integer> statusCounts) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateList, periods, roles,
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, gradeDues, statusCounts);
     }
 
     /**
@@ -122,6 +126,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         int count = own.people().size();
         BigDecimal due = new BigDecimal(own.dueTotal());
         BigDecimal overdue = new BigDecimal(own.overdueTotal());
+        Map<String, BigDecimal> gradeDues = new java.util.LinkedHashMap<>();
+        for (String g : CONSOLIDATED_GRADES) {
+            gradeDues.put(g, BigDecimal.ZERO.setScale(2));
+        }
+        Map<String, Integer> statusCounts = new java.util.LinkedHashMap<>();
+        for (String st : CONSOLIDATED_STATUSES) {
+            statusCounts.put(st, 0);
+        }
+        addBreakdown(own.people(), gradeDues, statusCounts);
         java.util.Set<String> seen = new java.util.HashSet<>();
         java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(store.children(id));
         while (!queue.isEmpty()) {
@@ -134,9 +147,36 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             count += figures.people().size();
             due = due.add(new BigDecimal(figures.dueTotal()));
             overdue = overdue.add(new BigDecimal(figures.overdueTotal()));
+            addBreakdown(figures.people(), gradeDues, statusCounts);
             queue.addAll(store.children(child));
         }
-        return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString());
+        Map<String, String> gradeDueStrings = new java.util.LinkedHashMap<>();
+        gradeDues.forEach((g, v) -> gradeDueStrings.put(g, v.setScale(2).toPlainString()));
+        return own.consolidated(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
+                gradeDueStrings, statusCounts);
+    }
+
+    private static final List<String> CONSOLIDATED_GRADES = List.of("A", "B", "C");
+
+    private static final List<String> CONSOLIDATED_STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID",
+            "REVIEW");
+
+    /**
+     * Adds one sheet's people into the consolidated breakdowns: per grade the due-totals of the people on it
+     * (retired people left out, those with none skipped), per status the count of claims in it (retired included).
+     */
+    private static void addBreakdown(List<PersonResponse> people, Map<String, BigDecimal> gradeDues,
+            Map<String, Integer> statusCounts) {
+        for (PersonResponse p : people) {
+            if (!p.retired() && p.dueTotal() != null && p.grade() != null) {
+                gradeDues.merge(p.grade(), new BigDecimal(p.dueTotal()), BigDecimal::add);
+            }
+            for (ClaimResponse c : p.claims()) {
+                if (c.status() != null) {
+                    statusCounts.merge(c.status(), 1, Integer::sum);
+                }
+            }
+        }
     }
 
     /** The sheet's own figures (its consolidated figures are its own). */
@@ -187,7 +227,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.gradeClerkLimit(id),
                 sum(people.stream().map(p -> new BigDecimal(p.aged0to30())).toList()).toPlainString(),
                 sum(people.stream().map(p -> new BigDecimal(p.aged31to60())).toList()).toPlainString(),
-                sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString());
+                sum(people.stream().map(p -> new BigDecimal(p.aged61())).toList()).toPlainString(), null, null);
     }
 
     /**

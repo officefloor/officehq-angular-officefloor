@@ -124,6 +124,10 @@ export interface Sheet {
   consolidatedPeopleCount: number;
   consolidatedDueTotal: string;
   consolidatedOverdueTotal: string;
+  /** Per grade, the due-totals of the people on it (retired left out) over the sheet and its descendants. */
+  consolidatedGradeDueTotals: Record<string, string> | null;
+  /** Per claim status, the count of claims in it over the sheet and its descendants. */
+  consolidatedStatusCounts: Record<string, number> | null;
   /** The people's cut totals added up (two decimals). */
   cutTotal: string;
   /** The people's age buckets added up (not trimmed, two decimals). */

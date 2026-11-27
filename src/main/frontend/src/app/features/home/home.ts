@@ -67,6 +67,14 @@ import { Duplicates } from '../duplicates/duplicates';
             <dd data-testid="consolidated-due-total">{{ sheet.consolidatedDueTotal | figure }}</dd>
             <dt>Consolidated overdue-total</dt>
             <dd data-testid="consolidated-overdue-total">{{ sheet.consolidatedOverdueTotal | figure }}</dd>
+            @for (g of consolidatedGrades; track g) {
+              <dt>Consolidated grade {{ g }} due-total</dt>
+              <dd [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ (sheet.consolidatedGradeDueTotals?.[g] ?? '0.00') | figure }}</dd>
+            }
+            @for (st of consolidatedStatuses; track st) {
+              <dt>Consolidated {{ st }} claims</dt>
+              <dd [attr.data-testid]="'consolidated-status-' + st + '-count'">{{ (sheet.consolidatedStatusCounts?.[st] ?? 0) | figure }}</dd>
+            }
           </dl>
           <button type="button" data-testid="sheet-archive" [disabled]="archiving()" (click)="archive()">
             Archive sheet
@@ -194,6 +202,8 @@ import { Duplicates } from '../duplicates/duplicates';
   `,
 })
 export class Home {
+  protected readonly consolidatedGrades = ['A', 'B', 'C'] as const;
+  protected readonly consolidatedStatuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
   protected readonly session = inject(Session);
   protected readonly nameInput = signal('');
   protected readonly signinError = signal<string | null>(null);
