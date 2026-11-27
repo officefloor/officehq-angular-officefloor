@@ -1,0 +1,195 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
+index d3916faf..f14d6a9d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClosePeriod.java
+@@ -38,7 +38,7 @@ public class ClosePeriod {
+     }
+ 
+     /**
+-     * Close an open period of the sheet as {@code sheet} shows it now, fixing its due-total and each person's, and
++     * Close an open period of the sheet as {@code sheet} shows it now, fixing its due-total and each person's (due-total and carried figure), and
+      * audit PERIOD_CLOSED (ending auto=yes for an automatic close). False when it was already closed.
+      */
+     static boolean closeAt(SheetResponse sheet, PeriodResponse period, String user, SheetStore store, Audit audit,
+@@ -81,13 +81,14 @@ public class ClosePeriod {
+         }
+     }
+ 
+-    /** Each person's due-total for the period, by person id. */
+-    static Map<Long, BigDecimal> figures(SheetResponse sheet, String period) {
+-        Map<Long, BigDecimal> map = new HashMap<>();
++    /** Each person's due-total and carried figure for the period, by person id. */
++    static Map<Long, SheetStore.FixedFigures> figures(SheetResponse sheet, String period) {
++        Map<Long, SheetStore.FixedFigures> map = new HashMap<>();
+         for (PersonResponse p : sheet.people()) {
+             for (PersonPeriodResponse f : p.periods()) {
+                 if (f.name().equals(period)) {
+-                    map.put(p.id(), new BigDecimal(f.dueTotal()));
++                    map.put(p.id(), new SheetStore.FixedFigures(new BigDecimal(f.dueTotal()),
++                            new BigDecimal(f.carried())));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
+index bca0f48d..2cd57d36 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonPeriodResponse.java
+@@ -4,7 +4,8 @@ package net.officefloor.hq.app.sheet;
+  * A person's due-total for a period of the sheet: the due of their counted claims dated in it, two decimals
+  * (for a closed period, the figure fixed when it was closed; 0.00 for a person added after); and the carried
+  * figure: the due of their counted claims belonging to a period ending before this one starts that were still
+- * OPEN or PENDING at the end of this period (by the status log), two decimals.
++ * OPEN or PENDING at the end of this period (by the status log), two decimals (for a closed or soft-closed
++ * period, the figure fixed when it was closed; 0.00 for a person added after).
+  */
+ public record PersonPeriodResponse(String name, String dueTotal, String carried) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index eea759d7..9840c77a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -87,14 +87,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     }
+ 
+     /**
+-     * The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). Its consolidated figures are not
+-     * dated: they are those of the sheet and its descendants as they stand.
++     * The sheet as the store holds it as of a date (see {@link SheetStore#asOf}). Its consolidated figures are
++     * dated too: each sheet of the tree as it stood at the end of that date, with the date as its today.
+      */
+     static SheetResponse asOf(String id, SheetStore store, java.time.LocalDate date) {
+         SheetStore.View view = store.asOf(id, date);
+-        SheetResponse live = of(id, store);
+-        return of(view.id(), view.store()).withId(id).consolidated(live.consolidatedPeopleCount(),
+-                live.consolidatedDueTotal(), live.consolidatedOverdueTotal());
++        return of(view.id(), view.store()).withId(id);
+     }
+ 
+     /** The sheet as the store holds it now. */
+@@ -134,7 +132,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(p -> p.name().equals(live) ? p.live() : p).toList();
+         List<PoolResponse> pools = store.pools(id);
+         List<PersonResponse> people = withCutTotals(withPeriods(store.people(id, rates, today), periodList,
+-                store.closedPersonTotals(id), today), pools);
++                store.closedPersonTotals(id), store.closedPersonCarried(id), today), pools);
+         BigDecimal total = people.stream().map(p -> new BigDecimal(p.claimed()))
+                 .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
+@@ -249,10 +247,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+ 
+     /**
+      * Each person with their due-total for every period: the dues (as shown now) of their claims whose due-by falls in it that
+-     * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
++     * counted by their status at the end of the period's last day (claims with no due skipped), and their carried figure;
++     * for a closed or soft-closed period, both as fixed when it was closed (0.00 when none was).
+      */
+     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
+-            Map<String, Map<Long, BigDecimal>> fixed, LocalDate today) {
++            Map<String, Map<Long, BigDecimal>> fixed, Map<String, Map<Long, BigDecimal>> fixedCarried,
++            LocalDate today) {
+         List<PersonResponse> list = new ArrayList<>();
+         for (PersonResponse p : people) {
+             Map<String, BigDecimal> sums = new HashMap<>();
+@@ -284,6 +284,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                         carried = carried.add(new BigDecimal(c.due()));
+                     }
+                 }
++                if (period.fixed()) {
++                    Map<Long, BigDecimal> kept = fixedCarried.getOrDefault(period.name(), Map.of());
++                    if (!kept.containsKey(p.id())) {
++                        carried = BigDecimal.ZERO; // added after the period was fixed
++                    } else if (kept.get(p.id()) != null) {
++                        carried = kept.get(p.id());
++                    }
++                }
+                 figures.add(new PersonPeriodResponse(period.name(), total.setScale(2).toPlainString(),
+                         carried.setScale(2).toPlainString()));
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 37c255c6..d1a97900 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -972,7 +972,7 @@ public class SheetStore {
+      * missing or closed.
+      */
+     public synchronized boolean closePeriod(String id, String name, BigDecimal total,
+-            Map<Long, BigDecimal> personTotals) {
++            Map<Long, FixedFigures> personTotals) {
+         if (jdbc.update("UPDATE period SET closed = TRUE, soft_closed = FALSE, closed_total = ? "
+                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE", total, id, name) != 1) {
+             return false;
+@@ -986,7 +986,7 @@ public class SheetStore {
+      * false when it is missing, closed or already soft-closed.
+      */
+     public synchronized boolean softClosePeriod(String id, String name, BigDecimal total,
+-            Map<Long, BigDecimal> personTotals) {
++            Map<Long, FixedFigures> personTotals) {
+         if (jdbc.update("UPDATE period SET soft_closed = TRUE, closed_total = ? "
+                 + "WHERE sheet_id = ? AND name = ? AND closed = FALSE AND soft_closed = FALSE", total, id, name) != 1) {
+             return false;
+@@ -1006,11 +1006,29 @@ public class SheetStore {
+                 id);
+     }
+ 
+-    private void fixPersonTotals(String id, String name, Map<Long, BigDecimal> personTotals) {
++    /** A person's figures fixed for a closed or soft-closed period: their due-total and carried figure. */
++    public record FixedFigures(BigDecimal total, BigDecimal carried) {
++    }
++
++    private void fixPersonTotals(String id, String name, Map<Long, FixedFigures> personTotals) {
+         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", id, name);
+         personTotals.forEach((pid, t) -> jdbc.update(
+-                "INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
+-                id, name, pid, t));
++                "INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried) "
++                        + "VALUES (?, ?, ?, ?, ?)",
++                id, name, pid, t.total(), t.carried()));
++    }
++
++    /**
++     * The fixed per-person carried figures of the sheet's closed and soft-closed periods: period name to person id
++     * to carried (a null value = fixed before carried figures were kept: live).
++     */
++    public Map<String, Map<Long, BigDecimal>> closedPersonCarried(String id) {
++        Map<String, Map<Long, BigDecimal>> map = new HashMap<>();
++        jdbc.query("SELECT period_name, person_id, carried FROM period_person_total WHERE sheet_id = ?", rs -> {
++            map.computeIfAbsent(rs.getString("period_name"), k -> new HashMap<>())
++                    .put(rs.getLong("person_id"), rs.getBigDecimal("carried"));
++        }, id);
++        return map;
+     }
+ 
+     /** The fixed per-person due-totals of the sheet's closed periods: period name to person id to total. */
+@@ -2764,14 +2782,16 @@ public class SheetStore {
+         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", id, fromId);
+         // closed-period totals follow the claims
+         for (Map<String, Object> rs : jdbc.queryForList(
+-                "SELECT period_name, total FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id,
+-                fromId)) {
++                "SELECT period_name, total, carried FROM period_person_total WHERE sheet_id = ? AND person_id = ?",
++                id, fromId)) {
+             String period = (String) rs.get("period_name");
+             BigDecimal total = (BigDecimal) rs.get("total");
+-            if (jdbc.update("UPDATE period_person_total SET total = total + ? WHERE sheet_id = ? AND period_name = ? "
+-                    + "AND person_id = ?", total, id, period, intoId) == 0) {
+-                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) "
+-                        + "VALUES (?, ?, ?, ?)", id, period, intoId, total);
++            BigDecimal carried = (BigDecimal) rs.get("carried");
++            if (jdbc.update("UPDATE period_person_total SET total = total + ?, carried = carried + ? "
++                    + "WHERE sheet_id = ? AND period_name = ? AND person_id = ?", total, carried, id, period,
++                    intoId) == 0) {
++                jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried) "
++                        + "VALUES (?, ?, ?, ?, ?)", id, period, intoId, total, carried);
+             }
+         }
+         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND person_id = ?", id, fromId);
+diff --git a/src/main/resources/db/migration/V85__period_person_carried.sql b/src/main/resources/db/migration/V85__period_person_carried.sql
+new file mode 100644
+index 00000000..814f4d4e
+--- /dev/null
++++ b/src/main/resources/db/migration/V85__period_person_carried.sql
+@@ -0,0 +1,4 @@
++-- When a period is closed or soft-closed, each person's carried figure for it is fixed too (NULL = fixed before
++-- this column existed: the carried figure stays live). Reopening removes the rows, so it is live again.
++ALTER TABLE period_person_total ADD COLUMN carried DECIMAL(14,2);
++ALTER TABLE ASOF.period_person_total ADD COLUMN carried DECIMAL(14,2);
