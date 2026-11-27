@@ -614,7 +614,9 @@ public class SheetStore {
                             (Integer) rs.getObject("settle_batch"),
                             lines.getOrDefault(rs.getLong("id"), List.of())));
                     if (counted) {
-                        sums.merge(pid, amount, BigDecimal::add);
+                        if (rs.getString("corrects") == null) { // a correction does not count toward claimed
+                            sums.merge(pid, amount, BigDecimal::add);
+                        }
                         if (due != null) {
                             dues.merge(pid, new BigDecimal(due), BigDecimal::add);
                             (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, new BigDecimal(due),

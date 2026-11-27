@@ -3,7 +3,7 @@ package net.officefloor.hq.app.sheet;
 import java.util.List;
 
 /**
- * A person on a sheet, with their claims (newest first), claimed (the sum of their OPEN, PENDING and SETTLED claims' amounts) and dueTotal
+ * A person on a sheet, with their claims (newest first), claimed (the sum of their OPEN, PENDING and SETTLED claims' amounts, leaving out claims that correct another) and dueTotal
  * (the sum of their OPEN, PENDING and SETTLED claims' rounded dues; null when their grade has no rate today and no
  * settled claim keeps a due), and their statements: how many were taken, the last one's due-total (null
  * when none was taken or it was n/a) and its date (null when none was taken), and whether they are retired
