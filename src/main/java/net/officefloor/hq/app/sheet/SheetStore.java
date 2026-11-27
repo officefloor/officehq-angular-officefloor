@@ -2545,6 +2545,8 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, fromId);
+        // their plans move to the other
+        jdbc.update("UPDATE person_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, id, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, id);
     }
 
@@ -2663,6 +2665,7 @@ public class SheetStore {
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", id, personId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", id, personId);
+        jdbc.update("DELETE FROM person_plan WHERE sheet_id = ? AND person_id = ?", id, personId);
         for (Moved m : moved) {
             jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
             jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id = ?", id, m.oldId());
@@ -2718,6 +2721,7 @@ public class SheetStore {
         copyTable("PERSON_PATRON", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person, "PATRON_ID",
                 r -> people.get(((Number) r.get("PATRON_ID")).longValue())), false, "named_seq");
         copyTable("POOL_MEMBER", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), false, "seq");
+        copyTable("PERSON_PLAN", "SHEET_ID", id, to, Set.of(), Map.of("PERSON_ID", person), true, "id");
         // the periods, all open
         Map<String, java.util.function.Function<Map<String, Object>, Object>> periodSet = new HashMap<>();
         periodSet.put("CLOSED", r -> false);
@@ -2853,6 +2857,41 @@ public class SheetStore {
         jdbc.update("INSERT INTO \"" + table + "\" (" + String.join(", ", names) + ") SELECT "
                 + String.join(", ", values) + " FROM \"" + table + "\" WHERE \"ID\" = ?", args.toArray());
         return jdbc.queryForObject("SELECT MAX(id) FROM \"" + table + "\" WHERE sheet_id = ?", Long.class, into);
+    }
+
+    /** A plan on the sheet, with the plan dates a claim was generated for (in the order made). */
+    public record Plan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end,
+            List<LocalDate> made) {
+    }
+
+    /** The sheet's plans, in the order they were added. */
+    public List<Plan> plans(String id) {
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates FROM person_plan"
+                + " WHERE sheet_id = ? ORDER BY id", (rs, i) -> {
+                    List<LocalDate> made = new ArrayList<>();
+                    for (String d : rs.getString("made_dates").split(",")) {
+                        if (!d.isBlank()) {
+                            made.add(LocalDate.parse(d.strip()));
+                        }
+                    }
+                    return new Plan(rs.getLong("id"), rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2),
+                            rs.getDate("start_date").toLocalDate(), rs.getInt("every_days"),
+                            rs.getDate("end_date").toLocalDate(), made);
+                }, id);
+    }
+
+    /** Add a plan to a person on the sheet; false (nothing changed) when there is no such person. */
+    public synchronized boolean addPlan(String id, long personId, BigDecimal amount, LocalDate start, int every,
+            LocalDate end) {
+        return jdbc.update("INSERT INTO person_plan (sheet_id, person_id, amount, start_date, every_days, end_date) "
+                + "SELECT ?, id, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
+                Date.valueOf(start), every, Date.valueOf(end), personId, id) == 1;
+    }
+
+    /** Record that a claim was generated for this plan date. */
+    public synchronized void markPlanMade(String id, long planId, LocalDate date) {
+        jdbc.update("UPDATE person_plan SET made_dates = CASE WHEN made_dates = '' THEN ? ELSE made_dates || ',' || ? "
+                + "END WHERE id = ? AND sheet_id = ?", date.toString(), date.toString(), planId, id);
     }
 
     private void addPatronIfNew(String id, long personId, long patronId) {

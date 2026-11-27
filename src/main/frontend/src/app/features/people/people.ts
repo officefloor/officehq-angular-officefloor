@@ -4,6 +4,7 @@ import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from './paste-claims';
 import { ImportPeople } from './import-people';
+import { PersonPlans } from '../plans/person-plans';
 
 /** A CSV field, quoted (inner quotes doubled) when it holds a comma, quote or line end. */
 const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
@@ -11,7 +12,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
 // The sheet's people: one form adds a person, or saves the person whose editor is open.
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, PasteClaims, ImportPeople],
+  imports: [Claims, QuickAdd, PasteClaims, ImportPeople, PersonPlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -197,6 +198,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
             <th scope="col">Overdue</th>
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
+            <th scope="col">Plans</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -362,6 +364,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 }
               </td>
               <td data-testid="person-backing">{{ p.backing }}</td>
+              <td><app-person-plans [person]="p" /></td>
               <td><app-claims [person]="p" /></td>
               <td>
                 <button

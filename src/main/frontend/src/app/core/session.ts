@@ -101,6 +101,27 @@ export interface Sheet {
   consolidatedOverdueTotal: string;
   /** The people's cut totals added up (two decimals). */
   cutTotal: string;
+  /** The sheet's plans, in the order they were added. */
+  plans?: PersonPlan[];
+}
+
+/** A person's plan: a claim of the amount every N days from the start to the end, and how many it has made. */
+export interface PersonPlan {
+  id: number;
+  personId: number;
+  amount: string;
+  start: string;
+  every: number;
+  end: string;
+  generated: number;
+}
+
+/** The plan form's fields, as typed. */
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
 }
 
 /** A pool: its members in the order added, the total of their shares (a retired member's counts 0.00; two
@@ -1422,6 +1443,46 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be held.';
+    }
+  }
+
+  /** Add a plan to a person. Returns an error, or null once the sheet shows it. */
+  async addPlan(personId: number, f: PlanInput): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/plans`,
+          { amount: f.amount, start: f.start, every: f.every, end: f.end },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The plan could not be added.';
+    }
+  }
+
+  /** Generate the plans' claims. Returns how many were made, or an error. */
+  async generatePlans(): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/plans/generate`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The plans could not be generated.';
     }
   }
 

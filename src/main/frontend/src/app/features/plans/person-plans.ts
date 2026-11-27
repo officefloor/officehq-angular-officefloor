@@ -1,0 +1,103 @@
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Person, Session } from '../../core/session';
+
+// A person's plans, each with how many claims it has made, and the form that adds one.
+@Component({
+  selector: 'app-person-plans',
+  template: `
+    @if (plans().length > 0) {
+      <ul [attr.aria-label]="'Plans of ' + person().name">
+        @for (pl of plans(); track pl.id) {
+          <li [attr.data-testid]="'plan-row-' + pl.id">
+            <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
+            from <span data-testid="plan-start">{{ pl.start }}</span>
+            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            to <span data-testid="plan-end">{{ pl.end }}</span>
+            — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+          </li>
+        }
+      </ul>
+    }
+    <form [attr.aria-label]="'Add plan for ' + person().name" (submit)="submit($event)">
+      <label [for]="fieldId('amount')">Plan amount</label>
+      <input [id]="fieldId('amount')" data-testid="plan-form-amount" [value]="amount()"
+        (input)="amount.set(value($event)); error.set(null)" />
+      <label [for]="fieldId('start')">Start (yyyy-mm-dd)</label>
+      <input [id]="fieldId('start')" data-testid="plan-form-start" placeholder="yyyy-mm-dd" [value]="start()"
+        (input)="start.set(value($event)); error.set(null)" />
+      <label [for]="fieldId('every')">Every (days)</label>
+      <input [id]="fieldId('every')" data-testid="plan-form-every" inputmode="numeric" [value]="every()"
+        (input)="every.set(value($event)); error.set(null)" />
+      <label [for]="fieldId('end')">End (yyyy-mm-dd)</label>
+      <input [id]="fieldId('end')" data-testid="plan-form-end" placeholder="yyyy-mm-dd" [value]="end()"
+        (input)="end.set(value($event)); error.set(null)" />
+      <button type="submit" data-testid="plan-form-submit" [disabled]="saving()">Add plan</button>
+      @if (error(); as err) {
+        <p role="alert" data-testid="plan-error">{{ err }}</p>
+      }
+    </form>
+  `,
+})
+export class PersonPlans {
+  private readonly session = inject(Session);
+
+  readonly person = input.required<Person>();
+
+  protected readonly plans = computed(() =>
+    (this.session.sheet()?.plans ?? []).filter((pl) => pl.personId === this.person().id),
+  );
+
+  protected readonly amount = signal('');
+  protected readonly start = signal('');
+  protected readonly every = signal('');
+  protected readonly end = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly saving = signal(false);
+
+  constructor() {
+    // a different sheet clears the form
+    effect(() => {
+      this.session.sheet()?.id;
+      untracked(() => {
+        this.amount.set('');
+        this.start.set('');
+        this.every.set('');
+        this.end.set('');
+        this.error.set(null);
+      });
+    });
+  }
+
+  protected fieldId(name: string): string {
+    return `plan-form-${name}-${this.person().id}`;
+  }
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.saving()) return;
+    this.error.set(null);
+    this.saving.set(true);
+    try {
+      const err = await this.session.addPlan(this.person().id, {
+        amount: this.amount(),
+        start: this.start(),
+        every: this.every(),
+        end: this.end(),
+      });
+      if (err) {
+        this.error.set(err);
+      } else {
+        this.amount.set('');
+        this.start.set('');
+        this.every.set('');
+        this.end.set('');
+      }
+    } finally {
+      this.saving.set(false);
+    }
+  }
+}

@@ -1,0 +1,7 @@
+add:
+  class: net.officefloor.hq.app.sheet.AddPlan
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
