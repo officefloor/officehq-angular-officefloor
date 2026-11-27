@@ -18,7 +18,8 @@ import java.util.List;
  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
  * the person, in the order they started watching. terms are the person's own terms in days (null = none). contact is the person's contact (null = none).
- * aliases are the person's aliases, sorted as names are (ignoring case).
+ * aliases are the person's aliases, sorted as names are (ignoring case). clashing is whether their name or one of
+ * their aliases is used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants).
  * active is whether they have an OPEN or PENDING claim that counts dated within the 30 days up to and including
  * the sheet's today. aged0to30, aged31to60 and aged61 split the dues of their OPEN and PENDING claims that count
  * by the claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today included),
@@ -32,12 +33,13 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
         List<String> watchers, Integer terms, boolean active, String aged0to30, String aged31to60,
-        String aged61, String settledTotal, String openTotal, String contact, List<String> aliases) {
+        String aged61, String settledTotal, String openTotal, String contact, List<String> aliases,
+        boolean clashing) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
+                list, watchers, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, clashing);
     }
 }

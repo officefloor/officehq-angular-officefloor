@@ -696,9 +696,13 @@ public class SheetStore {
                 }, id);
         aliases.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
                 .thenComparing(java.util.Comparator.naturalOrder())));
+        java.util.Set<String> tree = treeNames(id);
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
+            boolean clashing = tree.contains(rs.getString("name").strip().toLowerCase(java.util.Locale.ROOT))
+                    || aliases.getOrDefault(pid, List.of()).stream()
+                            .anyMatch(a -> tree.contains(a.strip().toLowerCase(java.util.Locale.ROOT)));
             String grade = gradeOn(grades.get(pid), today);
             BigDecimal claimed = sums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
             String dueTotal = dueTotals.get(pid);
@@ -721,7 +725,7 @@ public class SheetStore {
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()));
+                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()), clashing);
         }, id);
     }
 
@@ -1997,6 +2001,56 @@ public class SheetStore {
     }
 
     /**
+     * The other sheets of the sheet's tree that exist: its ancestors (following parents) and its descendants (the
+     * sheets naming it as parent, and theirs), never the sheet itself. Read as the sheets stand now.
+     */
+    public java.util.Set<String> treeSheets(String id) {
+        String self = id;
+        if (jdbc.getDataSource() instanceof SchemaDataSource && id.lastIndexOf('~') >= 0) {
+            self = id.substring(0, id.lastIndexOf('~'));
+        }
+        JdbcTemplate db = live().jdbc;
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        seen.add(self);
+        List<String> p = db.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class, self);
+        String parent = p.isEmpty() ? null : p.get(0);
+        while (parent != null && seen.add(parent)) {
+            p = db.queryForList("SELECT parent FROM PUBLIC.sheet WHERE id = ?", String.class, parent);
+            parent = p.isEmpty() ? null : p.get(0);
+        }
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(self));
+        while (!todo.isEmpty()) {
+            for (String child : db.queryForList("SELECT id FROM PUBLIC.sheet WHERE parent = ?", String.class,
+                    todo.pop())) {
+                if (seen.add(child)) {
+                    todo.add(child);
+                }
+            }
+        }
+        seen.remove(self);
+        seen.removeIf(s -> !live().exists(s));
+        return seen;
+    }
+
+    /** The names and aliases (stripped, lower case) used on the other sheets of the sheet's tree. */
+    public java.util.Set<String> treeNames(String id) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        JdbcTemplate db = live().jdbc;
+        for (String other : treeSheets(id)) {
+            db.query("SELECT name FROM PUBLIC.person WHERE sheet_id = ?",
+                    rs -> { names.add(rs.getString(1).strip().toLowerCase(java.util.Locale.ROOT)); }, other);
+            db.query("SELECT alias FROM PUBLIC.person_alias WHERE sheet_id = ?",
+                    rs -> { names.add(rs.getString(1).strip().toLowerCase(java.util.Locale.ROOT)); }, other);
+        }
+        return names;
+    }
+
+    /** Whether another sheet of the sheet's tree uses this name or alias, ignoring case and surrounding spaces. */
+    private boolean treeTaken(String id, String name) {
+        return treeNames(id).contains(name.strip().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /**
      * Whether another person on the sheet (not {@code exceptId}) has this name, or anyone on the sheet has it as an
      * alias, ignoring case.
      */
@@ -2023,7 +2077,7 @@ public class SheetStore {
         if (!hasPerson(id, personId)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
-        if (nameTaken(id, alias, -1)) {
+        if (nameTaken(id, alias, -1) || treeTaken(id, alias)) {
             throw new InvalidSheetException("The alias is already in use on this sheet.");
         }
         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, personId,
@@ -2033,7 +2087,7 @@ public class SheetStore {
     /** Add a person to the sheet; refused when the name is already in use on the sheet. */
     public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
             throws InvalidSheetException {
-        if (nameTaken(id, name, -1)) {
+        if (nameTaken(id, name, -1) || treeTaken(id, name)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
         if (contactTaken(id, contact, -1)) {
@@ -2116,6 +2170,17 @@ public class SheetStore {
         }
         if (nameTaken(id, name, personId)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
+        }
+        java.util.Set<String> tree = treeNames(id);
+        if (tree.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) {
+            throw new InvalidSheetException("The name is already in use on a sheet of this sheet's tree.");
+        }
+        for (String alias : jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?",
+                String.class, id, personId)) {
+            if (tree.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) {
+                throw new InvalidSheetException("The alias " + alias.strip()
+                        + " is already in use on a sheet of this sheet's tree.");
+            }
         }
         if (contactTaken(id, contact, personId)) {
             throw new InvalidSheetException("The contact is already in use on this sheet.");

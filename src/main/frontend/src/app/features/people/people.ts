@@ -157,6 +157,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">Clashing</th>
             <th scope="col">Aliases</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
@@ -192,6 +193,7 @@ import { PasteClaims } from './paste-claims';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td>
                 <span data-testid="person-aliases">{{ p.aliases.join(', ') }}</span>
                 <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>

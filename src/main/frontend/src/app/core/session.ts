@@ -203,6 +203,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases: string[];
+  /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
+  clashing: boolean;
   /** The sum of the person's claim amounts, with two decimals. */
   claimed: string;
   /** Claimed at the person's grade's rate, two decimals; null when the grade has no rate. */
