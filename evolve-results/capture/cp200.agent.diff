@@ -1,0 +1,155 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1b8990d6..32bcf590 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -360,8 +360,8 @@ export interface Person {
+   approver: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+-  /** The person's holds, in the order they were added: their OPEN claims dated within one, unless a
+-   *  statement bound them, count in no live total. */
++  /** The person's holds, in the order they were added: their claims still count in every total; a hold
++   *  only takes their cut of a pool. */
+   holds: Hold[];
+   /** How many of the person's counted claims are overdue. */
+   overdueCount: number;
+@@ -471,7 +471,7 @@ export interface Claim {
+   reviewLate?: boolean;
+   /** Whether the claim's late charge is waived: it bears none, whatever its overdue state. */
+   waived?: boolean;
+-  /** Whether the claim is held: an OPEN or PENDING claim held leaves the live totals unless a statement bound it. */
++  /** Whether the claim is held: a held claim still counts in every total. */
+   held?: boolean;
+   /** The claim's external reference; null when it has none. */
+   ref: string | null;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+index a520abc5..18c635b4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimResponse.java
+@@ -12,15 +12,15 @@ import java.util.List;
+  * and the name of the period whose dates contain its due-by (null when none does), and its due-by (its date
+  * plus the sheet's terms) and whether it is overdue (OPEN or PENDING with its due-by before the sheet's today), and
+  * for a correction the number of the claim it corrects (null otherwise), and its status log, oldest first, and
+- * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim dated within one of
+- * its person's holds that no statement bound, and not deferred), and whether it is deferred (OPEN with a
++ * whether it counts toward the live totals (OPEN, PENDING or SETTLED, and not an open claim of a person whose
++ * retirement today has reached that no statement bound, and not deferred; a hold does not take it out), and whether it is deferred (OPEN with a
+  * deferred-until date the sheet's today has not reached) and its deferred-until date (null when never deferred), and its proofs count, and for a claim split off another
+  * the number of the claim it was split from (null otherwise), and the user whose open editor locks it (null when
+  * it is not locked), and whether it was added while its period was soft-closed (a late entry), and the last
+  * sheet-today a reminder was written for it (null when never reminded), and its external reference (null when none), and its tags, sorted, and its comments, in the order written, and the number of the settle batch that settled it (null when it was not settled by a bulk settle), and its lines, in the order added, and whether it is late for review (REVIEW, with the day it went to
+  * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none),
+- * and its proofs count per kind (receipt, photo), and whether it is held (an OPEN or PENDING claim held leaves the
+- * live totals as a held person's claims do, unless a statement bound it; the flag stays when its status moves on).
++ * and its proofs count per kind (receipt, photo), and whether it is held (a held claim still counts in every
++ * total; the flag stays when its status moves on).
+  */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+         String status, String number, String openedBy, boolean stated, String period,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HoldClaim.java b/src/main/java/net/officefloor/hq/app/sheet/HoldClaim.java
+index ee3a6d8d..06f007fb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/HoldClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/HoldClaim.java
+@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Toggle the hold on an OPEN or PENDING claim: a claim not held is held (CLAIM_HELD), a held one is released
+- * (CLAIM_RELEASED). A held claim leaves the live totals as a held person's claims do (a figure a statement bound
+- * stays in). Any other status is refused and nothing changes. Writes the line naming the claim, then the ROLLUP
++ * (CLAIM_RELEASED). A held claim still counts in every total; a hold only
++ * matters to the pools' cuts. Any other status is refused and nothing changes. Writes the line naming the claim, then the ROLLUP
+  * and TOTALS lines of any figures it moved.
+  */
+ public class HoldClaim {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+index b2a7537f..4f980991 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+@@ -3,7 +3,7 @@ package net.officefloor.hq.app.sheet;
+ /**
+  * A period of a sheet: its name, its from and to dates (yyyy-mm-dd, inclusive) and its due-total: the sum of
+  * the dues (as shown now) of the claims dated in it that counted (OPEN, PENDING or SETTLED, as their status log
+- * records them at the end of its last day; deferred and held claims left out as the live rules say), with two
++ * records them at the end of its last day; deferred claims, and open claims of a retired person, left out as the live rules say), with two
+  * decimals (for a closed period, the due-total it had when it was closed), and whether it is closed, and whether it is soft-closed (its figures fixed when it was soft-closed).
+  * classicDueTotal is its classic due-total: the dues (as shown now) of the claims whose due-by falls in it that count
+  * by their status now (OPEN, PENDING or SETTLED), two decimals; for a closed or soft-closed period, the figure fixed when it was closed.
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 8eec61da..880a581c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -8,8 +8,8 @@ import java.util.List;
+  * settled claim keeps a due), and their statements: how many were taken, the last one's due-total (null
+  * when none was taken or it was n/a) and its date (null when none was taken), and whether they are retired
+  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
+- * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
+- * them, count in no live total), and how many of their counted claims are
++ * on hold (whether they have any hold; their claims still count in every total, a hold in force on the
++ * sheet's today only takes their cut of a pool), and how many of their counted claims are
+  * overdue and the sum of those claims' dues (two decimals), and their patrons as "<name> (<grade today>) <share>" (sorted by name; 100.00 split
+  * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
+  * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 546911a8..00e04d28 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -395,7 +395,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     /**
+      * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
+      * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
+-     * left out when deferred now or held now (by a hold, or a retirement today has reached) as the live rules say
++     * left out when deferred now or held now by a retirement today has reached (a hold no longer leaves it out) as the live rules say
+      * (by its status now).
+      */
+     private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end, LocalDate today) {
+@@ -419,11 +419,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         if (status == null || c.deferred()) {
+             return null;
+         }
+-        // Held as the live rules say: by the claim's status now, as deferred is (a claim no longer OPEN or
+-        // PENDING is not held back by a hold).
+-        // A person whose retirement date today has reached is held over every claim.
+-        boolean heldNow = (c.held() || SheetStore.held(p.holds(), LocalDate.parse(c.date()))
+-                || SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
++        // Left out as the live rules say: by the claim's status now, as deferred is. Only a person whose
++        // retirement date today has reached is held over every claim; a hold no longer takes a claim out.
++        boolean heldNow = (SheetStore.retiredBy(p.retiredFrom() == null ? null : LocalDate.parse(p.retiredFrom()), today))
+                 && !SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), true)
+                 && SheetStore.counts(c.status(), SheetStore.bound(c.status(), c.stated()), false);
+         return !heldNow && SheetStore.counts(status, false, false) ? status : null;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 3f69d684..80733037 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -24,7 +24,7 @@ public class SheetStore {
+     /** The statuses whose claims count toward claimed and the totals. */
+     private static final Set<String> COUNTED = Set.of("OPEN", "PENDING", "SETTLED");
+ 
+-    /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a hold. */
++    /** The statuses of claims still open: they go overdue, bear the late charge and are taken out by a retirement. */
+     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
+ 
+     /** Whether a statement's binding holds for a claim of this status: it holds for every claim a statement bound, PENDING included. */
+@@ -742,9 +742,8 @@ public class SheetStore {
+                             frozen == null && overdue && !waived && !boundCharged && amount.signum() >= 0, lateFrom,
+                             today, dated, mode);
+                     boolean claimHeld = rs.getBoolean("held");
+-                    boolean counted = !deferred && counts(status, binds,
+-                            claimHeld || retiredNow.contains(pid) || held(holds.get(pid), date));
+-                    // a hold (the person's or the claim's) leaves the claim in claimed: only its due leaves the totals
++                    // a hold (the person's or the claim's) no longer leaves the totals: it only takes the pools' cuts
++                    boolean counted = !deferred && counts(status, binds, retiredNow.contains(pid));
+                     boolean inClaimed = !deferred && counts(status, binds, retiredNow.contains(pid));
+                     // settled claims dated within the 90 days up to and including today, at their frozen figure
+                     if ("SETTLED".equals(status) && !date.isBefore(settledFrom) && !date.isAfter(today)) {
+@@ -940,8 +939,8 @@ public class SheetStore {
+     }
+ 
+     /**
+-     * Whether a claim of this status counts toward the live totals: an open claim dated within one of its
+-     * person's holds is left out, unless a statement bound it.
++     * Whether a claim of this status counts toward the live totals: an open claim of a person whose
++     * retirement today has reached ({@code inHold}) is left out, unless a statement bound it. A hold does not.
+      */
+     static boolean counts(String status, boolean bound, boolean inHold) {
+         return COUNTED.contains(status) && !(inHold && !bound && UNSETTLED.contains(status));
