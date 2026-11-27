@@ -28,7 +28,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
 }
 
 // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
-// today (retired people excluded) and their due-totals; per period, its due-total; per status, the
+// today (retired people excluded), their due-totals and how many are active; per period, its due-total; per status, the
 // count of claims with it.
 @Component({
   selector: 'app-summary',
@@ -43,6 +43,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
             <th scope="col">Grade</th>
             <th scope="col">People</th>
             <th scope="col">Due-total</th>
+            <th scope="col">Active</th>
           </tr>
         </thead>
         <tbody>
@@ -51,6 +52,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
         </tbody>
@@ -104,7 +106,9 @@ export class Summary {
     const current = this.people().filter((p) => !p.retired);
     return this.grades.map((grade) => {
       const on = current.filter((p) => p.grade === grade);
-      return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)) };
+      return { grade, count: on.length, dueTotal: addMoney(on.map((p) => p.dueTotal)),
+        active: on.filter((p) => p.active).length,
+      };
     });
   });
 

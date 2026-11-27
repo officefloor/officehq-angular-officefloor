@@ -150,6 +150,9 @@ export interface Person {
   periods: PersonPeriod[];
   /** The users watching the person, in the order they started watching. */
   watchers: string[];
+  /** Whether the person has an OPEN or PENDING claim that counts dated within the 30 days up to and including
+   *  the sheet's today. */
+  active: boolean;
 }
 
 /** A person's due-total for one period, two decimals. */

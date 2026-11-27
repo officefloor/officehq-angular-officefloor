@@ -425,8 +425,19 @@ public class SheetStore {
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     holds.getOrDefault(pid, List.of()),
                     excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
-                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class));
+                    watchers.getOrDefault(pid, List.of()), (Integer) rs.getObject("terms_days", Integer.class),
+                    active(claims.getOrDefault(pid, List.of()), today));
         }, id);
+    }
+
+    /**
+     * Whether a person is active: they have an OPEN or PENDING claim that counts dated within the 30 days up to
+     * and including the sheet's today.
+     */
+    static boolean active(List<ClaimResponse> claims, LocalDate today) {
+        LocalDate from = today.minusDays(29);
+        return claims.stream().anyMatch(c -> c.counted() && UNSETTLED.contains(c.status())
+                && !LocalDate.parse(c.date()).isBefore(from) && !LocalDate.parse(c.date()).isAfter(today));
     }
 
     /**

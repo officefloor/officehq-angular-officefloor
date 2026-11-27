@@ -111,6 +111,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Periods</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
+            <th scope="col">Active</th>
             <th scope="col">Watched</th>
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
@@ -151,6 +152,7 @@ import { PasteClaims } from './paste-claims';
                 from
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
               </td>
+              <td data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</td>
               <td>
                 <span data-testid="person-watched">{{ watched(p) ? 'yes' : 'no' }}</span>
                 <button

@@ -16,18 +16,20 @@ import java.util.List;
  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
  * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
  * the person, in the order they started watching. terms are the person's own terms in days (null = none).
+ * active is whether they have an OPEN or PENDING claim that counts dated within the 30 days up to and including
+ * the sheet's today.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
         List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
-        List<String> watchers, Integer terms) {
+        List<String> watchers, Integer terms, boolean active) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list, watchers, terms);
+                list, watchers, terms, active);
     }
 }
