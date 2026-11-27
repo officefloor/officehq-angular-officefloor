@@ -592,6 +592,13 @@ public class SheetStore {
                 }, id);
         patronNames.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
                 .thenComparing(java.util.Comparator.naturalOrder())));
+        Map<Long, List<String>> aliases = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ?",
+                rs -> {
+                    aliases.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getString("alias"));
+                }, id);
+        aliases.values().forEach(l -> l.sort(java.util.Comparator.<String, String>comparing(String::toLowerCase)
+                .thenComparing(java.util.Comparator.naturalOrder())));
         return jdbc.query("SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                 + "terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id", (rs, n) -> {
             long pid = rs.getLong("id");
@@ -617,7 +624,7 @@ public class SheetStore {
                     agedFigure(aged, pid, 1), agedFigure(aged, pid, 2),
                     settledDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     openDues.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
-                    rs.getString("contact"));
+                    rs.getString("contact"), aliases.getOrDefault(pid, List.of()));
         }, id);
     }
 
@@ -645,9 +652,12 @@ public class SheetStore {
         return COUNTED.contains(status) && !(inHold && !bound && UNSETTLED.contains(status));
     }
 
-    /** Whether a claim is deferred: OPEN with a deferred-until date the sheet's today has not reached. */
+    /**
+     * Whether a claim is deferred: it has a deferred-until date the sheet's today has not reached. Only an OPEN
+     * claim can be deferred; the deferral stays on the claim (shown) when its status later moves on.
+     */
     static boolean deferred(String status, LocalDate until, LocalDate today) {
-        return "OPEN".equals(status) && until != null && today.isBefore(until);
+        return until != null && today.isBefore(until);
     }
 
     /** Whether a claim on the sheet is deferred now (false when there is no such claim). */
@@ -1727,20 +1737,53 @@ public class SheetStore {
                 + "WHERE c.id = ? AND c.sheet_id = ?", String.class, claimId, id);
     }
 
-    /** The id of the person on the sheet with this name (ignoring case and surrounding spaces); null when none. */
+    /**
+     * The id of the person on the sheet with this name or alias (ignoring case and surrounding spaces); null when
+     * none. A name is matched before an alias.
+     */
     public Long personIdByName(String id, String name) {
         List<Long> ids = jdbc.queryForList(
                 "SELECT id FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(?) ORDER BY id",
                 Long.class, id, name.strip());
+        if (ids.isEmpty()) {
+            ids = jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? "
+                    + "AND LOWER(TRIM(alias)) = LOWER(?) ORDER BY id", Long.class, id, name.strip());
+        }
         return ids.isEmpty() ? null : ids.get(0);
     }
 
-    /** Whether another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
+    /**
+     * Whether another person on the sheet (not {@code exceptId}) has this name, or anyone on the sheet has it as an
+     * alias, ignoring case.
+     */
     private boolean nameTaken(String id, String name, long exceptId) {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(?) AND id <> ?",
                 Integer.class, id, name.strip(), exceptId);
+        return n != null && n > 0 || aliasTaken(id, name);
+    }
+
+    /** Whether anyone on the sheet has this alias, ignoring case. */
+    private boolean aliasTaken(String id, String alias) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND LOWER(TRIM(alias)) = LOWER(?)",
+                Integer.class, id, alias.strip());
         return n != null && n > 0;
+    }
+
+    /**
+     * Add an alias to a person on the sheet; refused when there is no such person, or when the alias equals,
+     * ignoring case, any person's name or any alias on the sheet.
+     */
+    public synchronized void addAlias(String id, long personId, String alias) throws InvalidSheetException {
+        if (!hasPerson(id, personId)) {
+            throw new InvalidSheetException("No such person on this sheet.");
+        }
+        if (nameTaken(id, alias, -1)) {
+            throw new InvalidSheetException("The alias is already in use on this sheet.");
+        }
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", id, personId,
+                alias.strip());
     }
 
     /** Add a person to the sheet; refused when the name is already in use on the sheet. */

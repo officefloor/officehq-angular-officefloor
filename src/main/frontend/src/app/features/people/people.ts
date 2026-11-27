@@ -157,6 +157,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">Aliases</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due total</th>
             <th scope="col">Settled / open</th>
@@ -191,6 +192,26 @@ import { PasteClaims } from './paste-claims';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              <td>
+                <span data-testid="person-aliases">{{ p.aliases.join(', ') }}</span>
+                <label class="visually-hidden" [for]="'person-alias-input-' + p.id">Alias for {{ p.name }}</label>
+                <input
+                  [id]="'person-alias-input-' + p.id"
+                  type="text"
+                  data-testid="person-alias-input"
+                  [value]="aliasInputs()[p.id] ?? ''"
+                  (input)="setAliasInput(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-alias-add"
+                  [attr.aria-label]="'Add alias for ' + p.name"
+                  [disabled]="aliasAddingId() === p.id"
+                  (click)="addAlias(p)"
+                >
+                  Add alias
+                </button>
+              </td>
               <td data-testid="person-claimed">{{ p.claimed }}</td>
               <td data-testid="person-due-total">{{ p.dueTotal ?? 'n/a' }}</td>
               <td>
@@ -460,6 +481,9 @@ export class People {
   protected readonly patronAddingId = signal<number | null>(null);
   /** The refusal of the last patron added on a row; cleared by the next action on a row. */
   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+  protected readonly aliasAddingId = signal<number | null>(null);
+  /** The alias typed on each row. */
+  protected readonly aliasInputs = signal<Record<number, string>>({});
   /** The patron chosen on each row (a person id; blank = none). */
   protected readonly patronChoices = signal<Record<number, string>>({});
   /** The hold from-date typed on each row (blank = the sheet's today). */
@@ -605,6 +629,26 @@ export class People {
       else this.retireDates.update((d) => ({ ...d, [p.id]: '' }));
     } finally {
       this.retiringId.set(null);
+    }
+  }
+
+  protected setAliasInput(id: number, alias: string): void {
+    this.aliasInputs.update((a) => ({ ...a, [id]: alias }));
+    if (this.personError()?.id === id) this.personError.set(null);
+  }
+
+  protected async addAlias(p: Person): Promise<void> {
+    if (this.aliasAddingId() !== null) return;
+    this.personError.set(null);
+    this.bulkGradeError.set(null);
+    this.patronError.set(null);
+    this.aliasAddingId.set(p.id);
+    try {
+      const err = await this.session.addAlias(p.id, this.aliasInputs()[p.id] ?? '');
+      if (err) this.personError.set({ id: p.id, message: err });
+      else this.aliasInputs.update((a) => ({ ...a, [p.id]: '' }));
+    } finally {
+      this.aliasAddingId.set(null);
     }
   }
 

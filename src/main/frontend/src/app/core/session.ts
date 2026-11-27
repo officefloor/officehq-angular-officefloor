@@ -162,6 +162,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
+  /** The person's aliases, sorted as names are compared (ignoring case). */
+  aliases: string[];
   /** The sum of the person's claim amounts, with two decimals. */
   claimed: string;
   /** Claimed at the person's grade's rate, two decimals; null when the grade has no rate. */
@@ -265,7 +267,7 @@ export interface Claim {
   /** Whether the claim counts toward the live totals (an OPEN claim dated within a hold, unless a statement
    *  bound it, does not). */
   counted: boolean;
-  /** Whether the claim is deferred: OPEN with a deferred-until date the sheet's today has not reached. */
+  /** Whether the claim is deferred: it has a deferred-until date the sheet's today has not reached. */
   deferred: boolean;
   /** The date (yyyy-mm-dd) the claim was deferred until; null when it was never deferred. */
   deferredUntil: string | null;
@@ -1101,6 +1103,27 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be held.';
+    }
+  }
+
+  /** Add an alias to a person. Returns an error, or null once the sheet shows it. */
+  async addAlias(personId: number, alias: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (alias.trim() === '') return 'An alias is required.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/aliases`,
+          { alias },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The alias could not be added.';
     }
   }
 
