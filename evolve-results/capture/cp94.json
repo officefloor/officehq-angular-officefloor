@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "228f42266fcbdde7cfd4e6e889f25a148a29aa56",
+  "reset_sha": "",
+  "preagent_sha": "7c1af7e9af0f7ed64e630a7b204cc26bee89d049",
+  "prev_sha": "7c1af7e9af0f7ed64e630a7b204cc26bee89d049",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.288744,
+    "input_tokens": 60,
+    "output_tokens": 14604,
+    "cache_read_tokens": 1844000,
+    "cache_creation_tokens": 78453,
+    "num_turns": 30,
+    "duration_ms": 666676,
+    "duration_api_ms": 146268,
+    "model": "claude-opus-5-5",
+    "session_id": "db780445-66e2-44c5-9bab-6783085a8971",
+    "stop_reason": "success",
+    "result_text": "You can now set a proof threshold for each grade, and all 4 tests pass in `bin/e2e`, including the main \"proof threshold per grade\" test.\n\n**How it works:** a claim needs a proof before it can be settled or approved when its due is above the threshold in force for it. That threshold is the grade's own (for the grade the person had on the claim's date) when one is set; otherwise it's the sheet's threshold on that date. A blank grade value means the grade has none from that date, so it falls back to the sheet's.\n\n**What changed:**\n- **Saving the setting:** settings now take a threshold for each grade A, B or C. Each one is checked like the sheet's threshold (0.00 or more, at most two decimals, or blank). It is stored by date using the existing dated-settings mechanism, with no database change. Each save writes an audit line like `SETTING_CHANGED \u2026 key=proof-threshold-B value=5.00 from=2026-03-05`.\n- **Where it's applied:** the settle/approve check (`ApplyClaimStatus.java`) now uses the claim's own threshold instead of only the sheet's. The new lookup is in `SheetStore.java` and `DatedSettings.java`.\n- **Screen:** the settings panel has, for each grade, a threshold field, a from-date field, and a line showing the value in force today, which reads \"(the sheet's)\" when the grade has none.\n\n**One fix outside the request:** scenario 2 failed at first because of an existing bug. It wasn't caused by this change. The claim editor wouldn't open when a claim's *date* fell in a closed period. The server's rule, and what the test expects, is that only a claim whose *due-by* falls in a closed period is locked. I changed the screen to check the due-by too (`claims.ts`, in `editRefusal`). The error message now names the due-by instead of the date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.288744,
+        "num_turns": 30,
+        "duration_ms": 666676,
+        "duration_api_ms": 146268,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
