@@ -1,0 +1,166 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index ed5b9cf9..fc561599 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -918,6 +918,24 @@ export class Session {
+     }
+   }
+ 
++  /** The sheet's activity: one line <user> <EVENT> <count> per user and event, sorted by user then event.
++   *  Returns the lines, or an error. */
++  async activityLines(): Promise<string[] | string> {
++    const sheet = this.sheet();
++    if (!sheet) return 'Load a sheet first.';
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`, {
++          headers: { 'X-User': this.user() ?? '' },
++        }),
++      );
++      return res.lines;
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
++      return msg || 'The activity could not be shown.';
++    }
++  }
++
+   /** A claim's timeline: the audit lines about it as the audit file holds them, newest first. Returns the lines,
+    *  or an error. */
+   async claimTimeline(claimId: number): Promise<string[] | string> {
+diff --git a/src/main/frontend/src/app/features/audit/activity-viewer.ts b/src/main/frontend/src/app/features/audit/activity-viewer.ts
+new file mode 100644
+index 00000000..787bc2fc
+--- /dev/null
++++ b/src/main/frontend/src/app/features/audit/activity-viewer.ts
+@@ -0,0 +1,54 @@
++import { Component, effect, inject, input, signal, untracked } from '@angular/core';
++import { Session } from '../../core/session';
++
++// The sheet's activity: for every user and every event in the sheet's audit file, one line
++// <user> <EVENT> <count>, sorted by user then event. It reads the file each time Show is pressed.
++@Component({
++  selector: 'app-activity-viewer',
++  template: `
++    <section aria-labelledby="activity-heading">
++      <h2 id="activity-heading">Activity</h2>
++      <button type="button" data-testid="activity-show" [disabled]="loading()" (click)="show()">Show activity</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="activity-error">{{ err }}</p>
++      }
++      <ul aria-label="Activity lines">
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class ActivityViewer {
++  private readonly session = inject(Session);
++  readonly sheetId = input.required<string>();
++
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  protected readonly loading = signal(false);
++
++  constructor() {
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.lines.set([]);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected async show(): Promise<void> {
++    if (this.loading()) return;
++    this.error.set(null);
++    this.lines.set([]);
++    this.loading.set(true);
++    try {
++      const res = await this.session.activityLines();
++      if (typeof res === 'string') this.error.set(res);
++      else this.lines.set(res);
++    } finally {
++      this.loading.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index f5120a0f..aa21c566 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -16,6 +16,7 @@ import { Settings } from '../settings/settings';
+ import { Summary } from '../summary/summary';
+ import { ClassicSummary } from '../summary/classic-summary';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { ActivityViewer } from '../audit/activity-viewer';
+ import { TreeSearch } from '../search/tree-search';
+ import { PlanGenerate } from '../plans/plan-generate';
+ import { UserLocale } from '../locale/user-locale';
+@@ -24,7 +25,7 @@ import { Dashboard } from '../dashboard/dashboard';
+ // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
+ @Component({
+   selector: 'app-home',
+-  imports: [FigurePipe, AuditViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
++  imports: [FigurePipe, AuditViewer, ActivityViewer, TreeSearch, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, ClassicSummary, VoidReasons, Notes, Templates, Pools, Crews, PlanGenerate, UserLocale, Dashboard],
+   template: `
+     @if (session.sheet(); as sheet) {
+       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
+@@ -167,6 +168,8 @@ import { Dashboard } from '../dashboard/dashboard';
+         <app-tree-search [sheetId]="sheet.id" />
+ 
+         <app-audit-viewer [sheetId]="sheet.id" />
++
++        <app-activity-viewer [sheetId]="sheet.id" />
+       } @else {
+         <p data-testid="sheet-none">No sheet loaded.</p>
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ShowActivity.java b/src/main/java/net/officefloor/hq/app/sheet/ShowActivity.java
+new file mode 100644
+index 00000000..1261f2ef
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ShowActivity.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The sheet's activity: for every user and every event in the sheet's audit lines, one line
++ * {@code <user> <EVENT> <count>}, sorted by user then event. Reads the file; nothing is saved and nothing is audited.
++ */
++public class ShowActivity {
++
++    public void show(@PathVariable("sheetId") String sheetId, Audit audit,
++            ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
++        String id = SheetIds.check(sheetId);
++        Map<String, Map<String, Integer>> counts = new TreeMap<>();
++        for (String line : audit.linesFor(id)) {
++            String[] parts = line.split(" ", 4);
++            if (parts.length < 3 || !parts[2].startsWith("by=")) {
++                continue;
++            }
++            String user = parts[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        response.send(new AuditViewResponse(lines));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 00000000..459b19ed
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,2 @@
++show:
++  class: net.officefloor.hq.app.sheet.ShowActivity
