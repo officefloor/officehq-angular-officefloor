@@ -5,15 +5,15 @@ import java.util.List;
 
 /**
  * A plan on the sheet: its person, amount (two decimals), start date, every N days (or day of the month, null otherwise), end date, how many claims it
- * has generated so far, and its next dates: the first five plan dates after the sheet's today and on or before the end.
+ * has generated so far, and its next dates: the first five plan dates after the sheet's today and on or before the end, leaving out dates skipped by a pause (none while paused), and whether it is paused.
  */
 public record PlanResponse(long id, long personId, String amount, String start, int every, String end,
-        int generated, Integer day, List<String> nextDates) {
+        int generated, Integer day, List<String> nextDates, boolean paused) {
 
     static PlanResponse of(SheetStore.Plan p, LocalDate today) {
-        List<String> next = p.dates(p.end()).stream().filter(d -> d.isAfter(today)).limit(5)
+        List<String> next = p.dates(p.end()).stream().filter(d -> d.isAfter(today) && !p.skipped(d)).limit(5)
                 .map(LocalDate::toString).toList();
         return new PlanResponse(p.id(), p.personId(), p.amount().toPlainString(), p.start().toString(), p.every(),
-                p.end().toString(), p.made().size(), p.day(), next);
+                p.end().toString(), p.made().size(), p.day(), next, p.pausedOn() != null);
     }
 }

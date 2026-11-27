@@ -183,6 +183,8 @@ export interface PersonPlan {
   day?: number | null;
   /** The first five plan dates after the sheet's today and on or before the end. */
   nextDates?: string[];
+  /** Whether the plan is paused. */
+  paused?: boolean;
 }
 
 /** The plan form's fields, as typed. */
@@ -2044,6 +2046,26 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The plan could not be added.';
+    }
+  }
+
+  /** Pause (true) or resume (false) a plan. Returns an error, or null once the sheet shows it. */
+  async pausePlan(planId: number, pause: boolean): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/plans/${planId}/${pause ? 'pause' : 'resume'}`,
+          {},
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || (pause ? 'The plan could not be paused.' : 'The plan could not be resumed.');
     }
   }
 

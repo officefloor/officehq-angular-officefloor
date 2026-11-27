@@ -1,0 +1,7 @@
+resume:
+  class: net.officefloor.hq.app.sheet.ResumePlan
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

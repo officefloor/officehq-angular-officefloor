@@ -3735,7 +3735,20 @@ public class SheetStore {
 
     /** A plan on the sheet, with the plan dates a claim was generated for (in the order made). */
     public record Plan(long id, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end,
-            List<LocalDate> made, Integer day) {
+            List<LocalDate> made, Integer day, LocalDate pausedOn, List<LocalDate[]> pauses) {
+
+        /** Whether this plan date is skipped: on or after a pause's day and before its resume day (or still paused). */
+        public boolean skipped(LocalDate d) {
+            if (pausedOn != null && !d.isBefore(pausedOn)) {
+                return true;
+            }
+            for (LocalDate[] p : pauses) {
+                if (!d.isBefore(p[0]) && d.isBefore(p[1])) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         /**
          * The plan dates on or before {@code last}, in order: the start then every N days; or, for a monthly plan,
@@ -3765,7 +3778,7 @@ public class SheetStore {
 
     /** The sheet's plans, in the order they were added. */
     public List<Plan> plans(String id) {
-        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates, month_day FROM person_plan"
+        return jdbc.query("SELECT id, person_id, amount, start_date, every_days, end_date, made_dates, month_day, paused_on, pauses FROM person_plan"
                 + " WHERE sheet_id = ? ORDER BY id", (rs, i) -> {
                     List<LocalDate> made = new ArrayList<>();
                     for (String d : rs.getString("made_dates").split(",")) {
@@ -3773,9 +3786,18 @@ public class SheetStore {
                             made.add(LocalDate.parse(d.strip()));
                         }
                     }
+                    List<LocalDate[]> pauses = new ArrayList<>();
+                    for (String r : rs.getString("pauses").split(",")) {
+                        if (!r.isBlank()) {
+                            String[] ends = r.strip().split("\\.\\.");
+                            pauses.add(new LocalDate[] { LocalDate.parse(ends[0]), LocalDate.parse(ends[1]) });
+                        }
+                    }
+                    java.sql.Date pausedOn = rs.getDate("paused_on");
                     return new Plan(rs.getLong("id"), rs.getLong("person_id"), rs.getBigDecimal("amount").setScale(2),
                             rs.getDate("start_date").toLocalDate(), rs.getInt("every_days"),
-                            rs.getDate("end_date").toLocalDate(), made, (Integer) rs.getObject("month_day"));
+                            rs.getDate("end_date").toLocalDate(), made, (Integer) rs.getObject("month_day"),
+                            pausedOn == null ? null : pausedOn.toLocalDate(), pauses);
                 }, id);
     }
 
@@ -3785,6 +3807,18 @@ public class SheetStore {
         return jdbc.update("INSERT INTO person_plan (sheet_id, person_id, amount, start_date, every_days, end_date, "
                 + "month_day) SELECT ?, id, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?", id, amount,
                 Date.valueOf(start), every, Date.valueOf(end), day, personId, id) == 1;
+    }
+
+    /** Pause a running plan from this day. */
+    public synchronized void pausePlan(String id, long planId, LocalDate on) {
+        jdbc.update("UPDATE person_plan SET paused_on = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(on), planId, id);
+    }
+
+    /** Resume a paused plan on this day, keeping the finished pause (paused day..resumed day). */
+    public synchronized void resumePlan(String id, long planId, LocalDate pausedOn, LocalDate on) {
+        String range = pausedOn + ".." + on;
+        jdbc.update("UPDATE person_plan SET paused_on = NULL, pauses = CASE WHEN pauses = '' THEN ? ELSE pauses || ',' || ? "
+                + "END WHERE id = ? AND sheet_id = ?", range, range, planId, id);
     }
 
     /** Record that a claim was generated for this plan date. */

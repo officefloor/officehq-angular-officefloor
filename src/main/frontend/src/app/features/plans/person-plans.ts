@@ -21,6 +21,14 @@ import { Person, Session } from '../../core/session';
             to <span data-testid="plan-end">{{ pl.end | figure }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated | figure }}</span>
             — next <span data-testid="plan-next-dates">{{ ((pl.nextDates ?? []).join(', ')) | figure }}</span>
+            — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="plan-pause" [disabled]="busy() === pl.id"
+              (click)="pause(pl.id, true)">Pause</button>
+            <button type="button" data-testid="plan-resume" [disabled]="busy() === pl.id"
+              (click)="pause(pl.id, false)">Resume</button>
+            @if (rowErrors()[pl.id]; as err) {
+              <p role="alert" data-testid="plan-error">{{ err | figure }}</p>
+            }
           </li>
         }
       </ul>
@@ -64,6 +72,8 @@ export class PersonPlans {
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  protected readonly rowErrors = signal<Record<number, string>>({});
+  protected readonly busy = signal<number | null>(null);
 
   constructor() {
     // a different sheet clears the form
@@ -76,6 +86,7 @@ export class PersonPlans {
         this.day.set('');
         this.end.set('');
         this.error.set(null);
+        this.rowErrors.set({});
       });
     });
   }
@@ -86,6 +97,27 @@ export class PersonPlans {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected async pause(planId: number, on: boolean): Promise<void> {
+    if (this.busy() !== null) return;
+    this.setRowError(planId, null);
+    this.busy.set(planId);
+    try {
+      const err = await this.session.pausePlan(planId, on);
+      this.setRowError(planId, err);
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  private setRowError(planId: number, err: string | null): void {
+    this.rowErrors.update((m) => {
+      const next = { ...m };
+      if (err) next[planId] = err;
+      else delete next[planId];
+      return next;
+    });
   }
 
   protected async submit(e: Event): Promise<void> {
