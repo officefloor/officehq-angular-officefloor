@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index f5192e69..a5d8bc0b 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -1104,14 +1104,15 @@ export class Session {
+     }
+   }
+ 
+-  /** Assign a role (clerk, steward or viewer) to a user name. Returns an error, or null once the sheet shows it. */
++  /** Assign a role (clerk, steward, viewer or restricted) to a user name. Returns an error, or null once the sheet shows it. */
+   async setRole(user: string, role: string): Promise<string | null> {
+     const sheet = this.sheet();
+     if (!sheet) return 'Load a sheet first.';
+     const u = user.trim();
+     if (!u) return 'A user name is required.';
+     const r = role.trim();
+-    if (r !== 'clerk' && r !== 'steward' && r !== 'viewer') return 'The role must be clerk, steward or viewer.';
++    if (r !== 'clerk' && r !== 'steward' && r !== 'viewer' && r !== 'restricted')
++      return 'The role must be clerk, steward, viewer or restricted.';
+     return this.putSheet('/roles', { user: u, role: r }, 'The role could not be set.');
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f7b4e3d2..c299fdcf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,6 +6,7 @@ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from './paste-claims';
+ import { ImportPeople } from './import-people';
+ import { PersonPlans } from '../plans/person-plans';
++import { roleOn } from '../dashboard/dashboard';
+ 
+ /** A CSV field, quoted (inner quotes doubled) when it holds a comma, quote or line end. */
+ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+@@ -894,13 +895,35 @@ export class People {
+ 
+   /** The retirement date typed on each row (blank = the sheet's today). */
+   protected readonly retireDates = signal<Record<number, string>>({});
+-  /** The people listed: retired people only when show-retired is on. */
+-  protected readonly listed = computed(() =>
+-    sortPeople(
+-      this.session.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+-      this.session.sortBy(),
+-    ),
+-  );
++  /** The people listed: retired people only when show-retired is on; for a restricted user only those visible to them. */
++  protected readonly listed = computed(() => {
++    const visible = this.visibleIds();
++    const people = visible === null ? this.people() : this.people().filter((p) => visible.has(p.id));
++    return sortPeople(this.session.showRetired() ? people : people.filter((p) => !p.retired), this.session.sortBy());
++  });
++
++  /**
++   * For a restricted user, the ids of the people they may see on the list: the person with the user's name (or
++   * alias; trimmed, ignoring case) and the leads and members of every crew that person leads or belongs to. None
++   * when no person has the user's name. Null for any other role: everyone is listed.
++   */
++  private readonly visibleIds = computed<Set<number> | null>(() => {
++    const sheet = this.session.sheet();
++    const user = this.session.user();
++    if (!sheet || roleOn(sheet, user) !== 'restricted') return null;
++    const key = (user ?? '').trim().toLowerCase();
++    const same = (n: string) => n.trim().toLowerCase() === key;
++    const me = this.people().find((p) => same(p.name) || (p.aliases ?? []).some(same));
++    const ids = new Set<number>();
++    if (!me) return ids;
++    ids.add(me.id);
++    for (const c of sheet.crews ?? []) {
++      if (c.leadId !== me.id && !c.members.some((m) => m.personId === me.id)) continue;
++      if (c.leadId !== null) ids.add(c.leadId);
++      for (const m of c.members) ids.add(m.personId);
++    }
++    return ids;
++  });
+ 
+   /** Download every person (retired included, list order) as CSV. */
+   protected exportCsv(): void {
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 1c916341..9c127c80 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -39,7 +39,7 @@ const STANDING: Record<string, string> = {
+           [value]="roleUser()"
+           (input)="roleUser.set(value($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
++        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -50,6 +50,8 @@ const STANDING: Record<string, string> = {
+         <datalist id="role-options">
+           <option value="clerk"></option>
+           <option value="steward"></option>
++          <option value="viewer"></option>
++          <option value="restricted"></option>
+         </datalist>
+         <button type="submit" data-testid="role-form-submit" [disabled]="savingRole()">Set role</button>
+         @if (roleError(); as err) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
+index 36651b41..c4cfddac 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRole.java
+@@ -7,13 +7,20 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+-/** Assign a role (clerk, steward or viewer) to a user name on a sheet. A blank name or another role is refused. */
++/** Assign a role (clerk, steward, viewer or restricted) to a user name on a sheet. A blank name or another role is refused. */
+ public class ApplyRole {
+ 
+     static final Set<String> ROLES = Set.of("clerk", "steward");
+ 
++    /**
++     * The restricted role: acts as a clerk, but its people list shows only the person with the user's name and
++     * the people of the crews that person leads or belongs to (filtered on the screen; every figure stays over
++     * the whole sheet).
++     */
++    static final String RESTRICTED = "restricted";
++
+     /** Every role that may be assigned to a user name. */
+-    static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", Viewers.VIEWER);
++    static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", Viewers.VIEWER, RESTRICTED);
+ 
+     public void apply(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+@@ -30,7 +37,7 @@ public class ApplyRole {
+         }
+         String role = request.role() == null ? "" : request.role().trim();
+         if (!ASSIGNABLE.contains(role)) {
+-            throw new InvalidSheetException("The role must be clerk, steward or viewer.");
++            throw new InvalidSheetException("The role must be clerk, steward, viewer or restricted.");
+         }
+         store.ensure(id);
+         store.setRole(id, name, role);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+index 9c10f700..44e45499 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Permissions.java
+@@ -61,6 +61,9 @@ public final class Permissions {
+     static boolean allows(String id, String action, String user, SheetStore store) {
+         String set = store.permissions(id).get(action);
+         String role = store.role(id, user == null ? null : user.trim());
++        if (ApplyRole.RESTRICTED.equals(role)) {
++            role = "clerk"; // a restricted user sees fewer people but may act as a clerk does
++        }
+         if (set == null || set.isBlank()) {
+             return STANDING.getOrDefault(action, Set.of()).contains(role);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+index cf3b91af..0109c0eb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RoleRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The body of setting a user's role on a sheet: the user name and the role (clerk, steward or viewer). */
++/** The body of setting a user's role on a sheet: the user name and the role (clerk, steward, viewer or restricted). */
+ public record RoleRequest(String user, String role) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java b/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
+index 5f426aa2..db1f7e3a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RoleResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** A role set on a sheet for a user name (clerk, steward or viewer). Any name with none set is a clerk. */
++/** A role set on a sheet for a user name (clerk, steward, viewer or restricted). Any name with none set is a clerk. */
+ public record RoleResponse(String user, String role) {
+ }
