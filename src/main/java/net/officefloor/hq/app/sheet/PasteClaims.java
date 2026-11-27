@@ -54,7 +54,7 @@ public class PasteClaims {
                 }
                 audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, l.personId()),
                         "amount=" + l.amount().toPlainString(), "date=" + l.date()));
-                Claims.lateEntry(id, user, store, audit, store.personName(id, l.personId()), l.amount(), l.date());
+                Claims.lateEntry(id, user, store, audit, l.personId(), store.personName(id, l.personId()), l.amount(), l.date());
                 Rollup.record(before, id, user, store, audit);
             }
             response.send(new PasteClaimsResponse(SheetResponse.of(id, store), lines.size()));
@@ -80,7 +80,7 @@ public class PasteClaims {
             throw new InvalidSheetException(name + " is not on this sheet.");
         }
         LocalDate date = Claims.date(claim, today);
-        store.checkOpenPeriod(id, date);
+        store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
         store.checkNotRetired(id, pid, date);
         Claims.corrects(claim, amount, id, pid, store);
         return new Line(pid, amount, date, note);

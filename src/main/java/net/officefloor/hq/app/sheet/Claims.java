@@ -9,12 +9,13 @@ import java.util.regex.Pattern;
 final class Claims {
 
     /**
-     * After a claim was added (and its CLAIM_ADDED line written): when a soft-closed period contains its date,
+     * After a claim was added (and its CLAIM_ADDED line written): when a soft-closed period contains the due-by it
+     * was fixed with,
      * mark it a late entry and write LATE_ENTRY naming it.
      */
     static void lateEntry(String id, String user, SheetStore store, net.officefloor.hq.app.Audit audit,
-            String person, java.math.BigDecimal amount, java.time.LocalDate date) {
-        if (store.softClosedAt(id, date)) {
+            long personId, String person, java.math.BigDecimal amount, java.time.LocalDate date) {
+        if (store.softClosedAt(id, store.dueByFor(id, personId, date))) {
             store.markLatestLateEntry(id);
             audit.record(AuditLines.line("LATE_ENTRY", id, user, "person=" + person,
                     "amount=" + amount.toPlainString(), "date=" + date));

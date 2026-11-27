@@ -10,9 +10,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 /**
  * Re-date an OPEN or PENDING claim; only a steward may. Its due-by stays as it was fixed and a figure bound by
- * a statement stays bound; its period follows the new date, and while period numbering is on a change of period
- * gives it the next number of its new period. A date after the person's retirement, a claim in a closed period
- * or a new date inside one is refused and nothing changes. Writes CLAIM_REDATED ending old= new=, then the
+ * a statement stays bound; its period (that of its due-by) and its number stay as they are. A date after the person's retirement or a
+ * claim whose due-by is in a closed period is refused and nothing changes. Writes CLAIM_REDATED ending old= new=, then the
  * ROLLUP and TOTALS lines of any figures it moved.
  */
 public class RedateClaim {
@@ -50,8 +49,7 @@ public class RedateClaim {
                     + status + ".");
         }
         LocalDate old = store.claimDate(id, cid);
-        store.checkOpenPeriod(id, old);
-        store.checkOpenPeriod(id, date);
+        store.checkOpenPeriodOfClaim(id, cid);
         Long person = store.claimPersonId(id, cid);
         if (person != null) {
             store.checkNotRetired(id, person, date);

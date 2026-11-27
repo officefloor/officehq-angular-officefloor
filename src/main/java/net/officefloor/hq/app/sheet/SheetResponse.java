@@ -98,7 +98,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /**
-     * Each person with their due-total for every period: the dues (as shown now) of their claims dated in it that
+     * Each person with their due-total for every period: the dues (as shown now) of their claims whose due-by falls in it that
      * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
      */
     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,

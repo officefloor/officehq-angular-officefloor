@@ -23,7 +23,7 @@ public class AddClaimProof {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         if ("SETTLED".equals(status) || "VOID".equals(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot have a proof added.");
         }

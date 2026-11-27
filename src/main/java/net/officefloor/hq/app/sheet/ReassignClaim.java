@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * permission matrix allows to reassign (by default a steward) may. The claim keeps its
  * number and date, loses any figure a statement bound it to (it is live until its new person's next
  * statement) and lists first under its new person. A SETTLED or VOID claim, a correction (it names a settled
- * claim of its own person), a claim dated in a closed period or after the new person's retirement is refused
+ * claim of its own person), a claim whose due-by is in a closed period or after the new person's retirement is refused
  * and nothing changes. Writes CLAIM_REASSIGNED, then the ROLLUP and TOTALS lines of the figures it moved.
  */
 public class ReassignClaim {
@@ -51,7 +51,7 @@ public class ReassignClaim {
             throw new InvalidSheetException("A correction cannot be moved to another person.");
         }
         LocalDate date = store.claimDate(id, cid);
-        store.checkOpenPeriod(id, date);
+        store.checkOpenPeriodOfClaim(id, cid);
         store.checkNotRetired(id, to, date);
         Rollup figures = Rollup.of(id, store);
         String fromName = store.claimPersonName(id, cid);

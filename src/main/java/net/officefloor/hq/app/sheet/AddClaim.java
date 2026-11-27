@@ -24,7 +24,7 @@ public class AddClaim {
         store.ensure(id);
         Rollup before = Rollup.of(id, store);
         LocalDate date = Claims.date(request, store.claimDefaultDate(id));
-        store.checkOpenPeriod(id, date);
+        store.checkOpenPeriod(id, store.dueByFor(id, pid, date));
         store.checkNotRetired(id, pid, date);
         String corrects = Claims.corrects(request, amount, id, pid, store);
         if (!store.addClaim(id, pid, amount, date, note, corrects, user == null ? null : user.trim())) {
@@ -32,7 +32,7 @@ public class AddClaim {
         }
         audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
                 "amount=" + amount.toPlainString(), "date=" + date));
-        Claims.lateEntry(id, user, store, audit, store.personName(id, pid), amount, date);
+        Claims.lateEntry(id, user, store, audit, pid, store.personName(id, pid), amount, date);
         sheet.set(Rollup.record(before, id, user, store, audit));
     }
 }

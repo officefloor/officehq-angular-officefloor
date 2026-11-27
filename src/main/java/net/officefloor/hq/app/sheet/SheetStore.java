@@ -503,7 +503,7 @@ public class SheetStore {
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new ClaimResponse(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due, status, rs.getString("number"),
-                            rs.getString("opened_by"), stated, Period.of(periods, date), dueBy.toString(), overdue,
+                            rs.getString("opened_by"), stated, Period.of(periods, dueBy), dueBy.toString(), overdue,
                             rs.getString("corrects"), logs.getOrDefault(rs.getLong("id"), List.of()),
                             counted, deferred, deferredUntil == null ? null : deferredUntil.toString(),
                             rs.getInt("proofs"), rs.getString("split_from"), rs.getString("locked_by"),
@@ -771,7 +771,7 @@ public class SheetStore {
         return true;
     }
 
-    /** Whether a soft-closed period of the sheet contains {@code date}. */
+    /** Whether a soft-closed period of the sheet contains {@code date} (a claim's due-by). */
     public boolean softClosedAt(String id, LocalDate date) {
         return periods(id).stream().anyMatch(p -> p.soft() && p.contains(date));
     }
@@ -809,16 +809,40 @@ public class SheetStore {
         return true;
     }
 
-    /** Refuse a change to a claim dated {@code date} when a closed period of the sheet contains it. */
-    public void checkOpenPeriod(String id, LocalDate date) throws InvalidSheetException {
-        if (date == null) {
+    /** Refuse a change to a claim whose due-by is {@code dueBy} when a closed period of the sheet contains it. */
+    public void checkOpenPeriod(String id, LocalDate dueBy) throws InvalidSheetException {
+        if (dueBy == null) {
             return;
         }
         for (Period p : periods(id)) {
-            if (p.closed() && p.contains(date)) {
-                throw new InvalidSheetException("The claim's date is in the closed period " + p.name() + ".");
+            if (p.closed() && p.contains(dueBy)) {
+                throw new InvalidSheetException("The claim's due-by is in the closed period " + p.name() + ".");
             }
         }
+    }
+
+    /** Refuse a change to an existing claim whose fixed due-by falls in a closed period of the sheet. */
+    public void checkOpenPeriodOfClaim(String id, long claimId) throws InvalidSheetException {
+        checkOpenPeriod(id, claimDueBy(id, claimId));
+    }
+
+    /** A claim's due-by as fixed at creation (its date plus the sheet's terms when none was recorded); null when no such claim. */
+    public LocalDate claimDueBy(String id, long claimId) {
+        List<LocalDate> d = jdbc.query("SELECT claim_date, due_by FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> {
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    return dueBy(rs.getDate("due_by"), date, dated(id).termsOn(date));
+                }, claimId, id);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    /**
+     * The due-by a claim dated {@code date} added now for the person would be fixed with: the date plus the
+     * person's own terms, else the terms of their grade in force on that date, else the sheet's terms on it.
+     */
+    public LocalDate dueByFor(String id, long personId, LocalDate date) {
+        Integer own = personTerms(id, personId);
+        return date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
     }
 
     /** A claim's date on the sheet; null when the sheet has no such claim. */
@@ -888,8 +912,7 @@ public class SheetStore {
             String corrects, String user) {
         // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in
         // force on that date, else the sheet's terms in force on it
-        Integer own = personTerms(id, personId);
-        LocalDate dueBy = date.plusDays(own != null ? own : termsFor(id, gradeOn(id, personId, date), date));
+        LocalDate dueBy = dueByFor(id, personId, date);
         long listKey = nextListKey();
         if (jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_key, "
                 + "due_by) SELECT ?, id, ?, ?, ?, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
@@ -906,7 +929,7 @@ public class SheetStore {
     /**
      * Split {@code amount} off an OPEN claim on the sheet as {@code user}: the claim keeps the rest and loses any
      * figure a statement bound it to; a new claim with the amount, the same person, date and note, its due-by
-     * fixed now and split-from the claim's number, is opened (taking the next number) by {@code user}. Returns
+     * fixed now and split-from the claim's number (a late entry when a soft-closed period contains that due-by), is opened (taking the next number) by {@code user}. Returns
      * the new claim's id; null when the claim is no longer OPEN or its amount is no longer above {@code amount}.
      */
     public synchronized Long splitClaim(String id, long claimId, BigDecimal amount, String user) {
@@ -925,6 +948,10 @@ public class SheetStore {
         }
         long newId = jdbc.queryForObject("SELECT MAX(id) FROM claim WHERE sheet_id = ?", Long.class, id);
         jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", src.number(), newId, id);
+        // added while the period of the due-by it was fixed with is soft-closed: a late entry
+        if (softClosedAt(id, claimDueBy(id, newId))) {
+            jdbc.update("UPDATE claim SET late_entry = TRUE WHERE id = ? AND sheet_id = ?", newId, id);
+        }
         // The split-off claim is opened straight away: its log starts at OPEN, not at the DRAFT it passes through.
         jdbc.update("DELETE FROM claim_log WHERE claim_id = ? AND sheet_id = ?", newId, id);
         setClaimStatus(id, newId, "DRAFT", "OPEN", user);
@@ -1024,8 +1051,7 @@ public class SheetStore {
 
     /**
      * Re-date a claim still in {@code status} to {@code date}: its due-by and any figure a statement bound it to
-     * stay as they were. While period numbering is on and the claim's period changes, a numbered claim takes the
-     * next number of its new period's sequence (its old number is never given out again). False when it is no
+     * stay as they were, and so do its period (that of its due-by) and its number. False when it is no
      * longer in {@code status}.
      */
     public synchronized boolean redateClaim(String id, long claimId, String status, LocalDate date) {
@@ -1034,29 +1060,9 @@ public class SheetStore {
         if (!status.equals(claimStatus(id, claimId))) {
             return false;
         }
-        LocalDate old = claimDate(id, claimId);
-        String number = claimNumber(id, claimId);
         if (jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 Date.valueOf(date), claimId, id, status) != 1) {
             return false;
-        }
-        LocalDate numberingFrom = periodNumberingFrom(id);
-        if (number != null && numberingFrom != null && !today(id).isBefore(numberingFrom)) {
-            List<Period> periods = periods(id);
-            String was = Period.of(periods, old);
-            String period = Period.of(periods, date);
-            if (!java.util.Objects.equals(was, period)) {
-                String key = period == null ? "X" : "P:" + period;
-                if (jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 "
-                        + "WHERE sheet_id = ? AND seq_key = ?", id, key) == 0) {
-                    jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)",
-                            id, key);
-                }
-                long n = jdbc.queryForObject("SELECT last_number FROM claim_number_seq WHERE sheet_id = ? "
-                        + "AND seq_key = ?", Long.class, id, key);
-                jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?",
-                        (period == null ? "X" : period) + "-" + n, claimId, id);
-            }
         }
         return true;
     }
@@ -1088,7 +1094,7 @@ public class SheetStore {
      * a claim gives it the sheet's next number and records {@code user} as its opener; a voided claim keeps
      * its number (never given out again). While period numbering is on (its from-date set and the sheet's
      * today on or after it), the number is the next in the claim's period, {@code <period>-<n>}, or
-     * {@code X-<n>} for a claim dated in no period; otherwise the next sheet-wide number.
+     * {@code X-<n>} for a claim whose due-by is in no period; otherwise the next sheet-wide number.
      */
     public synchronized boolean setClaimStatus(String id, long claimId, String from, String to, String user) {
         // A settled claim keeps the due it has while still open, its late charge frozen in.
@@ -1103,9 +1109,7 @@ public class SheetStore {
             LocalDate numberingFrom = periodNumberingFrom(id);
             String number;
             if (numberingFrom != null && !today(id).isBefore(numberingFrom)) {
-                LocalDate date = jdbc.queryForObject("SELECT claim_date FROM claim WHERE id = ? AND sheet_id = ?",
-                        Date.class, claimId, id).toLocalDate();
-                String period = Period.of(periods(id), date);
+                String period = Period.of(periods(id), claimDueBy(id, claimId));
                 String key = period == null ? "X" : "P:" + period;
                 if (jdbc.update("UPDATE claim_number_seq SET last_number = last_number + 1 "
                         + "WHERE sheet_id = ? AND seq_key = ?", id, key) == 0) {

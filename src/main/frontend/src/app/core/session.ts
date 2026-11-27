@@ -84,7 +84,7 @@ export interface Period {
   name: string;
   from: string;
   to: string;
-  /** The dues of the counted (OPEN or SETTLED) claims dated in the period, added up, two decimals. */
+  /** The dues of the counted (OPEN or SETTLED) claims whose due-by is in the period, added up, two decimals. */
   dueTotal: string;
   /** Whether the period is closed: its due-total is then fixed and its claims cannot change. */
   closed: boolean;
@@ -202,7 +202,7 @@ export interface Claim {
   openedBy: string | null;
   /** Whether the person's last statement bound the claim's figure (it then shows the bound figure). */
   stated: boolean;
-  /** The name of the period whose dates contain the claim's date; null when none does. */
+  /** The name of the period whose dates contain the claim's due-by; null when none does. */
   period: string | null;
   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its person's grade
    *  in force on its date. */

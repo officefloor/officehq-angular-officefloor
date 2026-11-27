@@ -40,7 +40,7 @@ public class DeferClaim {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         if (!"OPEN".equals(status)) {
             throw new InvalidSheetException("Only an OPEN claim can be deferred; this one is " + status + ".");
         }

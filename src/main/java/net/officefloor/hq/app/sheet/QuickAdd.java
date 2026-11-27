@@ -31,9 +31,11 @@ public class QuickAdd {
         }
         store.ensure(id);
         LocalDate date = Claims.date(claim, store.claimDefaultDate(id));
-        store.checkOpenPeriod(id, date);
         synchronized (store) {
             Long pid = store.personIdByName(id, name);
+            // the due-by the claim would be fixed with: a new person has grade A and no terms of their own
+            store.checkOpenPeriod(id, pid != null ? store.dueByFor(id, pid, date)
+                    : date.plusDays(store.termsFor(id, GRADE, date)));
             if (pid == null) {
                 Rollup before = Rollup.of(id, store);
                 store.addPerson(id, name, GRADE, null);
@@ -50,7 +52,7 @@ public class QuickAdd {
             }
             audit.record(AuditLines.line("CLAIM_ADDED", id, user, "person=" + store.personName(id, pid),
                     "amount=" + amount.toPlainString(), "date=" + date));
-            Claims.lateEntry(id, user, store, audit, store.personName(id, pid), amount, date);
+            Claims.lateEntry(id, user, store, audit, pid, store.personName(id, pid), amount, date);
             sheet.set(Rollup.record(before, id, user, store, audit));
         }
     }

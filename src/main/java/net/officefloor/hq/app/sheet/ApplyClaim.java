@@ -38,8 +38,7 @@ public class ApplyClaim {
         if (lockedBy != null && !lockedBy.equals(user == null ? "" : user.trim())) {
             throw new InvalidSheetException("The claim is being edited by " + lockedBy + ".");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
-        store.checkOpenPeriod(id, date);
+        store.checkOpenPeriodOfClaim(id, cid);
         Long pid = store.claimPersonId(id, cid);
         if (pid != null) {
             store.checkNotRetired(id, pid, date);

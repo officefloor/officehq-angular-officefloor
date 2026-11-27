@@ -25,7 +25,7 @@ public class LockClaim {
         if (!"DRAFT".equals(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot be edited; only a draft can.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         String who = user == null ? "" : user.trim();
         if (!store.lockClaim(id, cid, who)) {
             throw new InvalidSheetException("The claim is being edited by " + store.claimLockedBy(id, cid) + ".");

@@ -89,7 +89,7 @@ public class ApplyClaimStatus {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         if (!"SETTLED".equals(status)) {
             throw new InvalidSheetException("Only a SETTLED claim can be re-settled; this one is " + status + ".");
         }
@@ -116,7 +116,7 @@ public class ApplyClaimStatus {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         if (!t.from().contains(status)) {
             throw new InvalidSheetException("A " + status + " claim cannot be changed to " + t.to() + ".");
         }

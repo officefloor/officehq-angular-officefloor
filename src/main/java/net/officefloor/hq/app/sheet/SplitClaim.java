@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * Split an OPEN claim: an amount (more than 0.00 and less than the claim's amount) goes to a new OPEN claim with
  * the same date and note, the next number, opened by the user, its due-by fixed now and split-from the original's
  * number; the original keeps the rest and loses any figure a statement bound it to. A claim that is not OPEN, is
- * deferred or is dated in a closed period, or a user whose role may not open a claim, is refused and nothing
+ * deferred or whose due-by is in a closed period (the original alone is judged), or a user whose role may not open a claim, is refused and nothing
  * changes. Writes CLAIM_SPLIT (the original with its remaining amount, ending into=), CLAIM_OPENED for the new
  * claim, then the ROLLUP and TOTALS lines of the figures it moved.
  */
@@ -33,7 +33,7 @@ public class SplitClaim {
         if (status == null) {
             throw new InvalidSheetException("No such claim on this sheet.");
         }
-        store.checkOpenPeriod(id, store.claimDate(id, cid));
+        store.checkOpenPeriodOfClaim(id, cid);
         if (!"OPEN".equals(status)) {
             throw new InvalidSheetException("Only an OPEN claim can be split; this one is " + status + ".");
         }
