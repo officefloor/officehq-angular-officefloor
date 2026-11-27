@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a3027a78e67fdf9a783a249f80bb0c89f5db1af2",
+  "reset_sha": "",
+  "preagent_sha": "59daa23616e3fef7f451e8d85c7a9ce5bc7e9d3e",
+  "prev_sha": "59daa23616e3fef7f451e8d85c7a9ce5bc7e9d3e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.25265,
+    "input_tokens": 14,
+    "output_tokens": 2591,
+    "cache_read_tokens": 171230,
+    "cache_creation_tokens": 20816,
+    "num_turns": 7,
+    "duration_ms": 90795,
+    "duration_api_ms": 25300,
+    "model": "claude-opus-5-5",
+    "session_id": "fa521744-1f59-4d7a-b954-0c390d8a4f3d",
+    "stop_reason": "success",
+    "result_text": "A person's name must now be unique on the sheet, and the acceptance test (`bin/e2e`) passes.\n\n- **Server:** names are trimmed before they're checked and saved. Adding or editing a person to a name that another person on the sheet already has, ignoring case, is refused with \"The name X is already in use.\" That message shows on the form as `person-form-error`. A refused add or edit writes nothing to the store or the audit file. The check is in `PersonFields.unique`, called by `AddPerson` and `SavePerson`, and uses a new `PersonRepository.nameTaken` query. An edit doesn't clash with the person's own current name.\n- **Stored data:** a new migration, `V4__person_name_trimmed.sql`, removes the surrounding spaces from names already stored. Names that become identical after trimming are left as they are.\n- **Front end:** the people form sends the trimmed name. Errors from the server already showed on the form, so nothing else changed there.\n\nThe rule is checked only by the server, not by a database constraint. That's because existing sheets may already hold duplicate names, which a unique index would reject. As a result, two people added to the same name at exactly the same moment could, rarely, both get through.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.25265,
+        "num_turns": 7,
+        "duration_ms": 90795,
+        "duration_api_ms": 25300,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

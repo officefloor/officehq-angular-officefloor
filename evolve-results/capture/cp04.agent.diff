@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 11d77620..d1416f1c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -140,7 +140,7 @@ export class People {
+       this.error.set('Enter a name.');
+       return;
+     }
+-    const body = { by, name, grade: this.grade() };
++    const body = { by, name: name.trim(), grade: this.grade() };
+     const id = this.editingId();
+     this.busy.set(true);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index f64cef7f..18b40bae 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -18,6 +18,7 @@ public class AddPerson {
+         String name = PersonFields.name(request);
+         String grade = PersonFields.grade(request);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
++        PersonFields.unique(people, id, name, null);
+         long personId = people.add(id, name, grade);
+         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " person=" + personId + " grade=" + grade
+                 + " name=" + name);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonFields.java b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+index 65654ea2..fc6258a3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonFields.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+@@ -11,12 +11,19 @@ final class PersonFields {
+     }
+ 
+     static String name(PersonRequest request) throws InvalidSheetException {
+-        String name = request == null || request.name() == null ? "" : request.name();
+-        if (name.trim().isEmpty()) throw new InvalidSheetException("Enter a name.");
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) throw new InvalidSheetException("Enter a name.");
+         if (name.length() > 200) throw new InvalidSheetException("The name is too long.");
+         return name;
+     }
+ 
++    /** Refuses a name already used by another person on the sheet (ignoring case). */
++    static void unique(PersonRepository people, String sheetId, String name, Long exceptId)
++            throws InvalidSheetException {
++        if (people.nameTaken(sheetId, name, exceptId))
++            throw new InvalidSheetException("The name " + name + " is already in use.");
++    }
++
+     static String grade(PersonRequest request) throws InvalidSheetException {
+         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index ac0a2865..cbe78e38 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -23,6 +23,15 @@ public class PersonRepository {
+                 (rs, n) -> new PersonResponse(rs.getLong(1), rs.getString(2), rs.getString(3)), sheetId);
+     }
+ 
++    /** Whether another person on the sheet already has this name, ignoring case and surrounding spaces. */
++    public boolean nameTaken(String sheetId, String name, Long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
++                        + " AND (? IS NULL OR id <> ?)",
++                Integer.class, sheetId, name, exceptId, exceptId);
++        return n != null && n > 0;
++    }
++
+     public long add(String sheetId, String name, String grade) {
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index 5bd9a512..2c98b02a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -22,6 +22,7 @@ public class SavePerson {
+         } catch (NumberFormatException e) {
+             throw new InvalidSheetException("No such person.");
+         }
++        PersonFields.unique(people, id, name, pid);
+         if (!people.update(id, pid, name, grade)) throw new InvalidSheetException("No such person.");
+         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " person=" + pid + " grade=" + grade
+                 + " name=" + name);
+diff --git a/src/main/resources/db/migration/V4__person_name_trimmed.sql b/src/main/resources/db/migration/V4__person_name_trimmed.sql
+new file mode 100644
+index 00000000..02def9d9
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_trimmed.sql
+@@ -0,0 +1,2 @@
++-- Names are stored without surrounding spaces; uniqueness per sheet (ignoring case) is checked by the server.
++UPDATE person SET name = TRIM(name) WHERE name <> TRIM(name);
