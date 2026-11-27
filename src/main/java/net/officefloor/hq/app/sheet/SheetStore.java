@@ -26,7 +26,7 @@ public class SheetStore {
     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
 
     /** Whether a statement's binding holds for a claim of this status: a PENDING claim shows its live figure. */
-    private static boolean bound(String status, boolean stated) {
+    static boolean bound(String status, boolean stated) {
         return stated && !"PENDING".equals(status);
     }
 
@@ -398,7 +398,7 @@ public class SheetStore {
     }
 
     /** Whether a date falls within any of the holds (both ends inclusive; a hold with no to-date never ends). */
-    private static boolean held(List<HoldResponse> holds, LocalDate date) {
+    static boolean held(List<HoldResponse> holds, LocalDate date) {
         if (holds == null) {
             return false;
         }

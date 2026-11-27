@@ -54,8 +54,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /**
-     * Each person with their due-total for every period: the dues of their counted claims dated in it (claims
-     * with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
+     * Each person with their due-total for every period: the dues (as shown now) of their claims dated in it that
+     * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
      */
     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
             Map<String, Map<Long, BigDecimal>> fixed) {
@@ -63,7 +63,11 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         for (PersonResponse p : people) {
             Map<String, BigDecimal> sums = new HashMap<>();
             for (ClaimResponse c : p.claims()) {
-                if (c.period() != null && c.due() != null && c.counted()) {
+                if (c.period() == null || c.due() == null) {
+                    continue;
+                }
+                Period period = periods.stream().filter(x -> x.name().equals(c.period())).findFirst().orElse(null);
+                if (period != null && countedAtEnd(c, p, period.to())) {
                     sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
@@ -77,6 +81,28 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             list.add(p.withPeriods(figures));
         }
         return list;
+    }
+
+    /**
+     * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
+     * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
+     * left out when deferred now or held as the live rules say.
+     */
+    private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end) {
+        if (c.log().isEmpty()) {
+            return c.counted();
+        }
+        String status = null;
+        for (ClaimLogLine line : c.log()) {
+            if (!LocalDate.parse(line.on()).isAfter(end)) {
+                status = line.status();
+            }
+        }
+        if (status == null || c.deferred()) {
+            return false;
+        }
+        return SheetStore.counts(status, SheetStore.bound(status, c.stated()),
+                SheetStore.held(p.holds(), LocalDate.parse(c.date())));
     }
 
     /** Each period with the sum of the people's due-totals for it. */
