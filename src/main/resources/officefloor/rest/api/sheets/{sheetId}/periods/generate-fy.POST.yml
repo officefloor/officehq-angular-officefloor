@@ -1,0 +1,3 @@
+generate:
+  class: net.officefloor.hq.app.sheet.GenerateFiscalYear
+  govern: [ transaction ]

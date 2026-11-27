@@ -64,6 +64,18 @@ import { Period, Session } from '../../core/session';
         }
       </form>
 
+      <form aria-label="Generate a fiscal year's monthly periods" (submit)="generateFy($event)">
+        <label for="period-generate-fy-year">Fiscal year (yyyy, as in FY2026)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          [value]="fyYear()"
+          (input)="fyYear.set(value($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
+      </form>
+
       <table>
         <caption>Periods</caption>
         <thead>
@@ -73,6 +85,7 @@ import { Period, Session } from '../../core/session';
             <th scope="col">To</th>
             <th scope="col">Due-total</th>
             <th scope="col">Closed</th>
+            <th scope="col">Fiscal year</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -84,6 +97,7 @@ import { Period, Session } from '../../core/session';
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
+              <td data-testid="period-fy">{{ p.fy }}</td>
               <td>
                 <button
                   type="button"
@@ -118,7 +132,7 @@ import { Period, Session } from '../../core/session';
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="6">No periods.</td></tr>
+            <tr><td colspan="7">No periods.</td></tr>
           }
         </tbody>
       </table>
@@ -142,6 +156,7 @@ export class Periods {
   protected readonly genError = signal<string | null>(null);
   protected readonly generated = signal<number | null>(null);
   protected readonly generating = signal(false);
+  protected readonly fyYear = signal('');
 
   constructor() {
     // a different sheet clears the form
@@ -155,6 +170,7 @@ export class Periods {
         this.rowErrors.set({});
         this.genFrom.set('');
         this.genTo.set('');
+        this.fyYear.set('');
         this.genError.set(null);
         this.generated.set(null);
       });
@@ -215,6 +231,21 @@ export class Periods {
     this.generating.set(true);
     try {
       const result = await this.session.generatePeriods({ from: this.genFrom(), to: this.genTo() });
+      if (typeof result === 'string') this.genError.set(result);
+      else this.generated.set(result);
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  protected async generateFy(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    this.generating.set(true);
+    try {
+      const result = await this.session.generateFiscalYear(this.fyYear());
       if (typeof result === 'string') this.genError.set(result);
       else this.generated.set(result);
     } finally {

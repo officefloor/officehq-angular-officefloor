@@ -1741,6 +1741,17 @@ public class SheetStore {
         return d.isEmpty() || d.get(0) == null ? null : d.get(0).setScale(2);
     }
 
+    /** The sheet's fiscal year start month (1 to 12; 1 unless set). */
+    public int fiscalStartMonth(String id) {
+        List<Integer> d = jdbc.queryForList("SELECT fiscal_start_month FROM sheet WHERE id = ?", Integer.class, id);
+        return d.isEmpty() || d.get(0) == null ? 1 : d.get(0);
+    }
+
+    /** Change the sheet's fiscal year start month (1 to 12). */
+    public synchronized void setFiscalStartMonth(String id, int month) {
+        jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, id);
+    }
+
     /** Change the sheet's pot (null = none). */
     public synchronized void setPot(String id, BigDecimal pot) {
         jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", pot, id);

@@ -21,11 +21,13 @@ package net.officefloor.hq.app.sheet;
  * permissions holds, by action (open, settle, void, reassign, close, reopen), the roles (comma separated; blank =
  * the standing rule) that may take it; an action left out is not changed. Not dated.
  * parent is the parent sheet's id (blank = none; not dated): its rates stand in for a grade with no rate.
+ * fiscalStartMonth is the fiscal year start month (1 to 12; not dated).
  * pot is the pot split across each balanced pool's members (two decimals; blank = none; not dated).
  */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, String> from, String proofThreshold, java.util.Map<String, String> permissions,
         String graceDays, String noteThreshold, String entryDate, java.util.Map<String, String> gradeGrace,
-        java.util.Map<String, String> gradeProofThreshold, String pot, String parent) {
+        java.util.Map<String, String> gradeProofThreshold, String pot, String parent,
+        String fiscalStartMonth) {
 }

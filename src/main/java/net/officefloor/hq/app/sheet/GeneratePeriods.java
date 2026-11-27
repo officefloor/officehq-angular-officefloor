@@ -27,9 +27,17 @@ public class GeneratePeriods {
         if (to.isBefore(from)) {
             throw new InvalidSheetException("The to-date must be on or after the from-date.");
         }
+        int made = make(id, user, store, audit, YearMonth.from(from), YearMonth.from(to));
+        response.send(new GeneratePeriodsResponse(SheetResponse.of(id, store), made));
+    }
+
+    /**
+     * Make one period per calendar month from {@code first} to {@code last}, leaving out a month whose name is taken
+     * or whose days overlap a period; each made is audited as PERIOD_ADDED. Returns how many were made.
+     */
+    static int make(String id, String user, SheetStore store, Audit audit, YearMonth first, YearMonth last) {
         int made = 0;
-        YearMonth last = YearMonth.from(to);
-        for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
             String name = m.toString();
             LocalDate start = m.atDay(1);
             LocalDate end = m.atEndOfMonth();
@@ -43,7 +51,7 @@ public class GeneratePeriods {
             audit.record(AuditLines.line("PERIOD_ADDED", id, user, "period=" + name, "from=" + start, "to=" + end));
             Rollup.record(before, id, user, store, audit);
         }
-        response.send(new GeneratePeriodsResponse(SheetResponse.of(id, store), made));
+        return made;
     }
 
     private static LocalDate dateOrToday(String value, String what, String id, SheetStore store)

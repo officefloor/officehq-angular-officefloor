@@ -105,6 +105,8 @@ export interface Sheet {
   cutTotal: string;
   /** The sheet's plans, in the order they were added. */
   plans?: PersonPlan[];
+  /** The fiscal year start month (1 to 12; 1 unless set). Not dated. */
+  fiscalStartMonth: number;
 }
 
 /** A person's plan: a claim of the amount every N days from the start to the end, and how many it has made. */
@@ -208,6 +210,8 @@ export interface Period {
   closed: boolean;
   /** Whether the period is soft-closed: its figures are fixed but its claims can still change. */
   soft: boolean;
+  /** The fiscal year (FY<yyyy>) the period's from-date falls in. */
+  fy: string;
 }
 
 /** The fields of the period form. */
@@ -1027,6 +1031,8 @@ export class Session {
     entryDate?: string;
     pot?: string;
     parent?: string;
+    /** The fiscal year start month (1 to 12). */
+    fiscalStartMonth?: string;
     /** The roles (comma separated; blank = the standing rule) to save, by action. */
     permissions?: Record<string, string>;
     /** The from-date of each dated setting saved, by setting key (blank = the sheet's today). */
@@ -1051,6 +1057,7 @@ export class Session {
       entryDate?: string;
       pot?: string;
       parent?: string;
+      fiscalStartMonth?: string;
       permissions?: Record<string, string>;
       from?: Record<string, string>;
     } = {};
@@ -1138,6 +1145,12 @@ export class Session {
     if (changes.parent !== undefined) {
       body.parent = changes.parent.trim();
     }
+    if (changes.fiscalStartMonth !== undefined) {
+      const m = changes.fiscalStartMonth.trim();
+      if (!/^\d{1,2}$/.test(m) || Number(m) < 1 || Number(m) > 12)
+        return 'The fiscal year start month must be a whole number from 1 to 12.';
+      body.fiscalStartMonth = m;
+    }
     for (const [action, text] of Object.entries(changes.permissions ?? {})) {
       const roles = text.split(',').map((r) => r.trim()).filter((r) => r !== '');
       if (roles.some((r) => r !== 'clerk' && r !== 'steward'))
@@ -1158,6 +1171,7 @@ export class Session {
       body.entryDate === undefined &&
       body.pot === undefined &&
       body.parent === undefined &&
+      body.fiscalStartMonth === undefined &&
       body.permissions === undefined &&
       body.clerkLimit === undefined &&
       body.floor === undefined &&
@@ -1243,6 +1257,31 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The periods could not be generated.';
+    }
+  }
+
+  /**
+   * Generate the twelve monthly periods of a fiscal year (yyyy, as in FY<yyyy>) the way the period generator does.
+   * Returns how many were made, or an error.
+   */
+  async generateFiscalYear(year: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    const y = year.trim();
+    if (!/^\d{4}$/.test(y)) return 'The fiscal year must be a year (yyyy).';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; made: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-fy`,
+          { year: y },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.made;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The fiscal year could not be generated.';
     }
   }
 

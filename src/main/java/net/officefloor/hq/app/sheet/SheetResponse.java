@@ -43,6 +43,8 @@ import java.util.Map;
  * monthDues holds, for every calendar month (yyyy-mm) any claim on the sheet is dated in, in month order, the dues of
  * the claims dated in it that count (a plain sum, two decimals).
  * cutTotal adds up the people's cut totals (a plain sum, two decimals).
+ * fiscalStartMonth is the fiscal year start month (1 to 12; not dated); each period shows the fiscal year its
+ * from-date falls in.
  * plans holds the sheet's plans in the order they were added, each with how many claims it has made so far and its next dates.
  */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
@@ -57,7 +59,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> gradeProofThreshold, List<MonthDueResponse> monthDues, Integer settleBatch,
         List<TemplateResponse> templates, List<PoolResponse> pools, String pot, String parent,
         int consolidatedPeopleCount, String consolidatedDueTotal, String consolidatedOverdueTotal, String cutTotal,
-        List<PlanResponse> plans) {
+        List<PlanResponse> plans, int fiscalStartMonth) {
 
     /** The same sheet shown under another id (a view read from a snapshot shows the sheet's own id). */
     SheetResponse withId(String sheetId) {
@@ -65,7 +67,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans);
+                consolidatedPeopleCount, consolidatedDueTotal, consolidatedOverdueTotal, cutTotal, plans, fiscalStartMonth);
     }
 
     /** The same sheet with its consolidated figures. */
@@ -74,7 +76,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 clerkLimit, floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom,
                 gradeTerms, cap, proofThreshold, permissions, graceDays, delegations, archived, noteThreshold, entryDate,
                 settledTotal, openTotal, holidays, gradeGrace, tagDues, voidReasons, gradeProofThreshold, monthDues, settleBatch, templates, pools, pot, parent,
-                peopleCount, due, overdue, cutTotal, plans);
+                peopleCount, due, overdue, cutTotal, plans, fiscalStartMonth);
     }
 
     /**
@@ -131,7 +133,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal due = trimmedSum(people.stream().filter(p -> p.dueTotal() != null)
                 .map(p -> new BigDecimal(p.dueTotal())).toList());
         return new SheetResponse(id, today.toString(), people, total.toPlainString(), rates.inForce(today),
-                due.toPlainString(), rates.all(), periods(periodList, people),
+                due.toPlainString(), rates.all(), periods(periodList, people, store.fiscalStartMonth(id)),
                 store.roles(id), limit == null ? null : limit.toPlainString(),
                 store.floor(id).toPlainString(), store.terms(id),
                 people.stream().mapToInt(PersonResponse::overdueCount).sum(),
@@ -153,7 +155,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 store.templates(id), pools, store.pot(id) == null ? null : store.pot(id).toPlainString(),
                 store.parent(id), 0, null, null,
                 sum(people.stream().map(p -> new BigDecimal(p.cutTotal())).toList()).toPlainString(),
-                store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList());
+                store.plans(id).stream().map(pl -> PlanResponse.of(pl, today)).toList(), store.fiscalStartMonth(id));
     }
 
     /**
@@ -293,7 +295,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** Each period with the sum of the people's due-totals for it. */
-    private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people) {
+    private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people,
+            int fiscalStartMonth) {
         Map<String, BigDecimal> sums = new HashMap<>();
         for (PersonResponse p : people) {
             for (PersonPeriodResponse f : p.periods()) {
@@ -304,7 +307,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         for (Period p : periods) {
             BigDecimal total = sums.getOrDefault(p.name(), BigDecimal.ZERO);
             list.add(new PeriodResponse(p.name(), p.from().toString(), p.to().toString(),
-                    total.setScale(2).toPlainString(), p.closed(), p.soft()));
+                    total.setScale(2).toPlainString(), p.closed(), p.soft(),
+                    FiscalYears.name(p.from(), fiscalStartMonth)));
         }
         return list;
     }

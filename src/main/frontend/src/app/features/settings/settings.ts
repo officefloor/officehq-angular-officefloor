@@ -284,6 +284,15 @@ const STANDING: Record<string, string> = {
           (input)="potText.set(value($event)); potEdited.set(true); settingsError.set(null)"
           (focus)="potEdited.set(true)"
         />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalText()"
+          (input)="fiscalText.set(value($event)); fiscalEdited.set(true); settingsError.set(null)"
+          (focus)="fiscalEdited.set(true)"
+        />
         <label for="setting-parent">Parent sheet (its rates stand in for a grade with no rate here; blank = none)</label>
         <input
           id="setting-parent"
@@ -413,6 +422,10 @@ const STANDING: Record<string, string> = {
         }
       </p>
       <p>
+        Fiscal year start month:
+        <span data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</span>
+      </p>
+      <p>
         Parent sheet:
         <span data-testid="setting-parent-current">{{ parent() ?? '' }}</span>
         @if (parent() === null) {
@@ -452,6 +465,7 @@ export class Settings {
   readonly entryDate = input.required<string | null>();
   readonly pot = input.required<string | null>();
   readonly parent = input.required<string | null>();
+  readonly fiscalStartMonth = input.required<number>();
 
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
@@ -493,6 +507,8 @@ export class Settings {
   protected readonly potEdited = signal(false);
   protected readonly parentText = linkedSignal(() => this.parent() ?? '');
   protected readonly parentEdited = signal(false);
+  protected readonly fiscalText = linkedSignal(() => String(this.fiscalStartMonth()));
+  protected readonly fiscalEdited = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing = STANDING;
   protected readonly permText = linkedSignal<Record<string, string>>(() => this.permissionTexts());
@@ -526,6 +542,7 @@ export class Settings {
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.parentEdited.set(false);
+        this.fiscalEdited.set(false);
         this.permEdited.set(new Set());
         this.fromText.set({});
         this.settingsError.set(null);
@@ -695,6 +712,10 @@ export class Settings {
         pot: this.potEdited() || this.potText().trim() !== (this.pot() ?? '') ? this.potText() : undefined,
         parent:
           this.parentEdited() || this.parentText().trim() !== (this.parent() ?? '') ? this.parentText() : undefined,
+        fiscalStartMonth:
+          this.fiscalEdited() || this.fiscalText().trim() !== String(this.fiscalStartMonth())
+            ? this.fiscalText()
+            : undefined,
         permissions: this.changedPermissions(),
         from: this.fromText(),
       });
@@ -716,6 +737,7 @@ export class Settings {
         this.entryEdited.set(false);
         this.potEdited.set(false);
         this.parentEdited.set(false);
+        this.fiscalEdited.set(false);
         this.permEdited.set(new Set());
         // the fields go back to the values in force (a value saved from another date may not be in force today)
         this.limit.set(this.clerkLimit() ?? '');
@@ -737,6 +759,7 @@ export class Settings {
         this.entryText.set(this.entryDate() ?? '');
         this.potText.set(this.pot() ?? '');
         this.parentText.set(this.parent() ?? '');
+        this.fiscalText.set(String(this.fiscalStartMonth()));
         this.permText.set(this.permissionTexts());
         this.fromText.set({});
       }

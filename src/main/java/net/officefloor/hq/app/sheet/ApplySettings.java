@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  * none); a role other than clerk or steward is refused. The parent sheet (a sheet id; blank = none; not dated) is
  * refused when it is this sheet, a sheet that has this sheet as an ancestor, or a sheet never loaded; a grade with
  * no rate in force on a date here takes the parent's (see {@link SheetStore#rates}), so its rollup is audited.
+ * The fiscal year start month (fiscal-start-month; a whole number from 1 to 12; not dated) names each period's
+ * fiscal year (see {@link FiscalYears}).
  */
 public class ApplySettings {
     private static final String AMOUNT = "\\d{1,12}(\\.\\d{1,2})?";
@@ -218,6 +220,16 @@ public class ApplySettings {
             }
             grace = Integer.parseInt(graceText);
         }
+        String fiscalText = request == null || request.fiscalStartMonth() == null ? null
+                : request.fiscalStartMonth().trim();
+        int fiscal = 0;
+        if (fiscalText != null) {
+            if (!fiscalText.matches("\\d{1,2}") || Integer.parseInt(fiscalText) < 1
+                    || Integer.parseInt(fiscalText) > 12) {
+                throw new InvalidSheetException("The fiscal year start month must be a whole number from 1 to 12.");
+            }
+            fiscal = Integer.parseInt(fiscalText);
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (request != null && request.permissions() != null) {
             for (String action : Permissions.ACTIONS) {
@@ -337,6 +349,11 @@ public class ApplySettings {
             store.setParent(id, parentText.isEmpty() ? null : parentText);
             audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=parent", "value=" + parentText));
             Rollup.record(before, id, user, store, audit);
+        }
+        if (fiscalText != null) {
+            store.setFiscalStartMonth(id, fiscal);
+            audit.record(AuditLines.line("SETTING_CHANGED", id, user, "key=fiscal-start-month",
+                    "value=" + fiscal));
         }
         for (java.util.Map.Entry<String, String> e : perms.entrySet()) {
             store.setPermission(id, e.getKey(), e.getValue());

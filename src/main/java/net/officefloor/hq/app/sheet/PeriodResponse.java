@@ -5,6 +5,7 @@ package net.officefloor.hq.app.sheet;
  * the dues (as shown now) of the claims dated in it that counted (OPEN, PENDING or SETTLED, as their status log
  * records them at the end of its last day; deferred and held claims left out as the live rules say), with two
  * decimals (for a closed period, the due-total it had when it was closed), and whether it is closed, and whether it is soft-closed (its figures fixed when it was soft-closed).
+ * fy is the fiscal year (FY<yyyy>) its from-date falls in.
  */
-public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft) {
+public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed, boolean soft, String fy) {
 }
