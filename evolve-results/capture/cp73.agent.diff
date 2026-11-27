@@ -1,0 +1,460 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 3e774b3a..f2433987 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -673,15 +673,18 @@ export class Session {
+     return this.savePerson('put', `/people/${id}`, p, 'The person could not be saved.', version);
+   }
+ 
+-  /** Take a person's statement on the active sheet. Returns an error, or null once the sheet shows it. */
+-  async takeStatement(personId: number): Promise<string | null> {
++  /**
++   * Take a person's statement on the active sheet, as of a date (yyyy-mm-dd; blank = now). Returns an error,
++   * or null once the sheet shows it.
++   */
++  async takeStatement(personId: number, asOf = ''): Promise<string | null> {
+     const sheet = this.sheet();
+     if (!sheet) return 'Load a sheet first.';
+     try {
+       const updated = await firstValueFrom(
+         this.http.post<Sheet>(
+           `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`,
+-          {},
++          asOf ? { asOf } : {},
+           { headers: { 'X-User': this.user() ?? '' } },
+         ),
+       );
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6c1f33ca..ff0de469 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -220,6 +220,14 @@ import { PasteClaims } from './paste-claims';
+                 >
+                   Edit
+                 </button>
++                <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
++                <input
++                  [id]="'person-statement-asof-' + p.id"
++                  type="date"
++                  data-testid="person-statement-asof"
++                  [value]="statementAsOfs()[p.id] ?? ''"
++                  (input)="setStatementAsOf(p.id, value($event))"
++                />
+                 <button
+                   type="button"
+                   data-testid="person-statement"
+@@ -342,6 +350,8 @@ export class People {
+   protected readonly holdFroms = signal<Record<number, string>>({});
+   /** The hold to-date typed on each row (blank = none). */
+   protected readonly holdTos = signal<Record<number, string>>({});
++  /** The statement as-of date typed on each row (blank = the statement is taken now). */
++  protected readonly statementAsOfs = signal<Record<number, string>>({});
+   /** The retirement date typed on each row (blank = the sheet's today). */
+   protected readonly retireDates = signal<Record<number, string>>({});
+   /** The people listed: retired people only when show-retired is on. */
+@@ -409,6 +419,11 @@ export class People {
+     return (e.target as HTMLInputElement).checked;
+   }
+ 
++  protected setStatementAsOf(id: number, date: string): void {
++    this.statementAsOfs.update((d) => ({ ...d, [id]: date }));
++    if (this.personError()?.id === id) this.personError.set(null);
++  }
++
+   protected setRetireDate(id: number, date: string): void {
+     this.retireDates.update((d) => ({ ...d, [id]: date }));
+     if (this.personError()?.id === id) this.personError.set(null);
+@@ -514,8 +529,10 @@ export class People {
+     this.patronError.set(null);
+     this.statingId.set(p.id);
+     try {
+-      const err = await this.session.takeStatement(p.id);
++      const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
++      const err = await this.session.takeStatement(p.id, asOf);
+       if (err) this.personError.set({ id: p.id, message: err });
++      else this.statementAsOfs.update((d) => ({ ...d, [p.id]: '' }));
+     } finally {
+       this.statingId.set(null);
+     }
+diff --git a/src/main/java/db/migration/V48__sheet_snapshot.java b/src/main/java/db/migration/V48__sheet_snapshot.java
+new file mode 100644
+index 00000000..76785d52
+--- /dev/null
++++ b/src/main/java/db/migration/V48__sheet_snapshot.java
+@@ -0,0 +1,43 @@
++package db.migration;
++
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * A sheet's state as it stood at the end of each of its todays, so a statement can be taken as of a past date.
++ * Schema ASOF mirrors every table kept per sheet (and the sheet table itself), without constraints; a snapshot's
++ * rows sit there under its own sheet id ({@code <sheet id>~<snapshot seq>}). sheet_snapshot lists each sheet's
++ * snapshots: the sheet's today they were taken at the end of (taken when the today moved on), in the order taken.
++ * A later migration that changes a table kept per sheet must change its ASOF mirror the same way.
++ */
++public class V48__sheet_snapshot extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        List<String> tables = new ArrayList<>();
++        try (Statement s = context.getConnection().createStatement();
++                ResultSet rs = s.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS "
++                        + "WHERE TABLE_SCHEMA = 'PUBLIC' AND COLUMN_NAME = 'SHEET_ID' ORDER BY TABLE_NAME")) {
++            while (rs.next()) {
++                tables.add(rs.getString(1));
++            }
++        }
++        try (Statement s = context.getConnection().createStatement()) {
++            s.execute("CREATE SCHEMA ASOF");
++            s.execute("CREATE TABLE ASOF.SHEET AS SELECT * FROM PUBLIC.SHEET WITH NO DATA");
++            s.execute("ALTER TABLE ASOF.SHEET ALTER COLUMN ID VARCHAR(400)");
++            for (String t : tables) {
++                s.execute("CREATE TABLE ASOF.\"" + t + "\" AS SELECT * FROM PUBLIC.\"" + t + "\" WITH NO DATA");
++                s.execute("ALTER TABLE ASOF.\"" + t + "\" ALTER COLUMN SHEET_ID VARCHAR(400)");
++                s.execute("CREATE INDEX \"ASOF_" + t + "_SHEET\" ON ASOF.\"" + t + "\" (SHEET_ID)");
++            }
++            s.execute("CREATE TABLE sheet_snapshot (seq BIGINT AUTO_INCREMENT PRIMARY KEY, "
++                    + "sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id), taken_on DATE NOT NULL)");
++            s.execute("CREATE INDEX sheet_snapshot_sheet ON sheet_snapshot (sheet_id, taken_on, seq)");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SchemaDataSource.java b/src/main/java/net/officefloor/hq/app/sheet/SchemaDataSource.java
+new file mode 100644
+index 00000000..48de8be9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SchemaDataSource.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app.sheet;
++
++import java.lang.reflect.InvocationTargetException;
++import java.lang.reflect.Proxy;
++import java.sql.Connection;
++import java.sql.SQLException;
++import javax.sql.DataSource;
++import org.springframework.jdbc.datasource.DelegatingDataSource;
++
++/**
++ * A data source whose connections run against another schema: each connection it hands out is switched to
++ * the schema, and switched back to PUBLIC when closed (returned to the pool).
++ */
++final class SchemaDataSource extends DelegatingDataSource {
++
++    private final String schema;
++
++    private SchemaDataSource(DataSource target, String schema) {
++        super(target);
++        this.schema = schema;
++    }
++
++    static DataSource of(DataSource target, String schema) {
++        return new SchemaDataSource(target, schema);
++    }
++
++    @Override
++    public Connection getConnection() throws SQLException {
++        return inSchema(super.getConnection());
++    }
++
++    @Override
++    public Connection getConnection(String username, String password) throws SQLException {
++        return inSchema(super.getConnection(username, password));
++    }
++
++    private Connection inSchema(Connection connection) throws SQLException {
++        String was = connection.getSchema();
++        connection.setSchema(schema);
++        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
++                new Class<?>[] { Connection.class }, (proxy, method, args) -> {
++                    if ("close".equals(method.getName()) && !connection.isClosed()) {
++                        connection.setSchema(was == null ? "PUBLIC" : was);
++                    }
++                    try {
++                        return method.invoke(connection, args);
++                    } catch (InvocationTargetException e) {
++                        throw e.getTargetException();
++                    }
++                });
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 4e9dd84d..2ee416e3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -58,14 +58,74 @@ public class SheetStore {
+         return jdbc.queryForObject("SELECT today FROM sheet WHERE id = ?", Date.class, id).toLocalDate();
+     }
+ 
+-    /** Change the sheet's today. */
++    /**
++     * Change the sheet's today. Moving it keeps a snapshot of the sheet as it stands at the end of the old today,
++     * so a statement can later be taken as of that date.
++     */
+     public synchronized void setToday(String id, LocalDate today) {
+-        if (!today.equals(today(id))) {
++        LocalDate was = today(id);
++        if (!today.equals(was)) {
++            snapshot(id, was);
+             jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ?", id); // a new today frees every lock
+         }
+         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+     }
+ 
++    /** The schema holding the snapshots (see migration V48): it mirrors every table kept per sheet. */
++    private static final String SNAPSHOT_SCHEMA = "ASOF";
++
++    /** The columns of each table in the snapshot schema, in order (read once). */
++    private volatile Map<String, List<String>> snapshotColumns;
++
++    /** The store reading the snapshots: this store's queries run against the snapshot schema. */
++    private SheetStore past;
++
++    private Map<String, List<String>> snapshotColumns() {
++        Map<String, List<String>> cols = snapshotColumns;
++        if (cols == null) {
++            Map<String, List<String>> m = new LinkedHashMap<>();
++            jdbc.query("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? "
++                    + "ORDER BY TABLE_NAME, ORDINAL_POSITION", rs -> {
++                        m.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
++                    }, SNAPSHOT_SCHEMA);
++            snapshotColumns = cols = m;
++        }
++        return cols;
++    }
++
++    /** Copy every row the sheet has into the snapshot schema, as the snapshot at the end of {@code takenOn}. */
++    private void snapshot(String id, LocalDate takenOn) {
++        jdbc.update("INSERT INTO sheet_snapshot (sheet_id, taken_on) VALUES (?, ?)", id, Date.valueOf(takenOn));
++        long seq = jdbc.queryForObject("SELECT MAX(seq) FROM sheet_snapshot WHERE sheet_id = ?", Long.class, id);
++        String snap = id + "~" + seq;
++        snapshotColumns().forEach((table, cols) -> {
++            String key = "SHEET".equals(table) ? "ID" : "SHEET_ID";
++            String into = String.join(", ", cols.stream().map(c -> "\"" + c + "\"").toList());
++            String from = String.join(", ", cols.stream()
++                    .map(c -> c.equals(key) ? "CAST(? AS VARCHAR(400))" : "\"" + c + "\"").toList());
++            jdbc.update("INSERT INTO " + SNAPSHOT_SCHEMA + ".\"" + table + "\" (" + into + ") SELECT " + from
++                    + " FROM PUBLIC.\"" + table + "\" WHERE \"" + key + "\" = ?", snap, id);
++        });
++    }
++
++    /**
++     * The id (in the snapshot store) of the sheet as it stood at the end of {@code date}: the latest snapshot
++     * taken at the end of a today on or before it; null when there is none (the sheet then held nothing).
++     */
++    private String snapshotOn(String id, LocalDate date) {
++        List<Long> seq = jdbc.queryForList("SELECT seq FROM sheet_snapshot WHERE sheet_id = ? AND taken_on <= ? "
++                + "ORDER BY seq DESC LIMIT 1", Long.class, id, Date.valueOf(date));
++        return seq.isEmpty() ? null : id + "~" + seq.get(0);
++    }
++
++    /** The store reading the snapshot schema (with its own connections: snapshots are written before). */
++    private synchronized SheetStore past() {
++        if (past == null) {
++            past = new SheetStore(new JdbcTemplate(SchemaDataSource.of(jdbc.getDataSource(), SNAPSHOT_SCHEMA)));
++        }
++        return past;
++    }
++
+     /** The user whose open editor locks a claim; null when it is not locked (or there is no such claim). */
+     public String claimLockedBy(String id, long claimId) {
+         List<String> s = jdbc.queryForList("SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?",
+@@ -239,8 +299,13 @@ public class SheetStore {
+ 
+     /** The sheet's policy date in force: the one set, else the sheet's today. */
+     public LocalDate policyDate(String id) {
++        return policyDate(id, today(id));
++    }
++
++    /** The sheet's policy date in force with {@code today} standing in for the sheet's today. */
++    private LocalDate policyDate(String id, LocalDate today) {
+         LocalDate set = policyDateSet(id);
+-        return set == null ? today(id) : set;
++        return set == null ? today : set;
+     }
+ 
+     /** Change the sheet's policy date (null = blank, the sheet's today). */
+@@ -328,7 +393,7 @@ public class SheetStore {
+     public List<PersonResponse> people(String id, RateTable rates, LocalDate today) {
+         List<Period> periods = periods(id);
+         DatedSettings dated = dated(id);
+-        LocalDate policy = policyDate(id);
++        LocalDate policy = policyDate(id, today);
+         Map<String, LocalDate> numberDates = numberDates(id);
+         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+         Map<Long, List<ClaimLogLine>> logs = claimLogs(id);
+@@ -417,7 +482,7 @@ public class SheetStore {
+         // when the grade in force today has no rate today, unless a settled claim, or one figured at another
+         // grade or at a rate that has since ended, keeps a figure.
+         // A due-total above the sheet's cap shows the cap; the difference is the person's excess. n/a is not capped.
+-        BigDecimal cap = dated.amountOn("cap", today(id));
++        BigDecimal cap = dated.amountOn("cap", today);
+         Map<Long, String> dueTotals = new LinkedHashMap<>();
+         Map<Long, BigDecimal> excesses = new LinkedHashMap<>();
+         grades.forEach((pid, graded) -> {
+@@ -1003,9 +1068,13 @@ public class SheetStore {
+      * its figure); its settled due when it has one; null when there is none.
+      */
+     private String claimDue(String id, long claimId, RateTable rates, boolean charged) {
++        return claimDue(id, claimId, rates, charged, today(id));
++    }
++
++    /** {@link #claimDue(String, long, RateTable, boolean)} with {@code today} standing in for the sheet's today. */
++    private String claimDue(String id, long claimId, RateTable rates, boolean charged, LocalDate today) {
+         DatedSettings dated = dated(id);
+-        LocalDate today = today(id);
+-        LocalDate policy = policyDate(id);
++        LocalDate policy = policyDate(id, today);
+         Map<String, LocalDate> numberDates = numberDates(id);
+         Map<Long, NavigableMap<LocalDate, String>> grades = grades(id);
+         List<String> due = jdbc.query("SELECT c.amount, c.settled_due, c.stated, c.stated_due, c.status, "
+@@ -1151,19 +1220,50 @@ public class SheetStore {
+      * Take a person's statement: record their due-total now and the sheet's today, bind each of their claims
+      * that counts to the figure it has now and release the others; null when the sheet has no such person.
+      */
+-    public synchronized Statement takeStatement(String id, long personId) {
++    public synchronized Statement takeStatement(String id, long personId) throws InvalidSheetException {
++        return takeStatement(id, personId, null);
++    }
++
++    /**
++     * Take a person's statement as of {@code asOf} (null = now; on or before the sheet's today): the sheet as it
++     * stood at the end of that date (every change made while the sheet's today was on or before it), with that
++     * date standing in for the sheet's today in every figure. Record their due-total then and the date, bind
++     * each of their claims that counted then to the figure it had then and release the others. Null when the
++     * sheet has no such person; refused when the person was not yet on the sheet at the end of that date.
++     */
++    public synchronized Statement takeStatement(String id, long personId, LocalDate asOf)
++            throws InvalidSheetException {
+         LocalDate today = today(id);
+         PersonResponse person = people(id, rates(id), today).stream().filter(p -> p.id() == personId)
+                 .findFirst().orElse(null);
+         if (person == null) {
+             return null;
+         }
+-        int count = 0;
+-        for (ClaimResponse c : person.claims()) {
++        LocalDate on = asOf == null || !asOf.isBefore(today) ? today : asOf;
++        SheetStore store = this;
++        String storeId = id;
++        PersonResponse then = person;
++        if (on.isBefore(today)) {
++            storeId = snapshotOn(id, on);
++            store = past();
++            String snap = storeId;
++            then = storeId == null ? null : store.people(snap, store.rates(snap), on).stream()
++                    .filter(p -> p.id() == personId).findFirst().orElse(null);
++            if (then == null) {
++                throw new InvalidSheetException("This person was not yet on the sheet on " + on + ".");
++            }
++        }
++        RateTable rates = store.rates(storeId);
++        Map<Long, String> figures = new HashMap<>();
++        for (ClaimResponse c : then.claims()) {
+             if (c.counted()) {
+-                count++;
+                 // The statement binds the rate figure (before the late charge and the floor); the charge keeps following today.
+-                String figure = claimDue(id, c.id(), rates(id), false);
++                figures.put(c.id(), store.claimDue(storeId, c.id(), rates, false, on));
++            }
++        }
++        for (ClaimResponse c : person.claims()) {
++            if (figures.containsKey(c.id())) {
++                String figure = figures.get(c.id());
+                 jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?",
+                         figure == null ? null : new BigDecimal(figure), c.id(), id);
+             } else {
+@@ -1171,14 +1271,15 @@ public class SheetStore {
+                         c.id(), id);
+             }
+         }
++        int count = figures.size();
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, "
+                 + "statement_date = ? WHERE id = ? AND sheet_id = ?",
+-                person.dueTotal() == null ? null : new BigDecimal(person.dueTotal()), Date.valueOf(today),
++                then.dueTotal() == null ? null : new BigDecimal(then.dueTotal()), Date.valueOf(on),
+                 personId, id);
+         jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date) "
+                 + "SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person "
+                 + "WHERE id = ? AND sheet_id = ?", personId, id);
+-        return new Statement(person.name(), person.dueTotal(), count);
++        return new Statement(person.name(), then.dueTotal(), count);
+     }
+ 
+     /** What cancelling a statement removed: the person's name and the cancelled statement's due-total (null = n/a). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/StatementRequest.java b/src/main/java/net/officefloor/hq/app/sheet/StatementRequest.java
+new file mode 100644
+index 00000000..666a717a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/StatementRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of a statement: the date it is taken as of (yyyy-MM-dd; blank or absent = now). */
++public record StatementRequest(String asOf) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+index e6b3512f..d0637703 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/TakeStatement.java
+@@ -1,16 +1,23 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestHeader;
+ 
+ /**
+  * Take a person's statement: record their due-total now and bind each of their counting claims to the
+- * figure it has now (releasing the others). An unknown person is refused and nothing changes.
++ * figure it has now (releasing the others). Taken as of a date (on or before the sheet's today), it works on the
++ * sheet as it stood at the end of that date instead, that date standing in for the sheet's today, and STATEMENT
++ * gains asof=&lt;date&gt;. An unknown person, a date after the sheet's today, or a person not yet on the sheet then is
++ * refused and nothing changes.
+  */
+ public class TakeStatement {
+     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody(required = false) StatementRequest request,
+             @RequestHeader(name = "X-User", required = false) String user, SheetStore store, Audit audit,
+             Out<SheetResponse> sheet)
+             throws InvalidSheetException {
+@@ -18,14 +25,27 @@ public class TakeStatement {
+         Viewers.refuse(id, user, store);
+         Archives.refuse(id, store);
+         long pid = Claims.id(personId, "No such person on this sheet.");
++        String text = request == null || request.asOf() == null ? "" : request.asOf().trim();
++        LocalDate asOf = null;
++        if (!text.isEmpty()) {
++            try {
++                asOf = LocalDate.parse(text);
++            } catch (DateTimeParseException e) {
++                throw new InvalidSheetException("The statement date must be a date (yyyy-mm-dd).");
++            }
++        }
+         store.ensure(id);
++        if (asOf != null && asOf.isAfter(store.today(id))) {
++            throw new InvalidSheetException("A statement cannot be taken as of a date after the sheet's today.");
++        }
+         Rollup before = Rollup.of(id, store);
+-        SheetStore.Statement s = store.takeStatement(id, pid);
++        SheetStore.Statement s = store.takeStatement(id, pid, asOf);
+         if (s == null) {
+             throw new InvalidSheetException("No such person on this sheet.");
+         }
+-        audit.record(AuditLines.line("STATEMENT", id, user, "name=" + s.name(),
+-                "due-total=" + (s.dueTotal() == null ? "n/a" : s.dueTotal()), "claims=" + s.claims()));
++        String line = AuditLines.line("STATEMENT", id, user, "name=" + s.name(),
++                "due-total=" + (s.dueTotal() == null ? "n/a" : s.dueTotal()), "claims=" + s.claims());
++        audit.record(asOf == null ? line : line + " asof=" + asOf);
+         sheet.set(Rollup.record(before, id, user, store, audit));
+     }
+ }
