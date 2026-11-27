@@ -11,8 +11,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 /**
  * Share a claim with another person on the sheet, with a share percent (at most two decimals, more than 0.00). The
  * claim's own person, a person already holding a share of it, shares totalling more than 100.00, or a SETTLED, VOID or
- * DELETED claim are refused and nothing changes. Each holder's due-total counts their part (the claim's due times their
- * share / 100, rounded half to even); the claim's own person counts the due less the parts. Writes CLAIM_SHARED naming
+ * DELETED claim are refused and nothing changes. Each holder's due-total counts their part (the claim's amount times their
+ * share / 100, times the rate of the holder's own grade in force on the claim's date / 100, rounded like the claim;
+ * 0.00 when that grade has no rate; a settled claim keeps its parts as frozen at its settled due times the share / 100);
+ * the claim's own person counts the due less the parts. Writes CLAIM_SHARED naming
  * the claim, ending with= share=, then the ROLLUP and TOTALS lines of any figures it moved.
  */
 public class ShareClaim {

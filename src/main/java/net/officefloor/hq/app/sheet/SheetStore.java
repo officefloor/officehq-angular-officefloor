@@ -940,19 +940,34 @@ public class SheetStore {
                         sums.merge(pid, amount, BigDecimal::add);
                     }
                     if (counted) {
-                        if (due != null) {
-                            // each holder's part: the due times their share / 100, rounded half to even; the
-                            // claim's own person keeps the due less the parts
-                            BigDecimal own = new BigDecimal(due);
-                            for (ClaimShare h : claimShares.getOrDefault(rs.getLong("id"), List.of())) {
-                                BigDecimal part = new BigDecimal(due).multiply(h.share())
+                        // each holder's part: the amount times their share / 100, times the rate of the holder's own
+                        // grade in force on the claim's date / 100, rounded like the claim (0.00 when that grade has
+                        // no rate); a settled claim keeps its parts as frozen: its settled due times the share / 100,
+                        // rounded half to even. The claim's own person keeps the due less the parts.
+                        boolean frozenParts = "SETTLED".equals(status) && due != null;
+                        BigDecimal partsTotal = BigDecimal.ZERO;
+                        for (ClaimShare h : claimShares.getOrDefault(rs.getLong("id"), List.of())) {
+                            BigDecimal part;
+                            if (frozenParts) {
+                                part = new BigDecimal(due).multiply(h.share())
                                         .divide(new BigDecimal("100"), 2, RoundingMode.HALF_EVEN);
-                                own = own.subtract(part);
-                                dues.merge(h.personId(), part, BigDecimal::add);
-                                (UNSETTLED.contains(status) ? openDues : settledDues).merge(h.personId(), part,
-                                        BigDecimal::add);
                                 keepsFigure.put(h.personId(), true);
+                            } else {
+                                String holderGrade = gradeOn(grades.get(h.personId()), date);
+                                String figured = Rates.due(amount.multiply(h.share()).divide(new BigDecimal("100")),
+                                        holderGrade, date, claimRates, mode);
+                                part = figured == null ? BigDecimal.ZERO.setScale(2) : new BigDecimal(figured);
+                                if (figured != null) {
+                                    keepsFigure.put(h.personId(), true);
+                                }
                             }
+                            partsTotal = partsTotal.add(part);
+                            dues.merge(h.personId(), part, BigDecimal::add);
+                            (UNSETTLED.contains(status) ? openDues : settledDues).merge(h.personId(), part,
+                                    BigDecimal::add);
+                        }
+                        if (due != null) {
+                            BigDecimal own = new BigDecimal(due).subtract(partsTotal);
                             dues.merge(pid, own, BigDecimal::add);
                             (UNSETTLED.contains(status) ? openDues : settledDues).merge(pid, own,
                                     BigDecimal::add);
