@@ -68,6 +68,32 @@ public class Audit {
         return line.toString();
     }
 
+    /**
+     * The lines the file holds for a sheet (those whose second field is {@code sheet=<id>}), in file order,
+     * exactly as written. Reads the file; keeps no copy of its own.
+     */
+    public synchronized java.util.List<String> linesFor(String sheetId) {
+        if (!Files.exists(file)) {
+            return java.util.List.of();
+        }
+        String token = "sheet=" + sheetId;
+        try {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                if (line.endsWith("\r")) {
+                    line = line.substring(0, line.length() - 1);
+                }
+                String[] parts = line.split(" ", 3);
+                if (parts.length >= 2 && parts[1].equals(token)) {
+                    out.add(line);
+                }
+            }
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {

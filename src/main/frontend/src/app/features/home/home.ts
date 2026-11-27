@@ -9,11 +9,12 @@ import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
+import { AuditViewer } from '../audit/audit-viewer';
 
 // The one screen: sign in by name, then load a sheet by id. Everything else is kept per sheet.
 @Component({
   selector: 'app-home',
-  imports: [Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons],
+  imports: [AuditViewer, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary, VoidReasons],
   template: `
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
@@ -112,6 +113,8 @@ import { Summary } from '../summary/summary';
           [tagDues]="sheet.tagDues ?? []"
           [monthDues]="sheet.monthDues ?? []"
         />
+
+        <app-audit-viewer [sheetId]="sheet.id" />
       } @else {
         <p data-testid="sheet-none">No sheet loaded.</p>
       }

@@ -543,6 +543,25 @@ export class Session {
     }
   }
 
+  /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the lines
+   *  about that person. Returns the lines, or an error. */
+  async auditLines(filter: string): Promise<string[] | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/audit`, {
+          params: { filter: filter.trim() },
+          headers: { 'X-User': this.user() ?? '' },
+        }),
+      );
+      return res.lines;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The audit could not be shown.';
+    }
+  }
+
   /** Change the active sheet's today. Returns an error, or null once the sheet shows it. */
   async setToday(date: string): Promise<string | null> {
     const sheet = this.sheet();
