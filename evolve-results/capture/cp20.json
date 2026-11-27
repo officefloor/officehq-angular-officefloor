@@ -1,0 +1,86 @@
+{
+  "checkpoint": 20,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp20_open-claims-immutable",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    8,
+    9,
+    11,
+    14,
+    15,
+    16,
+    18,
+    19
+  ],
+  "replaced_tests": [
+    "cp08_workflow.spec.ts::workflow",
+    "cp09_numbering.spec.ts::numbering",
+    "cp11_rates-effective-dated.spec.ts::rates effective dated scenario 1",
+    "cp11_rates-effective-dated.spec.ts::rates effective dated scenario 2",
+    "cp14_edit-conflict.spec.ts::edit conflict scenario 1",
+    "cp14_edit-conflict.spec.ts::edit conflict scenario 2",
+    "cp15_statements.spec.ts::statements",
+    "cp15_statements.spec.ts::statements scenario 2",
+    "cp16_rollup-audit.spec.ts::rollup audit",
+    "cp16_rollup-audit.spec.ts::rollup audit scenario 3",
+    "cp18_close-period.spec.ts::close period scenario 1",
+    "cp19_quick-add.spec.ts::quick add scenario 1"
+  ],
+  "request": {
+    "spec": "An OPEN claim can no longer be edited; only a DRAFT can, and the edit of an open claim is refused\nwith an error on the claim. To change an open claim, void it and add a new one. A voided claim now\nkeeps its number (it is still never reused), and CLAIM_VOIDED carries it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN claim can no longer be edited; only a DRAFT can, and the edit of an open claim is refused\nwith an error on the claim. To change an open claim, void it and add a new one. A voided claim now\nkeeps its number (it is still never reused), and CLAIM_VOIDED carries it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2a7acb9db217f3249442277c852293360565d7ba",
+  "reset_sha": "",
+  "preagent_sha": "fbcc1f34d42310c1ae373456aca283ee6e7a9085",
+  "prev_sha": "fbcc1f34d42310c1ae373456aca283ee6e7a9085",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.531648,
+    "input_tokens": 34,
+    "output_tokens": 5048,
+    "cache_read_tokens": 554280,
+    "cache_creation_tokens": 39962,
+    "num_turns": 16,
+    "duration_ms": 178798,
+    "duration_api_ms": 50987,
+    "model": "claude-opus-5-5",
+    "session_id": "68162df4-1b8c-4680-a824-d8d074c8ba49",
+    "stop_reason": "success",
+    "result_text": "Only DRAFT claims can be edited now, and a voided claim keeps its number. `bin/e2e` passes all 4 tests in the spec.\n\n- **Editing blocked unless DRAFT:** pressing Edit on an OPEN claim shows an error on the claim's row (`claim-error`) and the editor doesn't open. The server checks this too, in `SaveClaim.java`. The database update now only applies while the claim is still a draft. So if another user opened the claim after your sheet loaded, the save is refused with an error and nothing is written to the store or the audit file.\n- **SETTLED and VOID claims too:** these are also refused, because the request says only a DRAFT can be edited. Before this change they could be edited.\n- **Voided claims keep their number:** voiding no longer clears it, so it still shows on the row. The number is never handed out again, and the `CLAIM_VOIDED` audit record includes `number=<n>` whenever the claim has one. A claim voided while still a draft has no number, as before.\n- **Database:** no schema change was needed. Claims voided before this change still have no number, because those numbers had already been cleared.\n\nThe rest is tidy-up: I removed the old edit method in `ClaimRepository.java` because nothing uses it now, and updated the code comments.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.531648,
+        "num_turns": 16,
+        "duration_ms": 178798,
+        "duration_api_ms": 50987,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp20.agent.jsonl",
+  "agent_diff_file": "cp20.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
