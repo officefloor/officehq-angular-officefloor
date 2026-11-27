@@ -1,0 +1,95 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+index 9b3822d1..6841a6df 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PeriodResponse.java
+@@ -2,8 +2,9 @@ package net.officefloor.hq.app.sheet;
+ 
+ /**
+  * A period of a sheet: its name, its from and to dates (yyyy-mm-dd, inclusive) and its due-total: the sum of
+- * the dues of the claims that count (OPEN or SETTLED) whose date falls in it, with two decimals (for a closed
+- * period, the due-total it had when it was closed), and whether it is closed.
++ * the dues (as shown now) of the claims dated in it that counted (OPEN, PENDING or SETTLED, as their status log
++ * records them at the end of its last day; deferred and held claims left out as the live rules say), with two
++ * decimals (for a closed period, the due-total it had when it was closed), and whether it is closed.
+  */
+ public record PeriodResponse(String name, String from, String to, String dueTotal, boolean closed) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index d5ae95c9..d6634b4e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -54,8 +54,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     }
+ 
+     /**
+-     * Each person with their due-total for every period: the dues of their counted claims dated in it (claims
+-     * with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
++     * Each person with their due-total for every period: the dues (as shown now) of their claims dated in it that
++     * counted by their status at the end of the period's last day (claims with no due skipped); for a closed period, the figure fixed when it was closed (0.00 when none was).
+      */
+     private static List<PersonResponse> withPeriods(List<PersonResponse> people, List<Period> periods,
+             Map<String, Map<Long, BigDecimal>> fixed) {
+@@ -63,7 +63,11 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         for (PersonResponse p : people) {
+             Map<String, BigDecimal> sums = new HashMap<>();
+             for (ClaimResponse c : p.claims()) {
+-                if (c.period() != null && c.due() != null && c.counted()) {
++                if (c.period() == null || c.due() == null) {
++                    continue;
++                }
++                Period period = periods.stream().filter(x -> x.name().equals(c.period())).findFirst().orElse(null);
++                if (period != null && countedAtEnd(c, p, period.to())) {
+                     sums.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
+                 }
+             }
+@@ -79,6 +83,28 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return list;
+     }
+ 
++    /**
++     * Whether a claim counts toward a period ending on {@code end}: by the status its log records at the end of
++     * that day (none = added after, so it does not count; a claim from before the log counts as it does now),
++     * left out when deferred now or held as the live rules say.
++     */
++    private static boolean countedAtEnd(ClaimResponse c, PersonResponse p, LocalDate end) {
++        if (c.log().isEmpty()) {
++            return c.counted();
++        }
++        String status = null;
++        for (ClaimLogLine line : c.log()) {
++            if (!LocalDate.parse(line.on()).isAfter(end)) {
++                status = line.status();
++            }
++        }
++        if (status == null || c.deferred()) {
++            return false;
++        }
++        return SheetStore.counts(status, SheetStore.bound(status, c.stated()),
++                SheetStore.held(p.holds(), LocalDate.parse(c.date())));
++    }
++
+     /** Each period with the sum of the people's due-totals for it. */
+     private static List<PeriodResponse> periods(List<Period> periods, List<PersonResponse> people) {
+         Map<String, BigDecimal> sums = new HashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 64447e83..5e820f0a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -26,7 +26,7 @@ public class SheetStore {
+     private static final Set<String> UNSETTLED = Set.of("OPEN", "PENDING");
+ 
+     /** Whether a statement's binding holds for a claim of this status: a PENDING claim shows its live figure. */
+-    private static boolean bound(String status, boolean stated) {
++    static boolean bound(String status, boolean stated) {
+         return stated && !"PENDING".equals(status);
+     }
+ 
+@@ -398,7 +398,7 @@ public class SheetStore {
+     }
+ 
+     /** Whether a date falls within any of the holds (both ends inclusive; a hold with no to-date never ends). */
+-    private static boolean held(List<HoldResponse> holds, LocalDate date) {
++    static boolean held(List<HoldResponse> holds, LocalDate date) {
+         if (holds == null) {
+             return false;
+         }
