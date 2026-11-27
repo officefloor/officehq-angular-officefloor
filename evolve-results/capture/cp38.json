@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d29b730ea9ef562acc4b71c5d542db9d983d21e1",
+  "reset_sha": "",
+  "preagent_sha": "bd32829f2b09ed5635d1deb3c5d1822f84aa2ab6",
+  "prev_sha": "bd32829f2b09ed5635d1deb3c5d1822f84aa2ab6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0195636,
+    "input_tokens": 34,
+    "output_tokens": 11447,
+    "cache_read_tokens": 934038,
+    "cache_creation_tokens": 75460,
+    "num_turns": 18,
+    "duration_ms": 280595,
+    "duration_api_ms": 105176,
+    "model": "claude-opus-5-5",
+    "session_id": "31d8380c-e8fa-41a4-9f8c-8d4f3d86d2ce",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own terms, and a claim's due-by is fixed when the claim is created. All 4 tests in the e2e suite pass (`bin/e2e`).\n\n**How it behaves**\n- **Setting terms per grade:** the Settings screen has a terms field for each of grades A, B and C (`setting-terms-<grade>`). Saving one writes `SETTING_CHANGED \u2026 key=terms-<grade> value=<days>` to the audit file. Clearing the field and saving removes the grade's own terms, so it goes back to the sheet's terms; that is audited with an empty value.\n- **What the screen shows:** `setting-terms-<grade>-current` shows the terms in force for the grade. That is its own terms if it has them, otherwise the sheet's, marked \"(the sheet's terms)\".\n- **Fixed due-by:** a new claim's due-by is its date plus the terms of its person's grade on that date, or the sheet's terms if the grade has none. It is stored with the claim, so later changes don't move it. That covers changing the sheet's or a grade's terms, editing the claim's date, changing the person's grade, and reassigning the claim to someone else.\n- **Existing claims:** claims already in the store are given the due-by they showed before (their date plus the sheet's terms at the time of the upgrade). After that it stays fixed like any other claim's.\n\n**Changes**\n- **Stored data:** a new migration, `V29__grade_terms_claim_due_by.sql`, adds a `grade_terms` table and a `claim.due_by` column.\n- **Server:** `SheetStore` stores and reads each grade's terms and fixes the due-by when a claim is added. The settings request and `ApplySettings` accept and check terms per grade, and the sheet response returns them in `gradeTerms`.\n- **Front end:** the new fields and values are in `settings.ts`, with supporting changes in `session.ts` and `home.ts`.\n\nChanging a grade's terms doesn't write a rollup line to the audit file. That matches how the sheet's terms already worked, and because due-bys are fixed, it can't change any amounts due.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0195636,
+        "num_turns": 18,
+        "duration_ms": 280595,
+        "duration_api_ms": 105176,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
