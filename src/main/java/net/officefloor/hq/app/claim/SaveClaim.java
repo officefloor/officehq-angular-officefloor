@@ -30,9 +30,11 @@ public class SaveClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
+        String personName = claims.personName(id, personId);
+        if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.update(id, cid, amount, date, note)) throw new InvalidSheetException("No such claim.");
-        audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " claim=" + cid + " person=" + personId
-                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
+        audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
+                + " amount=" + amount.toPlainString() + " date=" + date);
         response.send(new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note));
     }
 }

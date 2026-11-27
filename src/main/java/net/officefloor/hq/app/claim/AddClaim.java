@@ -20,13 +20,14 @@ public class AddClaim {
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         Long personId = request == null ? null : request.personId();
-        if (personId == null || !claims.personOnSheet(id, personId)) throw new InvalidSheetException("No such person.");
+        String personName = personId == null ? null : claims.personName(id, personId);
+        if (personName == null) throw new InvalidSheetException("No such person.");
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
         long claimId = claims.add(id, personId, amount, date, note);
-        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " claim=" + claimId + " person=" + personId
-                + " amount=" + amount.toPlainString() + " date=" + date + " note=" + note);
+        audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
+                + " amount=" + amount.toPlainString() + " date=" + date);
         response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note));
     }
 }

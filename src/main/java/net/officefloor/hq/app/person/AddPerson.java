@@ -20,8 +20,7 @@ public class AddPerson {
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
         long personId = people.add(id, name, grade);
-        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " person=" + personId + " grade=" + grade
-                + " name=" + name);
+        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
         response.send(new PersonResponse(personId, name, grade));
     }
 }

@@ -36,6 +36,13 @@ public class ClaimRepository {
         return n != null && n > 0;
     }
 
+    /** The name of a person on the sheet, or null when there is no such person there. */
+    public String personName(String sheetId, long personId) {
+        List<String> found = jdbc.query("SELECT name FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getString(1), personId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** The person a claim on the sheet belongs to, or null when there is no such claim there. */
     public Long personOf(String sheetId, long claimId) {
         List<Long> found = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",

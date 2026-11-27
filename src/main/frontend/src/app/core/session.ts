@@ -61,10 +61,8 @@ export class Session {
       const res = await firstValueFrom(
         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { by: user, today }),
       );
-      if (this.sheet() === res.id) {
-        this.today.set(res.today);
-        this.loads.update((n) => n + 1);
-      }
+      // Only today changes: the people and claims on screen stay as they are (no re-read).
+      if (this.sheet() === res.id) this.today.set(res.today);
       return null;
     } catch (e) {
       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''

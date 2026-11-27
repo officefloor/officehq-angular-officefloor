@@ -24,8 +24,7 @@ public class SavePerson {
         }
         PersonFields.unique(people, id, name, pid);
         if (!people.update(id, pid, name, grade)) throw new InvalidSheetException("No such person.");
-        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " person=" + pid + " grade=" + grade
-                + " name=" + name);
+        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
         response.send(new PersonResponse(pid, name, grade));
     }
 }

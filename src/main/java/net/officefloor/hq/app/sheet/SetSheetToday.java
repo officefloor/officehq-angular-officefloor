@@ -2,7 +2,6 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import net.officefloor.hq.app.Audit;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -10,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Change a sheet's today. A refused change writes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
-            SheetRepository repository, Audit audit, ObjectResponse<SheetResponse> response)
+            SheetRepository repository, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -23,7 +22,6 @@ public class SetSheetToday {
             throw new InvalidSheetException("Enter a real date.");
         }
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
-        audit.record("SHEET_TODAY_SET sheet=" + id + " by=" + by + " today=" + today);
         response.send(new SheetResponse(id, today.toString()));
     }
 }
