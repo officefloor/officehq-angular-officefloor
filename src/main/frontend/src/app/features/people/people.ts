@@ -3,17 +3,19 @@ import { MonthDue, Person, Session, TagDue } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from './paste-claims';
+import { ImportPeople } from './import-people';
 
 // The sheet's people: one form adds a person, or saves the person whose editor is open.
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, PasteClaims],
+  imports: [Claims, QuickAdd, PasteClaims, ImportPeople],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
 
       <app-quick-add [sheetId]="sheetId()" />
       <app-paste-claims [sheetId]="sheetId()" />
+      <app-import-people [sheetId]="sheetId()" />
 
       <form [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'" (submit)="submit($event)">
         <label for="person-form-name">Name</label>

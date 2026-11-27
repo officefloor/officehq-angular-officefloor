@@ -1,0 +1,3 @@
+import:
+  class: net.officefloor.hq.app.sheet.ImportPeople
+  govern: [ transaction ]

@@ -2084,15 +2084,20 @@ public class SheetStore {
                 alias.strip());
     }
 
-    /** Add a person to the sheet; refused when the name is already in use on the sheet. */
-    public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
-            throws InvalidSheetException {
+    /** Refuse a new person whose name or contact is already in use, as {@link #addPerson} would. */
+    public synchronized void checkNewPerson(String id, String name, String contact) throws InvalidSheetException {
         if (nameTaken(id, name, -1) || treeTaken(id, name)) {
             throw new InvalidSheetException("The name is already in use on this sheet.");
         }
         if (contactTaken(id, contact, -1)) {
             throw new InvalidSheetException("The contact is already in use on this sheet.");
         }
+    }
+
+    /** Add a person to the sheet; refused when the name is already in use on the sheet. */
+    public synchronized void addPerson(String id, String name, String grade, Integer terms, String contact)
+            throws InvalidSheetException {
+        checkNewPerson(id, name, contact);
         jdbc.update("INSERT INTO person (sheet_id, name, grade, terms_days, contact) VALUES (?, ?, ?, ?, ?)", id,
                 name, grade, terms, contact);
         // The first grade a person is given applies from the beginning of time.

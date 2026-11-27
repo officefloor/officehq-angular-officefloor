@@ -1461,6 +1461,30 @@ export class Session {
     }
   }
 
+  /**
+   * Import people as lines of name,grade,terms,contact. Returns how many were added, or an error (nothing
+   * is added when any line fails).
+   */
+  async importPeople(text: string): Promise<number | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (!text.trim()) return 'Paste at least one line of name,grade,terms,contact.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; added: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/import`,
+          { text },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      return result.added;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The people could not be imported.';
+    }
+  }
+
   /** Change a claim on the active sheet. Returns an error, or null once the sheet shows it. */
   updateClaim(claimId: number, c: ClaimInput): Promise<string | null> {
     return this.saveClaim('put', `/claims/${claimId}`, c, 'The claim could not be saved.');
