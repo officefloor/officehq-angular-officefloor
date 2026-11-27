@@ -97,6 +97,26 @@ import { PasteClaims } from './paste-claims';
         @if (settleError(); as se) {
           <p role="alert" data-testid="bulk-settle-error">{{ se }}</p>
         }
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select id="bulk-reassign-to" data-testid="bulk-reassign-to"
+          (change)="bulkReassignTo.set(personIdOf(value($event))); reassignError.set(null)">
+          <option value="" [selected]="bulkReassignTo() === null">Choose a person</option>
+          @for (p of people(); track p.id) {
+            <option [value]="p.id" [selected]="bulkReassignTo() === p.id">{{ p.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" [disabled]="bulkReassigning()" (click)="bulkReassign()">
+          Move selected claims
+        </button>
+        @if (reassignResult(); as r) {
+          <span aria-live="polite">
+            Moved <span data-testid="bulk-reassigned">{{ r.reassigned }}</span>, refused
+            <span data-testid="bulk-reassign-refused">{{ r.refused }}</span>
+          </span>
+        }
+        @if (reassignError(); as re) {
+          <p role="alert" data-testid="bulk-reassign-error">{{ re }}</p>
+        }
       </div>
 
       <div role="group" aria-label="Grade selected people">
@@ -504,6 +524,31 @@ export class People {
       else this.settleResult.set(result);
     } finally {
       this.bulkSettling.set(false);
+    }
+  }
+
+  /** How many the last bulk move moved and refused; cleared while the next one runs. */
+  protected readonly reassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly reassignError = signal<string | null>(null);
+  protected readonly bulkReassigning = signal(false);
+  /** The person the selected claims move to. */
+  protected readonly bulkReassignTo = signal<number | null>(null);
+
+  protected personIdOf(v: string): number | null {
+    return v === '' ? null : Number(v);
+  }
+
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassigning()) return;
+    this.reassignResult.set(null);
+    this.reassignError.set(null);
+    this.bulkReassigning.set(true);
+    try {
+      const result = await this.session.bulkReassign(this.bulkReassignTo());
+      if (typeof result === 'string') this.reassignError.set(result);
+      else this.reassignResult.set(result);
+    } finally {
+      this.bulkReassigning.set(false);
     }
   }
 

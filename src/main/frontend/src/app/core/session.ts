@@ -441,6 +441,34 @@ export class Session {
     }
   }
 
+  /**
+   * Move the selected claims to a person together, in list order, by the rules of a single move; those that
+   * cannot be moved are left as they are. Returns how many were moved and refused, or an error. The selection
+   * is cleared once done.
+   */
+  async bulkReassign(personId: number | null): Promise<{ reassigned: number; refused: number } | string> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    if (personId === null) return 'Choose the person to move the claims to.';
+    const claimIds = [...this.selectedClaims()];
+    if (claimIds.length === 0) return 'Select the claims to move.';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet; reassigned: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-reassign`,
+          { claimIds, personId },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { reassigned: result.reassigned, refused: result.refused };
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The claims could not be moved.';
+    }
+  }
+
   /** Show the active sheet as of a date. Returns an error, or null once the sheet shows it. */
   async setAsOf(date: string): Promise<string | null> {
     const sheet = this.sheet();

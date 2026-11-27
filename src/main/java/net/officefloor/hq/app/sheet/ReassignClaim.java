@@ -31,6 +31,17 @@ public class ReassignClaim {
         }
         long to = request.personId();
         store.ensure(id);
+        Rollup figures = Rollup.of(id, store);
+        move(id, cid, to, user, store, audit, false);
+        sheet.set(Rollup.record(figures, id, user, store, audit));
+    }
+
+    /**
+     * Move one claim to a person by the rules of a single move, writing its CLAIM_REASSIGNED line (not the
+     * rollup lines). A bulk move takes a claim already that person's as a move ({@code sameAllowed}).
+     */
+    static void move(String id, long cid, long to, String user, SheetStore store, Audit audit,
+            boolean sameAllowed) throws InvalidSheetException {
         String by = user == null ? null : user.trim();
         Permissions.check(id, "reassign", by, store, "Your role may not move a claim to another person.");
         String status = store.claimStatus(id, cid);
@@ -44,7 +55,7 @@ public class ReassignClaim {
         if (!store.hasPerson(id, to)) {
             throw new InvalidSheetException("No such person on this sheet.");
         }
-        if (from != null && from == to) {
+        if (!sameAllowed && from != null && from == to) {
             throw new InvalidSheetException("The claim is already that person's.");
         }
         if (store.claimCorrects(id, cid) != null) {
@@ -53,7 +64,6 @@ public class ReassignClaim {
         LocalDate date = store.claimDate(id, cid);
         store.checkOpenPeriodOfClaim(id, cid);
         store.checkNotRetired(id, to, date);
-        Rollup figures = Rollup.of(id, store);
         String fromName = store.claimPersonName(id, cid);
         if (!store.reassignClaim(id, cid, status, to)) {
             throw new InvalidSheetException("The claim changed meanwhile; reload the sheet.");
@@ -62,6 +72,5 @@ public class ReassignClaim {
         audit.record(AuditLines.claimLine(store.claimNumber(id, cid), "CLAIM_REASSIGNED", id, user,
                 "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date())
                 + " from=" + fromName + " to=" + facts.person());
-        sheet.set(Rollup.record(figures, id, user, store, audit));
     }
 }
