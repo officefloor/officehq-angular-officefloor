@@ -28,7 +28,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
 }
 
 // A summary of the sheet, derived from the same figures the lists show: per grade, the people on it
-// today (retired people excluded), their due-totals and how many are active; per period, its due-total; per status, the
+// today (retired people excluded), their due-totals and how many are active; per period, its due-total and its change from the period before it; per status, the
 // count of claims with it; per void reason, the count of VOID claims voided with it.
 @Component({
   selector: 'app-summary',
@@ -64,6 +64,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
           <tr>
             <th scope="col">Period</th>
             <th scope="col">Due-total</th>
+            <th scope="col">Change</th>
           </tr>
         </thead>
         <tbody>
@@ -71,6 +72,7 @@ export function countByStatus(people: readonly Person[]): { status: string; coun
             <tr>
               <th scope="row">{{ p.name }}</th>
               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ periodChanges().get(p.name) ?? '' }}</td>
             </tr>
           }
         </tbody>
@@ -132,6 +134,23 @@ export class Summary {
         active: on.filter((p) => p.active).length,
       };
     });
+  });
+
+  /**
+   * Per period name, its due-total minus that of the period before it by start date (the earliest
+   * period has none).
+   */
+  protected readonly periodChanges = computed(() => {
+    const ordered = [...this.periods()].sort(
+      (a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name),
+    );
+    const changes = new Map<string, string>();
+    for (let i = 1; i < ordered.length; i++) {
+      const prev = ordered[i - 1].dueTotal;
+      const negPrev = prev.startsWith('-') ? prev.slice(1) : '-' + prev;
+      changes.set(ordered[i].name, addMoney([ordered[i].dueTotal, negPrev]));
+    }
+    return changes;
   });
 
   protected readonly byStatus = computed(() => countByStatus(this.people()));
