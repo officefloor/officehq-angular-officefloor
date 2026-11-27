@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -27,13 +28,14 @@ public class PersonRepository {
     }
 
     private static final String SELECT =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
 
     private static final RowMapper<PersonResponse> ROW = (rs, n) -> new PersonResponse(rs.getLong(1),
             rs.getString(2), rs.getString(3), rs.getLong(4), rs.getInt(5),
             rs.getDate(7) == null ? null
                     : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
-            rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString());
+            rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
+            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString());
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -45,6 +47,27 @@ public class PersonRepository {
     public void recordStatement(String sheetId, long id, BigDecimal total, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", total, Date.valueOf(date), id, sheetId);
+    }
+
+    /** Retire a person on the sheet from a date. */
+    public void retire(String sheetId, long id, LocalDate from) {
+        jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), id, sheetId);
+    }
+
+    /** The date a person on the sheet is retired from, or null when not retired (or no such person). */
+    public LocalDate retiredFrom(String sheetId, long id) {
+        List<Date> found = jdbc.query("SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getDate(1), id, sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
+    /** Refuses a claim dated after the person's retirement date. */
+    public void requireNotRetiredOn(String sheetId, long id, LocalDate date)
+            throws InvalidSheetException {
+        LocalDate from = retiredFrom(sheetId, id);
+        if (from != null && date.isAfter(from))
+            throw new InvalidSheetException(
+                    "This person is retired from " + from + "; a claim cannot be dated after that.");
     }
 
     /** The version of a person on the sheet, or null when there is no such person there. */

@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Save an edited claim (amount, date, note). A refused save writes nothing. */
 public class SaveClaim {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people, Audit audit, Rollup rollup,
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -38,6 +39,7 @@ public class SaveClaim {
         if (!"DRAFT".equals(current.status()))
             throw new InvalidSheetException("A " + current.status() + " claim cannot be edited; void it and add a new one.");
         periods.requireOpen(id, LocalDate.parse(current.date()), date);
+        people.requireNotRetiredOn(id, personId, date);
         String personName = claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);

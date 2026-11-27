@@ -18,6 +18,8 @@ interface Person {
   statedTotal: string | null;
   /** The last statement's date (the sheet's today then); null before the first. */
   statementDate: string | null;
+  /** The date the person is retired from; null when not retired. A date set means retired at once, whatever the date. */
+  retiredFrom: string | null;
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
@@ -81,8 +83,18 @@ interface Person {
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="session.showRetired()"
+          (change)="session.showRetired.set(checkedValue($event))"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
       <ul data-testid="people-list">
-        @for (p of people(); track p.id) {
+        @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ p.grade }}</span>
@@ -108,6 +120,25 @@ interface Person {
             >
               Statement
             </button>
+            — retired <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span>
+            from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+            <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
+            <input
+              [id]="'person-retire-date-' + p.id"
+              type="date"
+              data-testid="person-retire-date"
+              [value]="retireDates().get(p.id) ?? ''"
+              (input)="setRetireDate(p.id, inputValue($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-retire"
+              [attr.aria-label]="'Retire ' + p.name"
+              [disabled]="retiring() === p.id"
+              (click)="retire(p)"
+            >
+              Retire
+            </button>
             @if (rowError()?.id === p.id) {
               <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
             }
@@ -131,6 +162,14 @@ export class People {
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** The people listed: retired people (anyone with a retirement date) only when "show retired" is on. */
+  protected readonly listed = computed(() =>
+    this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
+  );
+  /** The retire-from date typed on each row (blank: the sheet's today). */
+  protected readonly retireDates = signal<Map<number, string>>(new Map());
+  /** The person being retired. */
+  protected readonly retiring = signal<number | null>(null);
   /** The sheet's claims, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -204,6 +243,7 @@ export class People {
         this.periods.set([]);
         this.rowError.set(null);
         this.quickError.set(null);
+        this.retireDates.set(new Map());
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -212,6 +252,50 @@ export class People {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
+  protected checkedValue(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
+  }
+
+  protected setRetireDate(id: number, value: string): void {
+    this.retireDates.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Retire the person from the typed date (the sheet's today when blank). */
+  protected async retire(p: Person): Promise<void> {
+    if (this.retiring() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.retiring.set(p.id);
+    try {
+      const from = (this.retireDates().get(p.id) ?? '').trim();
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/retire`, { by, from }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+        this.retireDates.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The person could not be retired.',
+      });
+    } finally {
+      this.retiring.set(null);
+    }
   }
 
   protected claimedOf(personId: number): string {

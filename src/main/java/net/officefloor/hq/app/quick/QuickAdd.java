@@ -44,6 +44,7 @@ public class QuickAdd {
 
         PersonResponse person = people.findByName(id, name);
         boolean added = person == null;
+        if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
             long personId = people.add(id, name, NEW_GRADE);
