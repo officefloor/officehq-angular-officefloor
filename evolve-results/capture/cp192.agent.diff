@@ -1,0 +1,121 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 1a5b3fa3..7cdb91fd 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -361,7 +361,7 @@ export interface Person {
+   overdueCount: number;
+   /** The dues of the person's counted overdue claims added up, two decimals. */
+   overdueTotal: string;
+-  /** The person's patrons as "<name> <share>", sorted by name (shares split 100.00 in the order named). */
++  /** The person's patrons as "<name> (<grade>) <share>", sorted by name (shares split 100.00 in the order named). */
+   patrons: string[];
+   /** Each patron's recent settled figures times their share / 100, summed, two decimals; 0.00 with no patrons. */
+   backing: string;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 492f018b..821ed77e 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -318,7 +318,7 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
+                   ↓
+                 </button>
+               </td>
+-              <td data-testid="person-name">{{ p.name | figure }}</td>
++              <td data-testid="person-name">{{ p.name | figure }} ({{ p.grade }})</td>
+               <td data-testid="person-grade">{{ p.grade | figure }}</td>
+               @if (shown('terms')) {
+                 <td data-testid="person-terms">{{ (p.terms ?? '') | figure }}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+index 0b86bc12..da1063d9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PersonResponse.java
+@@ -10,7 +10,7 @@ import java.util.List;
+  * (a retirement date is set, whatever it is) and from when (null when not retired), and whether they are
+  * on hold (whether they have any hold; their OPEN and PENDING claims dated within a hold, unless a statement bound
+  * them, count in no live total), and how many of their counted claims are
+- * overdue and the sum of those claims' dues (two decimals), and their patrons as "<name> <share>" (sorted by name; 100.00 split
++ * overdue and the sum of those claims' dues (two decimals), and their patrons as "<name> (<grade today>) <share>" (sorted by name; 100.00 split
+  * equally in the order named, each share rounded half to even, the remainder to the first-named) and backing (each
+  * patron's frozen figures on their SETTLED claims dated within the 90 days up to and including the sheet's
+  * today, added up, times their share / 100, summed and rounded half to even; 0.00 with none), and their holds in the order they were added,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+index 3d48fb2e..dd19f10a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /**
+  * The tree search: over the sheet and every other sheet of its tree (its ancestors and descendants), every person
+  * (retired included) whose name or one of whose aliases contains the text (case and surrounding spaces ignored; blank
+- * matches everyone), one line per person as {@code <sheet id> <name> <due-total>} (n/a when they have none). The
++ * matches everyone), one line per person as {@code <sheet id> <name> (<grade today>) <due-total>} (n/a when they have none). The
+  * sheet's people come first in list order, then the other sheets' (sheets by id, each in list order). Read as the
+  * sheets stand now; nothing is saved and nothing is audited.
+  */
+@@ -35,7 +35,7 @@ public class SearchTree {
+     private static void add(List<String> lines, String id, SheetStore store, String want) {
+         for (PersonResponse p : store.people(id, store.rates(id), store.today(id))) {
+             if (matches(p, want)) {
+-                lines.add(id + " " + p.name() + " " + (p.dueTotal() == null ? "n/a" : p.dueTotal()));
++                lines.add(id + " " + p.name() + (p.grade() == null ? "" : " (" + p.grade() + ")") + " " + (p.dueTotal() == null ? "n/a" : p.dueTotal()));
+             }
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index a1c26789..ca20ac5c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -226,8 +226,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      */
+     private static List<CrewResponse> crews(List<CrewResponse> crews, List<PersonResponse> people) {
+         Map<Long, String> dues = new HashMap<>();
++        Map<Long, String> grades = new HashMap<>();
+         for (PersonResponse p : people) {
+             dues.put(p.id(), p.dueTotal());
++            grades.put(p.id(), p.grade());
+         }
+         List<CrewResponse> list = new ArrayList<>();
+         for (CrewResponse c : crews) {
+@@ -243,7 +245,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                     sum = sum.add(new BigDecimal(due));
+                 }
+             }
+-            list.add(c.withDueTotal(sum.setScale(2).toPlainString()));
++            String grade = c.leadId() == null ? null : grades.get(c.leadId());
++            CrewResponse shown = grade == null ? c
++                    : new CrewResponse(c.name(), c.leadId(), c.lead() + " (" + grade + ")", c.members(), c.dueTotal());
++            list.add(shown.withDueTotal(sum.setScale(2).toPlainString()));
+         }
+         return list;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index dfaab499..a93023dd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -820,7 +820,7 @@ public class SheetStore {
+         });
+         // Each person's patrons in the order they were named: 100.00 split equally among them, each share rounded
+         // half to even to two decimals, the remainder going to the first-named. Backing is the sum of each patron's
+-        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> <share>",
++        // recent settled figure times their share / 100, rounded half to even. Patrons show as "<name> (<grade>) <share>",
+         // sorted by name.
+         record Patron(String name, long patronId) {
+         }
+@@ -843,7 +843,9 @@ public class SheetStore {
+             for (int i = 0; i < n; i++) {
+                 Patron patron = named.get(i);
+                 BigDecimal s = i == 0 ? first : share;
+-                shown.add(new String[] { patron.name(), s.toPlainString() });
++                String patronGrade = gradeOn(grades.get(patron.patronId()), today);
++                shown.add(new String[] { patron.name(), s.toPlainString(),
++                        patron.name() + (patronGrade == null ? "" : " (" + patronGrade + ")") });
+                 BigDecimal settled = recentSettled.get(patron.patronId());
+                 if (settled != null) {
+                     backing = backing.add(settled.multiply(s));
+@@ -851,7 +853,7 @@ public class SheetStore {
+             }
+             shown.sort(java.util.Comparator.<String[], String>comparing(e -> e[0].toLowerCase())
+                     .thenComparing(e -> e[0]));
+-            patronNames.put(pid, shown.stream().map(e -> e[0] + " " + e[1]).toList());
++            patronNames.put(pid, shown.stream().map(e -> e[2] + " " + e[1]).toList());
+             backings.put(pid, backing.divide(hundred, 2, RoundingMode.HALF_EVEN));
+         });
+         Map<Long, List<String>> aliases = new LinkedHashMap<>();
