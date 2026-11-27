@@ -5,7 +5,7 @@ import { addMoney, countByStatus } from '../summary/summary';
 
 // Counters shown at all times: people on the sheet (retired included), claims per status (the
 // summary's counts), and the sheet's due-total and overdue-total (the sheet's totals). Also the signed-in user's
-// own figures: the due-total and overdue-total of the person whose name or alias is the user's name (as names
+// own figures (and the count of REVIEW claims assigned to them): the due-total and overdue-total of the person whose name or alias is the user's name (as names
 // are compared: trimmed, ignoring case); blank when no person has it. And the user's crew total: the due-totals of
 // the crews that person leads, added up; blank when the person leads no crew.
 @Component({
@@ -44,6 +44,10 @@ import { addMoney, countByStatus } from '../summary/summary';
           <dt>My crew due-total</dt>
           <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() | figure }}</dd>
         </div>
+        <div>
+          <dt>My reviews</dt>
+          <dd data-testid="my-reviews-count">{{ myReviews() | figure }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -75,6 +79,19 @@ export class Header {
     if (me === null) return '';
     const led = this.crews().filter((c) => c.leadId === me.id);
     return led.length === 0 ? '' : addMoney(led.map((c) => (/^-?\d+\.\d{2}$/.test(c.dueTotal) ? c.dueTotal : null)));
+  });
+
+  /** The REVIEW claims assigned to the signed-in user (names trimmed); blank when no one is signed in. */
+  protected readonly myReviews = computed(() => {
+    const user = (this.user() ?? '').trim();
+    if (user === '') return '';
+    let n = 0;
+    for (const p of this.people()) {
+      for (const c of p.claims ?? []) {
+        if (c.status === 'REVIEW' && (c.reviewAssignee ?? '').trim() === user) n++;
+      }
+    }
+    return String(n);
   });
 
   protected readonly byStatus = computed(() => countByStatus(this.people()));

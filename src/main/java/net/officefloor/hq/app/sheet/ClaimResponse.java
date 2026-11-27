@@ -21,7 +21,8 @@ import java.util.List;
  * REVIEW plus the sheet's review SLA before the sheet's today), and whether its late charge is waived (it then bears none),
  * and its proofs count per kind (receipt, photo), and whether it is held (a held claim still counts in every
  * total; the flag stays when its status moves on), and its shares as "<name> <share>", comma and space separated, in
- * the order shared (blank when none).
+ * the order shared (blank when none), and the user its review is assigned to (null when never assigned; kept when
+ * its status moves on).
  */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, boolean stated, String period,
@@ -30,5 +31,5 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref,
         List<String> tags, List<ClaimComment> comments, Integer batch, List<ClaimLine> lines,
         boolean reviewLate, boolean waived, java.util.Map<String, Integer> proofKinds, boolean held,
-        String shares) {
+        String shares, String reviewAssignee) {
 }

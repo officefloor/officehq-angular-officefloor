@@ -1,0 +1,7 @@
+apply:
+  class: net.officefloor.hq.app.sheet.AssignReviewClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

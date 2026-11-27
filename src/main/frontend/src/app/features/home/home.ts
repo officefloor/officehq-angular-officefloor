@@ -33,7 +33,7 @@ import { SheetCompare } from '../compare/sheet-compare';
     @if (session.sheet(); as sheet) {
       <app-header [people]="sheet.people" [user]="session.user()" [crews]="sheet.crews ?? []" [dueTotal]="sheet.dueTotal" [overdueTotal]="sheet.overdueTotal" />
     } @else {
-      <app-header [people]="[]" dueTotal="0.00" overdueTotal="0.00" />
+      <app-header [people]="[]" [user]="session.user()" dueTotal="0.00" overdueTotal="0.00" />
     }
 
     @if (session.user(); as user) {

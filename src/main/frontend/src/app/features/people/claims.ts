@@ -123,6 +123,8 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
             <span data-testid="claim-overdue">{{ (c.overdue ? 'yes' : 'no') | figure }}</span>
             — waived
             <span data-testid="claim-waived">{{ (c.waived ? 'yes' : 'no') | figure }}</span>
+            — review assigned to
+            <span data-testid="claim-review-assigned">{{ (c.reviewAssignee ?? '') | figure }}</span>
             — held
             <span data-testid="claim-held">{{ (c.held ? 'yes' : 'no') | figure }}</span>
             — shared with
@@ -299,6 +301,22 @@ import { Claim, ClaimAction, PROOF_KINDS, Person, Session } from '../../core/ses
               (click)="waive(c)"
             >
               Waive late charge
+            </button>
+            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
+            <input
+              [id]="'claim-review-user-' + c.id"
+              data-testid="claim-review-user"
+              [value]="reviewUser(c.id)"
+              (input)="setReviewUser(c.id, value($event))"
+            />
+            <button
+              type="button"
+              data-testid="claim-review-assign"
+              [attr.aria-label]="'Assign review of claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="assignReview(c)"
+            >
+              Assign review
             </button>
             <button
               type="button"
@@ -683,6 +701,32 @@ export class Claims implements OnInit {
     this.busyId.set(c.id);
     try {
       const err = await this.session.waiveClaim(c.id);
+      if (err) this.claimError.set({ id: c.id, message: err });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected reviewUser(id: number): string {
+    return this.reviewUsers().get(id) ?? '';
+  }
+
+  protected setReviewUser(id: number, user: string): void {
+    const next = new Map(this.reviewUsers());
+    next.set(id, user);
+    this.reviewUsers.set(next);
+    if (this.claimError()?.id === id) this.claimError.set(null);
+  }
+
+  protected async assignReview(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.claimError.set(null);
+    this.busyId.set(c.id);
+    try {
+      const err = await this.session.assignReview(c.id, this.reviewUser(c.id));
       if (err) this.claimError.set({ id: c.id, message: err });
     } finally {
       this.busyId.set(null);

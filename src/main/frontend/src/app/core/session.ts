@@ -496,6 +496,8 @@ export interface Claim {
   waived?: boolean;
   /** Whether the claim is held: a held claim still counts in every total. */
   held?: boolean;
+  /** The user the claim's review is assigned to; null when never assigned (kept when its status moves on). */
+  reviewAssignee?: string | null;
   /** The claim's external reference; null when it has none. */
   ref: string | null;
   /** The claim's tags (trimmed, lower-cased, no repeats), sorted. */
@@ -2576,6 +2578,28 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || "The claim's late charge could not be waived.";
+    }
+  }
+
+  /**
+   * Assign a REVIEW claim's review to a user (a steward only). Returns an error, or null once the sheet shows it.
+   */
+  async assignReview(claimId: number, user: string): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/review-assign`,
+          { user },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || "The claim's review could not be assigned.";
     }
   }
 

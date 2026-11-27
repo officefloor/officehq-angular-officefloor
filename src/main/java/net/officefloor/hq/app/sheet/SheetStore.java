@@ -767,7 +767,7 @@ public class SheetStore {
         Map<Long, BigDecimal> openDues = new LinkedHashMap<>();
         LocalDate settledFrom = today.minusDays(89);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, "
-                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo, held FROM claim "
+                + "stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, settle_batch, added_seq, review_day, waived, stated_charged, proofs_photo, held, review_assignee FROM claim "
                 + "WHERE sheet_id = ? ORDER BY list_key DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -821,7 +821,8 @@ public class SheetStore {
                             reviewLate(status, rs.getDate("review_day"), reviewSla, today), waived,
                             proofKinds(rs.getInt("proofs"), rs.getInt("proofs_photo")), claimHeld,
                             String.join(", ", claimShares.getOrDefault(rs.getLong("id"), List.of()).stream()
-                                    .map(h -> h.name() + " " + h.share().toPlainString()).toList())));
+                                    .map(h -> h.name() + " " + h.share().toPlainString()).toList()),
+                            rs.getString("review_assignee")));
                     if (inClaimed && rs.getString("corrects") == null) { // a correction does not count toward claimed
                         sums.merge(pid, amount, BigDecimal::add);
                     }
@@ -1152,6 +1153,12 @@ public class SheetStore {
     public synchronized boolean escalateClaim(String id, long claimId) {
         return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE",
                 claimId, id) == 1;
+    }
+
+    /** Assign a REVIEW claim to a user; false when it is no longer REVIEW. */
+    public synchronized boolean assignReview(String id, long claimId, String user) {
+        return jdbc.update("UPDATE claim SET review_assignee = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'",
+                user, claimId, id) == 1;
     }
 
     /** Waive an OPEN or PENDING claim's late charge; false when it is no longer OPEN or PENDING, or already waived. */
