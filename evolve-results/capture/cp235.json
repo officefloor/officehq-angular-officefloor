@@ -1,0 +1,64 @@
+{
+  "checkpoint": 235,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp235_bulk-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b07f2fd4ee1ec5960ef798b3a6be90ed593be058",
+  "reset_sha": "",
+  "preagent_sha": "9f2ca87a48722b44b0c121e7839248d4a06a1cfd",
+  "prev_sha": "9f2ca87a48722b44b0c121e7839248d4a06a1cfd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5514478,
+    "input_tokens": 34,
+    "output_tokens": 6900,
+    "cache_read_tokens": 581999,
+    "cache_creation_tokens": 37114,
+    "num_turns": 17,
+    "duration_ms": 265827,
+    "duration_api_ms": 62274,
+    "model": "claude-opus-5-5",
+    "session_id": "f44cfc87-4894-4f5d-8543-d16895d49655",
+    "stop_reason": "success",
+    "result_text": "Bulk hold is in and all 4 tests in `bin/e2e` pass.\n\nYou select people, enter a from-date (blank means the sheet's today) and an optional to-date, and press **Hold selected people**, which sits beside the bulk grade and bulk retire buttons. It shows \"Held N\" afterwards.\n\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/bulk-hold`, does the work in `BulkHoldPeople.java`. It checks the dates the same way the row's hold does: a bad date or a to-date before the from-date is refused, and so is pressing it with no one selected. Nothing is written in those cases. It then holds each selected person in list order, writing the same `PERSON_HELD` audit line and rollup lines as the row's hold. A viewer gets a count of 0 and nothing changes, which is how bulk grade already behaves and what the test expects. To reuse the row hold's date check, I made its `date(...)` helper in `HoldPerson.java` package-visible instead of private.\n- **Front end:** `session.ts` has a new `bulkHold()` call, and `people.ts` has the from/to fields, the button and the count. If it's refused, the error shows in the shared `person-error` element. That error is cleared when the next action runs, like the other bulk errors.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5514478,
+        "num_turns": 17,
+        "duration_ms": 265827,
+        "duration_api_ms": 62274,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp235.agent.jsonl",
+  "agent_diff_file": "cp235.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
