@@ -1,0 +1,7 @@
+watch:
+  class: net.officefloor.hq.app.sheet.WatchPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

@@ -102,6 +102,7 @@ import { PasteClaims } from './paste-claims';
             <th scope="col">Periods</th>
             <th scope="col">Statements</th>
             <th scope="col">Retired</th>
+            <th scope="col">Watched</th>
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
             <th scope="col">Patrons</th>
@@ -139,6 +140,19 @@ import { PasteClaims } from './paste-claims';
                 <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                 from
                 <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+              </td>
+              <td>
+                <span data-testid="person-watched">{{ watched(p) ? 'yes' : 'no' }}</span>
+                <button
+                  type="button"
+                  data-testid="person-watch"
+                  [attr.aria-pressed]="watched(p)"
+                  [attr.aria-label]="(watched(p) ? 'Stop watching ' : 'Watch ') + p.name"
+                  [disabled]="watchingId() === p.id"
+                  (click)="toggleWatch(p)"
+                >
+                  {{ watched(p) ? 'Unwatch' : 'Watch' }}
+                </button>
               </td>
               <td>
                 <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
@@ -294,6 +308,7 @@ export class People {
   /** The refusal of the last action taken on a person's row; cleared by the next action on a row. */
   protected readonly personError = signal<{ id: number; message: string } | null>(null);
   protected readonly statingId = signal<number | null>(null);
+  protected readonly watchingId = signal<number | null>(null);
   protected readonly retiringId = signal<number | null>(null);
   protected readonly holdingId = signal<number | null>(null);
   protected readonly patronAddingId = signal<number | null>(null);
@@ -436,6 +451,25 @@ export class People {
       }
     } finally {
       this.holdingId.set(null);
+    }
+  }
+
+  /** Whether the signed-in user watches the person. */
+  protected watched(p: Person): boolean {
+    const user = this.session.user()?.trim();
+    return !!user && p.watchers.includes(user);
+  }
+
+  protected async toggleWatch(p: Person): Promise<void> {
+    if (this.watchingId() !== null) return;
+    this.personError.set(null);
+    this.patronError.set(null);
+    this.watchingId.set(p.id);
+    try {
+      const err = await this.session.watchPerson(p.id, !this.watched(p));
+      if (err) this.personError.set({ id: p.id, message: err });
+    } finally {
+      this.watchingId.set(null);
     }
   }
 

@@ -134,6 +134,8 @@ export interface Person {
   /** The person's due-total for each period of the sheet, in date order (a closed period's fixed when it
    *  was closed). */
   periods: PersonPeriod[];
+  /** The users watching the person, in the order they started watching. */
+  watchers: string[];
 }
 
 /** A person's due-total for one period, two decimals. */
@@ -610,6 +612,29 @@ export class Session {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
       return msg || 'The person could not be retired.';
+    }
+  }
+
+  /**
+   * Start (true) or stop (false) watching a person as the signed-in user. Returns an error, or null once
+   * the sheet shows it.
+   */
+  async watchPerson(personId: number, on: boolean): Promise<string | null> {
+    const sheet = this.sheet();
+    if (!sheet) return 'Load a sheet first.';
+    try {
+      const updated = await firstValueFrom(
+        this.http.post<Sheet>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/watch`,
+          { on },
+          { headers: { 'X-User': this.user() ?? '' } },
+        ),
+      );
+      this.sheet.set(updated);
+      return null;
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' ? e.error : '';
+      return msg || 'The watch could not be changed.';
     }
   }
 

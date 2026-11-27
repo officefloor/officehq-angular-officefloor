@@ -100,6 +100,7 @@ public class ApplyClaimStatus {
                 "person=" + facts.person(), "amount=" + facts.amount(), "date=" + facts.date());
         audit.record(line + " old=" + (r.old() == null ? "n/a" : r.old()) + " new="
                 + (r.now() == null ? "n/a" : r.now()));
+        notifyWatchers(id, cid, user, store, audit);
     }
 
     /** Apply one transition to a claim, writing it and its audit line; a refusal throws before any write. */
@@ -174,5 +175,22 @@ public class ApplyClaimStatus {
             line += " reason=" + reason;
         }
         audit.record(line);
+        if ("SETTLED".equals(t.to())) {
+            notifyWatchers(id, cid, user, store, audit);
+        }
+    }
+
+    /** One NOTIFY line per user watching the claim's person, in the order they started watching. */
+    private static void notifyWatchers(String id, long cid, String user, SheetStore store, Audit audit) {
+        Long pid = store.claimPersonId(id, cid);
+        if (pid == null) {
+            return;
+        }
+        String person = store.personName(id, pid);
+        String number = store.claimNumber(id, cid);
+        for (String watcher : store.watchers(id, pid)) {
+            audit.record(AuditLines.line("NOTIFY", id, user, "user=" + watcher, "person=" + person,
+                    "number=" + (number == null ? "n/a" : number)));
+        }
     }
 }

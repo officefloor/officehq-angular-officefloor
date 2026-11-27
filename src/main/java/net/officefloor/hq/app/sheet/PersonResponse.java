@@ -14,18 +14,20 @@ import java.util.List;
  * patrons' due-totals added up, skipping n/a; 0.00 with no patrons), and their holds in the order they were added,
  * and their excess (how far the sum of their figures is above the sheet's cap, two decimals; 0.00 when not
  * above it, with no cap, or when their due-total is n/a). dueTotal is at most the cap. periods holds,
- * for each period of the sheet in date order, the person's due-total for it.
+ * for each period of the sheet in date order, the person's due-total for it. watchers are the users watching
+ * the person, in the order they started watching.
  */
 public record PersonResponse(long id, String name, String grade, String claimed, String dueTotal,
         List<ClaimResponse> claims, long version,
         int statementCount, String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held,
         int overdueCount, String overdueTotal, List<String> patrons, String backing,
-        List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods) {
+        List<HoldResponse> holds, String excess, List<PersonPeriodResponse> periods,
+        List<String> watchers) {
 
     /** This person with their per-period due-totals. */
     PersonResponse withPeriods(List<PersonPeriodResponse> list) {
         return new PersonResponse(id, name, grade, claimed, dueTotal, claims, version, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, held, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                list);
+                list, watchers);
     }
 }

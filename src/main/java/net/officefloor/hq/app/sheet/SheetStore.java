@@ -265,6 +265,7 @@ public class SheetStore {
                     grades.computeIfAbsent(rs.getLong("id"), k -> new TreeMap<>());
                 }, id);
         Map<Long, List<HoldResponse>> holds = holds(id);
+        Map<Long, List<String>> watchers = allWatchers(id);
         Map<Long, List<ClaimResponse>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> sums = new LinkedHashMap<>();
         Map<Long, BigDecimal> dues = new LinkedHashMap<>();
@@ -372,7 +373,8 @@ public class SheetStore {
                     patronNames.getOrDefault(pid, List.of()),
                     backings.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(),
                     holds.getOrDefault(pid, List.of()),
-                    excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of());
+                    excesses.getOrDefault(pid, BigDecimal.ZERO).setScale(2).toPlainString(), List.of(),
+                    watchers.getOrDefault(pid, List.of()));
         }, id);
     }
 
@@ -669,6 +671,37 @@ public class SheetStore {
     private long nextListKey() {
         Long max = jdbc.queryForObject("SELECT MAX(COALESCE(list_key, id)) FROM claim", Long.class);
         return (max == null ? 0 : max) + 1;
+    }
+
+    /** Start watching a person as a user; false when the user already watches them. */
+    public synchronized boolean addWatch(String id, long personId, String user) {
+        if (watchers(id, personId).contains(user)) {
+            return false;
+        }
+        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", id, personId, user);
+        return true;
+    }
+
+    /** Stop watching a person as a user; false when the user does not watch them. */
+    public synchronized boolean removeWatch(String id, long personId, String user) {
+        return jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?", id,
+                personId, user) > 0;
+    }
+
+    /** The users watching a person, in the order they started watching. */
+    public List<String> watchers(String id, long personId) {
+        return jdbc.queryForList("SELECT user_name FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                String.class, id, personId);
+    }
+
+    /** Every person's watchers on the sheet, each in the order they started watching. */
+    private Map<Long, List<String>> allWatchers(String id) {
+        Map<Long, List<String>> out = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, user_name FROM person_watch WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    out.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(rs.getString("user_name"));
+                }, id);
+        return out;
     }
 
     /** Whether the sheet has this person. */
