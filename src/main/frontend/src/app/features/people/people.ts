@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { FigurePipe } from '../../core/figure.pipe';
+import { FigurePipe, formatFigure } from '../../core/figure.pipe';
 import { MonthDue, PERSON_COLUMNS, Person, PersonColumn, PersonSort, Session, TagDue } from '../../core/session';
 import { Claims } from './claims';
 import { QuickAdd } from './quick-add';
@@ -577,6 +577,14 @@ const csvField = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"
                 </button>
                 <button
                   type="button"
+                  data-testid="person-export"
+                  [attr.aria-label]="'Download row of ' + p.name + ' as CSV'"
+                  (click)="exportPerson(p)"
+                >
+                  Row CSV
+                </button>
+                <button
+                  type="button"
                   data-testid="person-export-statement"
                   [attr.aria-label]="'Download statement of ' + p.name + ' as CSV'"
                   (click)="exportStatement(p)"
@@ -1011,6 +1019,26 @@ export class People {
       }
     }
     this.downloadCsv(lines, `periods-${this.sheetId()}.csv`);
+  }
+
+  /** Download a person's row as CSV: one line per cell, each with the value as the row shows it. */
+  protected exportPerson(p: Person): void {
+    this.personError.set(null);
+    const fig = (v: unknown): string => String(formatFigure(v, this.session.locale()) ?? '');
+    const cells: [string, string][] = [
+      ['person-name', `${fig(p.name)} (${p.grade})`],
+      ['person-grade', fig(p.grade)],
+      ['person-claimed', fig(p.claimed)],
+      ['person-due-total', fig(p.dueTotal ?? 'n/a')],
+      ['person-statement-count', fig(p.statementCount)],
+      ['person-overdue-total', fig(p.overdueTotal)],
+      ['person-hold', fig(p.held ? 'yes' : 'no')],
+      ['person-retired', fig(p.retired ? 'yes' : 'no')],
+      ['person-aliases', fig(p.aliases.join(', '))],
+      ['person-score', String(p.score ?? '')],
+    ];
+    const lines = ['cell,value', ...cells.map(([k, v]) => `${k},${csvField(v)}`)];
+    this.downloadCsv(lines, `person-${this.sheetId()}-${p.id}.csv`);
   }
 
   /** Download a person's statement as CSV: the claims bound by their last statement, oldest
