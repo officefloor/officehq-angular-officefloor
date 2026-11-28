@@ -158,6 +158,12 @@ function csvField(v: string): string {
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
+/** The people-list columns that can be switched off, by their cell's data-testid suffix. */
+const PERSON_COLUMNS = [
+  'claimed', 'due-total', 'statement-count', 'stated-total', 'statement-date', 'overdue-count', 'overdue-total',
+  'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases', 'excess',
+] as const;
+
 @Component({
   selector: 'app-people',
   imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
@@ -358,6 +364,19 @@ function csvField(v: string): string {
           }
         </select>
       </p>
+      <fieldset>
+        <legend>Columns shown</legend>
+        @for (c of columns; track c) {
+          <input
+            type="checkbox"
+            [id]="'column-' + c"
+            [attr.data-testid]="'column-' + c"
+            [checked]="shows(c)"
+            (change)="showColumn(c, checkedValue($event))"
+          />
+          <label [attr.for]="'column-' + c">{{ c }}</label>
+        }
+      </fieldset>
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
@@ -531,8 +550,12 @@ function csvField(v: string): string {
             >
               Save grade
             </button>
+            @if (shows('terms')) {
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+            }
+            @if (shows('contact')) {
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+            }
             — tags <span data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</span>
             <button
               type="button"
@@ -542,8 +565,12 @@ function csvField(v: string): string {
             >
               Edit
             </button>
+            @if (shows('claimed')) {
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
+            }
+            @if (shows('due-total')) {
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+            }
             — settled <span data-testid="person-settled-total">{{ money(splitOf(p).settled) }}</span>
             — open <span data-testid="person-open-total">{{ money(splitOf(p).open) }}</span>
             — cut total <span data-testid="person-cut-total">{{ money(cutTotalOf(p.id)) }}</span>
@@ -556,11 +583,21 @@ function csvField(v: string): string {
             — aged 0–30 <span data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</span>
             — 31–60 <span data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</span>
             — 61+ <span data-testid="person-aged-61">{{ money(agedOf(p.id).older) }}</span>
+            @if (shows('overdue-count')) {
             — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
+            }
+            @if (shows('overdue-total')) {
             totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
+            }
+            @if (shows('statement-count')) {
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+            }
+            @if (shows('stated-total')) {
             — last stated <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
+            }
+            @if (shows('statement-date')) {
             on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+            }
             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
             <input
               [id]="'person-statement-asof-' + p.id"
@@ -587,8 +624,10 @@ function csvField(v: string): string {
             >
               Cancel statement
             </button>
+            @if (shows('retired')) {
             — retired <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span>
             from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
+            }
             <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
             <input
               [id]="'person-retire-date-' + p.id"
@@ -625,7 +664,9 @@ function csvField(v: string): string {
                 <li data-testid="person-snapshot-line">{{ s }}</li>
               }
             </ul>
+            @if (shows('hold')) {
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            }
             <ul [attr.aria-label]="'Holds of ' + p.name">
               @for (h of p.holds; track $index) {
                 <li data-testid="person-hold-line">{{ h.from }} – {{ h.to ?? 'open' }}</li>
@@ -668,7 +709,9 @@ function csvField(v: string): string {
             >
               {{ watched().has(p.id) ? 'Unwatch' : 'Watch' }}
             </button>
+            @if (shows('aliases')) {
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            }
             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
             <input
               [id]="'person-alias-input-' + p.id"
@@ -722,9 +765,15 @@ function csvField(v: string): string {
             >
               Transfer
             </button>
+            @if (shows('patrons')) {
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
+            }
+            @if (shows('backing')) {
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
+            }
+            @if (shows('excess')) {
             — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
+            }
             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
             <select
               [id]="'person-patron-select-' + p.id"
@@ -789,6 +838,21 @@ export class People {
     return this.sorted(shown, this.session.sortBy());
   });
   protected readonly sortKeys = SORT_KEYS;
+  /** The people-list columns each user may switch off on their own screen. */
+  protected readonly columns = PERSON_COLUMNS;
+  /** Whether this screen shows the given people-list column. */
+  protected shows(column: string): boolean {
+    return !this.session.hiddenColumns().has(column);
+  }
+  /** Switch a people-list column on or off for this screen only. */
+  protected showColumn(column: string, on: boolean): void {
+    this.session.hiddenColumns.update((hidden) => {
+      const next = new Set(hidden);
+      if (on) next.delete(column);
+      else next.add(column);
+      return next;
+    });
+  }
   /** The retire-from date typed on each row (blank: the sheet's today). */
   protected readonly retireDates = signal<Map<number, string>>(new Map());
   /** The person being moved up or down the list. */

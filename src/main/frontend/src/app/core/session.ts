@@ -52,6 +52,8 @@ export class Session {
   readonly archived = signal(false);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** The people-list columns this user has switched off on this screen. */
+  readonly hiddenColumns = signal<ReadonlySet<string>>(new Set());
   /** How this user's screen sorts the people list ('added': list order). Belongs to the screen, not the sheet. */
   readonly sortBy = signal<'added' | 'name' | 'grade' | 'due-total'>('added');
   /** The active sheet's dated settings: each key's recorded values by from-date, earliest first. Kept by the settings. */
@@ -130,6 +132,7 @@ export class Session {
   signIn(name: string): string | null {
     const n = name.trim();
     if (n === '') return 'Enter your name.';
+    if (this.user() !== n) this.hiddenColumns.set(new Set());
     this.user.set(n);
     return null;
   }
