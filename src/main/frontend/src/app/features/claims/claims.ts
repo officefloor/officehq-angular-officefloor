@@ -44,6 +44,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** yyyy-mm-dd: the last sheet's today a reminder was written for it; null when never reminded. */
   reminded?: string | null;
+  /** Its external reference (surrounding spaces removed; unique on the sheet without regard to case); null: none. */
+  ref?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -246,6 +248,13 @@ export function dueText(d: number | null): string {
         [value]="corrects()"
         (input)="corrects.set(inputValue($event)); error.set(null)"
       />
+      <label [for]="'claim-ref-' + personId()">Reference</label>
+      <input
+        [id]="'claim-ref-' + personId()"
+        data-testid="claim-form-ref"
+        [value]="ref()"
+        (input)="ref.set(inputValue($event)); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -272,6 +281,7 @@ export function dueText(d: number | null): string {
           — period <span data-testid="claim-period">{{ periodName(c) }}</span>
           — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
@@ -408,6 +418,7 @@ export class Claims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -717,12 +728,14 @@ export class Claims {
       return;
     }
     this.acting.set(c.id);
+    // The editor fills at once, so what is typed while the lock is taken is not overwritten by it.
+    this.openEditor(c);
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/lock`;
       const locked = await firstValueFrom(this.http.post<Claim>(url, { by }));
-      this.openEditor(locked);
       this.saved.emit(locked);
     } catch (err) {
+      if (this.editingId() === c.id) this.reset();
       this.rowError.set({
         id: c.id,
         message:
@@ -762,7 +775,7 @@ export class Claims {
     this.acting.set(c.id);
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}`;
-      const body = { by, personId: c.personId, amount, date: c.date, note: c.note, corrects: c.corrects ?? '' };
+      const body = { by, personId: c.personId, amount, date: c.date, note: c.note, corrects: c.corrects ?? '', ref: c.ref ?? '' };
       const saved = await firstValueFrom(this.http.put<Claim>(url, body));
       this.inlineAmounts.update((r) => ({ ...r, [c.id]: '' }));
       // The save releases this user's lock, so an editor open on this claim closes.
@@ -816,6 +829,7 @@ export class Claims {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects ?? '');
+    this.ref.set(c.ref ?? '');
   }
 
   protected reset(): void {
@@ -824,6 +838,7 @@ export class Claims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set(null);
   }
 
@@ -880,6 +895,7 @@ export class Claims {
       date: this.date().trim(),
       note: this.note().trim(),
       corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
     };
     const id = this.editingId();
     const url = `/api/sheets/${encodeURIComponent(sheet)}/claims`;

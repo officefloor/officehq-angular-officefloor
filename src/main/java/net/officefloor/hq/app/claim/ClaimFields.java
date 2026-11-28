@@ -61,4 +61,22 @@ public final class ClaimFields {
         if (note.length() > 1000) throw new InvalidSheetException("The note is too long.");
         return note;
     }
+
+    /**
+     * The external reference, surrounding spaces removed: null when blank; refused when another claim on
+     * the sheet (other than {@code except}) already has it, without regard to case.
+     */
+    public static String ref(String raw, String sheetId, Long except, ClaimRepository claims) throws InvalidSheetException {
+        String ref = raw == null ? "" : raw.trim();
+        if (ref.isEmpty()) return null;
+        if (ref.length() > 220) throw new InvalidSheetException("The reference is too long.");
+        if (claims.refUsed(sheetId, ref, except))
+            throw new InvalidSheetException("The reference " + ref + " is already used on the sheet.");
+        return ref;
+    }
+
+    /** The audit suffix for a reference: " ref=<reference>", or nothing when there is none. */
+    public static String refAudit(String ref) {
+        return ref == null ? "" : " ref=" + ref;
+    }
 }

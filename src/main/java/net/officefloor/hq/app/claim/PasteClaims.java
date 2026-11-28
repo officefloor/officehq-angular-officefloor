@@ -19,11 +19,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Paste DRAFT claims, one per line as name,amount,date,note (the note may hold commas; a blank date is
  * the entry date while set, else the sheet's today; the note may be absent). Every line is checked with the claim form's rules before
- * anything is written: one failing line refuses the whole paste and writes nothing.
+ * anything is written: one failing line refuses the whole paste and writes nothing. A note ending in
+ * " #<reference>" gives the claim that external reference (not part of the note), checked as the claim
+ * form's is; a reference repeated within the paste refuses it too.
  */
 public class PasteClaims {
 
-    private record Line(PersonResponse person, BigDecimal amount, LocalDate date, String note) {
+    private record Line(PersonResponse person, BigDecimal amount, LocalDate date, String note, String ref) {
     }
 
     public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
@@ -38,11 +40,15 @@ public class PasteClaims {
         String text = request == null || request.text() == null ? "" : request.text();
 
         List<Line> lines = new ArrayList<>();
+        java.util.Set<String> refs = new java.util.HashSet<>();
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
             try {
-                lines.add(check(id, raw[i], entryDate, claims, periods, people));
+                Line line = check(id, raw[i], entryDate, claims, periods, people);
+                if (line.ref() != null && !refs.add(line.ref().toLowerCase(java.util.Locale.ROOT)))
+                    throw new InvalidSheetException("The reference " + line.ref() + " is given twice in the paste.");
+                lines.add(line);
             } catch (InvalidSheetException e) {
                 throw new InvalidSheetException("Line " + (i + 1) + ": " + e.getMessage());
             }
@@ -51,9 +57,9 @@ public class PasteClaims {
 
         for (Line line : lines) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-            long claimId = claims.add(id, line.person().id(), line.amount(), line.date(), line.note());
+            long claimId = claims.add(id, line.person().id(), line.amount(), line.date(), line.note(), null, line.ref());
             audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + line.person().name()
-                    + " amount=" + line.amount().toPlainString() + " date=" + line.date());
+                    + " amount=" + line.amount().toPlainString() + " date=" + line.date() + ClaimFields.refAudit(line.ref()));
             if (periods.softClosedOn(id, ClaimRepository.dueByOf(claims.find(id, claimId)))) {
                 claims.markLateEntry(id, claimId);
                 audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + line.person().name()
@@ -73,14 +79,22 @@ public class PasteClaims {
         if (name.isEmpty()) throw new InvalidSheetException("Enter a name.");
         PersonResponse person = people.findByName(sheetId, name);
         if (person == null) throw new InvalidSheetException(name + " is not on the sheet.");
+        String rawNote = f.length > 3 ? f[3].trim() : "";
+        String rawRef = null;
+        int hash = rawNote.lastIndexOf(" #");
+        if (hash >= 0) {
+            rawRef = rawNote.substring(hash + 2);
+            rawNote = rawNote.substring(0, hash);
+        }
         ClaimRequest request = new ClaimRequest(null, person.id(), f[1], f.length > 2 ? f[2] : "",
-                f.length > 3 ? f[3] : "", null);
+                rawNote, null);
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, entryDate);
         String note = ClaimFields.note(request);
         ClaimFields.corrects(request, amount, sheetId, person.id(), claims);
         periods.requireOpen(sheetId, claims.dueByFor(sheetId, person.id(), date));
         people.requireNotRetiredOn(sheetId, person.id(), date);
-        return new Line(person, amount, date, note);
+        String ref = ClaimFields.ref(rawRef, sheetId, null, claims);
+        return new Line(person, amount, date, note, ref);
     }
 }
