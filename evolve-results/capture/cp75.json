@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "404c9ca13db5a80499587907d9549d16a1a216b9",
+  "reset_sha": "",
+  "preagent_sha": "d6c12f958d67146ad71cc0ed7e6862a48981dae1",
+  "prev_sha": "d6c12f958d67146ad71cc0ed7e6862a48981dae1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8752634,
+    "input_tokens": 38,
+    "output_tokens": 8345,
+    "cache_read_tokens": 917857,
+    "cache_creation_tokens": 65580,
+    "num_turns": 19,
+    "duration_ms": 317538,
+    "duration_api_ms": 80102,
+    "model": "claude-opus-5-5",
+    "session_id": "ae3f15d0-a9c0-400a-aae7-07fd7e9a4893",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in: you can tick people on the list, pick a grade and a from-date, and give them all that grade at once. All 4 tests in the spec pass with `bin/e2e`.\n\n**Server** \u2014 new endpoint `POST /api/sheets/{sheetId}/bulk-grade`, handled by `BulkGradePeople.java`:\n- **Checks first:** a viewer, a bad grade or date, an empty selection, or an unknown person is turned down before anyone is changed. Nothing is saved and nothing goes in the audit file.\n- **Then grades each person in list order** (the order they were added), not the order they were ticked. It uses the same steps as saving the person form: a blank from-date means the sheet's today, it writes one `PERSON_EDITED` line, and it adds the same `ROLLUP`/`TOTALS` lines when the figures change. Each person's version goes up, so an editor someone already has open for that person will report a conflict.\n- **Returns how many were changed.** Everyone selected is counted, including someone given the grade they already have (that still writes a `PERSON_EDITED` line, as the person form does).\n\n**Screen** (`features/people/people.ts`):\n- Each row has a `person-select` checkbox.\n- A \"Selected people\" section has the grade (`bulk-grade`), the from-date (`bulk-grade-from`) and the button (`bulk-grade-apply`). After it runs, the count shows in `bulk-graded`; the old count disappears while it runs.\n- Afterwards the people list is re-read and the ticks are cleared. Ticks are also cleared when a sheet is loaded.\n- A refusal shows in a `person-error` element in that section, as the test helper expects. Changing the selection or the form removes it.\n\nIf a save clashes with another user partway through, the database rolls back, but any audit lines already written for earlier people stay in the file. This is very unlikely because everything is checked first, but it doesn't fully meet the rule that a refused change writes nothing to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8752634,
+        "num_turns": 19,
+        "duration_ms": 317538,
+        "duration_api_ms": 80102,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
