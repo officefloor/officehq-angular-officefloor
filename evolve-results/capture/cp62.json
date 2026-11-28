@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "da5099e1d41808668cec21c3e8e9d883ee0509ba",
+  "reset_sha": "",
+  "preagent_sha": "af8a86b035ef3ea59d1180bb3fef938c981d8996",
+  "prev_sha": "af8a86b035ef3ea59d1180bb3fef938c981d8996",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7302602,
+    "input_tokens": 34,
+    "output_tokens": 7879,
+    "cache_read_tokens": 655281,
+    "cache_creation_tokens": 55186,
+    "num_turns": 17,
+    "duration_ms": 223226,
+    "duration_api_ms": 71625,
+    "model": "claude-opus-5-5",
+    "session_id": "12e0416d-60fd-48ad-8fdc-acc6ce155818",
+    "stop_reason": "success",
+    "result_text": "Stewards can now archive a sheet. The test run (`bin/e2e`) passes all 4 archive tests.\n\n**What it does**\n- **Stored data:** a new migration, `V37__sheet_archived.sql`, adds an `archived` yes/no column to the sheet. Existing sheets start as not archived.\n- **Server:**\n  - There is a new `POST /api/sheets/{sheetId}/archive` endpoint (`ArchiveSheet.java`). It refuses anyone who isn't a steward, and a sheet that is already archived, with an error.\n  - On success it writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file.\n  - Loading a sheet now also returns whether it is archived.\n- **Refusing changes:** almost every change already went through one permission check, the one that blocks viewers. I added the archived check there, so changing today, the paste box, quick-add, the settings and rates, and the claim and person actions are all refused with their usual error. Bulk open and bulk settle reuse the single-claim action, so each selected claim is counted as refused.\n  - Two actions didn't use that check: delegating the steward role and watching a person. I added the archived check to both directly.\n- **Screen:** under the sheet's today there is now an \"Archived: yes/no\" value (`sheet-archived`) and an \"Archive sheet\" button (`sheet-archive`). A refusal shows in the existing `sheet-error`, which is cleared each time the button is pressed.\n\n**Choices to check**\n- **Delegated stewards can archive.** A user who is steward only through a delegation in force today counts as a steward here. To limit archiving to people who are stewards in their own right, change the role check in `ArchiveSheet.java`.\n- **Watching is blocked on archived sheets.** Watching a person only affects the user doing it, but it writes to the audit file, so I treated it as a change. If you'd rather people could still watch on an archived sheet, remove that check.\n\nThere is no way to un-archive a sheet; the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7302602,
+        "num_turns": 17,
+        "duration_ms": 223226,
+        "duration_api_ms": 71625,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
