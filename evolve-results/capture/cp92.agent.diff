@@ -1,0 +1,65 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 6527b957..fb21a859 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -115,6 +115,8 @@ public class ChangeClaimStatus {
+             // Four eyes: the one who opened a claim cannot approve it.
+             if (action.equals("approve") && by.equals(claim.openedBy()))
+                 throw new InvalidSheetException("You opened this claim, so another steward must approve it.");
++            if (action.equals("approve") && by.equals(claims.editedBy(id, cid)))
++                throw new InvalidSheetException("You last edited this claim, so another steward must approve it.");
+             if (action.equals("reject") && why.isEmpty())
+                 throw new InvalidSheetException("Enter a reason to reject the claim.");
+         }
+@@ -131,6 +133,8 @@ public class ChangeClaimStatus {
+         // Four eyes: the one who opened a claim cannot settle it.
+         if (action.equals("settle") && by.equals(claim.openedBy()))
+             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
++        if (action.equals("settle") && by.equals(claims.editedBy(id, cid)))
++            throw new InvalidSheetException("You last edited this claim, so someone else must settle it.");
+         // A clerk settling a claim whose due is above the clerk limit sends it to PENDING for a steward
+         // (n/a is within any limit).
+         BigDecimal dueNow = action.equals("settle") || action.equals("approve")
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 14450aca..3e86a534 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -190,6 +190,17 @@ public class ClaimRepository {
+     }
+ 
+     /** Record who opened a claim. */
++    /** Record {@code by} as the user who last edited the claim. */
++    public void setEditedBy(String sheetId, long id, String by) {
++        jdbc.update("UPDATE claim SET edited_by = ? WHERE id = ? AND sheet_id = ?", by, id, sheetId);
++    }
++
++    /** The user who last edited the claim, or null when it was never edited. */
++    public String editedBy(String sheetId, long id) {
++        List<String> r = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?", String.class, id, sheetId);
++        return r.isEmpty() ? null : r.get(0);
++    }
++
+     public void setOpenedBy(String sheetId, long id, String by) {
+         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", by, id, sheetId);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index 1c675d06..3dc1aa3a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -53,6 +53,7 @@ public class SaveClaim {
+         if (!claims.updateDraft(id, cid, amount, date, note, corrects))
+             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+         claims.setRef(id, cid, ref);
++        claims.setEditedBy(id, cid, by);
+         claims.setTags(id, cid, tags);
+         claims.unlock(id, cid, by);
+         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
+diff --git a/src/main/resources/db/migration/V50__claim_edited_by.sql b/src/main/resources/db/migration/V50__claim_edited_by.sql
+new file mode 100644
+index 00000000..ae43a86f
+--- /dev/null
++++ b/src/main/resources/db/migration/V50__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- The user who last saved an edit to a claim (claim form or row amount entry); null until it is edited.
++-- Like its opener, that user cannot settle or approve the claim.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(200);
