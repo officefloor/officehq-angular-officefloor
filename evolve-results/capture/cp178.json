@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "40a0a6f1ad21f47adf4a1b1a51b8ac8105ae9c09",
+  "reset_sha": "",
+  "preagent_sha": "0ebb395120e0fac4eb32abb93e05ed91dffac8c6",
+  "prev_sha": "0ebb395120e0fac4eb32abb93e05ed91dffac8c6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3021484000000003,
+    "input_tokens": 56,
+    "output_tokens": 11419,
+    "cache_read_tokens": 1768202,
+    "cache_creation_tokens": 89988,
+    "num_turns": 28,
+    "duration_ms": 396266,
+    "duration_api_ms": 125587,
+    "model": "claude-opus-5-5",
+    "session_id": "94626a5c-f0d7-4ca0-9045-9451536ab7f7",
+    "stop_reason": "success",
+    "result_text": "The steward dashboard is in, and all 4 tests in `bin/e2e` pass. To get there I also had to change something outside the request: the order a person's statement lines are listed in. Details below.\n\n**What the dashboard shows**\n- Three new cells: `dash-pending-count` (claims in PENDING), `dash-review-count` (claims in REVIEW) and `dash-overdue-count` (overdue claims that count).\n- \"That count\" applies only to the overdue cell. REVIEW claims never count toward the totals, so it can't apply to the other two. The overdue number is the same one the existing \"Overdue\" total shows, so a held or retired person's claims are left out.\n- Users who aren't stewards see all three cells empty. Someone who has the steward role through a delegation in force counts as a steward.\n- Under an as-of date, both the claims and the user's role are read as they stood on that date.\n\n**How it's built**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{id}/role?by=<user>`, in `setting/ShowRole.java` with `role.GET.yml`. It returns the user's role and goes through the same as-of handling as the other reads.\n- **Front end:** a new `features/dashboard/dashboard.ts` component. The people screen (`people.ts`) fetches the role whenever it reloads the sheet and passes in the counts it already works out.\n- No new stored data and no audit records, since the dashboard only reads.\n\n**The change outside the request:** scenario 3 failed on a check of a person's statement lines. The test expects them in the order they were taken. The app sorted them by statement date, which differs once a statement is taken \"as of\" an earlier date. I changed the query in `PersonRepository.java` to list them in the order taken, and updated the doc comment in `PersonResponse.java` that described the old order. This changes behaviour that was there before, so check it's what you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3021484000000003,
+        "num_turns": 28,
+        "duration_ms": 396266,
+        "duration_api_ms": 125587,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

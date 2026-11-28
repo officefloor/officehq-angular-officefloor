@@ -1,0 +1,167 @@
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard.ts b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+new file mode 100644
+index 00000000..738c3cd7
+--- /dev/null
++++ b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+@@ -0,0 +1,31 @@
++import { Component, input } from '@angular/core';
++
++// The steward's dashboard: over the sheet, how many claims are PENDING, how many are in REVIEW, and how many
++// overdue claims count (as the totals count them). A user who is not a steward sees the three cells empty.
++@Component({
++  selector: 'app-dashboard',
++  template: `
++    <section aria-labelledby="dashboard-heading" data-testid="dashboard">
++      <h2 id="dashboard-heading">Steward dashboard</h2>
++      <dl>
++        <dt>Pending</dt>
++        <dd data-testid="dash-pending-count">{{ shown(pending()) }}</dd>
++        <dt>In review</dt>
++        <dd data-testid="dash-review-count">{{ shown(review()) }}</dd>
++        <dt>Overdue</dt>
++        <dd data-testid="dash-overdue-count">{{ shown(overdue()) }}</dd>
++      </dl>
++    </section>
++  `,
++})
++export class Dashboard {
++  /** Whether the signed-in user is a steward on the sheet (as of the as-of date, when set). */
++  readonly steward = input.required<boolean>();
++  readonly pending = input.required<number>();
++  readonly review = input.required<number>();
++  readonly overdue = input.required<number>();
++
++  protected shown(n: number): string {
++    return this.steward() ? String(n) : '';
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6fa72f3e..41f00fb4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,6 +6,7 @@ import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, g
+ import { Period, Periods, periodOf } from '../periods/periods';
+ import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
+ import { Settings } from '../settings/settings';
++import { Dashboard } from '../dashboard/dashboard';
+ import { Delegation } from '../delegation/delegation';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { Holidays } from '../holidays/holidays';
+@@ -169,7 +170,7 @@ const PERSON_COLUMNS = [
+ 
+ @Component({
+   selector: 'app-people',
+-  imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
++  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -180,6 +181,12 @@ const PERSON_COLUMNS = [
+       [myOverdueTotal]="myOverdueTotal()"
+       [myCrewDueTotal]="myCrewDueTotal()"
+     />
++    <app-dashboard
++      [steward]="steward()"
++      [pending]="statusCount('PENDING')"
++      [review]="statusCount('REVIEW')"
++      [overdue]="overdueCount()"
++    />
+     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
+     <app-settings />
+     <app-delegation />
+@@ -1253,6 +1260,12 @@ export class People {
+     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
+   );
+   /** Per status: how many of the sheet's claims have it. */
++  /** Whether the signed-in user is a steward on the sheet (by their role, or a delegation in force), as of the as-of date when set. */
++  protected readonly steward = signal(false);
++  /** How many of the sheet's claims have a status. */
++  protected statusCount(status: string): number {
++    return this.statusSummary().find((s) => s.status === status)?.count ?? 0;
++  }
+   protected readonly statusSummary = computed<StatusSummary[]>(() => {
+     const claims = this.claims();
+     return SUMMARY_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
+@@ -2633,12 +2646,16 @@ export class People {
+         firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
+         firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags-left`)),
+       ]);
++      const role = await firstValueFrom(
++        this.http.get<{ role: string }>(`/api/sheets/${encodeURIComponent(sheet)}/role`, { params: { by } }),
++      ).catch(() => null);
+       if (n === this.fetches && this.session.sheet() === sheet) {
+         this.watched.set(new Set(watched));
+         this.lastBatch.set(batch.last ?? null);
+         this.descendants.set(descendants);
+         this.claims.set(claims);
+         this.tagsLeft.set(tagsLeft);
++        this.steward.set(role?.role === 'steward');
+         this.rates.set(rates);
+         this.periods.set(periods);
+         this.patrons.set(patrons);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index b12b14b6..77bed308 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -119,7 +119,7 @@ public class PersonRepository {
+                 sheetId);
+         Map<Long, List<String>> statements = new HashMap<>();
+         jdbc.query("SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ?"
+-                + " ORDER BY statement_date, seq",
++                + " ORDER BY seq",
+                 (RowCallbackHandler) rs -> statements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                         .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
+                                 : rs.getBigDecimal(3).setScale(2).toPlainString())),
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index bcb8bce7..76adf9a0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -9,7 +9,7 @@ import java.util.List;
+  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
+  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+  * statement, count in no live total), and their own terms in days in force on the sheet's today (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
+- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"), and their statement lines (each statement still standing, by date oldest first, ties in the order taken, each "<statement date> <due-total>"). {@code grade} is the
++ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"), and their statement lines (each statement still standing, in the order taken, each "<statement date> <due-total>"). {@code grade} is the
+  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+  * (the first, from the beginning of time, with a null from-date).
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ShowRole.java b/src/main/java/net/officefloor/hq/app/setting/ShowRole.java
+new file mode 100644
+index 00000000..7e5849ce
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ShowRole.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * The signed-in user's role on the sheet in every rule (a delegation in force counts as steward), as it
++ * stood at the end of the as-of date when one is given.
++ */
++public class ShowRole {
++    public void show(@PathVariable("sheetId") String sheetId, @RequestParam(value = "by", required = false) String by,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history,
++            SettingRepository settings, ObjectResponse<RoleResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String user = SheetIds.user(by);
++        String role = AsOf.read(history, id, asof, () -> settings.role(id, user),
++                jdbc -> new SettingRepository(jdbc).role(id, user));
++        response.send(new RoleResponse(user, role));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/role.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/role.GET.yml
+new file mode 100644
+index 00000000..63b5f94d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/role.GET.yml
+@@ -0,0 +1,3 @@
++show:
++  class: net.officefloor.hq.app.setting.ShowRole
++  govern: [ readonly-transaction ]
