@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 57713980..f66d1c68 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -260,6 +260,23 @@ function csvField(v: string): string {
+           <p role="alert" data-testid="quick-error">{{ err }}</p>
+         }
+       </form>
++      <form aria-label="Import people" (submit)="importPeople($event)">
++        <label for="import-people">Import people, one per line: name,grade,terms,contact</label>
++        <textarea
++          id="import-people"
++          data-testid="import-people"
++          rows="4"
++          [value]="importText()"
++          (input)="importText.set(inputValue($event)); importError.set(null)"
++        ></textarea>
++        <button type="submit" data-testid="import-submit" [disabled]="importing()">Import people</button>
++        @if (importAdded(); as n) {
++          <p role="status">Added <strong data-testid="import-added">{{ n.added }}</strong></p>
++        }
++        @if (importError(); as err) {
++          <p role="alert" data-testid="import-error">{{ err }}</p>
++        }
++      </form>
+       <form aria-label="Paste claims" (submit)="pasteClaims($event)">
+         <label for="paste-claims">Paste claims, one per line: name,amount,date,note</label>
+         <textarea
+@@ -906,6 +923,11 @@ export class People {
+   protected readonly quickAmount = signal('');
+   protected readonly quickError = signal<string | null>(null);
+   protected readonly quickBusy = signal(false);
++  protected readonly importText = signal('');
++  /** What the last import added; cleared while the next one runs. */
++  protected readonly importAdded = signal<{ added: number } | null>(null);
++  protected readonly importError = signal<string | null>(null);
++  protected readonly importing = signal(false);
+   protected readonly pasteText = signal('');
+   /** What the last paste added; cleared while the next one runs. */
+   protected readonly pasteAdded = signal<{ added: number } | null>(null);
+@@ -933,6 +955,8 @@ export class People {
+         this.quickError.set(null);
+         this.pasteAdded.set(null);
+         this.pasteError.set(null);
++        this.importAdded.set(null);
++        this.importError.set(null);
+         this.retireDates.set(new Map());
+         this.holdFroms.set(new Map());
+         this.holdTos.set(new Map());
+@@ -1970,6 +1994,40 @@ export class People {
+     }
+   }
+ 
++  /** Add a person per pasted line; any failing line refuses the whole import. */
++  protected async importPeople(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.importing()) return;
++    this.importAdded.set(null);
++    this.importError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.importError.set('Load a sheet first.');
++      return;
++    }
++    this.importing.set(true);
++    try {
++      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
++      const r = await firstValueFrom(
++        this.http.post<{ added: number }>(`${base}/import-people`, { by, text: this.importText() }),
++      );
++      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++      if (this.session.sheet() !== sheet) return;
++      this.people.set(list);
++      this.importText.set('');
++      this.importAdded.set(r);
++    } catch (err) {
++      this.importError.set(
++        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++          ? err.error
++          : 'The people could not be imported.',
++      );
++    } finally {
++      this.importing.set(false);
++    }
++  }
++
+   /** Add a DRAFT claim per pasted line; any failing line refuses the whole paste. */
+   protected async pasteClaims(e: Event): Promise<void> {
+     e.preventDefault();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+new file mode 100644
+index 00000000..f79ab52c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+@@ -0,0 +1,77 @@
++package net.officefloor.hq.app.person;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Import people, one per line as name,grade,terms,contact (terms and contact may be absent or blank;
++ * blank lines are skipped). Every line is checked with the person form's rules first, and a name or
++ * contact repeated within the paste refuses it too: one failing line refuses the whole import and
++ * writes nothing. Otherwise each person is added in order exactly as the person form would add them.
++ */
++public class ImportPeople {
++
++    private record Line(String name, String grade, Integer terms, String contact) {
++    }
++
++    public void importPeople(@PathVariable("sheetId") String sheetId, @RequestBody ImportRequest request,
++            SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup, SettingRepository settings,
++            ObjectResponse<ImportResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
++        if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
++        String text = request == null || request.text() == null ? "" : request.text();
++
++        List<Line> lines = new ArrayList<>();
++        Set<String> names = new HashSet<>();
++        Set<String> contacts = new HashSet<>();
++        String[] raw = text.split("\\r?\\n|\\r", -1);
++        for (int i = 0; i < raw.length; i++) {
++            if (raw[i].isBlank()) continue;
++            try {
++                String[] f = raw[i].split(",", -1);
++                if (f.length < 2 || f.length > 4)
++                    throw new InvalidSheetException("Write the line as name,grade,terms,contact.");
++                PersonRequest fields = new PersonRequest(by, f[0], f[1], null, null, f.length > 2 ? f[2] : null,
++                        f.length > 3 ? f[3] : null);
++                String name = PersonFields.name(fields);
++                String grade = PersonFields.grade(fields);
++                Integer terms = PersonFields.terms(fields);
++                String contact = PersonFields.contact(fields);
++                PersonFields.unique(people, id, name, null);
++                PersonFields.uniqueContact(people, id, contact, null);
++                if (!names.add(name.toLowerCase(Locale.ROOT)))
++                    throw new InvalidSheetException("The name " + name + " is given twice in the import.");
++                if (contact != null && !contacts.add(contact))
++                    throw new InvalidSheetException("The contact " + contact + " is given twice in the import.");
++                lines.add(new Line(name, grade, terms, contact));
++            } catch (InvalidSheetException e) {
++                throw new InvalidSheetException("Line " + (i + 1) + ": " + e.getMessage());
++            }
++        }
++        if (lines.isEmpty()) throw new InvalidSheetException("Paste at least one line of name,grade,terms,contact.");
++
++        for (Line line : lines) {
++            Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++            people.add(id, line.name(), line.grade(), line.terms(), line.contact());
++            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + line.name() + " grade=" + line.grade()
++                    + (line.terms() == null ? "" : " terms=" + line.terms())
++                    + (line.contact() == null ? "" : " contact=" + line.contact()));
++            rollup.report(id, by, figuresBefore);
++        }
++        response.send(new ImportResponse(lines.size()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportRequest.java b/src/main/java/net/officefloor/hq/app/person/ImportRequest.java
+new file mode 100644
+index 00000000..30dfcaea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Who imports, and the pasted text: one person per line as name,grade,terms,contact. */
++public record ImportRequest(String by, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportResponse.java b/src/main/java/net/officefloor/hq/app/person/ImportResponse.java
+new file mode 100644
+index 00000000..f526e0d0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** How many people the import added. */
++public record ImportResponse(int added) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-people.POST.yml
+new file mode 100644
+index 00000000..abbbd21e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/import-people.POST.yml
+@@ -0,0 +1,3 @@
++importPeople:
++  class: net.officefloor.hq.app.person.ImportPeople
++  govern: [ transaction ]
