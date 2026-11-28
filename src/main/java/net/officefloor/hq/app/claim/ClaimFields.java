@@ -25,6 +25,15 @@ public final class ClaimFields {
      */
     public static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
             ClaimRepository claims) throws InvalidSheetException {
+        return corrects(request, amount, sheetId, personId, claims, null);
+    }
+
+    /**
+     * As {@link #corrects(ClaimRequest, BigDecimal, String, long, ClaimRepository)}, leaving the claim
+     * {@code except} (the one being edited; null: none) out of the corrections already made.
+     */
+    public static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
+            ClaimRepository claims, Long except) throws InvalidSheetException {
         String raw = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (amount.signum() >= 0) {
             if (!raw.isEmpty())
@@ -40,7 +49,26 @@ public final class ClaimFields {
             throw new InvalidSheetException("This person has no claim numbered " + number + ".");
         if (!"SETTLED".equals(corrected.status()))
             throw new InvalidSheetException("Claim " + number + " is " + corrected.status() + "; only a settled claim can be corrected.");
+        withinRemaining(sheetId, corrected, amount, except, claims);
         return number;
+    }
+
+    /**
+     * Refuses a correction of {@code amount} (negative) larger than what remains of the corrected claim: its
+     * amount less the corrections already made against it (VOID or DELETED ones, and {@code except}, left out).
+     */
+    public static void withinRemaining(String sheetId, ClaimResponse corrected, BigDecimal amount, Long except,
+            ClaimRepository claims) throws InvalidSheetException {
+        BigDecimal remaining = new BigDecimal(corrected.amount());
+        for (ClaimResponse c : claims.ofPerson(sheetId, corrected.personId())) {
+            if (!corrected.number().equals(c.corrects())) continue;
+            if (except != null && c.id() == except) continue;
+            if ("VOID".equals(c.status()) || "DELETED".equals(c.status())) continue;
+            remaining = remaining.add(new BigDecimal(c.amount()));
+        }
+        if (amount.negate().compareTo(remaining) > 0)
+            throw new InvalidSheetException("The correction exceeds what remains of claim " + corrected.number()
+                    + ": " + remaining.max(BigDecimal.ZERO).setScale(2).toPlainString() + ".");
     }
 
     /** The date: yyyy-mm-dd, or the sheet's today when left blank. */

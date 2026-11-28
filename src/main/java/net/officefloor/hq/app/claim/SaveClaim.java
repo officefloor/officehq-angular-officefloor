@@ -43,7 +43,7 @@ public class SaveClaim {
         }
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
-        String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
+        String corrects = ClaimFields.corrects(request, amount, id, personId, claims, cid);
         String ref = ClaimFields.ref(request == null ? null : request.ref(), id, cid, claims);
         java.util.List<String> tags = ClaimFields.tags(request == null ? null : request.tags());
         ClaimResponse current = claims.find(id, cid);

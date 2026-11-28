@@ -140,6 +140,12 @@ public class ChangeClaimStatus {
             java.time.LocalDate today = claims.today(id);
             if (deletedOn == null || today == null || !today.equals(deletedOn))
                 throw new InvalidSheetException("A deleted claim can only be restored on the day it was deleted.");
+            // A restored correction counts again: it may not exceed what remains of the claim it corrects.
+            if (claim.corrects() != null) {
+                ClaimResponse corrected = claims.findByNumber(id, claim.corrects());
+                if (corrected != null)
+                    ClaimFields.withinRemaining(id, corrected, new java.math.BigDecimal(claim.amount()), cid, claims);
+            }
         }
         boolean steward = "steward".equals(settings.role(id, by));
         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
