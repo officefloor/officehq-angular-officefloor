@@ -1,0 +1,113 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 28e6dfe7..6d4482e5 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -15,7 +15,8 @@ export interface Claim {
+   /** yyyy-mm-dd. */
+   date: string;
+   note: string;
+-  /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED or VOID. */
++  /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED, VOID or
++   *  DELETED (a deleted draft, counted nowhere; restorable on the sheet's today it was deleted). */
+   status: ClaimStatus;
+   /** Given when opened; null for a draft or a voided claim. */
+   /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
+@@ -60,7 +61,7 @@ export interface Claim {
+   batch?: number | null;
+ }
+ 
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ 
+ /**
+  * Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do,
+@@ -85,7 +86,7 @@ export function isBound(c: Claim): boolean {
+   return c.stated && c.status !== 'PENDING';
+ }
+ 
+-type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
++type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+ 
+ /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
+ export function cents(amount: string): number {
+@@ -358,6 +359,10 @@ export function dueText(d: number | null): string {
+             [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
+           <button type="button" data-testid="claim-resettle" [attr.aria-label]="'Re-settle claim ' + c.id"
+             [disabled]="acting() === c.id" (click)="act(c, 'resettle')">Re-settle</button>
++          <button type="button" data-testid="claim-delete" [attr.aria-label]="'Delete claim ' + c.id"
++            [disabled]="acting() === c.id" (click)="act(c, 'delete')">Delete</button>
++          <button type="button" data-testid="claim-restore" [attr.aria-label]="'Restore claim ' + c.id"
++            [disabled]="acting() === c.id" (click)="act(c, 'restore')">Restore</button>
+           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+           <input
+             [id]="'claim-reject-reason-' + c.id"
+@@ -974,7 +979,7 @@ export class Claims {
+     this.error.set(null);
+   }
+ 
+-  /** Open, settle, void, approve or reject a claim; a change its status does not allow is refused on its row. */
++  /** Open, settle, void, approve, reject, delete or restore a claim; a change its status does not allow is refused on its row. */
+   protected async act(c: Claim, action: StatusAction): Promise<void> {
+     if (this.acting() !== null) return;
+     this.rowError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index a1954437..4db47993 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
+  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
+  * VOID; a voided claim keeps its number). A SETTLED claim may be voided only by a steward, within 7 days
+- * of its settlement (the status log's SETTLED date) by the sheet's today; its frozen figure is reversed out
++ * of its settlement (the status log's SETTLED date) by the sheet's today; delete (DRAFT to DELETED, counted
++ * nowhere) and restore (DELETED back to DRAFT, only on the sheet's today it was deleted); its frozen figure is reversed out
+  * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
+  */
+ public class ChangeClaimStatus {
+@@ -99,6 +100,16 @@ public class ChangeClaimStatus {
+                 to = "OPEN";
+                 event = "CLAIM_REJECTED";
+             }
++            case "delete" -> {
++                from = List.of("DRAFT");
++                to = "DELETED";
++                event = "CLAIM_DELETED";
++            }
++            case "restore" -> {
++                from = List.of("DELETED");
++                to = "DRAFT";
++                event = "CLAIM_RESTORED";
++            }
+             default -> throw new InvalidSheetException("Unknown status change.");
+         }
+         ClaimResponse claim = claims.find(id, cid);
+@@ -110,10 +121,19 @@ public class ChangeClaimStatus {
+                 case "settle" -> "settled";
+                 case "approve" -> "approved";
+                 case "reject" -> "rejected";
++                case "delete" -> "deleted";
++                case "restore" -> "restored";
+                 default -> "voided";
+             } + ".");
+         if (action.equals("settle") && claim.deferredOn(claims.today(id)))
+             throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be settled before then.");
++        // A deleted claim can be restored only on the sheet's today it was deleted.
++        if (action.equals("restore")) {
++            java.time.LocalDate deletedOn = claims.lastLoggedOn(id, cid, "DELETED");
++            java.time.LocalDate today = claims.today(id);
++            if (deletedOn == null || today == null || !today.equals(deletedOn))
++                throw new InvalidSheetException("A deleted claim can only be restored on the day it was deleted.");
++        }
+         boolean steward = "steward".equals(settings.role(id, by));
+         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
+             throw new InvalidSheetException("Your role may not " + action + " a claim.");
+diff --git a/src/main/resources/db/migration/V56__claim_deleted.sql b/src/main/resources/db/migration/V56__claim_deleted.sql
+new file mode 100644
+index 00000000..ca0d6cf8
+--- /dev/null
++++ b/src/main/resources/db/migration/V56__claim_deleted.sql
+@@ -0,0 +1,4 @@
++-- A DRAFT claim can be deleted: DELETED counts nowhere and can be restored to DRAFT on the sheet's
++-- today it was deleted.
++ALTER TABLE claim DROP CONSTRAINT claim_status_known;
++ALTER TABLE claim ADD CONSTRAINT claim_status_known CHECK (status IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED'));
