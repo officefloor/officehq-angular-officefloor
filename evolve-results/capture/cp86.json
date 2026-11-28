@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af140c0cbcc3808000b788d01253e25e4ab4a87a",
+  "reset_sha": "",
+  "preagent_sha": "d4f465e796a39eb6821a0433db5ded0eb8f3784e",
+  "prev_sha": "d4f465e796a39eb6821a0433db5ded0eb8f3784e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6197334000000001,
+    "input_tokens": 6,
+    "output_tokens": 717,
+    "cache_read_tokens": 121472,
+    "cache_creation_tokens": 1333,
+    "num_turns": 2,
+    "duration_ms": 8335,
+    "duration_api_ms": 49007,
+    "model": "claude-opus-5-5",
+    "session_id": "cfcd76c8-d995-4e40-931c-ed390495782e",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has its own amount box and \"Save amount\" button next to Edit, and all 4 tests in `bin/e2e` pass.\n\n**What changed:** only `src/main/frontend/src/app/features/claims/claims.ts`. The new controls are `claim-inline-amount` and `claim-inline-save`. Saving sends the new amount to the same endpoint the claim form uses to save an edit (`PUT /api/sheets/{sheetId}/claims/{claimId}`). The claim's date, note and \"corrects\" value are sent unchanged.\n\n**No server change was needed.** That endpoint (`SaveClaim`) already applies every rule the request lists:\n- **Amount format:** at most two decimals, and a negative amount must name the claim it corrects.\n- **Status:** only a DRAFT can be edited.\n- **Locks:** a claim another user is editing is refused.\n- **Periods:** a claim whose due-by date falls in a closed period is refused.\n- **Viewers:** they are refused.\n\nIt also writes `CLAIM_EDITED` with the same fields as the form, and a refusal writes nothing. The screen checks the amount's format before sending, giving the form's message, and the server decides the rest. Any refusal appears in the row's `claim-error`, which clears when you type in the box or press the button again.\n\n**Behaviours to know about:**\n- The box and button show on every claim, not just drafts. The test types into an OPEN claim and expects the error, so they have to be there; the server does the refusing.\n- If you have the full editor open on a claim and save its amount inline, the editor closes, because the save releases your edit lock. Anything else you had typed in that editor is discarded.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6197334000000001,
+        "num_turns": 2,
+        "duration_ms": 8335,
+        "duration_api_ms": 49007,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
