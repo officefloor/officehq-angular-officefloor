@@ -1089,7 +1089,9 @@ export class People {
     );
   }
   protected readonly listed = computed(() => {
-    const shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+    let shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+    const visible = this.restrictedTo();
+    if (visible !== null) shown = shown.filter((p) => visible.has(p.id));
     return this.sorted(shown, this.session.sortBy());
   });
   protected readonly sortKeys = SORT_KEYS;
@@ -1282,6 +1284,27 @@ export class People {
   protected readonly myOverdueTotal = computed(() => {
     const p = this.me();
     return p === null ? '' : money(this.overdueOf(p.id).cents);
+  });
+  /** Whether the signed-in user holds the restricted role on the sheet. */
+  private readonly restricted = signal(false);
+  /** The sheet's crews (lead and members by person id), as read with the people list. */
+  private readonly crewLinks = signal<{ leadId: number; memberIds: number[] }[]>([]);
+  /**
+   * For a restricted user, the ids of the only people their list shows: the person with their name and
+   * everyone in the crews that person leads or belongs to; null when the user is not restricted.
+   */
+  private readonly restrictedTo = computed<Set<number> | null>(() => {
+    if (!this.restricted()) return null;
+    const ids = new Set<number>();
+    const p = this.me();
+    if (p === null) return ids;
+    ids.add(p.id);
+    for (const c of this.crewLinks()) {
+      if (c.leadId !== p.id && !c.memberIds.includes(p.id)) continue;
+      ids.add(c.leadId);
+      for (const m of c.memberIds) ids.add(m);
+    }
+    return ids;
   });
   /** Each crew's lead and due-total, as the crews show them. */
   protected readonly crewTotals = signal<CrewTotal[]>([]);
@@ -3072,9 +3095,14 @@ export class People {
         firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
         firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags-left`)),
       ]);
-      const role = await firstValueFrom(
-        this.http.get<{ role: string }>(`/api/sheets/${encodeURIComponent(sheet)}/role`, { params: { by } }),
-      ).catch(() => null);
+      const [role, crews] = await Promise.all([
+        firstValueFrom(
+          this.http.get<{ role: string }>(`/api/sheets/${encodeURIComponent(sheet)}/role`, { params: { by } }),
+        ).catch(() => null),
+        firstValueFrom(
+          this.http.get<{ leadId: number; memberIds: number[] }[]>(`/api/sheets/${encodeURIComponent(sheet)}/crews`),
+        ).catch(() => null),
+      ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
         this.lastBatch.set(batch.last ?? null);
@@ -3082,6 +3110,8 @@ export class People {
         this.claims.set(claims);
         this.tagsLeft.set(tagsLeft);
         this.steward.set(role?.role === 'steward');
+        this.restricted.set(role?.role === 'restricted');
+        if (crews !== null) this.crewLinks.set(crews);
         this.rates.set(rates);
         this.periods.set(periods);
         this.patrons.set(patrons);

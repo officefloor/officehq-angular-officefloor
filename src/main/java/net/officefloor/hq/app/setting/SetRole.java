@@ -9,9 +9,9 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Assign a user name a role on the sheet: clerk, steward or viewer (sees everything, changes nothing). A refused assignment writes nothing. */
+/** Assign a user name a role on the sheet: clerk, steward, viewer (sees everything, changes nothing) or restricted (sees on the people list only their crews' people and themselves). A refused assignment writes nothing. */
 public class SetRole {
-    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
+    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer", "restricted");
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
             SheetRepository sheets, SettingRepository settings, Audit audit,
@@ -23,7 +23,7 @@ public class SetRole {
         if (user.isEmpty() || user.length() > 200 || user.contains(" "))
             throw new InvalidSheetException("Enter a user name (no spaces).");
         String role = request.role() == null ? "" : request.role().trim();
-        if (!ROLES.contains(role)) throw new InvalidSheetException("Choose a role: clerk, steward or viewer.");
+        if (!ROLES.contains(role)) throw new InvalidSheetException("Choose a role: clerk, steward, viewer or restricted.");
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         settings.setRole(id, user, role);
         audit.record("ROLE_SET sheet=" + id + " by=" + by + " user=" + user + " role=" + role);

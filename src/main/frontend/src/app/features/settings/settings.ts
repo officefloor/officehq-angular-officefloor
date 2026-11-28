@@ -5,7 +5,7 @@ import { DatedValue, Session, valueIn } from '../../core/session';
 
 export interface RoleAssignment {
   user: string;
-  /** clerk, steward or viewer. */
+  /** clerk, steward, viewer or restricted. */
   role: string;
 }
 
@@ -96,7 +96,7 @@ function errorText(err: unknown, fallback: string): string {
           [value]="roleUser()"
           (input)="roleUser.set(inputValue($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -108,6 +108,7 @@ function errorText(err: unknown, fallback: string): string {
           <option value="clerk"></option>
           <option value="steward"></option>
           <option value="viewer"></option>
+          <option value="restricted"></option>
         </datalist>
         <button type="submit" data-testid="role-form-submit" [disabled]="roleBusy()">Set role</button>
         @if (roleError(); as err) {
@@ -776,8 +777,8 @@ export class Settings {
       this.roleError.set('Enter a user name (no spaces).');
       return;
     }
-    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
-      this.roleError.set('Choose a role: clerk, steward or viewer.');
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer' && role !== 'restricted') {
+      this.roleError.set('Choose a role: clerk, steward, viewer or restricted.');
       return;
     }
     this.roleBusy.set(true);

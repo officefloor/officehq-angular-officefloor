@@ -462,6 +462,9 @@ public class SettingRepository {
     public boolean allowed(String sheetId, String action, String user) {
         String v = get(sheetId, "perm-" + action);
         if (v == null || v.isBlank()) v = defaultPerm(action);
-        return java.util.Arrays.asList(v.split(",")).contains(role(sheetId, user));
+        String role = role(sheetId, user);
+        // a restricted user only sees fewer people; in every rule they act as a clerk
+        if ("restricted".equals(role)) role = "clerk";
+        return java.util.Arrays.asList(v.split(",")).contains(role);
     }
 }
