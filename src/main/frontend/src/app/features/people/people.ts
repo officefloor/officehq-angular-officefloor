@@ -130,6 +130,14 @@ function countsLive(c: Claim, p: Person | undefined, today: string | null): bool
 }
 
 /**
+ * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive}, but a hold (the
+ * person's or the claim's own) does not take it out — only the due figures leave the totals while held.
+ */
+function countsClaimed(c: Claim, p: Person | undefined, today: string | null): boolean {
+  return counts(c, today) && !(isOpen(c) && !isBound(c) && retiredOn(p, today));
+}
+
+/**
  * A claim's status at the end of a date (yyyy-mm-dd), as its status log records it: the status of the
  * last line dated on or before it; null when the claim was added after it. A claim with no log read
  * has its status now.
@@ -1003,13 +1011,13 @@ export class People {
     return by;
   });
   /**
-   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not
-   * while the person is held), leaving out corrections (claims that correct another).
+   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (a held one still counts),
+   * leaving out corrections (claims that correct another).
    */
   private readonly claimedCents = computed(() => {
     const people = this.peopleById();
     const by = new Map<number, number>();
-    for (const c of this.claims()) if (c.corrects == null && countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (c.corrects == null && countsClaimed(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   /**

@@ -80,9 +80,10 @@ public class Rollup {
             BigDecimal overdue = ZERO;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
-                if (c.personId() != p.id() || !counts(c, p, today)) continue;
-                // a correction counts toward due but not toward claimed
-                if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
+                if (c.personId() != p.id()) continue;
+                // a hold leaves a claim in claimed; a correction counts toward due but not toward claimed
+                if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
+                if (!counts(c, p, today)) continue;
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                         rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
@@ -259,6 +260,15 @@ public class Rollup {
     public static boolean counts(ClaimResponse c, PersonResponse p, LocalDate today) {
         if (c.deferredOn(today)) return false;
         return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !leftOut(c, p, today)));
+    }
+
+    /**
+     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold (the
+     * person's or the claim's own) does not take it out; only its due leaves the totals while held.
+     */
+    public static boolean countsClaimed(ClaimResponse c, PersonResponse p, LocalDate today) {
+        if (c.deferredOn(today)) return false;
+        return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.retiredOn(today)));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
