@@ -1,0 +1,59 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a9cb741e..ea925ed4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewC
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+-import { Period, Periods } from '../periods/periods';
++import { Period, Periods, periodOf } from '../periods/periods';
+ import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { Delegation } from '../delegation/delegation';
+@@ -321,6 +321,7 @@ function csvField(v: string): string {
+       </p>
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++        <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       </p>
+       <section aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -1499,11 +1500,36 @@ export class People {
+     for (const p of this.people()) {
+       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', dueText(this.dueOf(p))]);
+     }
++    this.download(lines, `people-${this.session.sheet() ?? 'sheet'}.csv`);
++  }
++
++  /**
++   * Download the claims as CSV: a header line, then one line per claim, people in list order (retired
++   * people included) and each person's claims oldest first, with the figures as the claim rows show
++   * them. Quoting and line ends as the people export.
++   */
++  protected exportClaims(): void {
++    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
++    const terms = this.session.terms();
++    for (const p of this.people()) {
++      const all = this.claimsByPerson().get(p.id) ?? [];
++      const grades = this.gradesOf(p);
++      for (const c of [...all].reverse()) {
++        const grade = gradeAt(grades, c.date);
++        const due = dueText(claimDueCents(c, rateAt(this.rates(), grade ?? '', c.date), this.session.floorOn(), this.session.late(), all, grade));
++        const period = periodOf(this.periods(), dueBy(c, terms))?.name ?? '';
++        lines.push([p.name, c.number ?? '', c.date, c.amount, due, c.status, period]);
++      }
++    }
++    this.download(lines, `claims-${this.session.sheet() ?? 'sheet'}.csv`);
++  }
++
++  private download(lines: string[][], name: string): void {
+     const text = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+     const a = this.document.createElement('a');
+     a.href = url;
+-    a.download = `people-${this.session.sheet() ?? 'sheet'}.csv`;
++    a.download = name;
+     this.document.body.appendChild(a);
+     a.click();
+     a.remove();
