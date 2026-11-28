@@ -68,6 +68,22 @@ public class Audit {
         }
     }
 
+    /** Every line the file holds for the sheet, in file order (read straight from the file). */
+    public synchronized java.util.List<String> linesFor(String sheet) {
+        if (!Files.exists(file)) return java.util.List.of();
+        try {
+            String tag = "sheet=" + sheet;
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] parts = line.split(" ", 3);
+                if (parts.length >= 2 && parts[1].equals(tag)) out.add(line);
+            }
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {
