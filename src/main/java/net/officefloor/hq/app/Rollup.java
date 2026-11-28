@@ -199,7 +199,7 @@ public class Rollup {
      */
     public static boolean counts(ClaimResponse c, PersonResponse p, LocalDate today) {
         if (c.deferredOn(today)) return false;
-        return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.heldOn(c.date())));
+        return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !leftOut(c, p, today)));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -231,7 +231,15 @@ public class Rollup {
         boolean open = status.equals("OPEN") || status.equals("PENDING");
         if (!open && !status.equals("SETTLED")) return false;
         // The hold leaves out a claim that is still open (as bound(), by its status now).
-        return !(isOpen(c) && !bound(c) && p.heldOn(c.date()));
+        return !(isOpen(c) && !bound(c) && leftOut(c, p, today));
+    }
+
+    /**
+     * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
+     * one of its person's holds, or its person's retirement date is reached (the sheet's today on or after it).
+     */
+    public static boolean leftOut(ClaimResponse c, PersonResponse p, LocalDate today) {
+        return p.heldOn(c.date()) || p.retiredOn(today);
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

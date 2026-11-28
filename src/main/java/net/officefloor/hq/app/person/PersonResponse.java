@@ -26,6 +26,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
         return HoldInterval.any(holds, date);
     }
 
+    /** Whether the person's retirement date is reached on a date: retired, and the date on or after it. */
+    public boolean retiredOn(java.time.LocalDate date) {
+        return retiredFrom != null && date != null && date.toString().compareTo(retiredFrom) >= 0;
+    }
+
     /** The grade in force on a date (yyyy-mm-dd). */
     public String gradeOn(String date) {
         String g = GradeFrom.at(grades, date);

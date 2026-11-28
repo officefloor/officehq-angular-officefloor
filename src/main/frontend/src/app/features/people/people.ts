@@ -46,6 +46,19 @@ function heldOn(p: Person | undefined, date: string): boolean {
   return (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
 }
 
+/** Whether the person's retirement date is reached: the sheet's today is on or after it. */
+function retiredOn(p: Person | undefined, today: string | null): boolean {
+  return p?.retiredFrom != null && today !== null && today >= p.retiredFrom;
+}
+
+/**
+ * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
+ * one of its person's holds, or its person's retirement date is reached.
+ */
+function leftOut(c: Claim, p: Person | undefined, today: string | null): boolean {
+  return heldOn(p, c.date) || retiredOn(p, today);
+}
+
 /** One person named as another's patron. */
 interface Patron {
   personId: number;
@@ -53,11 +66,12 @@ interface Patron {
 }
 
 /**
- * Whether a claim counts in the live totals: as {@link counts}, but not an OPEN or PENDING one dated
+ * Whether a claim counts in the live totals: as {@link counts}, but not an OPEN or PENDING one whose person
+ * has reached their retirement date or dated
  * within one of its person's holds, unless a statement binds it; never one deferred on the sheet's today.
  */
 function countsLive(c: Claim, p: Person | undefined, today: string | null): boolean {
-  return counts(c, today) && !(isOpen(c) && !isBound(c) && heldOn(p, c.date));
+  return counts(c, today) && !(isOpen(c) && !isBound(c) && leftOut(c, p, today));
 }
 
 /**
@@ -87,7 +101,7 @@ function countsAtEnd(c: Claim, p: Person | undefined, today: string | null, end:
   const open = status === 'OPEN' || status === 'PENDING';
   if (!open && status !== 'SETTLED') return false;
   // The hold leaves out a claim that is still open (as isBound, by its status now).
-  return !((c.status === 'OPEN' || c.status === 'PENDING') && !isBound(c) && heldOn(p, c.date));
+  return !((c.status === 'OPEN' || c.status === 'PENDING') && !isBound(c) && leftOut(c, p, today));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
