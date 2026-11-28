@@ -229,7 +229,7 @@ const PERSON_COLUMNS = [
     <app-sheet-notes />
     <app-pools #poolList [people]="people()" />
     <app-crews [people]="people()" [labels]="namesWithGrade()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
-    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" (replaced)="periods.set($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
     <section aria-labelledby="dups-heading">

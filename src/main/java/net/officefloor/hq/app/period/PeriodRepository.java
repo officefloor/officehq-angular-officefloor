@@ -79,6 +79,27 @@ public class PeriodRepository {
                     sheetId, period, personId, amount);
     }
 
+    /** Take an amount back from a person's opening balance for a period, removing it when it comes to zero. */
+    public void takeOpening(String sheetId, String period, long personId, BigDecimal amount) {
+        jdbc.update("UPDATE opening_balance SET amount = amount - ? WHERE sheet_id = ? AND period_name = ?"
+                + " AND person_id = ?", amount, sheetId, period, personId);
+        jdbc.update("DELETE FROM opening_balance WHERE sheet_id = ? AND period_name = ? AND person_id = ? AND amount = 0",
+                sheetId, period, personId);
+    }
+
+    /** Remove a period of the sheet, with everything kept for it. */
+    public void remove(String sheetId, String name) {
+        jdbc.update("DELETE FROM period WHERE sheet_id = ? AND name = ?", sheetId, name);
+    }
+
+    /** Whether any claim of the sheet (in any state) is dated inside the period of this name. */
+    public boolean hasClaims(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim c JOIN period p ON p.sheet_id = c.sheet_id"
+                + " WHERE p.sheet_id = ? AND p.name = ? AND c.claim_date BETWEEN p.from_date AND p.to_date",
+                Integer.class, sheetId, name);
+        return n != null && n > 0;
+    }
+
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked";
 
     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {

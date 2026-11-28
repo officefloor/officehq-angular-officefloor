@@ -140,6 +140,9 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
           (input)="rollYear.set(inputValue($event)); rollError.set(null)"
         />
         <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        <button type="button" data-testid="rollover-undo" [disabled]="rolling()" (click)="undoRollover()">
+          Undo last rollover
+        </button>
         @if (rolled() !== null) {
           <p role="status">Made <span data-testid="rollover-made">{{ rolled() }}</span></p>
         }
@@ -225,6 +228,8 @@ export class Periods {
   readonly dueTotals = input.required<Map<string, string>>();
   /** A period was added or changed. */
   readonly saved = output<Period>();
+  /** The whole period list changed (periods were removed): the sheet's periods now. */
+  readonly replaced = output<Period[]>();
 
   protected readonly name = signal('');
   protected readonly from = signal('');
@@ -443,6 +448,40 @@ export class Periods {
         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
           ? err.error
           : 'The year could not be rolled over.',
+      );
+    } finally {
+      this.rolling.set(false);
+    }
+  }
+
+  /**
+   * Undo the sheet's last rollover (only the steward who made it, on the sheet-today it was made): its
+   * generated periods are removed and the opening balances it set are taken back.
+   */
+  protected async undoRollover(): Promise<void> {
+    if (this.rolling()) return;
+    this.rollError.set(null);
+    this.rolled.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rollError.set('Load a sheet first.');
+      return;
+    }
+    this.rolling.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ made: number; periods: Period[] }>(
+          `/api/sheets/${encodeURIComponent(sheet)}/periods/rollover/undo`,
+          { by },
+        ),
+      );
+      if (this.session.sheet() === sheet) this.replaced.emit(res.periods);
+    } catch (err) {
+      this.rollError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The rollover could not be undone.',
       );
     } finally {
       this.rolling.set(false);
