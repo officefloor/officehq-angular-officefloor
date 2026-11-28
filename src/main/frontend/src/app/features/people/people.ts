@@ -183,6 +183,8 @@ function csvField(v: string): string {
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
+        — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
       <form aria-label="Quick add a claim" (submit)="quickAdd($event)">
         <label for="quick-name">Quick add: name</label>
         <input
@@ -314,6 +316,8 @@ function csvField(v: string): string {
             </button>
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+            — settled <span data-testid="person-settled-total">{{ money(splitOf(p).settled) }}</span>
+            — open <span data-testid="person-open-total">{{ money(splitOf(p).open) }}</span>
             @for (period of periods(); track period.name) {
               — {{ period.name }}
               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
@@ -1039,6 +1043,41 @@ export class People {
     const cap = this.session.cap();
     return cap === null || cap === '' ? null : cents(cap);
   });
+
+  /**
+   * A person's due-total before the cap split in two (cents): settled, the figures of their SETTLED claims
+   * that count (frozen); open, those of their OPEN and PENDING claims that count. The two add up to it.
+   */
+  protected splitOf(p: Person): { settled: number; open: number } {
+    return this.splitByPerson().get(p.id) ?? { settled: 0, open: 0 };
+  }
+
+  private readonly splitByPerson = computed(() => {
+    const today = this.session.today();
+    const by = new Map<number, { settled: number; open: number }>();
+    for (const p of this.people()) {
+      const s = { settled: 0, open: 0 };
+      for (const c of this.claims()) {
+        if (c.personId !== p.id || !countsLive(c, p, today)) continue;
+        const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
+        if (d === null) continue;
+        if (c.status === 'SETTLED') s.settled += d;
+        else s.open += d;
+      }
+      by.set(p.id, s);
+    }
+    return by;
+  });
+
+  /** Everyone's settled-total added up (not trimmed). */
+  protected readonly settledTotal = computed(() =>
+    money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.settled, 0)),
+  );
+
+  /** Everyone's open-total added up (not trimmed). */
+  protected readonly openTotal = computed(() =>
+    money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.open, 0)),
+  );
 
   /** A person's due-total before the cap (see {@link dueOf}). */
   private rawDueOf(p: Person): number | null {
