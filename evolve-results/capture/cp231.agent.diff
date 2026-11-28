@@ -1,0 +1,162 @@
+diff --git a/e2e.log b/e2e.log
+index 8407c37d..1a77f78f 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › grades editable › grades editable (21.3s)
+-  ✓  2 [chromium] › acceptance.spec.ts:146:7 › grades editable › grades editable scenario 1 (44.3s)
+-  ✓  3 [chromium] › acceptance.spec.ts:623:7 › grades editable › grades editable scenario 2 (38.6s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1274:7 › grades editable › grades editable scenario 3 (1.0m)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › period export › period export (7.0s)
++  ✓  2 [chromium] › acceptance.spec.ts:25:7 › period export › period export scenario 1 (49.7s)
++  ✓  3 [chromium] › acceptance.spec.ts:802:7 › period export › period export scenario 2 (40.1s)
++  ✓  4 [chromium] › acceptance.spec.ts:1404:7 › period export › period export scenario 3 (44.6s)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.8m)
++  Slow test file: [chromium] › acceptance.spec.ts (2.4m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.8m)
++  4 passed (2.4m)
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f2bb0a9b..77a754ab 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -505,6 +505,7 @@ const PERSON_COLUMNS = [
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
++        <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+       </p>
+       <section aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -2426,6 +2427,35 @@ export class People {
+     this.download(lines, `claims-${this.session.sheet() ?? 'sheet'}.csv`);
+   }
+ 
++  /**
++   * Download the period figures as CSV: a header line, then one line per person and period, people in
++   * list order (retired people included) and periods in the order added, with each figure and carried
++   * figure as the person rows show them. Quoting and line ends as the people export.
++   */
++  protected async exportPeriods(): Promise<void> {
++    await this.session.settled();
++    const sheet = this.session.sheet();
++    if (sheet === null) return;
++    // The store keeps the order the periods were added in; a period it does not know (yet) goes last.
++    let order = new Map<string, number>();
++    try {
++      const stored = await firstValueFrom(this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`));
++      order = new Map(stored.map((p, i) => [p.name, p.added ?? i] as const));
++    } catch {
++      // Fall back to the periods as listed.
++    }
++    const periods = [...this.periods()].sort(
++      (a, b) => (order.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.name) ?? Number.MAX_SAFE_INTEGER),
++    );
++    const lines = [['person', 'period', 'figure', 'carried']];
++    for (const p of this.people()) {
++      for (const period of periods) {
++        lines.push([p.name, period.name, this.periodFigure(p.id, period.name), this.carriedFigure(p.id, period.name)]);
++      }
++    }
++    this.download(lines, `periods-${this.session.sheet() ?? 'sheet'}.csv`);
++  }
++
+   /**
+    * Download a person's statement as CSV: a header line, then one line per claim of theirs bound by their
+    * last statement, oldest first, with the bound figure as the claim row shows it. Quoting and line ends as
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index ad09102b..3f0ffece 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -26,6 +26,8 @@ export interface Period {
+   cap?: number | null;
+   /** Locked by a steward: it cannot be reopened. */
+   locked?: boolean;
++  /** Its place in the order the sheet's periods were added (larger is later); null or absent when not read from the store. */
++  added?: number | null;
+ }
+ 
+ /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 0d62dbfe..cd06afde 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -56,7 +56,7 @@ public class PeriodRepository {
+             Map<String, String> openings) {
+         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
+                 totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried,
+-                openings == null ? Map.of() : openings, p.locked());
++                openings == null ? Map.of() : openings, p.locked(), p.added());
+     }
+ 
+     /** Each person's opening balance per period (two decimals): by period name, then person id. */
+@@ -100,14 +100,15 @@ public class PeriodRepository {
+         return n != null && n > 0;
+     }
+ 
+-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked";
++    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked, added";
+ 
+     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
+         BigDecimal total = rs.getBigDecimal(5);
+         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
+                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
+                 total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6),
+-                rs.getObject(7) == null ? null : rs.getInt(7), Map.of(), Map.of(), rs.getBoolean(8));
++                rs.getObject(7) == null ? null : rs.getInt(7), Map.of(), Map.of(), rs.getBoolean(8),
++                rs.getObject(9) == null ? null : rs.getLong(9));
+     }
+ 
+     /** The sheet's period of this name, or null. */
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index ee4cddc1..7723ee70 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -10,11 +10,20 @@ import java.util.Map;
+  * cap on OPEN or PENDING claims per person (null for none), and each person's carried figure fixed when
+  * it was closed or soft-closed (by person id; empty while open — a person missing from it shows 0.00),
+  * and each person's opening balance for it (by person id; part of their live carried figure; a person
+- * missing from it has none), and whether it is locked by a steward (a locked period cannot be reopened).
++ * missing from it has none), and whether it is locked by a steward (a locked period cannot be reopened),
++ * and its place in the order the sheet's periods were added (larger is later; null when not read from
++ * the store).
+  */
+ public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+         Map<String, String> personTotals, boolean soft, Integer cap, Map<String, String> personCarried,
+-        Map<String, String> personOpening, boolean locked) {
++        Map<String, String> personOpening, boolean locked, Long added) {
++
++    /** A period whose place in the added order is not given. */
++    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
++            Map<String, String> personTotals, boolean soft, Integer cap, Map<String, String> personCarried,
++            Map<String, String> personOpening, boolean locked) {
++        this(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, personOpening, locked, null);
++    }
+ 
+     /** A period that is not locked. */
+     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 605ad590..1bece50c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -69,7 +69,7 @@ public class SheetCloner {
+                 + " SELECT ?, name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY id", to, from);
+         // Periods all open: no closed or soft-closed state and no fixed figures.
+         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap)"
+-                + " SELECT ?, name, from_date, to_date, cap FROM period WHERE sheet_id = ? ORDER BY from_date, name", to, from);
++                + " SELECT ?, name, from_date, to_date, cap FROM period WHERE sheet_id = ? ORDER BY added", to, from);
+ 
+         // People in list order, each with what is theirs alone.
+         Map<Long, Long> personIds = new LinkedHashMap<>();
+diff --git a/src/main/resources/db/migration/V103__period_added.sql b/src/main/resources/db/migration/V103__period_added.sql
+new file mode 100644
+index 00000000..96e68a5f
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__period_added.sql
+@@ -0,0 +1,2 @@
++-- The order each sheet's periods were added in: a period added later has a larger number.
++ALTER TABLE period ADD COLUMN added BIGINT GENERATED BY DEFAULT AS IDENTITY;
