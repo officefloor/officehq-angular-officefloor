@@ -190,6 +190,17 @@ public class ClaimRepository {
     }
 
     /** Record who opened a claim. */
+    /** Record {@code by} as the user who last edited the claim. */
+    public void setEditedBy(String sheetId, long id, String by) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE id = ? AND sheet_id = ?", by, id, sheetId);
+    }
+
+    /** The user who last edited the claim, or null when it was never edited. */
+    public String editedBy(String sheetId, long id) {
+        List<String> r = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?", String.class, id, sheetId);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
     public void setOpenedBy(String sheetId, long id, String by) {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", by, id, sheetId);
     }

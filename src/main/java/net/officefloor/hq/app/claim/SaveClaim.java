@@ -53,6 +53,7 @@ public class SaveClaim {
         if (!claims.updateDraft(id, cid, amount, date, note, corrects))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         claims.setRef(id, cid, ref);
+        claims.setEditedBy(id, cid, by);
         claims.setTags(id, cid, tags);
         claims.unlock(id, cid, by);
         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName

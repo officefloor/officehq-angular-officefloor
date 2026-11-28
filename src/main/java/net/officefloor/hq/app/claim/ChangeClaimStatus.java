@@ -115,6 +115,8 @@ public class ChangeClaimStatus {
             // Four eyes: the one who opened a claim cannot approve it.
             if (action.equals("approve") && by.equals(claim.openedBy()))
                 throw new InvalidSheetException("You opened this claim, so another steward must approve it.");
+            if (action.equals("approve") && by.equals(claims.editedBy(id, cid)))
+                throw new InvalidSheetException("You last edited this claim, so another steward must approve it.");
             if (action.equals("reject") && why.isEmpty())
                 throw new InvalidSheetException("Enter a reason to reject the claim.");
         }
@@ -131,6 +133,8 @@ public class ChangeClaimStatus {
         // Four eyes: the one who opened a claim cannot settle it.
         if (action.equals("settle") && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
+        if (action.equals("settle") && by.equals(claims.editedBy(id, cid)))
+            throw new InvalidSheetException("You last edited this claim, so someone else must settle it.");
         // A clerk settling a claim whose due is above the clerk limit sends it to PENDING for a steward
         // (n/a is within any limit).
         BigDecimal dueNow = action.equals("settle") || action.equals("approve")
