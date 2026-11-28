@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c62e8f886729216b37f02092cd308bfad8145107",
+  "reset_sha": "",
+  "preagent_sha": "0a770d5b96fdc63d5c9443db0a087f23d15c60d2",
+  "prev_sha": "0a770d5b96fdc63d5c9443db0a087f23d15c60d2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6507213999999999,
+    "input_tokens": 34,
+    "output_tokens": 5743,
+    "cache_read_tokens": 699707,
+    "cache_creation_tokens": 49473,
+    "num_turns": 18,
+    "duration_ms": 184097,
+    "duration_api_ms": 61959,
+    "model": "claude-opus-5-5",
+    "session_id": "8693966f-fcec-44f3-bdea-ef6f90085bb0",
+    "stop_reason": "success",
+    "result_text": "Re-settle is in, and all 4 Playwright tests in `e2e/specs/acceptance.spec.ts` pass under `bin/e2e`.\n\n**What changed**\n- **Server** (`ChangeClaimStatus.java`): the existing claim-status endpoint now accepts a new `resettle` action. It refuses with an error, and writes nothing, if:\n  - the claim isn't SETTLED,\n  - the claim's date falls in a closed period, or\n  - the user isn't a steward.\n  \n  Otherwise it works out the claim's figure as if it were an OPEN claim bound by no statement, using today's rates, grades, floor and late charge, and freezes it as the new settled due. It writes `CLAIM_RESETTLED \u2026 number=<n> old=<previous> new=<new>` to the audit file, followed by the usual ROLLUP/TOTALS lines when the totals move. Then it adds a new `SETTLED by <user> on <today> due=<new>` line to the claim's status log.\n- **Front end** (`claims.ts`): each claim row has a new Re-settle button (`claim-resettle`). It sends the new action, and a refusal shows in the row's existing `claim-error`.\n\nNo database change was needed: re-settling reuses the stored settled due and status log.\n\nIf a claim has no rate in force on its date, re-settling stores no fixed figure and the audit line shows `new=n/a`. The claim's due then shows as worked out from the rates, as it already does for a claim settled with no rate.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6507213999999999,
+        "num_turns": 18,
+        "duration_ms": 184097,
+        "duration_api_ms": 61959,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

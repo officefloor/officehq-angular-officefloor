@@ -1,0 +1,78 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index c0165dd6..0680b6ed 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -51,7 +51,7 @@ export function isBound(c: Claim): boolean {
+   return c.stated && c.status !== 'PENDING';
+ }
+ 
+-type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ 
+ /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
+ export function cents(amount: string): number {
+@@ -252,6 +252,8 @@ export function dueText(d: number | null): string {
+             [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
+           <button type="button" data-testid="claim-approve" [attr.aria-label]="'Approve claim ' + c.id"
+             [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
++          <button type="button" data-testid="claim-resettle" [attr.aria-label]="'Re-settle claim ' + c.id"
++            [disabled]="acting() === c.id" (click)="act(c, 'resettle')">Re-settle</button>
+           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+           <input
+             [id]="'claim-reject-reason-' + c.id"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 12a299fb..6ec29d9d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -49,6 +49,7 @@ public class ChangeClaimStatus {
+     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
+             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+             throws InvalidSheetException {
++        if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup);
+         List<String> from;
+         String to;
+         String event;
+@@ -154,6 +155,43 @@ public class ChangeClaimStatus {
+                 claim.corrects(), claim.dueBy());
+     }
+ 
++    /**
++     * Re-settle a SETTLED claim (a steward only, never in a closed period): freeze it again at the figure
++     * it would have today as an OPEN claim bound by no statement (today's rates, grades, floor and late
++     * charge), logging a SETTLED line and auditing CLAIM_RESETTLED with the old and new figures.
++     */
++    private static ClaimResponse resettle(String id, String by, long cid, ClaimRepository claims,
++            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
++            throws InvalidSheetException {
++        ClaimResponse claim = claims.find(id, cid);
++        if (claim == null) throw new InvalidSheetException("No such claim.");
++        periods.requireOpen(id, java.time.LocalDate.parse(claim.date()));
++        if (!claim.status().equals("SETTLED"))
++            throw new InvalidSheetException("A " + claim.status() + " claim cannot be re-settled.");
++        if (!"steward".equals(settings.role(id, by)))
++            throw new InvalidSheetException("Only a steward can re-settle a claim.");
++        String personName = claims.personName(id, claim.personId());
++        if (personName == null) throw new InvalidSheetException("No such person.");
++        String old = rollup.dueText(id, cid);
++        ClaimResponse asOpen = new ClaimResponse(claim.id(), claim.personId(), claim.amount(), claim.date(),
++                claim.note(), "OPEN", claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
++                claim.dueBy());
++        BigDecimal figure = dueNow(id, asOpen, claims, settings, rollup);
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++        if (!claims.changeStatus(id, cid, List.of("SETTLED"), "SETTLED"))
++            throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
++        claims.setSettledDue(id, cid, figure);
++        audit.record("CLAIM_RESETTLED sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + claim.amount() + " date=" + claim.date()
++                + (claim.number() == null ? "" : " number=" + claim.number())
++                + " old=" + (old == null ? "n/a" : old)
++                + " new=" + (figure == null ? "n/a" : figure.setScale(2).toPlainString()));
++        rollup.report(id, by, figuresBefore);
++        claims.log(id, cid, "SETTLED", by, claims.today(id), rollup.dueText(id, cid));
++        ClaimResponse changed = claims.find(id, cid);
++        return changed != null ? changed : claim;
++    }
++
+     /**
+      * The number a claim opened now receives: with period numbering on (a from-date set and the sheet's
+      * today on or after it) the next in its period's sequence (<period>-<n>, or X-<n> in no period),
