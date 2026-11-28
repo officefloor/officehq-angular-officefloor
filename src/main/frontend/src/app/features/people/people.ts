@@ -241,7 +241,9 @@ function csvField(v: string): string {
               [claims]="claimsByPerson().get(p.id) ?? []"
               [selected]="selectedClaims()"
               (selectedChange)="selectClaim($event.id, $event.selected)"
+              [people]="people()"
               (saved)="claimSaved($event)"
+              (reassigned)="claimReassigned($event)"
             />
           </li>
         }
@@ -703,6 +705,11 @@ export class People {
     this.claims.update((list) =>
       list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [c, ...list],
     );
+  }
+
+  /** A claim moved to another person: it is listed as its new person's newest claim. */
+  protected claimReassigned(c: Claim): void {
+    this.claims.update((list) => [c, ...list.filter((x) => x.id !== c.id)]);
   }
 
   /** Take the person's statement, then re-read the sheet so their claims show what it bound. */

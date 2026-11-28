@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ROW, sheetId);
     }
 
@@ -37,7 +37,7 @@ public class ClaimRepository {
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
         return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects"
-                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC", ROW, sheetId, personId);
+                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId);
     }
 
     /** Bind (stated, with its figure; null when n/a) or unbind (not stated) a claim. */
@@ -165,7 +165,7 @@ public class ClaimRepository {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, list_order) VALUES (?, ?, ?, ?, ?, ?, 0)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -175,7 +175,27 @@ public class ClaimRepository {
             ps.setString(6, corrects);
             return ps;
         }, keys);
-        return keys.getKey().longValue();
+        long id = keys.getKey().longValue();
+        takeNextPlace(sheetId, id);
+        return id;
+    }
+
+    /** Give a claim the sheet's next place in the list, so it is listed first (newest). */
+    private void takeNextPlace(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET list_order = (SELECT COALESCE(MAX(c.list_order), 0) + 1 FROM claim c WHERE c.sheet_id = ?)"
+                + " WHERE id = ? AND sheet_id = ?", sheetId, id, sheetId);
+    }
+
+    /**
+     * Move a claim to another person while it is still DRAFT, OPEN or PENDING: it loses any figure a
+     * statement bound it to and is listed as its new person's newest claim. Returns whether it moved.
+     */
+    public boolean reassign(String sheetId, long id, long fromPersonId, long toPersonId) {
+        boolean moved = jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL"
+                + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN ('DRAFT', 'OPEN', 'PENDING')",
+                toPersonId, id, sheetId, fromPersonId) > 0;
+        if (moved) takeNextPlace(sheetId, id);
+        return moved;
     }
 
     /** Change a claim on the sheet while it is still a draft; returns whether it was changed. */

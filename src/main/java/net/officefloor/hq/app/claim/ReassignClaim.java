@@ -1,0 +1,61 @@
+package net.officefloor.hq.app.claim;
+
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number
+ * and date, loses any figure a statement bound it to (live again until its new person's next
+ * statement) and is listed as its new person's newest claim. A settled or voided claim cannot move.
+ * A refused move writes nothing.
+ */
+public class ReassignClaim {
+    public void reassign(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @RequestBody ClaimReassignRequest request, ClaimRepository claims, PeriodRepository periods,
+            PersonRepository people, SettingRepository settings, Audit audit, Rollup rollup,
+            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        long cid;
+        try {
+            cid = Long.parseLong(claimId);
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such claim.");
+        }
+        ClaimResponse claim = claims.find(id, cid);
+        if (claim == null) throw new InvalidSheetException("No such claim.");
+        if (!"steward".equals(settings.role(id, by)))
+            throw new InvalidSheetException("Only a steward can move a claim to another person.");
+        if (!java.util.List.of("DRAFT", "OPEN", "PENDING").contains(claim.status()))
+            throw new InvalidSheetException("A " + claim.status() + " claim cannot be moved.");
+        if (claim.isCorrection())
+            throw new InvalidSheetException("A correction stays with the person whose claim it corrects.");
+        Long toId = request == null ? null : request.personId();
+        String toName = toId == null ? null : claims.personName(id, toId);
+        if (toName == null) throw new InvalidSheetException("Choose the person to move the claim to.");
+        if (toId == claim.personId()) throw new InvalidSheetException("The claim is already this person's.");
+        String fromName = claims.personName(id, claim.personId());
+        if (fromName == null) throw new InvalidSheetException("No such person.");
+        LocalDate date = LocalDate.parse(claim.date());
+        periods.requireOpen(id, date);
+        people.requireNotRetiredOn(id, toId, date);
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+        if (!claims.reassign(id, cid, claim.personId(), toId))
+            throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        audit.record("CLAIM_REASSIGNED sheet=" + id + " by=" + by + " person=" + toName
+                + " amount=" + claim.amount() + " date=" + claim.date()
+                + (claim.number() == null ? "" : " number=" + claim.number())
+                + " from=" + fromName + " to=" + toName);
+        rollup.report(id, by, figuresBefore);
+        response.send(claims.find(id, cid));
+    }
+}

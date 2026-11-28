@@ -37,8 +37,11 @@ public class BulkOpenClaims {
             if (c == null) missing++;
             else selected.add(c);
         }
+        java.util.Map<Long, Integer> place = new java.util.HashMap<>();
+        List<ClaimResponse> listed = claims.list(id);
+        for (int i = 0; i < listed.size(); i++) place.put(listed.get(i).id(), i);
         selected.sort(Comparator.comparingLong(ClaimResponse::personId)
-                .thenComparing(Comparator.comparingLong(ClaimResponse::id).reversed()));
+                .thenComparingInt(c -> place.getOrDefault(c.id(), Integer.MAX_VALUE)));
         int opened = 0;
         int refused = missing;
         for (ClaimResponse c : selected) {

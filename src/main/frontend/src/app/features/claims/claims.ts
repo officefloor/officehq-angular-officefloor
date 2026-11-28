@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Period, periodOf } from '../periods/periods';
@@ -255,6 +255,19 @@ export function dueText(d: number | null): string {
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
             Edit
           </button>
+          <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+          <select
+            [id]="'claim-reassign-to-' + c.id"
+            data-testid="claim-reassign-to"
+            (change)="setReassignTo(c.id, inputValue($event))"
+          >
+            <option value="" [selected]="!reassignTo()[c.id]">Choose a person</option>
+            @for (o of others(); track o.id) {
+              <option [value]="o.id" [selected]="reassignTo()[c.id] === '' + o.id">{{ o.name }}</option>
+            }
+          </select>
+          <button type="button" data-testid="claim-reassign" [attr.aria-label]="'Move claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="reassign(c)">Move</button>
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
           }
@@ -285,6 +298,13 @@ export class Claims {
   readonly selectedChange = output<{ id: number; selected: boolean }>();
   /** A claim was added or saved. */
   readonly saved = output<Claim>();
+  /** The sheet's people; a claim can be moved to any of them but its own person. */
+  readonly people = input<readonly { id: number; name: string }[]>([]);
+  /** A claim was moved to another person. */
+  readonly reassigned = output<Claim>();
+  protected readonly others = computed(() => this.people().filter((p) => p.id !== this.personId()));
+  /** The person chosen to move each claim to, by claim id (a person id, as text). */
+  protected readonly reassignTo = signal<Record<number, string>>({});
 
   protected readonly amount = signal('');
   protected readonly date = signal('');
@@ -307,6 +327,45 @@ export class Claims {
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected setReassignTo(id: number, personId: string): void {
+    this.reassignTo.update((r) => ({ ...r, [id]: personId }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Move a claim to the chosen person; a move that is not allowed is refused on its row. */
+  protected async reassign(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const to = this.reassignTo()[c.id] ?? '';
+    if (to === '') {
+      this.rowError.set({ id: c.id, message: 'Choose the person to move the claim to.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/reassign`;
+      const moved = await firstValueFrom(this.http.post<Claim>(url, { by, personId: Number(to) }));
+      this.reassignTo.update((r) => ({ ...r, [c.id]: '' }));
+      this.reassigned.emit(moved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be moved.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
   }
 
   protected checkedValue(e: Event): boolean {
