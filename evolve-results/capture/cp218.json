@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e5a51406d0bc1a83f2e864572f541824fd5a8088",
+  "reset_sha": "",
+  "preagent_sha": "84a9d5fe34a443a92d111c199dccff8fb968ef3e",
+  "prev_sha": "84a9d5fe34a443a92d111c199dccff8fb968ef3e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1040334000000003,
+    "input_tokens": 56,
+    "output_tokens": 11459,
+    "cache_read_tokens": 1496747,
+    "cache_creation_tokens": 71910,
+    "num_turns": 28,
+    "duration_ms": 335762,
+    "duration_api_ms": 109144,
+    "model": "claude-opus-5-5",
+    "session_id": "0004714f-94d1-45df-992b-e0800e70c15a",
+    "stop_reason": "success",
+    "result_text": "A steward can now assign a claim in REVIEW to a user, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- Each claim row has a user entry and an \"Assign review\" button, and shows who the review is assigned to.\n- The header shows \"My reviews\": how many REVIEW claims are assigned to the signed-in user.\n- The assignment is refused, with the claim's error shown and nothing written, when:\n  - the user is blank, or is more than one word;\n  - the claim isn't in REVIEW;\n  - the person pressing it isn't a steward (viewers and clerks are refused).\n- Someone the steward role has been delegated to can also assign. Their audit line ends with `for=<steward>`, which the existing audit service already adds.\n- A successful assignment writes `REVIEW_ASSIGNED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 user=\u2026`.\n\n**Choices the spec didn't settle**\n- The assigned user stays on the claim after it leaves REVIEW, so a reviewed claim still shows who reviewed it. It just stops counting in \"My reviews\". The test expects this.\n- Cloning a sheet or transferring a person copies the assignment along with the claim.\n\n**What changed**\n- **Database:** new migration `V98__claim_review_user.sql` adds a `review_user` column to claims.\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/claims/{claimId}/review-assign`, handled by `AssignClaimReview.java` with `ClaimReviewAssignRequest.java`.\n  - Claims sent to the screen now include `reviewAssigned`, set in `ClaimResponse` and `ClaimRepository`.\n  - `SheetCloner` and `PersonRepository` copy the new column.\n- **Front end:**\n  - `claims.ts` has the new row controls.\n  - `people.ts` works out the count.\n  - `header.ts` displays it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1040334000000003,
+        "num_turns": 28,
+        "duration_ms": 335762,
+        "duration_api_ms": 109144,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
