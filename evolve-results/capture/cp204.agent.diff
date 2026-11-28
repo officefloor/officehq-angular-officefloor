@@ -1,0 +1,190 @@
+diff --git a/src/main/frontend/src/app/features/e2e.log b/src/main/frontend/src/app/features/e2e.log
+new file mode 100644
+index 00000000..5d50a6ac
+--- /dev/null
++++ b/src/main/frontend/src/app/features/e2e.log
+@@ -0,0 +1 @@
++/bin/bash: line 1: bin/e2e: No such file or directory
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8cf3bf3a..7d59a6e3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -104,6 +104,13 @@ interface Aged {
+ }
+ 
+ /** One person named as another's patron. */
++/** A person of the tree as the consolidated figures take them. */
++interface ConsolidatedMember {
++  names: string[];
++  due: string | null;
++  overdue: string;
++}
++
+ /** The descendants' figures added up, with this sheet's own figures (see the consolidated endpoint; as of the as-of date while one is set). */
+ interface Consolidated {
+   peopleCount: number;
+@@ -112,6 +119,10 @@ interface Consolidated {
+   selfPeopleCount: number;
+   selfDueTotal: string;
+   selfOverdueTotal: string;
++  /** Each person of the descendants: name and aliases, due-total (null: n/a) and overdue-total. */
++  members?: ConsolidatedMember[];
++  /** Each person of this sheet (as of the as-of date): as members. */
++  selfMembers?: ConsolidatedMember[];
+   /** Per grade, the descendants' due-totals of the people on it (retired left out), added up. */
+   gradeDueTotals: Record<string, string>;
+   /** Per status, how many of the descendants' claims have it. */
+@@ -1297,22 +1308,31 @@ export class People {
+   });
+   /** Whether an as-of date is set: the consolidated figures then use this sheet's figures as of that date from the server. */
+   private readonly asOfSet = computed(() => this.session.asOf() !== null);
+-  /** People on this sheet and all its descendants. */
+-  protected readonly consolidatedPeople = computed(
+-    () => (this.asOfSet() ? this.descendants().selfPeopleCount : this.people().length) + this.descendants().peopleCount,
+-  );
+-  /** This sheet's due-total as shown, plus each descendant's as that sheet shows it. */
++  /**
++   * Every person of the tree (this sheet and its descendants): names (name and aliases), due-total in
++   * cents (null: n/a) and overdue-total in cents. This sheet's people are as shown now (as of the as-of
++   * date from the server while one is set).
++   */
++  private readonly treeMembers = computed(() => {
++    const d = this.descendants();
++    const own = this.asOfSet()
++      ? (d.selfMembers ?? []).map(memberCents)
++      : this.people().map((p) => ({
++          names: [p.name, ...(p.aliases ?? [])],
++          due: this.dueOf(p) ?? null,
++          overdue: this.overdueOf(p.id).cents,
++        }));
++    return [...own, ...(d.members ?? []).map(memberCents)];
++  });
++  /** People of the tree, each counted once: people whose names or aliases match (as names are compared) are one. */
++  protected readonly consolidatedPeople = computed(() => countDistinct(this.treeMembers().map((m) => m.names)));
++  /** The due-totals of everyone in the tree (n/a skipped), trimmed once of the highest and lowest when three or more. */
+   protected readonly consolidatedDueTotal = computed(() =>
+-    money(
+-      cents(this.asOfSet() ? this.descendants().selfDueTotal : this.dueTotal()) + cents(this.descendants().dueTotal),
+-    ),
++    money(trimmedSum(this.treeMembers().map((m) => m.due).filter((v): v is number => v !== null))),
+   );
+-  /** This sheet's overdue-total as shown, plus each descendant's as that sheet shows it. */
++  /** The overdue-totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
+   protected readonly consolidatedOverdueTotal = computed(() =>
+-    money(
+-      cents(this.asOfSet() ? this.descendants().selfOverdueTotal : this.overdueTotal()) +
+-        cents(this.descendants().overdueTotal),
+-    ),
++    money(trimmedSum(this.treeMembers().map((m) => m.overdue))),
+   );
+   /** Per grade: this sheet's due-total on it as the summary shows it, plus each descendant's. */
+   protected readonly consolidatedGrades = computed(() => {
+@@ -3331,6 +3351,28 @@ function divHalfEven(n: number, d: number): number {
+ }
+ 
+ /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
++/** A consolidated member's figures in cents. */
++function memberCents(m: ConsolidatedMember): { names: string[]; due: number | null; overdue: number } {
++  return { names: m.names, due: m.due === null ? null : cents(m.due), overdue: cents(m.overdue) };
++}
++
++/** How many people there are when those sharing a name or alias (as names are compared) are one. */
++function countDistinct(people: string[][]): number {
++  const parent = people.map((_, i) => i);
++  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++  const byKey = new Map<string, number>();
++  people.forEach((names, i) => {
++    for (const n of names) {
++      const k = nameKey(n);
++      if (k === '') continue;
++      const j = byKey.get(k);
++      if (j === undefined) byKey.set(k, i);
++      else parent[find(i)] = find(j);
++    }
++  });
++  return people.filter((_, i) => find(i) === i).length;
++}
++
+ function trimmedSum(figures: number[]): number {
+   const sum = figures.reduce((a, b) => a + b, 0);
+   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java
+index b1ff4274..513983f7 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java
+@@ -9,9 +9,17 @@ package net.officefloor.hq.app.consolidated;
+  * Per grade (gradeDueTotals), the due-totals of the people (retired people left out) on that grade on their
+  * sheet's today, added up over the descendants; per status (statusCounts), how many of the descendants'
+  * claims have it. The sheet's own come with them (selfGradeDueTotals, selfStatusCounts).
++ * Each person of the descendants (members) and of the sheet itself (selfMembers): their name and aliases,
++ * their due-total (null when n/a) and overdue-total, so the tree's figures can be trimmed once over all of
++ * its people and its people counted once each (names and aliases matching as names are compared).
+  */
+ public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal, int selfPeopleCount,
+         String selfDueTotal, String selfOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+         java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> selfGradeDueTotals,
+-        java.util.Map<String, Integer> selfStatusCounts) {
++        java.util.Map<String, Integer> selfStatusCounts,
++        java.util.List<Member> members, java.util.List<Member> selfMembers) {
++
++    /** A person: their name and aliases, due-total (null when n/a) and overdue-total (two decimals). */
++    public record Member(java.util.List<String> names, String due, String overdue) {
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+index d3f5a397..7d07ae4e 100644
+--- a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -47,6 +47,7 @@ public class ListConsolidated {
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+         Map<String, BigDecimal> gradeDues = new LinkedHashMap<>();
+         Map<String, Integer> statusCounts = new LinkedHashMap<>();
++        List<ConsolidatedResponse.Member> members = new java.util.ArrayList<>();
+         while (!todo.isEmpty()) {
+             String s = todo.poll();
+             if (!seen.add(s)) continue;
+@@ -54,6 +55,7 @@ public class ListConsolidated {
+             count += f.people();
+             f.gradeDues().forEach((g, d) -> gradeDues.merge(g, d, BigDecimal::add));
+             f.statusCounts().forEach((st, n) -> statusCounts.merge(st, n, Integer::sum));
++            members.addAll(f.members());
+             due = due.add(f.snapshot().dueTotal());
+             overdue = overdue.add(f.snapshot().overdueTotal());
+             todo.addAll(settings.children(s));
+@@ -62,7 +64,7 @@ public class ListConsolidated {
+         response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
+                 self.people(), self.snapshot().dueTotal().setScale(2).toPlainString(),
+                 self.snapshot().overdueTotal().setScale(2).toPlainString(), text(gradeDues), statusCounts,
+-                text(self.gradeDues()), self.statusCounts()));
++                text(self.gradeDues()), self.statusCounts(), members, self.members()));
+     }
+ 
+     /** Amounts as two-decimal text. */
+@@ -77,7 +79,7 @@ public class ListConsolidated {
+      * its today (n/a adds nothing); per status, how many of its claims have it.
+      */
+     private record Figures(int people, Rollup.Snapshot snapshot, Map<String, BigDecimal> gradeDues,
+-            Map<String, Integer> statusCounts) {
++            Map<String, Integer> statusCounts, List<ConsolidatedResponse.Member> members) {
+     }
+ 
+     private static Figures of(List<PersonResponse> list, List<ClaimResponse> claimList, LocalDate today,
+@@ -92,7 +94,17 @@ public class ListConsolidated {
+         }
+         Map<String, Integer> statusCounts = new LinkedHashMap<>();
+         for (ClaimResponse c : claimList) statusCounts.merge(c.status(), 1, Integer::sum);
+-        return new Figures(list.size(), snapshot, gradeDues, statusCounts);
++        List<ConsolidatedResponse.Member> members = new java.util.ArrayList<>();
++        for (PersonResponse p : list) {
++            List<String> names = new java.util.ArrayList<>();
++            names.add(p.name());
++            if (p.aliases() != null) names.addAll(p.aliases());
++            Rollup.Figures f = snapshot.people().get(p.id());
++            String d = f == null ? "0.00" : f.due() == null ? null : f.due().setScale(2).toPlainString();
++            String o = f == null ? "0.00" : f.overdue().setScale(2).toPlainString();
++            members.add(new ConsolidatedResponse.Member(names, d, o));
++        }
++        return new Figures(list.size(), snapshot, gradeDues, statusCounts, members);
+     }
+ 
+     /** A sheet's figures now, or (with a date) as it stood at the end of that day, with that date as its today. */
