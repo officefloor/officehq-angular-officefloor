@@ -41,6 +41,6 @@ public class SetSheetToday {
         }
         // Then only the figures the new today moved.
         rollup.report(id, by, figuresBefore);
-        response.send(new SheetResponse(id, today.toString()));
+        response.send(new SheetResponse(id, today.toString(), false));
     }
 }

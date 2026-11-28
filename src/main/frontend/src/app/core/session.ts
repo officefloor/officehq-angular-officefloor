@@ -6,6 +6,8 @@ interface SheetResponse {
   id: string;
   /** The sheet's today, yyyy-mm-dd. */
   today: string;
+  /** Whether the sheet is archived: everything stays visible and every change is refused. */
+  archived: boolean;
 }
 
 /** One recorded value of a dated setting: from a date (yyyy-mm-dd); null when blank. */
@@ -35,6 +37,8 @@ export class Session {
   readonly sheet = signal<string | null>(null);
   /** The active sheet's today (yyyy-mm-dd). Every date decision and default date uses this, never the real clock. */
   readonly today = signal<string | null>(null);
+  /** Whether the active sheet is archived. */
+  readonly archived = signal(false);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
   /** The active sheet's dated settings: each key's recorded values by from-date, earliest first. Kept by the settings. */
@@ -98,6 +102,7 @@ export class Session {
       );
       this.sheet.set(res.id);
       this.today.set(res.today);
+      this.archived.set(res.archived);
       this.loads.update((n) => n + 1);
       return null;
     } catch (e) {
@@ -126,6 +131,25 @@ export class Session {
       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
         ? e.error
         : 'Today could not be changed.';
+    }
+  }
+
+  /** Archive the active sheet (a steward only). Returns an error message, or null. */
+  async archive(): Promise<string | null> {
+    const sheetId = this.sheet();
+    const user = this.user();
+    if (user === null) return 'Sign in first.';
+    if (sheetId === null) return 'Load a sheet first.';
+    try {
+      const res = await firstValueFrom(
+        this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/archive`, { by: user }),
+      );
+      if (this.sheet() === res.id) this.archived.set(res.archived);
+      return null;
+    } catch (e) {
+      return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
+        ? e.error
+        : 'The sheet could not be archived.';
     }
   }
 }

@@ -37,6 +37,8 @@ import { People } from '../people/people';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
+          <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
           <app-people />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
@@ -96,6 +98,17 @@ export class Home {
     this.loading.set(true);
     try {
       this.sheetError.set(await this.session.setToday(this.todayInput() || (this.session.today() ?? '')));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.loading()) return;
+    this.sheetError.set(null);
+    this.loading.set(true);
+    try {
+      this.sheetError.set(await this.session.archive());
     } finally {
       this.loading.set(false);
     }

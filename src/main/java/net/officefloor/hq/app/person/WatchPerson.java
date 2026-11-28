@@ -14,9 +14,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class WatchPerson {
     public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody WatchRequest request, PersonRepository people, WatchRepository watches, Audit audit,
+            net.officefloor.hq.app.setting.SettingRepository settings,
             ObjectResponse<WatchResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseArchived(id);
         long pid;
         try {
             pid = Long.parseLong(personId);

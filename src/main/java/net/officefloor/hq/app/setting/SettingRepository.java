@@ -290,10 +290,21 @@ public class SettingRepository {
         return m;
     }
 
-    /** A viewer sees everything and may change nothing: refuse any change the user would make. */
+    /**
+     * A viewer sees everything and may change nothing, and nobody may change an archived sheet:
+     * refuse any change the user would make.
+     */
     public void refuseViewer(String sheetId, String user) throws net.officefloor.hq.app.sheet.InvalidSheetException {
+        refuseArchived(sheetId);
         if ("viewer".equals(role(sheetId, user)))
             throw new net.officefloor.hq.app.sheet.InvalidSheetException("A viewer may not change anything.");
+    }
+
+    /** Nothing on an archived sheet may be changed. */
+    public void refuseArchived(String sheetId) throws net.officefloor.hq.app.sheet.InvalidSheetException {
+        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        if (!found.isEmpty() && Boolean.TRUE.equals(found.get(0)))
+            throw new net.officefloor.hq.app.sheet.InvalidSheetException("The sheet is archived.");
     }
 
     /** Whether a user's role on the sheet may take an action of the permission matrix. */

@@ -23,6 +23,7 @@ public class Delegate {
         String by = SheetIds.user(request == null ? null : request.by());
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        settings.refuseArchived(id);
         if (!"steward".equals(settings.ownRole(id, by)))
             throw new InvalidSheetException("Only a steward can delegate the steward role.");
         String user = request.user() == null ? "" : request.user().trim();

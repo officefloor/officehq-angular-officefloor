@@ -11,6 +11,6 @@ public class LoadSheet {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         repository.ensure(id, by);
-        response.send(new SheetResponse(id, repository.today(id).toString()));
+        response.send(new SheetResponse(id, repository.today(id).toString(), repository.archived(id)));
     }
 }
