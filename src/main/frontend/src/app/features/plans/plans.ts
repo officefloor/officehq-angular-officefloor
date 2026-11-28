@@ -12,6 +12,8 @@ export interface Plan {
   /** yyyy-mm-dd. */
   start: string;
   every: number;
+  /** The day of the month (1 to 31) for a monthly plan; null when it runs every N days. */
+  day: number | null;
   /** yyyy-mm-dd. */
   end: string;
   /** How many claims the plan has made so far. */
@@ -32,7 +34,11 @@ function errorText(err: unknown, fallback: string): string {
           <li [attr.data-testid]="'plan-row-' + pl.id">
             Plan <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
             from <span data-testid="plan-start">{{ pl.start }}</span>
-            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            @if (pl.day === null) {
+              every <span data-testid="plan-every">{{ pl.every }}</span> days
+            } @else {
+              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+            }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
           </li>
@@ -48,6 +54,9 @@ function errorText(err: unknown, fallback: string): string {
         <label [attr.for]="'plan-form-every-' + personId()">every (days)</label>
         <input [id]="'plan-form-every-' + personId()" data-testid="plan-form-every" inputmode="numeric"
           [value]="every()" (input)="every.set(value($event)); error.set(null)" />
+        <label [attr.for]="'plan-form-day-' + personId()">or monthly on day</label>
+        <input [id]="'plan-form-day-' + personId()" data-testid="plan-form-day" inputmode="numeric"
+          [value]="day()" (input)="day.set(value($event)); error.set(null)" />
         <label [attr.for]="'plan-form-end-' + personId()">end</label>
         <input [id]="'plan-form-end-' + personId()" type="date" data-testid="plan-form-end"
           [value]="end()" (input)="end.set(value($event)); error.set(null)" />
@@ -71,6 +80,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -106,6 +116,7 @@ export class PersonPlans {
           amount: this.amount(),
           start: this.start(),
           every: this.every(),
+          day: this.day(),
           end: this.end(),
         }),
       );
@@ -113,6 +124,7 @@ export class PersonPlans {
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
       this.added.emit(plans);
     } catch (err) {

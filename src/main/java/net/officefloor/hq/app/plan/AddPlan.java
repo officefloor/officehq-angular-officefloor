@@ -32,14 +32,16 @@ public class AddPlan {
         if (personName == null) throw new InvalidSheetException("No such person.");
         BigDecimal amount = amount(request.amount());
         LocalDate start = date(request.start(), "start", today);
-        int every = every(request.every());
+        String rawDay = request.day() == null ? "" : request.day().trim();
+        Integer day = rawDay.isEmpty() ? null : day(rawDay);
+        int every = day == null ? every(request.every()) : 0;
         String rawEnd = request.end() == null ? "" : request.end().trim();
         if (rawEnd.isEmpty()) throw new InvalidSheetException("Enter the end date.");
         LocalDate end = date(rawEnd, "end", today);
         if (end.isBefore(start)) throw new InvalidSheetException("The end date must be on or after the start date.");
-        plans.add(id, personId, amount, start, every, end);
+        plans.add(id, personId, amount, start, every, day, end);
         audit.record("PLAN_ADDED sheet=" + id + " by=" + by + " name=" + personName + " amount=" + amount.toPlainString()
-                + " start=" + start + " every=" + every + " end=" + end);
+                + " start=" + start + (day == null ? " every=" + every : " day=" + day) + " end=" + end);
         response.send(plans.list(id));
     }
 
@@ -49,6 +51,13 @@ public class AddPlan {
         if (!text.matches("\\d{1,12}(\\.\\d{1,2})?"))
             throw new InvalidSheetException("Enter an amount of 0.00 or more with at most two decimals.");
         return new BigDecimal(text).setScale(2);
+    }
+
+    private static int day(String text) throws InvalidSheetException {
+        if (!text.matches("\\d{1,2}")) throw new InvalidSheetException("Enter the day of the month as a whole number from 1 to 31.");
+        int n = Integer.parseInt(text);
+        if (n < 1 || n > 31) throw new InvalidSheetException("The day of the month must be from 1 to 31.");
+        return n;
     }
 
     private static int every(String raw) throws InvalidSheetException {

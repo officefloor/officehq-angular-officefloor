@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * For every plan on the sheet in the order added, make a DRAFT claim with the plan's amount for each plan
- * date (the start, then every N days) up to the plan's end and the sheet's today that has none yet, dated
+ * date (the start, then every N days, or the plan's day in every month from the start's month) up to the plan's end and the sheet's today that has none yet, dated
  * that day with an empty note, by the claim form's rules: a date the form refuses is skipped (and tried
  * again by the next generate).
  */
@@ -38,7 +38,7 @@ public class GeneratePlans {
             java.math.BigDecimal amount = new java.math.BigDecimal(plan.amount());
             LocalDate end = LocalDate.parse(plan.end());
             if (today.isBefore(end)) end = today;
-            for (LocalDate on = LocalDate.parse(plan.start()); !on.isAfter(end); on = on.plusDays(plan.every())) {
+            for (LocalDate on : planDates(plan, end)) {
                 if (plans.made(plan.id(), on)) continue;
                 LocalDate dueBy = claims.dueByFor(id, plan.personId(), on);
                 try {
@@ -63,5 +63,21 @@ public class GeneratePlans {
             }
         }
         response.send(new GeneratePlansResponse(made));
+    }
+
+    /** The plan's dates up to the end: every N days from the start, or its day in every month from the start's month (clamped to the month's last day, dates before the start left out). */
+    static java.util.List<LocalDate> planDates(PlanResponse plan, LocalDate end) {
+        java.util.List<LocalDate> dates = new java.util.ArrayList<>();
+        LocalDate start = LocalDate.parse(plan.start());
+        if (plan.day() == null) {
+            for (LocalDate on = start; !on.isAfter(end); on = on.plusDays(plan.every())) dates.add(on);
+            return dates;
+        }
+        for (java.time.YearMonth month = java.time.YearMonth.from(start); !month.atDay(1).isAfter(end); month = month.plusMonths(1)) {
+            LocalDate on = month.atDay(Math.min(plan.day(), month.lengthOfMonth()));
+            if (on.isBefore(start) || on.isAfter(end)) continue;
+            dates.add(on);
+        }
+        return dates;
     }
 }
