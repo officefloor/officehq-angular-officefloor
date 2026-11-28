@@ -70,6 +70,12 @@ public class ClaimRepository {
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
     }
 
+    /** Unbind every claim of a person: live again. */
+    public void unbindPerson(String sheetId, long personId) {
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ? AND stated",
+                personId, sheetId);
+    }
+
     /** Bind (stated, with its figure; null when n/a) or unbind (not stated) a claim. */
     public void setStated(String sheetId, long id, boolean stated, BigDecimal due) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?",

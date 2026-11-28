@@ -101,6 +101,26 @@ public class PersonRepository {
     public void recordStatement(String sheetId, long id, BigDecimal total, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", total, Date.valueOf(date), id, sheetId);
+        jdbc.update("INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date)"
+                + " SELECT ?, ?, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?",
+                sheetId, id, total, Date.valueOf(date), id, sheetId);
+    }
+
+    /**
+     * Cancel a person's last statement: one fewer, and the last one shown is the statement before it
+     * (or none). The caller checks there is one to cancel.
+     */
+    public void cancelStatement(String sheetId, long id) {
+        Integer count = jdbc.queryForObject("SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, id, sheetId);
+        int left = count == null ? 0 : Math.max(0, count - 1);
+        jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ? AND seq > ?", sheetId, id, left);
+        List<Object[]> prior = jdbc.query(
+                "SELECT due_total, statement_date FROM statement WHERE sheet_id = ? AND person_id = ? AND seq = ?",
+                (rs, n) -> new Object[] { rs.getBigDecimal(1), rs.getDate(2) }, sheetId, id, left);
+        Object[] before = prior.isEmpty() ? new Object[] { null, null } : prior.get(0);
+        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ?"
+                + " WHERE id = ? AND sheet_id = ?", left, before[0], before[1], id, sheetId);
     }
 
     /** Retire a person on the sheet from a date. */

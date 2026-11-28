@@ -275,6 +275,15 @@ function csvField(v: string): string {
             >
               Statement
             </button>
+            <button
+              type="button"
+              data-testid="person-unstate"
+              [attr.aria-label]="'Cancel last statement for ' + p.name"
+              [disabled]="stating() === p.id"
+              (click)="unstate(p)"
+            >
+              Cancel statement
+            </button>
             — retired <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span>
             from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
             <label [attr.for]="'person-retire-date-' + p.id">Retire from</label>
@@ -1072,6 +1081,38 @@ export class People {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The statement could not be taken.',
+      });
+    } finally {
+      this.stating.set(null);
+    }
+  }
+
+  /** Cancel the person's last statement, then re-read the claims so the ones it bound show live again. */
+  protected async unstate(p: Person): Promise<void> {
+    if (this.stating() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.stating.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/unstate`, { by }));
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The statement could not be cancelled.',
       });
     } finally {
       this.stating.set(null);

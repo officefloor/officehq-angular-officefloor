@@ -1,0 +1,3 @@
+cancel:
+  class: net.officefloor.hq.app.person.CancelStatement
+  govern: [ transaction ]

@@ -31,13 +31,14 @@ public class SetSheetToday {
         // A new today releases every claim's editor lock.
         claims.unlockAll(id);
         // No audit line of its own. With grace days set, every open period whose to-date plus them is
-        // before the new today is closed (earliest to-date first), as a close by hand would.
+        // before the new today is closed (earliest to-date first), as a close by hand would; a soft-closed
+        // period stays soft-closed.
         Integer grace = settings.graceDays(id);
         if (grace != null) {
             periods.lockSheet(id);
             java.util.List<net.officefloor.hq.app.period.PeriodResponse> due = new java.util.ArrayList<>();
             for (net.officefloor.hq.app.period.PeriodResponse p : periods.list(id))
-                if (!p.closed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today)) due.add(p);
+                if (!p.closed() && !p.soft() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today)) due.add(p);
             due.sort(java.util.Comparator.comparing(net.officefloor.hq.app.period.PeriodResponse::to));
             for (net.officefloor.hq.app.period.PeriodResponse p : due)
                 net.officefloor.hq.app.period.PeriodCloser.closeNow(id, by, p, periods, rollup, audit, true);
