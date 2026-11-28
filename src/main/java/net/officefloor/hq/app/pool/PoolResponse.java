@@ -1,0 +1,10 @@
+package net.officefloor.hq.app.pool;
+
+import java.util.List;
+
+/** A pool: its id, name and members in the order added. */
+public record PoolResponse(long id, String name, List<Member> members) {
+    /** A member of a pool: the person and their share percent (two decimals). */
+    public record Member(long personId, String share) {
+    }
+}
