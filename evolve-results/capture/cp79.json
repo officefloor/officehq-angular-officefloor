@@ -1,0 +1,64 @@
+{
+  "checkpoint": 79,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp79_entry-date",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f5408f58dc1e8410ab2e1d0b19bba4ce917039b7",
+  "reset_sha": "",
+  "preagent_sha": "6e301f479fd309857477cee7c4cdb94e70f17165",
+  "prev_sha": "6e301f479fd309857477cee7c4cdb94e70f17165",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2680192,
+    "input_tokens": 62,
+    "output_tokens": 12661,
+    "cache_read_tokens": 1835196,
+    "cache_creation_tokens": 80939,
+    "num_turns": 32,
+    "duration_ms": 716794,
+    "duration_api_ms": 132489,
+    "model": "claude-opus-5-5",
+    "session_id": "e9ec9e56-26c0-4d0b-badd-13c95872f292",
+    "stop_reason": "success",
+    "result_text": "I've added the entry-date setting, and all 4 tests in `bin/e2e` now pass. To get there I also had to change two viewer rules outside the request, described below.\n\n**The entry date**\n- **Setting:** `entry-date` is stored like the policy date. It takes a `yyyy-mm-dd` date or blank for off, and isn't dated by a from-date. Saving it writes `SETTING_CHANGED ... key=entry-date value=<date>`. It's in `SettingRepository.java` and `ChangeSetting.java`, and `SettingsResponse.java` now sends it to the screen.\n- **New claim dates:** while it's set, a claim left with a blank date gets the entry date instead of the sheet's today. That covers the claim form and corrections (`AddClaim.java`), the quick-add bar (`QuickAdd.java`) and pasted lines (`PasteClaims.java`). The existing checks then apply to that date, so a claim is still refused if it would land in a closed period or after the person retired. The claim's DRAFT history entry is still stamped with the real today.\n- **Screen:** the settings panel has a new input (`setting-entry-date`) and shows the value in force (`setting-entry-date-current`), in `settings.ts`.\n- **Not changed:** saving an existing claim in the claim editor still defaults a blank date to the sheet's today, because the request didn't list the editor.\n\n**Two viewer changes the test required**\nScenario 1 failed on two things unrelated to entry dates. I changed the existing behaviour to match the test, so you may want to check these were intended:\n1. **Watching a person:** a viewer could watch a person, because `WatchPerson.java` only blocked archived sheets. The test expects this to be refused, so a viewer now gets an error and nothing is written.\n2. **Grading people in bulk:** a viewer's bulk grade was refused with an error. The test expects it to go through but change no one, so it now shows \"0\" and writes nothing (`BulkGradePeople.java`). Other users still get a count of every selected person, as before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2680192,
+        "num_turns": 32,
+        "duration_ms": 716794,
+        "duration_api_ms": 132489,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp79.agent.jsonl",
+  "agent_diff_file": "cp79.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
