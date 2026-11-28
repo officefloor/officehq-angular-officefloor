@@ -114,10 +114,11 @@ public class ChangeClaimStatus {
      */
     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
             SettingRepository settings, Rollup rollup) {
+        java.math.RoundingMode mode = rollup.rounding(id, claim);
         BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                 : Rollup.liveDue(claim.amount(),
                         claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
-                        Rollup.floorOf(claim, settings.floor(id)));
-        return figure == null ? null : figure.add(Rollup.lateCharge(claim, figure, rollup.late(id)));
+                        Rollup.floorOf(claim, settings.floor(id)), mode);
+        return figure == null ? null : figure.add(Rollup.lateCharge(claim, figure, rollup.late(id), mode));
     }
 }

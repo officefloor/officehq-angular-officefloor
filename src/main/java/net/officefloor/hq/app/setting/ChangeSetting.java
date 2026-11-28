@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Change a sheet setting. clerk-limit takes an amount with at most two decimals, or blank for no limit;
  * floor takes an amount with at most two decimals (a claim's live due is at least it); terms takes a
  * whole number of days (a claim's due-by is its date plus them); late-pct takes a percent with at most
- * two decimals (an overdue claim's late charge). A change of the floor or the late percent audits the
+ * two decimals (an overdue claim's late charge); policy-date takes a yyyy-mm-dd date, or blank for the
+ * sheet's today (a claim dated before it rounds half up, on or after it half to even). A change of the floor, the late percent or the policy date audits the
  * figures it moved. A refused change writes nothing.
  */
 public class ChangeSetting {
@@ -27,10 +28,21 @@ public class ChangeSetting {
         boolean floor = SettingRepository.FLOOR.equals(key);
         boolean terms = SettingRepository.TERMS.equals(key);
         boolean late = SettingRepository.LATE_PCT.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late) throw new InvalidSheetException("Unknown setting.");
+        boolean policy = SettingRepository.POLICY_DATE.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (terms) {
+        if (policy) {
+            if (raw.isEmpty()) value = null;
+            else {
+                try {
+                    if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new java.time.DateTimeException(raw);
+                    value = java.time.LocalDate.parse(raw).toString();
+                } catch (java.time.DateTimeException e) {
+                    throw new InvalidSheetException("Enter the policy date as yyyy-mm-dd, or leave it blank.");
+                }
+            }
+        } else if (terms) {
             if (!raw.matches("\\d{1,4}"))
                 throw new InvalidSheetException("Enter the terms as a whole number of days.");
             value = String.valueOf(Integer.parseInt(raw));
@@ -46,11 +58,11 @@ public class ChangeSetting {
             value = new BigDecimal(raw).setScale(2).toPlainString();
         }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy ? rollup.snapshot(id) : null;
         settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
         response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString()));
+                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(), settings.policyDateSet(id)));
     }
 }

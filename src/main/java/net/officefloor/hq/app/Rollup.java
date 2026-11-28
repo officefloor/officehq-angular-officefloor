@@ -63,6 +63,8 @@ public class Rollup {
         List<ClaimResponse> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
         Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
+        LocalDate policy = settings.policyDate(sheetId, today);
+        Map<Long, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
         BigDecimal dueTotal = ZERO;
@@ -73,7 +75,8 @@ public class Rollup {
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id() || !counts(c, p.held())) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late);
+                BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
+                        rounding(roundDate(c, dates), policy));
                 if (d != null) {
                     due = due.add(d);
                     // a claim with a figure (fixed, or live at the grade in force on its date) shows the total
@@ -96,17 +99,22 @@ public class Rollup {
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
-        Late late = new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
+        LocalDate today = sheets.today(sheetId);
+        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
+        LocalDate policy = settings.policyDate(sheetId, today);
+        List<ClaimResponse> claimList = claims.list(sheetId);
+        Map<Long, String> dates = datesByNumber(claimList);
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
         for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
         String t = to.toString();
         BigDecimal total = ZERO;
-        for (ClaimResponse c : claims.list(sheetId)) {
+        for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
             if (p == null || !counts(c, p.held())) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late);
+            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
+                    rounding(roundDate(c, dates), policy));
             if (d != null) total = total.add(d);
         }
         return total.setScale(2);
@@ -138,6 +146,46 @@ public class Rollup {
     public record Late(LocalDate today, int terms, BigDecimal pct) {
     }
 
+    /** The sheet's policy date now: as set, else the sheet's today (null when neither). */
+    public LocalDate policy(String sheetId) {
+        return settings.policyDate(sheetId, sheets.today(sheetId));
+    }
+
+    /** How a claim's live figures round under the sheet's policy date now (see {@link #rounding(String, LocalDate)}). */
+    public RoundingMode rounding(String sheetId, ClaimResponse c) {
+        String date = c.date();
+        if (c.isCorrection()) {
+            ClaimResponse corrected = claims.findByNumber(sheetId, c.corrects());
+            if (corrected != null) date = corrected.date();
+        }
+        return rounding(date, policy(sheetId));
+    }
+
+    /**
+     * How a claim dated {@code date} (yyyy-mm-dd) rounds: half up when it is before the policy date,
+     * half to even on or after it (or when there is no policy date).
+     */
+    public static RoundingMode rounding(String date, LocalDate policy) {
+        return policy != null && date != null && LocalDate.parse(date).isBefore(policy)
+                ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+    }
+
+    /** The date a claim rounds by: a correction's is the date of the claim it corrects, else its own. */
+    private static String roundDate(ClaimResponse c, Map<Long, String> datesByNumber) {
+        if (c.isCorrection()) {
+            String d = datesByNumber.get(c.corrects());
+            if (d != null) return d;
+        }
+        return c.date();
+    }
+
+    /** Each numbered claim's date, by its number. */
+    private static Map<Long, String> datesByNumber(List<ClaimResponse> list) {
+        Map<Long, String> m = new java.util.HashMap<>();
+        for (ClaimResponse c : list) if (c.number() != null) m.put(c.number(), c.date());
+        return m;
+    }
+
     /** The sheet's late terms now. */
     public Late late(String sheetId) {
         return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
@@ -147,20 +195,20 @@ public class Rollup {
      * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
      * else live at its date's rate, at least the floor) plus its late charge; null when none.
      */
-    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late) {
+    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         BigDecimal figure = c.stated() ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
-                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor));
-        return figure == null ? null : figure.add(lateCharge(c, figure, late));
+                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor), mode);
+        return figure == null ? null : figure.add(lateCharge(c, figure, late, mode));
     }
 
     /**
      * A claim's late charge on its figure: while it is OPEN and past its due-by (its date plus the
      * terms) on the sheet's today, the late percent of the figure for every full 30 days it is
-     * overdue, rounded half to even to two decimals; 0.00 otherwise (and always for a correction).
+     * overdue, rounded to two decimals by {@code mode}; 0.00 otherwise (and always for a correction).
      * Never bound by a statement.
      */
-    public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late) {
+    public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
         if (figure == null || late == null || late.today() == null || !"OPEN".equals(c.status())) return ZERO;
         if (c.isCorrection()) return ZERO;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(late.terms());
@@ -168,7 +216,7 @@ public class Rollup {
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
         if (periods <= 0 || late.pct().signum() == 0) return ZERO;
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
-                .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                .divide(HUNDRED, 2, mode);
     }
 
     /** The floor a claim's live due is held to: none for a correction, else the sheet's floor. */
@@ -177,12 +225,12 @@ public class Rollup {
     }
 
     /**
-     * A claim's live due: its amount at a percent rate, rounded half to even to two decimals, and at
+     * A claim's live due: its amount at a percent rate, rounded to two decimals by {@code mode}, and at
      * least the floor; null when there is no rate (n/a is not floored).
      */
-    public static BigDecimal liveDue(String amount, BigDecimal pct, BigDecimal floor) {
+    public static BigDecimal liveDue(String amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
         if (pct == null) return null;
-        BigDecimal due = new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+        BigDecimal due = new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, mode);
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 

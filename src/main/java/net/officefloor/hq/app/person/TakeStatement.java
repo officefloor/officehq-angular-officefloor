@@ -53,9 +53,10 @@ public class TakeStatement {
                 continue;
             }
             counted++;
-            BigDecimal figure = figure(c, claims, id, pid, floor);
+            java.math.RoundingMode mode = rollup.rounding(id, c);
+            BigDecimal figure = figure(c, claims, id, pid, floor, mode);
             // The total includes each overdue claim's late charge; the claim binds only its figure.
-            if (figure != null) total = total.add(figure).add(Rollup.lateCharge(c, figure, late));
+            if (figure != null) total = total.add(figure).add(Rollup.lateCharge(c, figure, late, mode));
             if (figure != null) anyFigure = true;
             claims.setStated(id, c.id(), true, figure);
         }
@@ -72,9 +73,9 @@ public class TakeStatement {
      * (at least the floor, so a statement binds the floored figure).
      */
     private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
-            BigDecimal floor) {
+            BigDecimal floor, java.math.RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), Rollup.floorOf(c, floor));
+        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), Rollup.floorOf(c, floor), mode);
     }
 }

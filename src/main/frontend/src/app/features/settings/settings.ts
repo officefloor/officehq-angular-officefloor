@@ -19,15 +19,26 @@ interface SettingsResponse {
   terms: number;
   /** Two decimals: an overdue claim gains this percent of its figure for every full 30 days overdue. */
   latePct: string;
+  /** yyyy-mm-dd; null when blank (the policy date is then the sheet's today). */
+  policyDate: string | null;
 }
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
+
+/** Whether a yyyy-mm-dd text is a real calendar date. */
+function validDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
-// The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor, the terms and the late percent.
+// The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor, the terms, the late percent
+// and the policy date (a claim dated before it rounds half up, on or after it half to even).
 @Component({
   selector: 'app-settings',
   template: `
@@ -99,6 +110,15 @@ function errorText(err: unknown, fallback: string): string {
           [value]="lateInput()"
           (input)="lateInput.set(inputValue($event)); lateTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-policy-date">Policy date (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          [value]="policyInput()"
+          (input)="policyInput.set(inputValue($event)); policyTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="policyTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="policyTouched.set(true); settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -108,6 +128,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
       <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
+      <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
     </section>
   `,
 })
@@ -130,6 +151,8 @@ export class Settings {
   protected readonly termsTouched = signal(false);
   protected readonly lateInput = signal('');
   protected readonly lateTouched = signal(false);
+  protected readonly policyInput = signal('');
+  protected readonly policyTouched = signal(false);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
@@ -145,6 +168,7 @@ export class Settings {
         this.session.floor.set('1.00');
         this.session.terms.set(14);
         this.session.latePct.set('0.00');
+        this.session.policyDateSet.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -176,6 +200,7 @@ export class Settings {
     this.session.floor.set(s.floor);
     this.session.terms.set(s.terms);
     this.session.latePct.set(s.latePct);
+    this.session.policyDateSet.set(s.policyDate);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -232,7 +257,11 @@ export class Settings {
     const floor = this.floorInput().trim();
     const terms = this.termsInput().trim();
     const latePct = this.lateInput().trim();
-    if (this.limitTouched() || (!this.floorTouched() && !this.termsTouched() && !this.lateTouched())) {
+    const policyDate = this.policyInput().trim();
+    if (
+      this.limitTouched() ||
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched())
+    ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
         this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
@@ -261,6 +290,13 @@ export class Settings {
       }
       changes.push({ key: 'late-pct', value: latePct });
     }
+    if (this.policyTouched()) {
+      if (policyDate !== '' && !validDate(policyDate)) {
+        this.settingsError.set('Enter the policy date as yyyy-mm-dd, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'policy-date', value: policyDate });
+    }
     this.settingsBusy.set(true);
     try {
       for (const { key, value } of changes) {
@@ -274,6 +310,9 @@ export class Settings {
         } else if (key === 'floor') {
           this.floorInput.set('');
           this.floorTouched.set(false);
+        } else if (key === 'policy-date') {
+          this.policyInput.set('');
+          this.policyTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

@@ -12,6 +12,7 @@ public class SettingRepository {
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
+    public static final String POLICY_DATE = "policy-date";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -72,6 +73,21 @@ public class SettingRepository {
     public BigDecimal latePct(String sheetId) {
         String v = get(sheetId, LATE_PCT);
         return v == null || v.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+    }
+
+    /** The policy date as set (yyyy-mm-dd), or null when blank (then it is the sheet's today). */
+    public String policyDateSet(String sheetId) {
+        String v = get(sheetId, POLICY_DATE);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /**
+     * The policy date in force: as set, else the sheet's {@code today}. A claim dated before it rounds
+     * half up; one dated on or after it rounds half to even.
+     */
+    public java.time.LocalDate policyDate(String sheetId, java.time.LocalDate today) {
+        String v = policyDateSet(sheetId);
+        return v == null ? today : java.time.LocalDate.parse(v);
     }
 
     /** The terms in days: a claim's due-by is its date plus these. 14 until set. */

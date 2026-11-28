@@ -25,8 +25,12 @@ export class Session {
   readonly terms = signal(14);
   /** The active sheet's late percent (two decimals): an overdue claim gains it for every full 30 days overdue. Kept by the settings. */
   readonly latePct = signal('0.00');
-  /** What a claim's late charge depends on: the late percent, the terms and the sheet's today. */
-  readonly late = computed(() => ({ pct: this.latePct(), terms: this.terms(), today: this.today() }));
+  /** The active sheet's policy date as set (yyyy-mm-dd), or null when blank. Kept by the settings. */
+  readonly policyDateSet = signal<string | null>(null);
+  /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
+  readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
+  /** What a claim's due depends on beyond its rate: the late percent, the terms, the sheet's today and the policy date. */
+  readonly late = computed(() => ({ pct: this.latePct(), terms: this.terms(), today: this.today(), policy: this.policyDate() }));
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 
