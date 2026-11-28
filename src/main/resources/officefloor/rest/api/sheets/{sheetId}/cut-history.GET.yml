@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.pool.ListCutHistory
+  govern: [ readonly-transaction ]

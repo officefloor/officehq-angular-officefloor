@@ -43,6 +43,15 @@ interface Pool {
   crew?: boolean;
 }
 
+/** A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end. */
+interface CutHistory {
+  period: string;
+  to: string;
+  pot: string | null;
+  pools: Pool[];
+  people: PoolPerson[];
+}
+
 interface PoolView {
   pool: Pool;
   /** Each member's cut is '' when the pool is unbalanced, it has no pot, or every member is retired. */
@@ -107,6 +116,63 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
+/**
+ * Each pool's view on a day (the sheet's today), from the pools, the people and the pot. A pool that is a
+ * member of none has the sheet's pot; a pool that is a member of another has its cut there as its pot
+ * (none when the pool above is unbalanced or has no pot).
+ */
+function buildViews(pools: Pool[], peopleList: PoolPerson[], sheetPot: string | null, today: string | null): PoolView[] {
+  const people = new Map(peopleList.map((p) => [p.id, p]));
+  const byId = new Map(pools.map((p) => [p.id, p]));
+  const views = new Map<number, PoolView>();
+  const build = (pool: Pool, pot: number | null): void => {
+    let total = 0;
+    // A member whose dates do not include today is left out entirely: no share counted, no cut.
+    const members = pool.members.map((m) => {
+      const outside = !memberOn(m, today);
+      if (m.poolId !== null) {
+        const sub = byId.get(m.poolId);
+        if (!outside) total += cents(m.share);
+        return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, outside, cut: '' };
+      }
+      const p = m.personId === null ? undefined : people.get(m.personId);
+      const retired = p !== undefined && p.retiredFrom !== null;
+      if (!outside) total += cents(m.share);
+      return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
+    });
+    const balanced = total === 10000;
+    // A pool whose every member (in its dates) is retired shows no cuts.
+    const inside = members.filter((m) => !m.outside);
+    const allRetired = inside.length > 0 && inside.every((m) => m.retired);
+    let c: number[] | null = null;
+    const personCuts: { personId: number; cents: number }[] = [];
+    if (balanced && pot !== null && !allRetired) {
+      c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
+      members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
+      pool.members.forEach((m, i) => {
+        if (m.personId !== null && !members[i].outside) personCuts.push({ personId: m.personId, cents: c![i] });
+      });
+    }
+    views.set(pool.id, {
+      pool,
+      members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
+      personCuts,
+      total: centsText(total),
+      balanced,
+    });
+    members.forEach((m, i) => {
+      const sub = m.poolId === null ? undefined : byId.get(m.poolId);
+      if (sub !== undefined && !views.has(sub.id)) build(sub, c === null || m.outside ? null : c[i]);
+    });
+  };
+  const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
+  const top = sheetPot !== null && sheetPot !== '' ? cents(sheetPot) : null;
+  for (const pool of pools) if (!inner.has(pool.id)) build(pool, top);
+  // Anything not reached (never expected: the store refuses cycles) shows without cuts.
+  for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
+  return pools.map((p) => views.get(p.id)!);
+}
+
 // The sheet's pools: each has members (people with a share percent); balanced when the shares total 100.00.
 // Each crew is also a pool, listed after the pools added here.
 @Component({
@@ -136,6 +202,9 @@ function errorText(err: unknown, fallback: string): string {
                   {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
                   — cut <span data-testid="pool-cut">{{ m.cut }}</span>
                   @if (m.retired) { (retired) }
+                  @for (h of history(); track h.period) {
+                    — {{ h.period }} cut <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(v.pool.id)?.get(m.key) ?? '' }}</span>
+                  }
                 </li>
               }
             </ul>
@@ -200,6 +269,9 @@ export class Pools {
   /** The refusal of the last member added to a pool, shown on that pool's row. */
   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
   private fetches = 0;
+  /** The cut history as read: each ended period with the pools, people and pot as they stood at its end. */
+  protected readonly cutHistory = signal<CutHistory[]>([]);
+  private historyFetches = 0;
   /** The pools that may be chosen as a member of another (not a crew's pool). */
   protected readonly memberPools = computed(() => this.pools().filter((p) => !p.crew));
 
@@ -207,60 +279,24 @@ export class Pools {
    * Each pool's view. A pool that is a member of none has the sheet's pot; a pool that is a member of
    * another has its cut there as its pot (none when the pool above is unbalanced or has no pot).
    */
-  protected readonly views = computed<PoolView[]>(() => {
-    const people = new Map(this.people().map((p) => [p.id, p]));
-    const pools = this.pools();
-    const byId = new Map(pools.map((p) => [p.id, p]));
-    const sheetPot = this.session.pot();
-    const today = this.session.today();
-    const views = new Map<number, PoolView>();
-    const build = (pool: Pool, pot: number | null): void => {
-      let total = 0;
-      // A member whose dates do not include today is left out entirely: no share counted, no cut.
-      const members = pool.members.map((m) => {
-        const outside = !memberOn(m, today);
-        if (m.poolId !== null) {
-          const sub = byId.get(m.poolId);
-          if (!outside) total += cents(m.share);
-          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, outside, cut: '' };
-        }
-        const p = m.personId === null ? undefined : people.get(m.personId);
-        const retired = p !== undefined && p.retiredFrom !== null;
-        if (!outside) total += cents(m.share);
-        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
-      });
-      const balanced = total === 10000;
-      // A pool whose every member (in its dates) is retired shows no cuts.
-      const inside = members.filter((m) => !m.outside);
-      const allRetired = inside.length > 0 && inside.every((m) => m.retired);
-      let c: number[] | null = null;
-      const personCuts: { personId: number; cents: number }[] = [];
-      if (balanced && pot !== null && !allRetired) {
-        c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
-        members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
-        pool.members.forEach((m, i) => {
-          if (m.personId !== null && !members[i].outside) personCuts.push({ personId: m.personId, cents: c![i] });
-        });
+  /** Each pool's view on the sheet's today. */
+  protected readonly views = computed<PoolView[]>(() =>
+    buildViews(this.pools(), this.people(), this.session.pot(), this.session.today()),
+  );
+
+  /**
+   * For every period whose to-date is on or before the sheet's today (earliest first), its name and each
+   * member's cut as it stood at the end of it, by pool id then member key ('' when there was none).
+   */
+  protected readonly history = computed<{ period: string; cuts: Map<number, Map<string, string>> }[]>(() =>
+    this.cutHistory().map((h) => {
+      const cuts = new Map<number, Map<string, string>>();
+      for (const v of buildViews(h.pools ?? [], h.people ?? [], h.pot, h.to)) {
+        cuts.set(v.pool.id, new Map(v.members.map((m) => [m.key, m.cut])));
       }
-      views.set(pool.id, {
-        pool,
-        members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
-        personCuts,
-        total: centsText(total),
-        balanced,
-      });
-      members.forEach((m, i) => {
-        const sub = m.poolId === null ? undefined : byId.get(m.poolId);
-        if (sub !== undefined && !views.has(sub.id)) build(sub, c === null || m.outside ? null : c[i]);
-      });
-    };
-    const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
-    const top = sheetPot !== null && sheetPot !== '' ? cents(sheetPot) : null;
-    for (const pool of pools) if (!inner.has(pool.id)) build(pool, top);
-    // Anything not reached (never expected: the store refuses cycles) shows without cuts.
-    for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
-    return pools.map((p) => views.get(p.id)!);
-  });
+      return { period: h.period, cuts };
+    }),
+  );
 
   /**
    * Each person's cut total in cents, by person id: their cuts across every pool they are a member of
@@ -280,8 +316,17 @@ export class Pools {
       this.session.loads();
       untracked(() => {
         this.pools.set([]);
+        this.cutHistory.set([]);
         this.memberError.set(null);
         if (sheet !== null) void this.session.track(this.fetch(sheet));
+      });
+    });
+    // A new today (or as-of date) changes which periods have ended: re-read the cut history.
+    effect(() => {
+      this.session.today();
+      untracked(() => {
+        const sheet = this.session.sheet();
+        if (sheet !== null) void this.session.track(this.fetchHistory(sheet));
       });
     });
     // Re-read the members when the people change (a merge moves a person's memberships to another).
@@ -309,6 +354,19 @@ export class Pools {
     try {
       const res = await firstValueFrom(this.http.get<Pool[]>(this.url(sheet)));
       if (n === this.fetches && this.session.sheet() === sheet) this.pools.set(res ?? []);
+    } catch {
+      // stays as it is; the next load re-reads it
+    }
+    await this.fetchHistory(sheet);
+  }
+
+  private async fetchHistory(sheet: string): Promise<void> {
+    const n = ++this.historyFetches;
+    try {
+      const res = await firstValueFrom(
+        this.http.get<CutHistory[]>(`/api/sheets/${encodeURIComponent(sheet)}/cut-history`),
+      );
+      if (n === this.historyFetches && this.session.sheet() === sheet) this.cutHistory.set(res ?? []);
     } catch {
       // stays as it is; the next load re-reads it
     }
@@ -414,6 +472,7 @@ export class Pools {
       );
       this.fetches++;
       if (this.session.sheet() === sheet) this.pools.set(res ?? []);
+      void this.session.track(this.fetchHistory(sheet));
       this.shares.update((m) => new Map(m).set(pool.id, ''));
       this.choices.update((m) => new Map(m).set(pool.id, ''));
       this.froms.update((m) => new Map(m).set(pool.id, ''));
