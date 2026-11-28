@@ -921,7 +921,7 @@ export class Claims {
 
   protected due(c: Claim): string {
     const grade = gradeAt(this.grades(), c.date);
-    return dueText(claimDueCents(c, rateAt(this.rates(), grade ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims(), grade));
+    return dueText(claimDueCents(c, rateAt(this.rates(), grade ?? '', c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), grade));
   }
 
   protected dueByOf(c: Claim): string {

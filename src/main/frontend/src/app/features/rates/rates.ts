@@ -15,6 +15,17 @@ export interface Rate {
   level?: number;
   /** How many versions the rate has; its pct is always the newest one's. */
   version?: number;
+  /** Ids of the claims the newest version does not apply to (it was saved forward-only after they were added). */
+  excluded?: number[];
+  /** Older versions, newest first: a claim the newest does not apply to takes the first that applies to it. */
+  older?: { pct: string; to: string | null; excluded?: number[] }[];
+}
+
+/** The pct and to-date of a rate's version that applies to a claim (undefined: any claim, the newest); null when none does. */
+function versionFor(r: Rate, claimId: number | undefined): { pct: string; to: string | null } | null {
+  if (claimId === undefined || !(r.excluded ?? []).includes(claimId)) return { pct: r.pct, to: r.to ?? null };
+  for (const o of r.older ?? []) if (!(o.excluded ?? []).includes(claimId)) return { pct: o.pct, to: o.to ?? null };
+  return null;
 }
 
 /** What a candidate rate would change: how many claims would show a different due, and the sum of the differences (cents). */
@@ -39,17 +50,24 @@ const MAX_LEVEL = 3;
  * latest on or before it (no from-date: from the beginning of time); none applies when there is no
  * such rate, or when that rate's to-date is before the date. The sheet's own rates are looked at
  * first; when none applies, its parent's, then the parent's parent, up to three levels up. Null
- * when no level has one.
+ * when no level has one. Given a claim's id, a rate version saved forward-only after the claim was added
+ * does not apply to it (the rate in force, without a claim, takes no account of that).
  */
-export function rateAt(rates: readonly Rate[], grade: string, date: string | null): string | null {
+export function rateAt(rates: readonly Rate[], grade: string, date: string | null, claimId?: number): string | null {
   for (let level = 0; level <= MAX_LEVEL; level++) {
     let best: Rate | null = null;
+    let bestValue: { pct: string; to: string | null } | null = null;
     for (const r of rates) {
       if ((r.level ?? 0) !== level || r.grade !== grade) continue;
       if (r.from !== null && (date === null || r.from > date)) continue;
-      if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+      const value = versionFor(r, claimId);
+      if (value === null) continue;
+      if (best === null || (best.from ?? '') < (r.from ?? '')) {
+        best = r;
+        bestValue = value;
+      }
     }
-    if (best !== null && !(best.to != null && date !== null && best.to < date)) return best.pct;
+    if (best !== null && bestValue !== null && !(bestValue.to !== null && date !== null && bestValue.to < date)) return bestValue.pct;
   }
   return null;
 }

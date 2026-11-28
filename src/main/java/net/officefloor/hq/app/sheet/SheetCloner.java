@@ -51,10 +51,10 @@ public class SheetCloner {
                 + " SELECT ?, setting_key, from_date, setting_val FROM sheet_setting_dated WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role)"
                 + " SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?", to, from);
-        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version)"
-                + " SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
-        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
-                + " SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ? ORDER BY id", to, from);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_seq)"
+                + " SELECT ?, grade, pct, from_date, to_date, version, after_seq FROM rate WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, after_seq)"
+                + " SELECT ?, grade, from_date, version, pct, to_date, after_seq FROM rate_version WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date)"
                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO sheet_tag_used (sheet_id, tag)"
@@ -114,9 +114,9 @@ public class SheetCloner {
         for (Map.Entry<Long, Long> person : personIds.entrySet()) {
             for (Long claimId : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?"
                     + " ORDER BY list_order, id", Long.class, from, person.getKey())) {
-                long newClaim = insert("INSERT INTO claim (sheet_id, person_id, list_order, " + CLAIM_COPY_COLUMNS
-                        + ") SELECT ?, ?, (SELECT COALESCE(MAX(o.list_order), 0) + 1 FROM claim o WHERE o.sheet_id = ?), "
-                        + CLAIM_COPY_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
+                long newClaim = insert("INSERT INTO claim (sheet_id, person_id, list_order, added_seq, " + CLAIM_COPY_COLUMNS
+                        + ") SELECT ?, ?, (SELECT COALESCE(MAX(o.list_order), 0) + 1 FROM claim o WHERE o.sheet_id = ?),"
+                        + " COALESCE(added_seq, id), " + CLAIM_COPY_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?",
                         to, person.getValue(), to, claimId, from);
                 claimIds.put(claimId, newClaim);
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"

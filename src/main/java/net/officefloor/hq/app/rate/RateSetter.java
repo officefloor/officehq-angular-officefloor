@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.rate;
 
+import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 
@@ -8,9 +9,15 @@ public final class RateSetter {
     private RateSetter() {
     }
 
-    public static RateResponse apply(String id, String by, RateFields.Parsed r, RateRepository rates, Audit audit, Rollup rollup) {
+    /**
+     * Set the rate. One with a from-date on or after the sheet's today is forward-only: it applies only to
+     * claims added after it is saved.
+     */
+    public static RateResponse apply(String id, String by, RateFields.Parsed r, LocalDate today, RateRepository rates,
+            Audit audit, Rollup rollup) {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        int version = rates.set(id, r.grade(), r.from(), r.to(), r.pct());
+        boolean forwardOnly = r.from() != null && today != null && !r.from().isBefore(today);
+        int version = rates.set(id, r.grade(), r.from(), r.to(), r.pct(), forwardOnly);
         String shown = r.pct().toPlainString();
         String fromShown = r.from() == null ? null : r.from().toString();
         String toShown = r.to() == null ? null : r.to().toString();
@@ -18,6 +25,7 @@ public final class RateSetter {
                 + (fromShown == null ? "" : " from=" + fromShown)
                 + (toShown == null ? "" : " to=" + toShown));
         rollup.report(id, by, figuresBefore);
-        return new RateResponse(r.grade(), shown, fromShown, toShown, version);
+        RateResponse stored = rates.one(id, r.grade(), r.from());
+        return stored != null ? stored : new RateResponse(r.grade(), shown, fromShown, toShown, version);
     }
 }

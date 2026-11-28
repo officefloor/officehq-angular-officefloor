@@ -20,6 +20,6 @@ public class SetRate {
         if (request == null) throw new InvalidSheetException("Choose a grade: A, B or C.");
         RateFields.Parsed parsed = RateFields.parse(request.grade(), request.pct(), request.from(), request.to());
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
-        response.send(RateSetter.apply(id, by, parsed, rates, audit, rollup));
+        response.send(RateSetter.apply(id, by, parsed, sheets.today(id), rates, audit, rollup));
     }
 }

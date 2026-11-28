@@ -43,7 +43,7 @@ public class ImportRates {
         if (lines.isEmpty()) throw new InvalidSheetException("Paste at least one line of grade,rate,from,to.");
 
         List<RateResponse> set = new ArrayList<>();
-        for (RateFields.Parsed line : lines) set.add(RateSetter.apply(id, by, line, rates, audit, rollup));
+        for (RateFields.Parsed line : lines) set.add(RateSetter.apply(id, by, line, sheets.today(id), rates, audit, rollup));
         response.send(new ImportRatesResponse(set.size(), set));
     }
 }

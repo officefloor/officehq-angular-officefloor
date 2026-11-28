@@ -184,12 +184,20 @@ public class ClaimRepository {
      * when there is none or its to-date is before the date; with none on the sheet, its parent's, up to three levels up.
      */
     public BigDecimal rateOf(String sheetId, long personId, LocalDate on) {
+        return rateOf(sheetId, personId, on, null);
+    }
+
+    /**
+     * As {@link #rateOf(String, long, LocalDate)}, for a claim (by id; null: any claim): a rate version saved
+     * forward-only after the claim was added does not apply to it.
+     */
+    public BigDecimal rateOf(String sheetId, long personId, LocalDate on, Long claimId) {
         List<String> grade = jdbc.query(
                 "SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON + " FROM person p WHERE p.id = ? AND p.sheet_id = ?",
                 (rs, n) -> rs.getString(1), Date.valueOf(on), personId, sheetId);
         if (grade.isEmpty() || grade.get(0) == null) return null;
         String pct = net.officefloor.hq.app.rate.RateResponse.rateAt(
-                new net.officefloor.hq.app.rate.RateRepository(jdbc).effective(sheetId), grade.get(0), on.toString());
+                new net.officefloor.hq.app.rate.RateRepository(jdbc).effective(sheetId), grade.get(0), on.toString(), claimId);
         return pct == null ? null : new BigDecimal(pct);
     }
 

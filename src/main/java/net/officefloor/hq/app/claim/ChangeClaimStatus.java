@@ -332,7 +332,7 @@ public class ChangeClaimStatus {
         java.math.RoundingMode mode = rollup.rounding(id, claim);
         BigDecimal figure = Rollup.bound(claim) && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                 : Rollup.liveDue(claim.amount(),
-                        claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())), mode);
+                        claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()), claim.id()), mode);
         return Rollup.dueOn(claim, figure, Rollup.floorOf(claim, settings.floors(id)), rollup.late(id), mode);
     }
 }

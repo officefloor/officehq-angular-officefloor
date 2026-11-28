@@ -83,7 +83,7 @@ public class Rollup {
                 if (c.personId() != p.id() || !counts(c, p, today)) continue;
                 // a correction counts toward due but not toward claimed
                 if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
+                BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                         rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
                     due = due.add(d);
@@ -137,7 +137,7 @@ public class Rollup {
             String in = ClaimRepository.dueByOf(c).toString();
             if (p == null || in.compareTo(f) < 0 || in.compareTo(t) > 0) continue;
             if (!countsAtEnd(c, p, today, t)) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
+            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                     rounding(roundDate(c, dates), policy, modes));
             if (d != null) totals.merge(p.id(), d, BigDecimal::add);
         }
@@ -159,7 +159,7 @@ public class Rollup {
         if (p == null) return null;
         LocalDate today = sheets.today(sheetId);
         Late late = late(sheetId);
-        BigDecimal d = claimDue(c, rateAt(rates.effective(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
+        BigDecimal d = claimDue(c, rateAt(rates.effective(sheetId), p.gradeOn(c.date()), c.date(), c.id()), settings.floors(sheetId),
                 late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today), settings.roundings(sheetId)));
         return d == null ? "n/a" : d.setScale(2).toPlainString();
     }
@@ -431,5 +431,10 @@ public class Rollup {
     /** The grade's rate in force on a date (yyyy-mm-dd), the sheet's own else its nearest ancestor's. */
     private static String rateAt(List<RateResponse> list, String grade, String date) {
         return RateResponse.rateAt(list, grade, date);
+    }
+
+    /** The grade's rate that applies to a claim dated on a date (see {@link RateResponse#rateAt(List, String, String, Long)}). */
+    private static String rateAt(List<RateResponse> list, String grade, String date, long claimId) {
+        return RateResponse.rateAt(list, grade, date, claimId);
     }
 }

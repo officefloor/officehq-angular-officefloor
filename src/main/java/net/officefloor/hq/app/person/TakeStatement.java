@@ -137,6 +137,6 @@ public class TakeStatement {
             java.math.RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), mode);
+        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date()), c.id()), mode);
     }
 }
