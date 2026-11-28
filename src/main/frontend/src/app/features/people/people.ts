@@ -112,6 +112,14 @@ interface Consolidated {
   selfPeopleCount: number;
   selfDueTotal: string;
   selfOverdueTotal: string;
+  /** Per grade, the descendants' due-totals of the people on it (retired left out), added up. */
+  gradeDueTotals: Record<string, string>;
+  /** Per status, how many of the descendants' claims have it. */
+  statusCounts: Record<string, number>;
+  /** Per grade, this sheet's own (as of the as-of date). */
+  selfGradeDueTotals: Record<string, string>;
+  /** Per status, this sheet's own (as of the as-of date). */
+  selfStatusCounts: Record<string, number>;
 }
 
 interface Patron {
@@ -297,6 +305,16 @@ const PERSON_COLUMNS = [
           <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
           due total <strong data-testid="consolidated-due-total">{{ consolidatedDueTotal() }}</strong>,
           overdue total <strong data-testid="consolidated-overdue-total">{{ consolidatedOverdueTotal() }}</strong></p>
+        <ul aria-label="Consolidated due total per grade">
+          @for (g of consolidatedGrades(); track g.grade) {
+            <li>Grade {{ g.grade }}: <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</strong></li>
+          }
+        </ul>
+        <ul aria-label="Consolidated claims per status">
+          @for (s of consolidatedStatuses(); track s.status) {
+            <li>{{ s.status }}: <strong [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</strong></li>
+          }
+        </ul>
       </section>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
@@ -1225,6 +1243,10 @@ export class People {
     selfPeopleCount: 0,
     selfDueTotal: '0.00',
     selfOverdueTotal: '0.00',
+    gradeDueTotals: {},
+    statusCounts: {},
+    selfGradeDueTotals: {},
+    selfStatusCounts: {},
   });
   /** Whether an as-of date is set: the consolidated figures then use this sheet's figures as of that date from the server. */
   private readonly asOfSet = computed(() => this.session.asOf() !== null);
@@ -1245,6 +1267,28 @@ export class People {
         cents(this.descendants().overdueTotal),
     ),
   );
+  /** Per grade: this sheet's due-total on it as the summary shows it, plus each descendant's. */
+  protected readonly consolidatedGrades = computed(() => {
+    const d = this.descendants();
+    const own = new Map(this.gradeSummary().map((g) => [g.grade, g.dueTotal]));
+    return GRADES.map((grade) => ({
+      grade,
+      dueTotal: money(
+        cents(this.asOfSet() ? (d.selfGradeDueTotals?.[grade] ?? '0.00') : (own.get(grade) ?? '0.00')) +
+          cents(d.gradeDueTotals?.[grade] ?? '0.00'),
+      ),
+    }));
+  });
+  /** Per status: how many claims on this sheet and its descendants have it. */
+  protected readonly consolidatedStatuses = computed(() => {
+    const d = this.descendants();
+    return SUMMARY_STATUSES.map((status) => ({
+      status,
+      count:
+        (this.asOfSet() ? (d.selfStatusCounts?.[status] ?? 0) : this.statusCount(status)) +
+        (d.statusCounts?.[status] ?? 0),
+    }));
+  });
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
   /**

@@ -6,7 +6,12 @@ package net.officefloor.hq.app.consolidated;
  * descendant as that sheet shows them, added up (two decimals). The sheet's own figures come with
  * them (selfPeopleCount, selfDueTotal, selfOverdueTotal). While an as-of date is set, every one of these
  * figures is as of that date: each sheet as it stood at the end of that day, with that date as its today.
+ * Per grade (gradeDueTotals), the due-totals of the people (retired people left out) on that grade on their
+ * sheet's today, added up over the descendants; per status (statusCounts), how many of the descendants'
+ * claims have it. The sheet's own come with them (selfGradeDueTotals, selfStatusCounts).
  */
 public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal, int selfPeopleCount,
-        String selfDueTotal, String selfOverdueTotal) {
+        String selfDueTotal, String selfOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+        java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> selfGradeDueTotals,
+        java.util.Map<String, Integer> selfStatusCounts) {
 }
