@@ -1,0 +1,278 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 721e5b05..3b78a7a7 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -39,6 +39,8 @@ interface SettingsResponse {
+   escalateAfter?: number | null;
+   /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
+   reviewSla?: number | null;
++  /** One of the grades; null when blank (A): the grade the quick-add bar and a blank import grade give a new person. */
++  defaultGrade?: string | null;
+   /** The proof kinds, comma separated; '' when blank (none): a claim above the proof threshold needs a proof of each. */
+   proofKinds?: string;
+   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
+@@ -418,6 +420,15 @@ function errorText(err: unknown, fallback: string): string {
+           (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
+           (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
+         />
++        <label for="setting-default-grade">Default grade (A, B or C; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
++        <input
++          id="setting-default-grade"
++          data-testid="setting-default-grade"
++          [value]="defaultGradeInput()"
++          (input)="defaultGradeInput.set(inputValue($event)); defaultGradeTouched.set(true); settingsError.set(null)"
++          (keydown.delete)="defaultGradeTouched.set(true); settingsError.set(null)"
++          (keydown.backspace)="defaultGradeTouched.set(true); settingsError.set(null)"
++        />
+         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
+         <input
+           id="setting-proof-kinds"
+@@ -479,6 +490,7 @@ function errorText(err: unknown, fallback: string): string {
+       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
+       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
+       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
++      <p>Default grade (blank: A): <span data-testid="setting-default-grade-current">{{ defaultGrade() ?? '' }}</span></p>
+       <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{{ proofKinds() }}</span></p>
+       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
+       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
+@@ -565,6 +577,10 @@ export class Settings {
+   protected readonly escalateAfter = signal<number | null>(null);
+   protected readonly reviewSlaInput = signal('');
+   protected readonly reviewSlaTouched = signal(false);
++  protected readonly defaultGradeInput = signal('');
++  protected readonly defaultGradeTouched = signal(false);
++  /** The default grade as set; null when blank (A). */
++  protected readonly defaultGrade = signal<string | null>(null);
+   protected readonly proofKindsInput = signal('');
+   protected readonly proofKindsTouched = signal(false);
+   /** The proof kinds as set, comma separated; '' when blank (none). */
+@@ -604,6 +620,7 @@ export class Settings {
+         this.graceDays.set(null);
+         this.escalateAfter.set(null);
+         this.session.reviewSla.set(null);
++        this.defaultGrade.set(null);
+         this.proofKinds.set('');
+         this.session.pot.set(null);
+         this.alertThreshold.set(null);
+@@ -691,6 +708,7 @@ export class Settings {
+     this.graceDays.set(s.graceDays ?? null);
+     this.escalateAfter.set(s.escalateAfter ?? null);
+     this.session.reviewSla.set(s.reviewSla ?? null);
++    this.defaultGrade.set(s.defaultGrade ?? null);
+     this.proofKinds.set(s.proofKinds ?? '');
+     this.session.pot.set(s.pot ?? null);
+     this.alertThreshold.set(s.alertThreshold ?? null);
+@@ -757,7 +775,7 @@ export class Settings {
+     const cap = this.capInput().trim();
+     if (
+       this.limitTouched() ||
+-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
++      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+     ) {
+       const value = this.limitInput().trim();
+@@ -935,6 +953,14 @@ export class Settings {
+       }
+       changes.push({ key: 'review-sla', value: sla });
+     }
++    if (this.defaultGradeTouched()) {
++      const grade = this.defaultGradeInput().trim();
++      if (grade !== '' && !(GRADES as readonly string[]).includes(grade)) {
++        this.settingsError.set('Choose the default grade: A, B or C, or leave it blank for A.');
++        return;
++      }
++      changes.push({ key: 'default-grade', value: grade });
++    }
+     if (this.proofKindsTouched()) {
+       const kinds = this.proofKindsInput().trim();
+       if (kinds !== '' && !kinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
+@@ -1023,6 +1049,9 @@ export class Settings {
+         } else if (key === 'review-sla') {
+           this.reviewSlaInput.set('');
+           this.reviewSlaTouched.set(false);
++        } else if (key === 'default-grade') {
++          this.defaultGradeInput.set('');
++          this.defaultGradeTouched.set(false);
+         } else if (key === 'proof-kinds') {
+           this.proofKindsInput.set('');
+           this.proofKindsTouched.set(false);
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+index 8beae0d9..f29d28f1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * writes nothing. A line whose name matches a person on the sheet (by name or alias, as names are compared)
+  * updates that person as the person form's save would: their grade is recorded from the sheet's today
+  * (when it changes), and their terms and contact are set when the line gives them. Other lines add a
+- * person exactly as the person form would add them. Lines are applied in order.
++ * person exactly as the person form would add them. A blank grade takes the sheet's default grade (A unless set). Lines are applied in order.
+  */
+ public class ImportPeople {
+ 
+@@ -45,6 +45,7 @@ public class ImportPeople {
+         Set<String> names = new HashSet<>();
+         Set<String> contacts = new HashSet<>();
+         Set<Long> matched = new HashSet<>();
++        String defaultGrade = settings.defaultGrade(id);
+         String[] raw = text.split("\\r?\\n|\\r", -1);
+         for (int i = 0; i < raw.length; i++) {
+             if (raw[i].isBlank()) continue;
+@@ -52,7 +53,7 @@ public class ImportPeople {
+                 String[] f = raw[i].split(",", -1);
+                 if (f.length < 2 || f.length > 4)
+                     throw new InvalidSheetException("Write the line as name,grade,terms,contact.");
+-                PersonRequest fields = new PersonRequest(by, f[0], f[1], null, null, f.length > 2 ? f[2] : null,
++                PersonRequest fields = new PersonRequest(by, f[0], f[1].isBlank() ? defaultGrade : f[1], null, null, f.length > 2 ? f[2] : null,
+                         f.length > 3 ? f[3] : null);
+                 String name = PersonFields.name(fields);
+                 String grade = PersonFields.grade(fields);
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index c67ffe55..33c706bc 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -22,12 +22,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Quick-add a DRAFT claim by the person's name: dated the entry date while set, else the sheet's today, with an empty note. A name
+- * not on the sheet adds the person first, with grade A. One change: every check runs before anything
++ * not on the sheet adds the person first, with the sheet's default grade (A unless set). One change: every check runs before anything
+  * is written, so a refusal leaves no new person behind and writes nothing.
+  */
+ public class QuickAdd {
+-    private static final String NEW_GRADE = "A";
+-
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+             SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+             Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
+@@ -37,7 +35,8 @@ public class QuickAdd {
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         LocalDate entryDate = settings.entryDate(id, today);
+-        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null, null));
++        String newGrade = settings.defaultGrade(id);
++        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), newGrade, null, null, null, null));
+         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
+         BigDecimal amount = ClaimFields.amount(claim);
+         // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
+@@ -46,7 +45,7 @@ public class QuickAdd {
+         LocalDate date = ClaimFields.date(claim, entryDate);
+         String note = ClaimFields.note(claim);
+         PersonResponse person = people.findByName(id, name);
+-        LocalDate dueBy = person == null ? claims.dueByForGrade(id, NEW_GRADE, date) : claims.dueByFor(id, person.id(), date);
++        LocalDate dueBy = person == null ? claims.dueByForGrade(id, newGrade, date) : claims.dueByFor(id, person.id(), date);
+         periods.requireOpen(id, dueBy);
+ 
+         boolean added = person == null;
+@@ -54,10 +53,10 @@ public class QuickAdd {
+         if (!added) people.requireNotRetiredOn(id, person.id(), date);
+         if (added) {
+             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+-            long personId = people.add(id, name, NEW_GRADE, null, null);
+-            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + NEW_GRADE);
++            long personId = people.add(id, name, newGrade, null, null);
++            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + newGrade);
+             rollup.report(id, by, figuresBefore);
+-            person = new PersonResponse(personId, name, NEW_GRADE, 1);
++            person = new PersonResponse(personId, name, newGrade, 1);
+         }
+ 
+         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index 9e7cbc2d..aa4cbecc 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -70,6 +70,9 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * while set, a claim above the proof threshold needs at least one proof of each listed kind before it can
+  * be settled or approved.
+  * <p>
++ * default-grade (not dated) takes one of the grades, or blank for A: the grade the quick-add bar gives a
++ * new person and an import line with a blank grade uses. Its change changes no one.
++ * <p>
+  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
+  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
+  */
+@@ -103,11 +106,17 @@ public class ChangeSetting {
+         boolean parent = SettingRepository.PARENT.equals(key);
+         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
+         boolean kinds = SettingRepository.PROOF_KINDS.equals(key);
++        boolean defaultGrade = SettingRepository.DEFAULT_GRADE.equals(key);
+         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
+-        if (!perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
++        if (!defaultGrade && !perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+         String raw = request.value() == null ? "" : request.value().trim();
+         String value;
+-        if (rounding) {
++        if (defaultGrade) {
++            if (raw.isEmpty()) value = null;
++            else if (!SettingRepository.GRADES.contains(raw))
++                throw new InvalidSheetException("Choose the default grade: A, B or C, or leave it blank for A.");
++            else value = raw;
++        } else if (rounding) {
+             if (raw.isEmpty()) value = null;
+             else if (!raw.equals("half-up") && !raw.equals("half-even"))
+                 throw new InvalidSheetException("Enter the rounding mode as half-up or half-even, or leave it blank.");
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 4daddccf..12a076f6 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -30,6 +30,8 @@ public class SettingRepository {
+     public static final String ESCALATE_AFTER = "escalate-after";
+     /** Undated review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is review-late; blank: none. */
+     public static final String REVIEW_SLA = "review-sla";
++    /** Undated default grade of a new person from the quick-add bar or an import line with a blank grade; blank: A. */
++    public static final String DEFAULT_GRADE = "default-grade";
+     /** Dated per-grade grace days (grace-&lt;grade&gt;): a claim is overdue only once its due-by plus them is before the sheet's today; blank: none. */
+     public static final String GRACE = "grace";
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+@@ -346,6 +348,18 @@ public class SettingRepository {
+         return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+     }
+ 
++    /** The default grade as set, or null when blank (A). */
++    public String defaultGradeSet(String sheetId) {
++        String v = get(sheetId, DEFAULT_GRADE);
++        return v == null || v.isEmpty() ? null : v;
++    }
++
++    /** The grade a new person takes when none is given: the default grade, or A when blank. */
++    public String defaultGrade(String sheetId) {
++        String v = defaultGradeSet(sheetId);
++        return v == null ? "A" : v;
++    }
++
+     /** The review SLA in days as set, or null when blank (none). */
+     public Integer reviewSla(String sheetId) {
+         String v = get(sheetId, REVIEW_SLA);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 5c454e40..f56b6529 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -13,17 +13,17 @@ import java.util.List;
+  * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
+  * recorded for each dated key by from-date, earliest first. {@code perms} holds each action's
+  * permission entry (comma separated roles; "" when blank: the standing rule). {@code graceDays} is the
+- * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code parent} is the parent sheet id (null: none). {@code fiscalStartMonth} is the month (1 to 12) the fiscal year starts in. {@code alertThreshold} is the alert threshold (two decimals; null: blank, off). {@code escalateAfter} is the escalation gap in days (null: blank, off). {@code reviewSla} is the review SLA in days (null: blank, none). {@code proofKinds} is the proof kinds, comma separated ("": blank, none). {@code delegations} holds the delegations of the steward role, in the order made.
++ * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code parent} is the parent sheet id (null: none). {@code fiscalStartMonth} is the month (1 to 12) the fiscal year starts in. {@code alertThreshold} is the alert threshold (two decimals; null: blank, off). {@code escalateAfter} is the escalation gap in days (null: blank, off). {@code reviewSla} is the review SLA in days (null: blank, none). {@code proofKinds} is the proof kinds, comma separated ("": blank, none). {@code defaultGrade} is the default grade of a new person (null: blank, A). {@code delegations} holds the delegations of the steward role, in the order made.
+  */
+ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, Integer> gradeTerms, String cap,
+         java.util.Map<String, List<SettingRepository.DatedValue>> dated,
+-        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, Integer escalateAfter, Integer reviewSla, String proofKinds) {
++        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade) {
+ 
+     /** These settings naming another parent sheet. */
+     public SettingsResponse withParent(String parent) {
+         return new SettingsResponse(roles, clerkLimit, floor, terms, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                dated, perms, graceDays, delegations, entryDate, pot, parent, fiscalStartMonth, alertThreshold, escalateAfter, reviewSla, proofKinds);
++                dated, perms, graceDays, delegations, entryDate, pot, parent, fiscalStartMonth, alertThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade);
+     }
+ 
+     /** The sheet's settings now. */
+@@ -34,6 +34,6 @@ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, Stri
+                 settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id),
+                 settings.graceDays(id), settings.delegations(id), settings.entryDateSet(id), settings.potSet(id), settings.parentSet(id),
+                 settings.fiscalStartMonth(id), settings.alertThresholdSet(id), settings.escalateAfter(id), settings.reviewSla(id),
+-                String.join(",", settings.proofKinds(id)));
++                String.join(",", settings.proofKinds(id)), settings.defaultGradeSet(id));
+     }
+ }
