@@ -17,6 +17,7 @@ import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { Pools } from '../pools/pools';
 import { CrewTotal, Crews } from '../crews/crews';
 import { ClaimTemplatesList } from '../claim-templates/claim-templates';
+import { SheetNotesList } from '../sheet-notes/sheet-notes';
 import { VoidReasons } from '../../core/void-reasons';
 import { PersonPlans, Plan } from '../plans/plans';
 
@@ -172,7 +173,7 @@ const PERSON_COLUMNS = [
 
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
+  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -197,6 +198,7 @@ const PERSON_COLUMNS = [
     <app-audit-viewer />
     <app-void-reasons />
     <app-claim-templates />
+    <app-sheet-notes />
     <app-pools #poolList [people]="people()" />
     <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />

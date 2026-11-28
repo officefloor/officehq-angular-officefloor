@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.note.ListSheetNotes
+  govern: [ readonly-transaction ]
