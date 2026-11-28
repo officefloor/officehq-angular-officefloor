@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 79d9b075..4c4a07fd 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -59,6 +59,13 @@ function leftOut(c: Claim, p: Person | undefined, today: string | null): boolean
+   return heldOn(p, c.date) || retiredOn(p, today);
+ }
+ 
++/** A person's due (cents) of open claims by age: 0–30 days, 31–60, 61 or more. */
++interface Aged {
++  d30: number;
++  d60: number;
++  older: number;
++}
++
+ /** One person named as another's patron. */
+ interface Patron {
+   personId: number;
+@@ -313,6 +320,9 @@ function csvField(v: string): string {
+                 periodFigure(p.id, period.name)
+               }}</span>
+             }
++            — aged 0–30 <span data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</span>
++            — 31–60 <span data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</span>
++            — 61+ <span data-testid="person-aged-61">{{ money(agedOf(p.id).older) }}</span>
+             — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
+             totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
+             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+@@ -554,6 +564,26 @@ export class People {
+     }
+     return by;
+   });
++  /**
++   * Each person's due (cents) of their OPEN and PENDING claims that count, split by the claim's age on the
++   * sheet's today (days from its date): 0 to 30 (also a claim dated after today), 31 to 60, and 61 or more.
++   */
++  private readonly agedByPerson = computed(() => {
++    const people = new Map(this.people().map((p) => [p.id, p]));
++    const today = this.session.today();
++    const by = new Map<number, Aged>();
++    for (const c of this.claims()) {
++      const p = people.get(c.personId);
++      if (p === undefined || !isOpen(c) || !countsLive(c, p, today)) continue;
++      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
++      const a = by.get(p.id) ?? { d30: 0, d60: 0, older: 0 };
++      if (today === null || c.date >= addDays(today, -30)) a.d30 += d;
++      else if (c.date >= addDays(today, -60)) a.d60 += d;
++      else a.older += d;
++      by.set(p.id, a);
++    }
++    return by;
++  });
+   protected readonly overdueCount = computed(() =>
+     this.people().reduce((sum, p) => sum + this.overdueOf(p.id).count, 0),
+   );
+@@ -954,6 +984,10 @@ export class People {
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
+ 
++  protected agedOf(personId: number): Aged {
++    return this.agedByPerson().get(personId) ?? { d30: 0, d60: 0, older: 0 };
++  }
++
+   protected overdueOf(personId: number): { count: number; cents: number } {
+     return this.overdueByPerson().get(personId) ?? { count: 0, cents: 0 };
+   }
