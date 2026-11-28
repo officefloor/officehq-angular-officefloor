@@ -114,7 +114,7 @@ public class TakeStatement {
         int counted = 0;
         Map<Long, BigDecimal> bound = new HashMap<>();
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
-            // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
+            // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless its person is retired and it is unbound.
             if (!Rollup.counts(c, person, today)) continue;
             counted++;
             BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);

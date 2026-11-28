@@ -81,7 +81,7 @@ public class Rollup {
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id()) continue;
-                // a hold leaves a claim in claimed; a correction counts toward due but not toward claimed
+                // a correction counts toward due but not toward claimed
                 if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 if (!counts(c, p, today)) continue;
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
@@ -104,7 +104,7 @@ public class Rollup {
     }
 
     /**
-     * The due-total of the claims that count (SETTLED, or OPEN unless held on its date and unbound) whose due-by falls in from..to (inclusive): each claim's
+     * The due-total of the claims that count (SETTLED, or OPEN unless its person is retired and it is unbound) whose due-by falls in from..to (inclusive): each claim's
      * figure as the screen shows it; a claim with no figure adds nothing.
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
@@ -263,8 +263,8 @@ public class Rollup {
     }
 
     /**
-     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold (the
-     * person's or the claim's own) does not take it out; only its due leaves the totals while held.
+     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts} (a hold, the
+     * person's or the claim's own, takes nothing out of either).
      */
     public static boolean countsClaimed(ClaimResponse c, PersonResponse p, LocalDate today) {
         if (c.deferredOn(today)) return false;
@@ -304,11 +304,12 @@ public class Rollup {
     }
 
     /**
-     * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
-     * one of its person's holds, or itself held, or its person's retirement date is reached (the sheet's today on or after it).
+     * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: its person's
+     * retirement date is reached (the sheet's today on or after it). A hold (the person's or the claim's
+     * own) no longer leaves it out; a hold only pauses the person's pool cut.
      */
     public static boolean leftOut(ClaimResponse c, PersonResponse p, LocalDate today) {
-        return c.held() || p.heldOn(c.date()) || p.retiredOn(today);
+        return p.retiredOn(today);
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

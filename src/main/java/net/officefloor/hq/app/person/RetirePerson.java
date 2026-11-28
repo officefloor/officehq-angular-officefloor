@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Retire a person from a date (the sheet's today when blank). From the day the date is reached (the
  * sheet's today on or after it) their OPEN and PENDING claims unbound by a statement leave the live
- * totals, as a hold's would; claims dated after the date are refused from then on. Audits the figures it moves. A refused retire writes nothing.
+ * totals; claims dated after the date are refused from then on. Audits the figures it moves. A refused retire writes nothing.
  */
 public class RetirePerson {
     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,

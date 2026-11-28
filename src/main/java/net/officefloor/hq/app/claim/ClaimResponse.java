@@ -18,8 +18,7 @@ package net.officefloor.hq.app.claim;
  * reference (null: none), and its tags (sorted; empty: none), and every tag it has ever carried (sorted), and the void reason it was voided with (null: none), and its comments, in the order written
  * ("<user> on <date>: <text>"), and the number of the settle batch that settled it (null: none), and its lines, in the order added
  * ("<label> <qty> x <unit>"; empty: none), and whether a steward waived its late charge (a waived claim bears none), and how many of its proofs are photos
- * (the rest are receipts), and whether it is held (while held, an OPEN or PENDING claim unbound by a statement
- * counts in no live total).
+ * (the rest are receipts), and whether it is held (a held claim still counts in every total).
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,

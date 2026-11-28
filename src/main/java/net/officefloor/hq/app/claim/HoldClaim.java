@@ -11,8 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Toggle an OPEN or PENDING claim's hold: holds a claim not held (CLAIM_HELD), releases a held one
- * (CLAIM_RELEASED). While held, the claim leaves the live totals as a held person's claims do (a figure
- * bound by a statement stays in). A claim in any other status is refused, writing nothing.
+ * (CLAIM_RELEASED). A held claim still counts in every total. A claim in any other status is refused, writing nothing.
  */
 public class HoldClaim {
     public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,

@@ -82,22 +82,18 @@ interface Hold {
   to: string | null;
 }
 
-/** Whether a date falls within one of the person's holds. */
-function heldOn(p: Person | undefined, date: string): boolean {
-  return (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
-}
-
 /** Whether the person's retirement date is reached: the sheet's today is on or after it. */
 function retiredOn(p: Person | undefined, today: string | null): boolean {
   return p?.retiredFrom != null && today !== null && today >= p.retiredFrom;
 }
 
 /**
- * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
- * one of its person's holds, or itself held, or its person's retirement date is reached.
+ * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: its person's
+ * retirement date is reached. A hold (the person's or the claim's own) no longer leaves it out; a hold
+ * only pauses the person's pool cut.
  */
-function leftOut(c: Claim, p: Person | undefined, today: string | null): boolean {
-  return c.held === true || heldOn(p, c.date) || retiredOn(p, today);
+function leftOut(_c: Claim, p: Person | undefined, today: string | null): boolean {
+  return retiredOn(p, today);
 }
 
 /** A person's due (cents) of open claims by age: 0–30 days, 31–60, 61 or more. */
@@ -133,8 +129,8 @@ function countsLive(c: Claim, p: Person | undefined, today: string | null): bool
 }
 
 /**
- * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive}, but a hold (the
- * person's or the claim's own) does not take it out — only the due figures leave the totals while held.
+ * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive} (a hold, the
+ * person's or the claim's own, takes nothing out of either).
  */
 function countsClaimed(c: Claim, p: Person | undefined, today: string | null): boolean {
   return counts(c, today) && !(isOpen(c) && !isBound(c) && retiredOn(p, today));
@@ -1141,7 +1137,7 @@ export class People {
     money(trimmedSum(this.people().map((p) => this.dueOf(p)).filter((d): d is number => d !== null && d !== undefined))),
   );
   /**
-   * Each person's overdue claims that count (OPEN or PENDING, person not held, due-by before the sheet's today):
+   * Each person's overdue claims that count (OPEN or PENDING, person not retired, due-by before the sheet's today):
    * how many, and the sum of their figures (a claim with no figure adds nothing).
    */
   private readonly overdueByPerson = computed(() => {

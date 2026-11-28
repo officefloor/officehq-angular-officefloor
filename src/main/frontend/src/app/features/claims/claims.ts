@@ -65,7 +65,7 @@ export interface Claim {
   lines?: string[];
   /** Whether a steward waived its late charge: a waived claim bears none from then on. */
   waived?: boolean;
-  /** Whether it is held: while held, an OPEN or PENDING claim unbound by a statement counts in no live total. */
+  /** Whether it is held (a held claim still counts in every total). */
   held?: boolean;
 }
 
