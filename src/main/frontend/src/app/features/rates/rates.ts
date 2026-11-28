@@ -203,6 +203,27 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
           </li>
         }
       </ul>
+      <table data-testid="rate-calendar">
+        <caption>Rate calendar {{ calendarYear() ?? '' }}: the rate in force on the first of each month</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of calendarMonths(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of calendarMonths(); track m) {
+                <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ monthRate(g, m) ?? 'n/a' }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
     </section>
   `,
 })
@@ -222,6 +243,13 @@ export class Rates {
     for (const r of this.rates()) if ((r.level ?? 0) === 0) by.set(r.grade, [...(by.get(r.grade) ?? []), r]);
     for (const list of by.values()) list.sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
     return by;
+  });
+  /** The calendar year of the sheet's today; null when there is none. */
+  protected readonly calendarYear = computed(() => this.session.today()?.slice(0, 4) ?? null);
+  /** The months (yyyy-mm) of the sheet's today's calendar year. */
+  protected readonly calendarMonths = computed(() => {
+    const y = this.calendarYear();
+    return y === null ? [] : Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
   });
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
@@ -300,6 +328,11 @@ export class Rates {
   /** The grade's rate in force on the sheet's today. */
   protected current(grade: string): string | null {
     return rateAt(this.rates(), grade, this.session.today());
+  }
+
+  /** The grade's rate in force on the first day of a month (yyyy-mm). */
+  protected monthRate(grade: string, month: string): string | null {
+    return rateAt(this.rates(), grade, `${month}-01`);
   }
 
   protected inputValue(e: Event): string {

@@ -49,7 +49,10 @@ public class PoolRepository {
         return out;
     }
 
-    /** Each crew on the sheet as a pool: the lead and the members at equal shares, the remainder on the lead. */
+    /**
+     * Each crew on the sheet as a pool: the lead and the members still on the sheet at equal shares, the
+     * remainder on the lead (on the first of them when the lead has left).
+     */
     private List<PoolResponse> crews(String sheetId) {
         Map<Long, String> names = new LinkedHashMap<>();
         Map<Long, List<Long>> people = new LinkedHashMap<>();
@@ -61,9 +64,17 @@ public class PoolRepository {
             List<Long> ids = people.get(rs.getLong(1));
             if (ids != null) ids.add(rs.getLong(2));
         }, sheetId);
+        // Only the people still on the sheet (a lead or member transferred away no longer shares).
+        java.util.Set<Long> onSheet = new java.util.HashSet<>(
+                jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ?", Long.class, sheetId));
         List<PoolResponse> out = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet()) {
-            List<Long> ids = people.get(e.getKey());
+            List<Long> ids = new ArrayList<>(people.get(e.getKey()));
+            ids.removeIf(pid -> !onSheet.contains(pid));
+            if (ids.isEmpty()) {
+                out.add(new PoolResponse(-e.getKey(), e.getValue(), List.of(), true));
+                continue;
+            }
             BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(ids.size()), 2, RoundingMode.HALF_EVEN);
             BigDecimal lead = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(ids.size() - 1L)));
             List<PoolResponse.Member> members = new ArrayList<>();
