@@ -1,0 +1,327 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3c4e81e5..0657137c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -487,6 +487,25 @@ function csvField(v: string): string {
+             — from <span data-testid="person-origin">{{ p.origin ?? '' }}</span>
+             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
++            <label [attr.for]="'person-inline-grade-' + p.id">Grade from today</label>
++            <select
++              [id]="'person-inline-grade-' + p.id"
++              data-testid="person-inline-grade"
++              (change)="setInlineGrade(p.id, inputValue($event))"
++            >
++              @for (g of grades; track g) {
++                <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
++              }
++            </select>
++            <button
++              type="button"
++              data-testid="person-inline-grade-save"
++              [attr.aria-label]="'Save the grade of ' + p.name"
++              [disabled]="inlineGrading() === p.id"
++              (click)="inlineGrade(p)"
++            >
++              Save grade
++            </button>
+             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+             — tags <span data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</span>
+@@ -746,6 +765,10 @@ export class People {
+   protected readonly moving = signal<number | null>(null);
+   /** The person being retired. */
+   protected readonly retiring = signal<number | null>(null);
++  /** The grade chosen in each row's inline grade select (unset: the grade shown). */
++  protected readonly inlineGrades = signal<Map<number, string>>(new Map());
++  /** The person whose inline grade is being saved. */
++  protected readonly inlineGrading = signal<number | null>(null);
+   /** The person a hold is being added for. */
+   protected readonly holding = signal<number | null>(null);
+   /** The hold from-date typed on each row (blank: the sheet's today). */
+@@ -788,6 +811,8 @@ export class People {
+   });
+   /** The sheet's claims, newest first. */
+   protected readonly claims = signal<Claim[]>([]);
++  /** Tags once carried by claims that have since left the sheet. */
++  protected readonly tagsLeft = signal<string[]>([]);
+   protected readonly claimsByPerson = computed(() => {
+     const by = new Map<number, Claim[]>();
+     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
+@@ -1100,6 +1125,7 @@ export class People {
+       untracked(() => {
+         this.people.set([]);
+         this.claims.set([]);
++        this.tagsLeft.set([]);
+         this.rates.set([]);
+         this.periods.set([]);
+         this.patrons.set([]);
+@@ -1119,6 +1145,7 @@ export class People {
+         this.importAdded.set(null);
+         this.importError.set(null);
+         this.retireDates.set(new Map());
++        this.inlineGrades.set(new Map());
+         this.holdFroms.set(new Map());
+         this.holdTos.set(new Map());
+         this.statementAsOfs.set(new Map());
+@@ -1155,6 +1182,50 @@ export class People {
+     if (this.rowError()?.id === id) this.rowError.set(null);
+   }
+ 
++  protected setInlineGrade(id: number, value: string): void {
++    this.inlineGrades.update((m) => new Map(m).set(id, value));
++    if (this.rowError()?.id === id) this.rowError.set(null);
++  }
++
++  /** Save the row's chosen grade from the sheet's today, as the person form would. */
++  protected async inlineGrade(p: Person): Promise<void> {
++    if (this.inlineGrading() !== null) return;
++    this.rowError.set(null);
++    this.patronError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
++      return;
++    }
++    this.inlineGrading.set(p.id);
++    try {
++      const grade = this.inlineGrades().get(p.id) ?? this.gradeToday(p);
++      await firstValueFrom(
++        this.http.post<Person>(`${this.url(sheet)}/${p.id}/grade`, { by, grade, version: p.version }),
++      );
++      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++      if (this.session.sheet() === sheet) {
++        this.people.set(list);
++        this.inlineGrades.update((m) => {
++          const next = new Map(m);
++          next.delete(p.id);
++          return next;
++        });
++      }
++    } catch (err) {
++      this.rowError.set({
++        id: p.id,
++        message:
++          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++            ? err.error
++            : 'The grade could not be saved.',
++      });
++    } finally {
++      this.inlineGrading.set(null);
++    }
++  }
++
+   /** Retire the person from the typed date (the sheet's today when blank). */
+   protected async retire(p: Person): Promise<void> {
+     if (this.retiring() !== null) return;
+@@ -1752,6 +1823,7 @@ export class People {
+     const totals = new Map<string, number>();
+     for (const c of this.claims()) for (const t of [...(c.tagsUsed ?? []), ...(c.tags ?? [])]) if (!totals.has(t)) totals.set(t, 0);
+     for (const p of this.people()) for (const t of p.tags ?? []) if (!totals.has(t)) totals.set(t, 0);
++    for (const t of this.tagsLeft()) if (!totals.has(t)) totals.set(t, 0);
+     for (const c of this.claims()) {
+       const p = people.get(c.personId);
+       if (p === undefined) continue;
+@@ -2205,7 +2277,7 @@ export class People {
+     const n = ++this.fetches;
+     try {
+       const by = this.session.user() ?? '';
+-      const [list, claims, rates, periods, patrons, watched, batch, descendants, plans] = await Promise.all([
++      const [list, claims, rates, periods, patrons, watched, batch, descendants, plans, tagsLeft] = await Promise.all([
+         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
+         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
+@@ -2223,12 +2295,14 @@ export class People {
+           ),
+         ),
+         firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
++        firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags-left`)),
+       ]);
+       if (n === this.fetches && this.session.sheet() === sheet) {
+         this.watched.set(new Set(watched));
+         this.lastBatch.set(batch.last ?? null);
+         this.descendants.set(descendants);
+         this.claims.set(claims);
++        this.tagsLeft.set(tagsLeft);
+         this.rates.set(rates);
+         this.periods.set(periods);
+         this.patrons.set(patrons);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 483b6ac9..07726586 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -21,6 +21,11 @@ public class ClaimRepository {
+         this.jdbc = jdbc;
+     }
+ 
++    /** Tags once carried by claims that have since left the sheet, sorted. */
++    public List<String> tagsLeft(String sheetId) {
++        return jdbc.queryForList("SELECT tag FROM sheet_tag_used WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
++    }
++
+     /** The sheet's claims, newest first. */
+     public List<ClaimResponse> list(String sheetId) {
+         return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used, void_reason FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListTagsLeft.java b/src/main/java/net/officefloor/hq/app/claim/ListTagsLeft.java
+new file mode 100644
+index 00000000..ae178932
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ListTagsLeft.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** The tags once carried by claims that have since left the sheet, sorted. */
++public class ListTagsLeft {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, ClaimRepository claims,
++            ObjectResponse<List<String>> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> claims.tagsLeft(id), jdbc -> new ClaimRepository(jdbc).tagsLeft(id)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/GradePerson.java b/src/main/java/net/officefloor/hq/app/person/GradePerson.java
+new file mode 100644
+index 00000000..86651eb3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/GradePerson.java
+@@ -0,0 +1,56 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Give a person the chosen grade from the sheet's today from their row, exactly as saving the person
++ * form with that grade (and everything else left as it is) would, with the same PERSON_EDITED and
++ * rollup lines. A refused grade writes nothing.
++ */
++public class GradePerson {
++    public void grade(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody GradeRequest request, SheetRepository sheets, PersonRepository people,
++            SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response)
++            throws InvalidSheetException, PersonConflictException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
++        String grade = PersonFields.grade(
++                new PersonRequest(by, null, request == null ? null : request.grade(), null, null, null, null));
++        long pid;
++        try {
++            pid = Long.parseLong(personId);
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetException("No such person.");
++        }
++        LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        PersonResponse before = people.find(id, pid);
++        if (before == null) throw new InvalidSheetException("No such person.");
++        Long from = request.version() != null ? request.version() : before.version();
++        if (!from.equals(before.version())) throw conflict();
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++        if (!people.update(id, pid, from, before.name(), before.terms(), before.contact())) throw conflict();
++        // The grade the row showed, left as it was, records nothing (as the form with no from-date).
++        if (!grade.equals(before.grade())) people.recordGrade(id, pid, today, grade);
++        PersonResponse saved = people.find(id, pid);
++        String gradeToday = saved != null ? saved.grade() : grade;
++        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + before.name() + " grade=" + gradeToday);
++        rollup.report(id, by, figuresBefore);
++        response.send(saved != null ? saved : new PersonResponse(pid, before.name(), grade, from + 1));
++    }
++
++    private static PersonConflictException conflict() {
++        return new PersonConflictException(
++                "Someone else has changed this person since the list was loaded; reload the sheet and try again.");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/GradeRequest.java b/src/main/java/net/officefloor/hq/app/person/GradeRequest.java
+new file mode 100644
+index 00000000..0b15525c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/GradeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Who gives a person a grade from the sheet's today, the grade (A, B or C) and the version of the person shown on its row. */
++public record GradeRequest(String by, String grade, Long version) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index af5159f2..fcfce393 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -539,6 +539,13 @@ public class PersonRepository {
+      */
+     public void removeTransferred(String sheetId, long id) {
+         String claimsOf = "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?";
++        // The tags the leaving claims ever carried stay listed as used on this sheet.
++        java.util.Set<String> leaving = new java.util.TreeSet<>();
++        for (String used : jdbc.queryForList("SELECT tags_used FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND tags_used IS NOT NULL", String.class, sheetId, id))
++            for (String t : used.split(",")) if (!t.isBlank()) leaving.add(t.trim());
++        for (String t : leaving)
++            jdbc.update("MERGE INTO sheet_tag_used (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, t);
+         jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
+         jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
+         jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 61f357bc..d6cbf243 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -55,6 +55,8 @@ public class SheetCloner {
+                 + " SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date)"
+                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id", to, from);
++        jdbc.update("INSERT INTO sheet_tag_used (sheet_id, tag)"
++                + " SELECT ?, tag FROM sheet_tag_used WHERE sheet_id = ? ORDER BY id", to, from);
+         jdbc.update("INSERT INTO void_reason (sheet_id, reason)"
+                 + " SELECT ?, reason FROM void_reason WHERE sheet_id = ? ORDER BY id", to, from);
+         jdbc.update("INSERT INTO claim_template (sheet_id, name, amount, note)"
+diff --git a/src/main/resources/db/migration/V65__sheet_tag_used.sql b/src/main/resources/db/migration/V65__sheet_tag_used.sql
+new file mode 100644
+index 00000000..de0087bd
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__sheet_tag_used.sql
+@@ -0,0 +1,8 @@
++-- Tags once carried by claims that have since left the sheet (transferred with their person), so a
++-- tag once used on the sheet stays listed.
++CREATE TABLE sheet_tag_used (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id) ON DELETE CASCADE,
++    tag      VARCHAR(200) NOT NULL,
++    CONSTRAINT sheet_tag_used_unique UNIQUE (sheet_id, tag)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+new file mode 100644
+index 00000000..ce0267ad
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/grade.POST.yml
+@@ -0,0 +1,3 @@
++grade:
++  class: net.officefloor.hq.app.person.GradePerson
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tags-left.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tags-left.GET.yml
+new file mode 100644
+index 00000000..c26066ee
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tags-left.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.claim.ListTagsLeft
++  govern: [ readonly-transaction ]
