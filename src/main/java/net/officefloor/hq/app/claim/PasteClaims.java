@@ -38,7 +38,8 @@ public class PasteClaims {
     public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
             SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people,
             Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings,
-            net.officefloor.hq.app.person.WatchRepository watches, ObjectResponse<PasteResponse> response)
+            net.officefloor.hq.app.person.WatchRepository watches,
+            org.springframework.transaction.PlatformTransactionManager transactions, ObjectResponse<PasteResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -80,6 +81,11 @@ public class PasteClaims {
         }
         if (lines.isEmpty()) throw new InvalidSheetException("Paste at least one line of name,amount,date,note.");
 
+        // All or nothing: the lines run under a savepoint rolled back on any refusal, and their audit
+        // records are held back until every line went through.
+        org.springframework.transaction.TransactionStatus tx = transactions.getTransaction(
+                new org.springframework.transaction.support.DefaultTransactionDefinition(
+                        org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED));
         audit.hold();
         try {
             for (int i = 0; i < lines.size(); i++) {
@@ -92,9 +98,11 @@ public class PasteClaims {
                 }
             }
         } catch (InvalidSheetException | RuntimeException e) {
+            transactions.rollback(tx);
             audit.discard();
             throw e;
         }
+        transactions.commit(tx);
         audit.release();
         response.send(new PasteResponse(lines.size()));
     }

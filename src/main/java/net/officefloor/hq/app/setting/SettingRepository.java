@@ -129,7 +129,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || ROUNDING.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
+                || CAP.equals(key) || ROUNDING.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key) || (CLERK_LIMIT + "-" + g).equals(key));
     }
 
     /**
@@ -186,7 +186,7 @@ public class SettingRepository {
     }
 
     /** The sheet's today, or null when it was never loaded. */
-    private java.time.LocalDate today(String sheetId) {
+    public java.time.LocalDate today(String sheetId) {
         List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
         return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
     }
@@ -200,6 +200,16 @@ public class SettingRepository {
     public BigDecimal clerkLimit(String sheetId) {
         String v = onToday(sheetId, CLERK_LIMIT);
         return v == null ? null : new BigDecimal(v);
+    }
+
+    /**
+     * The clerk limit in force on the sheet's today for a grade: the grade's own (clerk-limit-&lt;grade&gt;)
+     * in force on it when one is set, else the sheet's; null for no limit.
+     */
+    public BigDecimal clerkLimit(String sheetId, String grade) {
+        String own = grade == null || !GRADES.contains(grade) ? null : onToday(sheetId, CLERK_LIMIT + "-" + grade);
+        if (own != null) return new BigDecimal(own);
+        return clerkLimit(sheetId);
     }
 
     /** The clerk limit in force on the sheet's today as text, or null for no limit. */

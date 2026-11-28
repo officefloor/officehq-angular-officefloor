@@ -52,8 +52,6 @@ public class ReassignClaim {
             throw new InvalidSheetException("Your role may not move a claim to another person.");
         if (!java.util.List.of("DRAFT", "OPEN", "PENDING").contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be moved.");
-        if (claim.isCorrection())
-            throw new InvalidSheetException("A correction stays with the person whose claim it corrects.");
         String toName = toId == null ? null : claims.personName(id, toId);
         if (toName == null) throw new InvalidSheetException("Choose the person to move the claim to.");
         if (refuseSame && toId == claim.personId()) throw new InvalidSheetException("The claim is already this person's.");

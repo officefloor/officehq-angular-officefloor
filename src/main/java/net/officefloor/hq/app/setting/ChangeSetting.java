@@ -73,6 +73,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * default-grade (not dated) takes one of the grades, or blank for A: the grade the quick-add bar gives a
  * new person and an import line with a blank grade uses. Its change changes no one.
  * <p>
+ * clerk-limit-&lt;grade&gt; (dated) takes an amount with at most two decimals, or blank for none: for a
+ * claim whose person's grade on the sheet's today has one in force on that day, it is the clerk limit
+ * in place of the sheet's.
+ * <p>
  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
  */
@@ -107,8 +111,10 @@ public class ChangeSetting {
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean kinds = SettingRepository.PROOF_KINDS.equals(key);
         boolean defaultGrade = SettingRepository.DEFAULT_GRADE.equals(key);
+        boolean limit = SettingRepository.CLERK_LIMIT.equals(key)
+                || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.CLERK_LIMIT + "-" + g).equals(key));
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!defaultGrade && !perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!defaultGrade && !perm && !kinds && !limit && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (defaultGrade) {

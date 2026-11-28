@@ -64,7 +64,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'rounding', 'proof-threshold', 'note-threshold', 'review-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'rounding', 'proof-threshold', 'note-threshold', 'review-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), ...GRADES.map((g) => `clerk-limit-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -138,6 +138,25 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['clerk-limit'] ?? ''"
           (input)="setFrom('clerk-limit', inputValue($event))"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (in place of the sheet's for this grade; blank: none)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            [value]="gradeLimitInput()[g] ?? ''"
+            (input)="setGradeLimit(g, inputValue($event))"
+            (keydown.delete)="touchGradeLimit(g)"
+            (keydown.backspace)="touchGradeLimit(g)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            [value]="fromInputs()['clerk-limit-' + g] ?? ''"
+            (input)="setFrom('clerk-limit-' + g, inputValue($event))"
+          />
+        }
         <label for="setting-floor">Floor (a claim's live due, late charge included, is at least this)</label>
         <input
           id="setting-floor"
@@ -458,6 +477,10 @@ function errorText(err: unknown, fallback: string): string {
         }
       </form>
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ session.clerkLimit() ?? '' }}</span></p>
+      @for (g of grades; track g) {
+        <p>Clerk limit in force for grade {{ g }} (blank: none, the sheet's applies):
+          <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ gradeClerkLimit()[g] ?? '' }}</span></p>
+      }
       <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
       <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
       @for (g of grades; track g) {
@@ -540,6 +563,17 @@ export class Settings {
     const out: Record<string, string> = {};
     for (const g of GRADES) {
       const v = valueIn(this.session.dated(), `proof-threshold-${g}`, this.session.today());
+      if (v !== null && v !== '') out[g] = v;
+    }
+    return out;
+  });
+  /** The clerk limit typed per grade since the last save, by grade (absent: untouched). */
+  protected readonly gradeLimitInput = signal<Record<string, string>>({});
+  /** Each grade's own clerk limit in force on the sheet's today, by grade; absent when blank (none). */
+  protected readonly gradeClerkLimit = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) {
+      const v = valueIn(this.session.dated(), `clerk-limit-${g}`, this.session.today());
       if (v !== null && v !== '') out[g] = v;
     }
     return out;
@@ -674,6 +708,16 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected setGradeLimit(grade: string, value: string): void {
+    this.gradeLimitInput.update((m) => ({ ...m, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected touchGradeLimit(grade: string): void {
+    this.gradeLimitInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
+    this.settingsError.set(null);
+  }
+
   protected touchGradeProof(grade: string): void {
     this.gradeProofInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
     this.settingsError.set(null);
@@ -776,7 +820,7 @@ export class Settings {
     if (
       this.limitTouched() ||
       (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
-        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.gradeLimitInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -784,6 +828,16 @@ export class Settings {
         return;
       }
       changes.push({ key: 'clerk-limit', value });
+    }
+    for (const g of GRADES) {
+      const raw = this.gradeLimitInput()[g];
+      if (raw === undefined) continue;
+      const value = raw.trim();
+      if (value !== '' && !AMOUNT.test(value)) {
+        this.settingsError.set('Enter the clerk limit as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: `clerk-limit-${g}`, value });
     }
     if (this.floorTouched()) {
       if (!AMOUNT.test(floor)) {
@@ -1062,6 +1116,12 @@ export class Settings {
           const a = key.slice('perm-'.length);
           this.permInputs.update((m) => {
             const { [a]: _, ...rest } = m;
+            return rest;
+          });
+        } else if (key.startsWith('clerk-limit-')) {
+          const g = key.slice('clerk-limit-'.length);
+          this.gradeLimitInput.update((m) => {
+            const { [g]: _, ...rest } = m;
             return rest;
           });
         } else if (key.startsWith('proof-threshold-')) {

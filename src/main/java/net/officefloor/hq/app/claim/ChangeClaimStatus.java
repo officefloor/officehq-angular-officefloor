@@ -267,7 +267,9 @@ public class ChangeClaimStatus {
             }
         }
         if (action.equals("settle") && !steward) {
-            BigDecimal limit = settings.clerkLimit(id);
+            java.time.LocalDate today = settings.today(id);
+            BigDecimal limit = settings.clerkLimit(id,
+                    today == null ? null : claims.gradeOf(id, claim.personId(), today));
             if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {
                 to = "PENDING";
                 event = "CLAIM_PENDING";
