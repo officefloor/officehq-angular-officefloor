@@ -135,6 +135,8 @@ export class Session {
   readonly parent = signal<string | null>(null);
   /** The active sheet's review SLA in days, or null when blank (none). Kept by the settings. */
   readonly reviewSla = signal<number | null>(null);
+  /** The pending SLA in days; null when blank (none). */
+  readonly pendingSla = signal<number | null>(null);
   /** The active sheet's score-mid threshold (a whole number), or null when blank. Kept by the settings. */
   readonly scoreMid = signal<number | null>(null);
   /** The active sheet's score-high threshold (a whole number), or null when blank. Kept by the settings. */

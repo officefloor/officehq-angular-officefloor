@@ -39,6 +39,8 @@ interface SettingsResponse {
   escalateAfter?: number | null;
   /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
   reviewSla?: number | null;
+  /** Whole days; null when blank (none): a PENDING claim whose pending day plus these is before the sheet's today is pending-late. */
+  pendingSla?: number | null;
   /** A whole number; null when blank (none): opening a claim is refused while its person has this many OPEN or PENDING claims. */
   maxOpen?: number | null;
   /** A whole number; null when blank: a person whose score is at or above it is MID (while both thresholds are set). */
@@ -448,6 +450,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-pending-sla">Pending SLA (days a claim may stay in PENDING before it is late; blank: none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSlaInput()"
+          (input)="pendingSlaInput.set(inputValue($event)); pendingSlaTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="pendingSlaTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="pendingSlaTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-max-open">Maximum open claims per person (OPEN or PENDING; whole number; blank: none)</label>
         <input
           id="setting-max-open"
@@ -561,6 +573,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
+      <p>Pending SLA (blank: none): <span data-testid="setting-pending-sla-current">{{ session.pendingSla() ?? '' }}</span></p>
       <p>Maximum open claims per person (blank: none): <span data-testid="setting-max-open-current">{{ maxOpen() ?? '' }}</span></p>
       <p>Score mid threshold (blank: none): <span data-testid="setting-score-mid-current">{{ session.scoreMid() ?? '' }}</span></p>
       <p>Score high threshold (blank: none): <span data-testid="setting-score-high-current">{{ session.scoreHigh() ?? '' }}</span></p>
@@ -663,6 +676,8 @@ export class Settings {
   protected readonly escalateAfter = signal<number | null>(null);
   protected readonly reviewSlaInput = signal('');
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly pendingSlaInput = signal('');
+  protected readonly pendingSlaTouched = signal(false);
   protected readonly maxOpenInput = signal('');
   protected readonly maxOpenTouched = signal(false);
   /** The maximum of OPEN or PENDING claims per person as set; null when blank (none). */
@@ -718,6 +733,7 @@ export class Settings {
         this.graceDays.set(null);
         this.escalateAfter.set(null);
         this.session.reviewSla.set(null);
+        this.session.pendingSla.set(null);
         this.maxOpen.set(null);
         this.session.scoreMid.set(null);
         this.session.scoreHigh.set(null);
@@ -820,6 +836,7 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? null);
     this.escalateAfter.set(s.escalateAfter ?? null);
     this.session.reviewSla.set(s.reviewSla ?? null);
+    this.session.pendingSla.set(s.pendingSla ?? null);
     this.maxOpen.set(s.maxOpen ?? null);
     this.session.scoreMid.set(s.scoreMid ?? null);
     this.session.scoreHigh.set(s.scoreHigh ?? null);
@@ -891,7 +908,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.maxOpenTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.pendingSlaTouched() && !this.maxOpenTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.gradeLimitInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -1079,6 +1096,14 @@ export class Settings {
       }
       changes.push({ key: 'review-sla', value: sla });
     }
+    if (this.pendingSlaTouched()) {
+      const sla = this.pendingSlaInput().trim();
+      if (sla !== '' && !/^\d{1,4}$/.test(sla)) {
+        this.settingsError.set('Enter the pending SLA as a whole number of days, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'pending-sla', value: sla });
+    }
     if (this.maxOpenTouched()) {
       const max = this.maxOpenInput().trim();
       if (max !== '' && !/^\d{1,4}$/.test(max)) {
@@ -1207,6 +1232,9 @@ export class Settings {
         } else if (key === 'review-sla') {
           this.reviewSlaInput.set('');
           this.reviewSlaTouched.set(false);
+        } else if (key === 'pending-sla') {
+          this.pendingSlaInput.set('');
+          this.pendingSlaTouched.set(false);
         } else if (key === 'max-open') {
           this.maxOpenInput.set('');
           this.maxOpenTouched.set(false);

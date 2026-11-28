@@ -83,6 +83,7 @@ export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 
         </tbody>
       </table>
       <p>Review late <span data-testid="summary-review-late-count">{{ reviewLate() }}</span></p>
+      <p>Pending late <span data-testid="summary-pending-late-count">{{ pendingLate() }}</span></p>
       @if (voids().length > 0) {
         <table>
           <caption>Voided by reason</caption>
@@ -110,6 +111,8 @@ export class Summary {
   readonly voids = input<VoidReasonSummary[]>([]);
   /** How many REVIEW claims are review-late. */
   readonly reviewLate = input(0);
+  /** How many PENDING claims are pending-late. */
+  readonly pendingLate = input(0);
 }
 
 /** A period's line in the classic summary: its due-total counting each claim by its status now. */

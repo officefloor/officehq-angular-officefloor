@@ -285,6 +285,23 @@ export function isReviewLate(c: Claim, sla: number | null, today: string | null)
   return day !== null && addDays(day, sla) < today;
 }
 
+/** The day a claim last went to PENDING (the sheet's today then, from its status log), or null when it never did. */
+export function pendingDay(c: Claim): string | null {
+  const log = c.log ?? [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const m = /^PENDING by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(log[i]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** Whether a claim is pending-late: in PENDING, a pending SLA is set, and its pending day plus the SLA days is before the sheet's today. */
+export function isPendingLate(c: Claim, sla: number | null, today: string | null): boolean {
+  if (c.status !== 'PENDING' || sla === null || today === null) return false;
+  const day = pendingDay(c);
+  return day !== null && addDays(day, sla) < today;
+}
+
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
 export function dueText(d: number | null): string {
   return d === null ? 'n/a' : money(d);
@@ -387,6 +404,7 @@ export function dueText(d: number | null): string {
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — review late <span data-testid="claim-review-late">{{ reviewLate(c) ? 'yes' : 'no' }}</span>
+          — pending late <span data-testid="claim-pending-late">{{ pendingLate(c) ? 'yes' : 'no' }}</span>
           — batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
@@ -1299,6 +1317,10 @@ export class Claims {
 
   protected reviewLate(c: Claim): boolean {
     return isReviewLate(c, this.session.reviewSla(), this.session.today());
+  }
+
+  protected pendingLate(c: Claim): boolean {
+    return isPendingLate(c, this.session.pendingSla(), this.session.today());
   }
 
   protected overdue(c: Claim): boolean {
