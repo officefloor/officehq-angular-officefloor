@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index e103a1be..a4dec5ef 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -8,6 +8,13 @@ export interface PoolPerson {
+   id: number;
+   name: string;
+   retiredFrom: string | null;
++  /** The person's holds (inclusive; to null: open-ended): one in force on the sheet's today pauses their cuts. */
++  holds?: { from: string; to: string | null }[];
++}
++
++/** Whether one of the person's holds includes the date. */
++function heldOn(p: PoolPerson | undefined, date: string | null): boolean {
++  return date !== null && (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
+ }
+ 
+ /** A member: a person (personId) or another pool (poolId). */
+@@ -50,16 +57,21 @@ function divHalfEven(a: bigint, b: bigint): bigint {
+ }
+ 
+ /**
+- * Each member's cut in cents: the pot times their share / 100, rounded half to even; a retired member
+- * 0. The remainder (the pot minus the cuts) goes to the active member with the largest share, the
+- * earliest added on a tie, so the cuts total the pot.
++ * Each member's cut in cents. A member without a cut (retired, or held on the sheet's today) gets 0;
++ * each member with a cut gets the pot times their share / the shares of the members with a cut, added
++ * up, rounded half to even. The remainder (the pot minus the cuts) goes to the member with a cut with
++ * the largest share, the earliest added on a tie, so the cuts total the pot (all 0 when none has a cut).
+  */
+-function cuts(potCents: number, members: { share: number; retired: boolean }[]): number[] {
+-  const out = members.map((m) => (m.retired ? 0 : Number(divHalfEven(BigInt(potCents) * BigInt(m.share), 10000n))));
++function cuts(potCents: number, members: { share: number; excluded: boolean }[]): number[] {
++  const base = members.reduce((a, m) => (m.excluded ? a : a + m.share), 0);
++  const out = members.map((m) =>
++    m.excluded || base <= 0 ? 0 : Number(divHalfEven(BigInt(potCents) * BigInt(m.share), BigInt(base))),
++  );
+   let top = -1;
+   members.forEach((m, i) => {
+-    if (!m.retired && (top < 0 || m.share > members[top].share)) top = i;
++    if (!m.excluded && (top < 0 || m.share > members[top].share)) top = i;
+   });
++  if (base <= 0) return out;
+   if (top >= 0) out[top] += potCents - out.reduce((a, b) => a + b, 0);
+   return out;
+ }
+@@ -158,6 +170,7 @@ export class Pools {
+     const pools = this.pools();
+     const byId = new Map(pools.map((p) => [p.id, p]));
+     const sheetPot = this.session.pot();
++    const today = this.session.today();
+     const views = new Map<number, PoolView>();
+     const build = (pool: Pool, pot: number | null): void => {
+       let total = 0;
+@@ -165,18 +178,18 @@ export class Pools {
+         if (m.poolId !== null) {
+           const sub = byId.get(m.poolId);
+           total += cents(m.share);
+-          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, cut: '' };
++          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, cut: '' };
+         }
+         const p = m.personId === null ? undefined : people.get(m.personId);
+         const retired = p !== undefined && p.retiredFrom !== null;
+         if (!retired) total += cents(m.share);
+-        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, cut: '' };
++        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), cut: '' };
+       });
+       const balanced = total === 10000;
+       let c: number[] | null = null;
+       const personCuts: { personId: number; cents: number }[] = [];
+       if (balanced && pot !== null) {
+-        c = cuts(pot, members.map((m) => ({ share: cents(m.share), retired: m.retired })));
++        c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held })));
+         members.forEach((m, i) => (m.cut = moneyText(c![i])));
+         pool.members.forEach((m, i) => {
+           if (m.personId !== null) personCuts.push({ personId: m.personId, cents: c![i] });
