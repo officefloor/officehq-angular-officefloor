@@ -29,7 +29,7 @@ export interface VoidReasonSummary {
 }
 
 /** The claim statuses the summary counts, in the order shown. */
-export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 // The sheet's summary panel: figures per grade, per period and per claim status, as the list shows them.
 @Component({

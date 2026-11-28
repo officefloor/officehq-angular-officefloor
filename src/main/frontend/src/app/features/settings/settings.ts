@@ -56,7 +56,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'rounding', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'rounding', 'proof-threshold', 'note-threshold', 'review-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -326,6 +326,23 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['note-threshold'] ?? ''"
           (input)="setFrom('note-threshold', inputValue($event))"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above this goes to REVIEW when opened; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewInput()"
+          (input)="reviewInput.set(inputValue($event)); reviewTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="reviewTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="reviewTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          [value]="fromInputs()['review-threshold'] ?? ''"
+          (input)="setFrom('review-threshold', inputValue($event))"
+        />
         <label for="setting-pot">Pot (split among a balanced pool's members as their cuts; blank: none)</label>
         <input
           id="setting-pot"
@@ -415,6 +432,7 @@ function errorText(err: unknown, fallback: string): string {
           <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] ?? '' }}</span></p>
       }
       <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
+      <p>Review threshold in force (blank: none): <span data-testid="setting-review-threshold-current">{{ reviewThreshold() ?? '' }}</span></p>
       @for (a of permActions; track a) {
         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
@@ -481,6 +499,13 @@ export class Settings {
   /** The note threshold in force on the sheet's today; null when blank (none). */
   protected readonly noteThreshold = computed(() => {
     const v = valueIn(this.session.dated(), 'note-threshold', this.session.today());
+    return v === null || v === '' ? null : v;
+  });
+  protected readonly reviewInput = signal('');
+  protected readonly reviewTouched = signal(false);
+  /** The review threshold in force on the sheet's today; null when blank (none). */
+  protected readonly reviewThreshold = computed(() => {
+    const v = valueIn(this.session.dated(), 'review-threshold', this.session.today());
     return v === null || v === '' ? null : v;
   });
   protected readonly potInput = signal('');
@@ -678,7 +703,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -792,6 +817,14 @@ export class Settings {
       }
       changes.push({ key: 'note-threshold', value: note });
     }
+    if (this.reviewTouched()) {
+      const review = this.reviewInput().trim();
+      if (review !== '' && !AMOUNT.test(review)) {
+        this.settingsError.set('Enter the review threshold as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'review-threshold', value: review });
+    }
     if (this.potTouched()) {
       const pot = this.potInput().trim();
       if (pot !== '' && !AMOUNT.test(pot)) {
@@ -888,6 +921,9 @@ export class Settings {
         } else if (key === 'note-threshold') {
           this.noteInput.set('');
           this.noteTouched.set(false);
+        } else if (key === 'review-threshold') {
+          this.reviewInput.set('');
+          this.reviewTouched.set(false);
         } else if (key === 'pot') {
           this.potInput.set('');
           this.potTouched.set(false);

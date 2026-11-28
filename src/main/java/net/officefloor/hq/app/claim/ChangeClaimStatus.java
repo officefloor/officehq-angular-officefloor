@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Move a claim along its status: open (DRAFT to OPEN), settle (OPEN to SETTLED, or to PENDING when a
  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
- * VOID; a voided claim keeps its number). A SETTLED claim may be voided only by a steward, within 7 days
+ * VOID; a voided claim keeps its number). Opening a claim whose due is above the review threshold in force on its
+ * date sends it to REVIEW (unnumbered, in no total) instead; a steward's review makes it OPEN and numbers it. A SETTLED claim may be voided only by a steward, within 7 days
  * of its settlement (the status log's SETTLED date) by the sheet's today; delete (DRAFT to DELETED, counted
  * nowhere) and restore (DELETED back to DRAFT, only on the sheet's today it was deleted); its frozen figure is reversed out
  * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
@@ -85,8 +86,13 @@ public class ChangeClaimStatus {
                 to = "SETTLED";
                 event = "CLAIM_SETTLED";
             }
+            case "review" -> {
+                from = List.of("REVIEW");
+                to = "OPEN";
+                event = "CLAIM_OPENED";
+            }
             case "void" -> {
-                from = List.of("DRAFT", "OPEN", "PENDING", "SETTLED");
+                from = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW");
                 to = "VOID";
                 event = "CLAIM_VOIDED";
             }
@@ -123,6 +129,7 @@ public class ChangeClaimStatus {
                 case "reject" -> "rejected";
                 case "delete" -> "deleted";
                 case "restore" -> "restored";
+                case "review" -> "reviewed";
                 default -> "voided";
             } + ".");
         if (action.equals("settle") && claim.deferredOn(claims.today(id)))
@@ -146,6 +153,8 @@ public class ChangeClaimStatus {
             if (settledOn == null || today == null || today.isBefore(settledOn) || today.isAfter(settledOn.plusDays(7)))
                 throw new InvalidSheetException("A settled claim can only be voided within 7 days of its settlement.");
         }
+        if (action.equals("review") && !steward)
+            throw new InvalidSheetException("Only a steward can review a claim.");
         if (action.equals("approve") || action.equals("reject")) {
             if (!steward) throw new InvalidSheetException("Only a steward can " + action + " a pending claim.");
             // Four eyes: the one who opened a claim cannot approve it.
@@ -193,6 +202,18 @@ public class ChangeClaimStatus {
                 throw new InvalidSheetException("The claim's due is above the note threshold (" + threshold.toPlainString()
                         + "): enter a note before it is opened.");
         }
+        // A claim whose due is above the review threshold in force on its date goes to REVIEW when opened:
+        // unnumbered and counted in no total until a steward reviews it.
+        boolean toReview = false;
+        if (action.equals("open")) {
+            BigDecimal threshold = settings.reviewThresholdOn(id, java.time.LocalDate.parse(claim.date()));
+            BigDecimal due = threshold == null ? null : dueNow(id, claim, claims, settings, rollup);
+            if (due != null && due.compareTo(threshold) > 0) {
+                to = "REVIEW";
+                event = "CLAIM_REVIEW";
+                toReview = true;
+            }
+        }
         if (action.equals("settle") && !steward) {
             BigDecimal limit = settings.clerkLimit(id);
             if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {
@@ -201,7 +222,7 @@ public class ChangeClaimStatus {
             }
         }
         // A period capping open claims per person refuses one more OPEN or PENDING claim of the person in it.
-        if (action.equals("open")) periods.requireUnderCap(id, claim.personId(), ClaimRepository.dueByOf(claim));
+        if ((action.equals("open") && !toReview) || action.equals("review")) periods.requireUnderCap(id, claim.personId(), ClaimRepository.dueByOf(claim));
         boolean settling = to.equals("SETTLED");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
@@ -224,6 +245,8 @@ public class ChangeClaimStatus {
         if (action.equals("open")) {
             openedBy = by;
             claims.setOpenedBy(id, cid, by);
+        }
+        if ((action.equals("open") && !toReview) || action.equals("review")) {
             number = numberFor(id, claim, claims, periods, settings);
             auditNumber = number;
             claims.setNumber(id, cid, number);
@@ -232,6 +255,9 @@ public class ChangeClaimStatus {
         // Settled one at a time (or rejected back to OPEN): no longer settled by a batch.
         if (action.equals("settle") || action.equals("reject")) claims.setBatch(id, cid, null);
         // A voided claim keeps its number (still never reused).
+        if (action.equals("review"))
+            audit.record("CLAIM_REVIEWED sheet=" + id + " by=" + by + " person=" + personName
+                    + " amount=" + claim.amount() + " date=" + claim.date());
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)

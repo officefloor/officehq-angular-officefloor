@@ -63,7 +63,7 @@ export interface Claim {
   lines?: string[];
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /**
  * Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do,
@@ -88,7 +88,7 @@ export function isBound(c: Claim): boolean {
   return c.stated && c.status !== 'PENDING';
 }
 
-type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
 
 /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
@@ -368,6 +368,8 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
           <button type="button" data-testid="claim-approve" [attr.aria-label]="'Approve claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
+          <button type="button" data-testid="claim-review" [attr.aria-label]="'Review claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'review')">Review</button>
           <button type="button" data-testid="claim-resettle" [attr.aria-label]="'Re-settle claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'resettle')">Re-settle</button>
           <button type="button" data-testid="claim-delete" [attr.aria-label]="'Delete claim ' + c.id"

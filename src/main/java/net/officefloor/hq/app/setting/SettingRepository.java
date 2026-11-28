@@ -20,6 +20,8 @@ public class SettingRepository {
     public static final String PROOF_THRESHOLD = "proof-threshold";
     /** A claim whose due is above the note threshold in force on its date cannot be opened with an empty note. */
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** A claim whose due is above the review threshold in force on its date goes to REVIEW when opened. Dated; blank: none. */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     /** The grades that may have their own terms (terms-&lt;grade&gt;). */
     public static final List<String> GRADES = List.of("A", "B", "C");
     /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
@@ -117,7 +119,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || ROUNDING.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
+                || CAP.equals(key) || ROUNDING.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || REVIEW_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
     }
 
     /**
@@ -230,6 +232,12 @@ public class SettingRepository {
     /** The note threshold (two decimals) in force on a date, or null when blank or none. */
     public BigDecimal noteThresholdOn(String sheetId, java.time.LocalDate on) {
         String v = dated(sheetId, NOTE_THRESHOLD).on(on);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The review threshold (two decimals) in force on a date, or null when blank or none. */
+    public BigDecimal reviewThresholdOn(String sheetId, java.time.LocalDate on) {
+        String v = dated(sheetId, REVIEW_THRESHOLD).on(on);
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 

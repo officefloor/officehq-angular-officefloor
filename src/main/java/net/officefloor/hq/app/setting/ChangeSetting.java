@@ -83,13 +83,14 @@ public class ChangeSetting {
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key)
                 || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.PROOF_THRESHOLD + "-" + g).equals(key));
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
+        boolean review = SettingRepository.REVIEW_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
         boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (rounding) {
@@ -169,6 +170,8 @@ public class ChangeSetting {
                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
                         : note
                         ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
+                        : review
+                        ? "Enter the review threshold as an amount with at most two decimals, or leave it blank."
                         : alert
                         ? "Enter the alert threshold as an amount with at most two decimals, or leave it blank."
                         : pot
