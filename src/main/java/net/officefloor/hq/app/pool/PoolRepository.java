@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,7 +20,11 @@ public class PoolRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's pools in the order added, each with its members in the order added. */
+    /**
+     * The sheet's pools in the order added, each with its members in the order added, then each crew as a
+     * pool (in the order added): its lead and members, in that order, at equal shares of 100.00 (each
+     * rounded half to even, the remainder on the lead).
+     */
     public List<PoolResponse> list(String sheetId) {
         Map<Long, String> names = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
@@ -40,7 +45,42 @@ public class PoolRepository {
         List<PoolResponse> out = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet())
             out.add(new PoolResponse(e.getKey(), e.getValue(), List.copyOf(members.getOrDefault(e.getKey(), List.of()))));
+        out.addAll(crews(sheetId));
         return out;
+    }
+
+    /** Each crew on the sheet as a pool: the lead and the members at equal shares, the remainder on the lead. */
+    private List<PoolResponse> crews(String sheetId) {
+        Map<Long, String> names = new LinkedHashMap<>();
+        Map<Long, List<Long>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT id, name, lead_id FROM crew WHERE sheet_id = ? ORDER BY id", rs -> {
+            names.put(rs.getLong(1), rs.getString(2));
+            people.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(3));
+        }, sheetId);
+        jdbc.query("SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id", rs -> {
+            List<Long> ids = people.get(rs.getLong(1));
+            if (ids != null) ids.add(rs.getLong(2));
+        }, sheetId);
+        List<PoolResponse> out = new ArrayList<>();
+        for (Map.Entry<Long, String> e : names.entrySet()) {
+            List<Long> ids = people.get(e.getKey());
+            BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(ids.size()), 2, RoundingMode.HALF_EVEN);
+            BigDecimal lead = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(ids.size() - 1L)));
+            List<PoolResponse.Member> members = new ArrayList<>();
+            for (int i = 0; i < ids.size(); i++)
+                members.add(new PoolResponse.Member(ids.get(i), null, (i == 0 ? lead : each).toPlainString(), null, null));
+            out.add(new PoolResponse(-e.getKey(), e.getValue(), List.copyOf(members), true));
+        }
+        return out;
+    }
+
+    private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+
+    /** Whether there is a crew with this name on the sheet (a crew is also a pool under its name). */
+    public boolean hasCrew(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?", Integer.class,
+                sheetId, name);
+        return n != null && n > 0;
     }
 
     private static String date(java.sql.Date d) {

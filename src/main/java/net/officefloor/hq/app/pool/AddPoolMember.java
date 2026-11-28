@@ -40,6 +40,8 @@ public class AddPoolMember {
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such pool.");
         }
+        if (pid < 0)
+            throw new InvalidSheetException("A crew's pool holds its lead and members: add the member to the crew.");
         String pool = pools.name(id, pid);
         if (pool == null) throw new InvalidSheetException("No such pool.");
         if (request.poolId() != null) {

@@ -35,10 +35,12 @@ function memberOn(m: PoolMember, date: string | null): boolean {
   return (m.from == null || date >= m.from) && (m.to == null || date <= m.to);
 }
 
+/** A pool; a crew is also a pool (crew true): its lead and members at equal shares, added to through the crew. */
 interface Pool {
   id: number;
   name: string;
   members: PoolMember[];
+  crew?: boolean;
 }
 
 interface PoolView {
@@ -106,6 +108,7 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 // The sheet's pools: each has members (people with a share percent); balanced when the shares total 100.00.
+// Each crew is also a pool, listed after the pools added here.
 @Component({
   selector: 'app-pools',
   template: `
@@ -136,31 +139,35 @@ function errorText(err: unknown, fallback: string): string {
                 </li>
               }
             </ul>
-            <label [attr.for]="'pool-member-select-' + v.pool.id">Member</label>
-            <select [id]="'pool-member-select-' + v.pool.id" data-testid="pool-member-select"
-              (change)="setChoice(v.pool.id, inputValue($event))">
-              <option value="" [selected]="(choices().get(v.pool.id) ?? '') === ''">Choose a person or pool</option>
-              @for (p of people(); track p.id) {
-                <option [value]="p.id" [selected]="choices().get(v.pool.id) === '' + p.id">{{ p.name }}</option>
-              }
-              @for (o of pools(); track o.id) {
-                <option [value]="'pool:' + o.id" [selected]="choices().get(v.pool.id) === 'pool:' + o.id">pool:{{ o.name }}</option>
-              }
-            </select>
-            <label [attr.for]="'pool-member-share-' + v.pool.id">Share %</label>
-            <input [id]="'pool-member-share-' + v.pool.id" data-testid="pool-member-share"
-              [value]="shares().get(v.pool.id) ?? ''" (input)="setShare(v.pool.id, inputValue($event))" />
-            <button type="button" data-testid="pool-member-add" [disabled]="adding() === v.pool.id"
-              (click)="addMember(v.pool)">Add member</button>
-            <label [attr.for]="'pool-member-from-' + v.pool.id">From (optional)</label>
-            <input [id]="'pool-member-from-' + v.pool.id" data-testid="pool-member-from" placeholder="yyyy-mm-dd"
-              [value]="froms().get(v.pool.id) ?? ''" (input)="setFrom(v.pool.id, inputValue($event))" />
-            <label [attr.for]="'pool-member-to-' + v.pool.id">To (optional)</label>
-            <input [id]="'pool-member-to-' + v.pool.id" data-testid="pool-member-to" placeholder="yyyy-mm-dd"
-              [value]="tos().get(v.pool.id) ?? ''" (input)="setTo(v.pool.id, inputValue($event))" />
-            @if (memberError(); as err) {
-              @if (err.id === v.pool.id) {
-                <p role="alert" data-testid="pool-error">{{ err.message }}</p>
+            @if (v.pool.crew) {
+              <p>Crew {{ v.pool.name }}: its lead and members at equal shares (add members through the crew).</p>
+            } @else {
+              <label [attr.for]="'pool-member-select-' + v.pool.id">Member</label>
+              <select [id]="'pool-member-select-' + v.pool.id" data-testid="pool-member-select"
+                (change)="setChoice(v.pool.id, inputValue($event))">
+                <option value="" [selected]="(choices().get(v.pool.id) ?? '') === ''">Choose a person or pool</option>
+                @for (p of people(); track p.id) {
+                  <option [value]="p.id" [selected]="choices().get(v.pool.id) === '' + p.id">{{ p.name }}</option>
+                }
+                @for (o of memberPools(); track o.id) {
+                  <option [value]="'pool:' + o.id" [selected]="choices().get(v.pool.id) === 'pool:' + o.id">pool:{{ o.name }}</option>
+                }
+              </select>
+              <label [attr.for]="'pool-member-share-' + v.pool.id">Share %</label>
+              <input [id]="'pool-member-share-' + v.pool.id" data-testid="pool-member-share"
+                [value]="shares().get(v.pool.id) ?? ''" (input)="setShare(v.pool.id, inputValue($event))" />
+              <button type="button" data-testid="pool-member-add" [disabled]="adding() === v.pool.id"
+                (click)="addMember(v.pool)">Add member</button>
+              <label [attr.for]="'pool-member-from-' + v.pool.id">From (optional)</label>
+              <input [id]="'pool-member-from-' + v.pool.id" data-testid="pool-member-from" placeholder="yyyy-mm-dd"
+                [value]="froms().get(v.pool.id) ?? ''" (input)="setFrom(v.pool.id, inputValue($event))" />
+              <label [attr.for]="'pool-member-to-' + v.pool.id">To (optional)</label>
+              <input [id]="'pool-member-to-' + v.pool.id" data-testid="pool-member-to" placeholder="yyyy-mm-dd"
+                [value]="tos().get(v.pool.id) ?? ''" (input)="setTo(v.pool.id, inputValue($event))" />
+              @if (memberError(); as err) {
+                @if (err.id === v.pool.id) {
+                  <p role="alert" data-testid="pool-error">{{ err.message }}</p>
+                }
               }
             }
           </li>
@@ -193,6 +200,8 @@ export class Pools {
   /** The refusal of the last member added to a pool, shown on that pool's row. */
   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
   private fetches = 0;
+  /** The pools that may be chosen as a member of another (not a crew's pool). */
+  protected readonly memberPools = computed(() => this.pools().filter((p) => !p.crew));
 
   /**
    * Each pool's view. A pool that is a member of none has the sheet's pot; a pool that is a member of
@@ -283,6 +292,12 @@ export class Pools {
         if (sheet !== null) void this.session.track(this.fetch(sheet));
       });
     });
+  }
+
+  /** Re-read the pools (a crew, also a pool, was added or changed). */
+  reload(): void {
+    const sheet = this.session.sheet();
+    if (sheet !== null) void this.session.track(this.fetch(sheet));
   }
 
   private url(sheet: string): string {

@@ -188,8 +188,8 @@ const PERSON_COLUMNS = [
     <app-audit-viewer />
     <app-void-reasons />
     <app-claim-templates />
-    <app-pools [people]="people()" />
-    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" />
+    <app-pools #poolList [people]="people()" />
+    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />

@@ -36,6 +36,7 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 // The sheet's crews: each has a lead and members (people); its due-total is theirs added up (n/a skipped).
+// Each crew is also a pool under its name (the pools show it).
 @Component({
   selector: 'app-crews',
   template: `
@@ -113,6 +114,8 @@ export class Crews {
   private fetches = 0;
   /** Each crew's lead and due-total, emitted whenever they change. */
   readonly totals = output<CrewTotal[]>();
+  /** Emitted once a crew or a crew member is added (a crew is also a pool). */
+  readonly changed = output<void>();
 
   /** Each crew's lead, members and due-total: the lead's and the members' due-totals added up, n/a skipped. */
   protected readonly views = computed<CrewView[]>(() => {
@@ -206,6 +209,7 @@ export class Crews {
       if (this.session.sheet() === sheet) this.crews.set(res ?? []);
       this.name.set('');
       this.lead.set('');
+      this.changed.emit();
     } catch (err) {
       this.error.set(errorText(err, 'The crew could not be added.'));
     } finally {
@@ -235,6 +239,7 @@ export class Crews {
       this.fetches++;
       if (this.session.sheet() === sheet) this.crews.set(res ?? []);
       this.choices.update((m) => new Map(m).set(crew.id, ''));
+      this.changed.emit();
     } catch (err) {
       this.memberError.set({ id: crew.id, message: errorText(err, 'The member could not be added.') });
     } finally {

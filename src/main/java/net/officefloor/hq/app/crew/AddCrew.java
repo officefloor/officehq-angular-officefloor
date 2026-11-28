@@ -12,7 +12,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Add a crew to the sheet (name trimmed, not blank, unique on the sheet) with a lead on the sheet. A refusal writes nothing. */
+/** Add a crew to the sheet (name trimmed, not blank, unique on the sheet, and not the name of a pool: a crew is also a pool) with a lead on the sheet. A refusal writes nothing. */
 public class AddCrew {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody CrewRequest request,
             SheetRepository sheets, SettingRepository settings, PersonRepository people, CrewRepository crews,
@@ -25,6 +25,8 @@ public class AddCrew {
         if (name.isEmpty()) throw new InvalidSheetException("Enter a crew name.");
         if (name.length() > 200) throw new InvalidSheetException("The crew name is too long.");
         if (crews.has(id, name)) throw new InvalidSheetException("There is already a crew named " + name + ".");
+        if (crews.hasPool(id, name))
+            throw new InvalidSheetException("There is already a pool named " + name + ": a crew is also a pool.");
         if (request.leadId() == null) throw new InvalidSheetException("Choose a lead.");
         PersonResponse lead = people.find(id, request.leadId());
         if (lead == null) throw new InvalidSheetException("No such person on this sheet.");
