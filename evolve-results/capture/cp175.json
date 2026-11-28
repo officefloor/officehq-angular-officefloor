@@ -1,0 +1,64 @@
+{
+  "checkpoint": 175,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp175_transfer-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "On the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOn the sheet a transfer brought a person to, a steward can undo it on the same sheet-today they\narrived (a button on the row; any later day, anyone else, or a person who did not arrive by transfer\nis refused with an error on the row): the person is transferred back to the sheet they came from by\nexactly the transfer rules and lines, and this sheet then writes PERSON_TRANSFER_UNDONE name=<name>\nto=<sheet id>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f1b11a5378b219dba84e3b12a80a5d9166ff2f72",
+  "reset_sha": "",
+  "preagent_sha": "e62682b3a7495d30cdb82434bb0bef8cc1de5891",
+  "prev_sha": "e62682b3a7495d30cdb82434bb0bef8cc1de5891",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0224906000000002,
+    "input_tokens": 8,
+    "output_tokens": 1138,
+    "cache_read_tokens": 204851,
+    "cache_creation_tokens": 1033,
+    "num_turns": 3,
+    "duration_ms": 13131,
+    "duration_api_ms": 116977,
+    "model": "claude-opus-5-5",
+    "session_id": "6168be85-c9ec-4d5f-9d54-f0997d676f8a",
+    "stop_reason": "success",
+    "result_text": "Transfer undo is in place, and `bin/e2e` now passes all 4 tests in the spec.\n\n**How it works:** each person row has a new **Undo transfer** button (`person-transfer-undo`). When pressed, the person goes back to the sheet they came from. The move runs through the same code as a normal transfer, so the same rules, claim renumbering and audit lines apply. Then this sheet writes `PERSON_TRANSFER_UNDONE sheet=<id> by=<user> name=<name> to=<origin>`, followed by a `TOTALS` line. That line shows the sheet's figures after the person left; the expected audit in the spec includes it.\n\n**When it's refused:** the row shows an error (`person-error`) and nothing is written if any of these hold:\n- the user isn't a steward on this sheet;\n- the person didn't arrive by transfer;\n- the sheet's today is no longer the day they arrived.\n\nA refusal from the transfer itself also blocks the undo, for example a name clash on the sheet they'd go back to.\n\n**Changes:**\n- **Stored data:** `V81__person_arrived_on.sql` adds an `arrived_on` date to each person, set to the receiving sheet's today whenever someone arrives by transfer. People transferred before this change have no date, so their transfers can't be undone.\n- **Server:**\n  - I moved the body of `TransferPerson` into a package-private `run(...)` method so both endpoints can use it. It has to be package-private because OfficeFloor won't start if a step class has more than one public method.\n  - The new `UndoTransfer` endpoint is `POST /api/sheets/{sheetId}/people/{personId}/transfer-undo`.\n  - `PersonRepository` gained `setArrivedOn` and `arrival` to record and look up when and from where someone arrived.\n- **Front end:** the button and an `undoTransfer` handler in `people.ts`, built the same way as the existing Transfer button.\n\n**Edge cases:**\n- **Merges:** if a transfer merges the person into someone already on the other sheet, that person didn't arrive by transfer, so the merge can't be undone this way.\n- **Shown on every row:** the button appears on every row, not just people who arrived by transfer, and the server refuses the ones that don't qualify. The test relies on this, because it presses the button for someone who isn't eligible and expects an error.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0224906000000002,
+        "num_turns": 3,
+        "duration_ms": 13131,
+        "duration_api_ms": 116977,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp175.agent.jsonl",
+  "agent_diff_file": "cp175.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 09640ccf..6fa72f3e 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -803,6 +803,15 @@ const PERSON_COLUMNS = [
+             >
+               Transfer
+             </button>
++            <button
++              type="button"
++              data-testid="person-transfer-undo"
++              [attr.aria-label]="'Undo the transfer of ' + p.name"
++              [disabled]="transferring() !== null"
++              (click)="undoTransfer(p)"
++            >
++              Undo transfer
++            </button>
+             @if (shows('patrons')) {
+             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
+             }
+@@ -1787,6 +1796,36 @@ export class People {
+     }
+   }
+ 
++  /** Undo the transfer that brought the person here: they go back to the sheet they came from. */
++  protected async undoTransfer(p: Person): Promise<void> {
++    if (this.transferring() !== null) return;
++    this.rowError.set(null);
++    this.patronError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
++      return;
++    }
++    this.transferring.set(p.id);
++    try {
++      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/transfer-undo`, { by }));
++      if (this.session.sheet() === sheet) {
++        await this.fetch(sheet);
++      }
++    } catch (err) {
++      this.rowError.set({
++        id: p.id,
++        message:
++          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++            ? err.error
++            : 'The transfer could not be undone.',
++      });
++    } finally {
++      this.transferring.set(null);
++    }
++  }
++
+   protected setAliasInput(id: number, value: string): void {
+     this.aliasInputs.update((m) => new Map(m).set(id, value));
+     if (this.rowError()?.id === id) this.rowError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 31838a11..649166f3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -580,6 +580,24 @@ public class PersonRepository {
+         return new Transferred(newId, claimIds);
+     }
+ 
++    /** Record the sheet's today the transferred person arrived on. */
++    public void setArrivedOn(String sheetId, long id, LocalDate on) {
++        jdbc.update("UPDATE person SET arrived_on = ? WHERE id = ? AND sheet_id = ?",
++                on == null ? null : java.sql.Date.valueOf(on), id, sheetId);
++    }
++
++    /** How a person arrived by transfer: the sheet they came from and the day (null: not transferred here). */
++    public record Arrival(String fromSheet, LocalDate on) {
++    }
++
++    /** How the person arrived on the sheet by transfer; null when they did not (or there is no such person). */
++    public Arrival arrival(String sheetId, long id) {
++        List<Arrival> found = jdbc.query("SELECT origin_sheet, arrived_on FROM person WHERE id = ? AND sheet_id = ?"
++                + " AND origin_sheet IS NOT NULL AND arrived_on IS NOT NULL",
++                (rs, n) -> new Arrival(rs.getString(1), rs.getDate(2).toLocalDate()), id, sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     /** The sheet's today when each of a person's claims was first opened, by claim id (claims never opened: none). */
+     public Map<Long, LocalDate> firstOpenedOn(String sheetId, long personId) {
+         Map<Long, LocalDate> out = new HashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 7d593470..9398951f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -37,6 +37,14 @@ public class TransferPerson {
+             SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        response.send(run(id, by, personId, request == null ? null : request.to(), sheets, people, claims, periods,
++                audit, rollup, settings));
++    }
++
++    /** Transfer the person by exactly the rules above (refused: nothing written); the person as they arrived. */
++    static PersonResponse run(String id, String by, String personId, String toSheet, SheetRepository sheets,
++            PersonRepository people, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
++            SettingRepository settings) throws InvalidSheetException {
+         settings.refuseViewer(id, by);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         if (!"steward".equals(settings.role(id, by)))
+@@ -49,7 +57,7 @@ public class TransferPerson {
+         }
+         PersonResponse person = people.find(id, pid);
+         if (person == null) throw new InvalidSheetException("No such person.");
+-        String raw = request.to() == null ? "" : request.to().trim();
++        String raw = toSheet == null ? "" : toSheet.trim();
+         if (raw.isEmpty()) throw new InvalidSheetException("Enter the sheet id to transfer to.");
+         String to = SheetIds.id(raw);
+         if (to.equals(id)) throw new InvalidSheetException("A person cannot be transferred to their own sheet.");
+@@ -100,6 +108,7 @@ public class TransferPerson {
+         List<ClaimResponse> moving = new ArrayList<>(claims.ofPerson(id, pid));
+         java.util.Collections.reverse(moving);
+         PersonRepository.Transferred moved = people.transfer(id, pid, to);
++        people.setArrivedOn(to, moved.personId(), sheets.today(to));
+ 
+         // Numbered claims take the other sheet's next numbers in the order they were opened.
+         Map<Long, java.time.LocalDate> openedOn = people.firstOpenedOn(id, pid);
+@@ -130,6 +139,6 @@ public class TransferPerson {
+         if (into != null)
+             audit.record("PERSON_MERGED sheet=" + to + " by=" + by + " from=" + person.name() + " into=" + into.name());
+         rollup.report(to, by, targetBefore);
+-        response.send(people.find(to, into != null ? into.id() : moved.personId()));
++        return people.find(to, into != null ? into.id() : moved.personId());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferUndoRequest.java b/src/main/java/net/officefloor/hq/app/person/TransferUndoRequest.java
+new file mode 100644
+index 00000000..09c5e4c9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/TransferUndoRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Who undoes the transfer that brought a person here. */
++public record TransferUndoRequest(String by) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java b/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java
+new file mode 100644
+index 00000000..b049d956
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java
+@@ -0,0 +1,56 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * On the sheet a transfer brought a person to, a steward undoes it on the same sheet-today they arrived:
++ * the person is transferred back to the sheet they came from by exactly the transfer rules and lines
++ * ({@link TransferPerson#run}), then this sheet audits PERSON_TRANSFER_UNDONE and its figures. Refused (nothing
++ * written) on any later day, for anyone but a steward, or for a person who did not arrive by transfer.
++ * Responds with the person as they arrived back.
++ */
++public class UndoTransfer {
++    public void undo(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody TransferUndoRequest request, SheetRepository sheets, PersonRepository people,
++            ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
++            SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
++        java.time.LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        if (!"steward".equals(settings.role(id, by)))
++            throw new InvalidSheetException("Only a steward can undo a transfer.");
++        long pid;
++        try {
++            pid = Long.parseLong(personId);
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetException("No such person.");
++        }
++        PersonResponse person = people.find(id, pid);
++        if (person == null) throw new InvalidSheetException("No such person.");
++        PersonRepository.Arrival arrival = people.arrival(id, pid);
++        if (arrival == null)
++            throw new InvalidSheetException(person.name() + " did not arrive by transfer.");
++        if (!arrival.on().equals(today))
++            throw new InvalidSheetException("The transfer of " + person.name()
++                    + " can only be undone on the day they arrived (" + arrival.on() + ").");
++        Rollup.Snapshot before = rollup.snapshot(id);
++        PersonResponse back = TransferPerson.run(id, by, personId, arrival.fromSheet(), sheets, people, claims, periods,
++                audit, rollup, settings);
++        audit.record("PERSON_TRANSFER_UNDONE sheet=" + id + " by=" + by + " name=" + person.name() + " to="
++                + arrival.fromSheet());
++        rollup.report(id, by, before);
++        response.send(back);
++    }
++}
+diff --git a/src/main/resources/db/migration/V81__person_arrived_on.sql b/src/main/resources/db/migration/V81__person_arrived_on.sql
+new file mode 100644
+index 00000000..419b3319
+--- /dev/null
++++ b/src/main/resources/db/migration/V81__person_arrived_on.sql
+@@ -0,0 +1,2 @@
++-- The sheet's today when a transferred person arrived on this sheet (null: not transferred here).
++ALTER TABLE person ADD COLUMN arrived_on DATE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml
+new file mode 100644
+index 00000000..36ca40af
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml
+@@ -0,0 +1,3 @@
++undo:
++  class: net.officefloor.hq.app.person.UndoTransfer
++  govern: [ transaction ]
