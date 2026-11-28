@@ -83,7 +83,8 @@ function countsAtEnd(c: Claim, p: Person | undefined, today: string | null, end:
   if (status === null || isDeferred(c, today)) return false;
   const open = status === 'OPEN' || status === 'PENDING';
   if (!open && status !== 'SETTLED') return false;
-  return !(open && !isBound(c) && heldOn(p, c.date));
+  // The hold leaves out a claim that is still open (as isBound, by its status now).
+  return !((c.status === 'OPEN' || c.status === 'PENDING') && !isBound(c) && heldOn(p, c.date));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */

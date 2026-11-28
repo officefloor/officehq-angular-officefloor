@@ -222,7 +222,8 @@ public class Rollup {
         if (status == null || c.deferredOn(today)) return false;
         boolean open = status.equals("OPEN") || status.equals("PENDING");
         if (!open && !status.equals("SETTLED")) return false;
-        return !(open && !bound(c) && p.heldOn(c.date()));
+        // The hold leaves out a claim that is still open (as bound(), by its status now).
+        return !(isOpen(c) && !bound(c) && p.heldOn(c.date()));
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

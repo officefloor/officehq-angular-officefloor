@@ -23,8 +23,8 @@ public class ReopenPeriod {
         periods.lockSheet(id);
         PeriodResponse period = periods.find(id, name);
         if (period == null) throw new InvalidSheetException("No such period.");
-        if (!"steward".equals(settings.role(id, by)))
-            throw new InvalidSheetException("Only a steward can reopen a period.");
+        if (!settings.allowed(id, "reopen", by))
+            throw new InvalidSheetException("Your role may not reopen a period.");
         if (!period.closed()) throw new InvalidSheetException("Period " + name + " is not closed.");
         periods.reopen(id, name);
         audit.record("PERIOD_REOPENED sheet=" + id + " by=" + by + " period=" + name);

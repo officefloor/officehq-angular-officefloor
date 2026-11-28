@@ -29,6 +29,16 @@ interface SettingsResponse {
   cap: string | null;
   /** Each dated setting's recorded values by from-date, earliest first, by key. */
   dated: Record<string, DatedValue[]>;
+  /** Each action's permission entry: comma separated roles; '' when blank (the standing rule). */
+  perms: Record<string, string>;
+}
+
+/** The actions of the permission matrix (setting perm-<action>). */
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+
+/** The standing rule of an action whose permission entry is blank. */
+function defaultPerm(action: string): string {
+  return action === 'reassign' || action === 'reopen' ? 'steward' : 'clerk,steward';
 }
 
 /** The grades that may have their own terms. */
@@ -224,6 +234,20 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', inputValue($event))"
         />
+        <fieldset>
+          <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Roles that may {{ a }} (blank: {{ defaultPerm(a) }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              [value]="permInputs()[a] ?? ''"
+              (input)="setPerm(a, inputValue($event))"
+              (keydown.delete)="touchPerm(a)"
+              (keydown.backspace)="touchPerm(a)"
+            />
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -240,6 +264,10 @@ function errorText(err: unknown, fallback: string): string {
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
+      @for (a of permActions; track a) {
+        <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
+          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
+      }
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
     </section>
   `,
@@ -276,6 +304,12 @@ export class Settings {
     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
     return v === null || v === '' ? null : v;
   });
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly defaultPerm = defaultPerm;
+  /** The permission entries typed since the last save, by action. */
+  protected readonly permInputs = signal<Record<string, string>>({});
+  /** Each action's permission entry as set; '' when blank. */
+  protected readonly perms = signal<Record<string, string>>({});
   protected readonly numberingInput = signal('');
   protected readonly numberingTouched = signal(false);
   /** The period numbering from-date as set; null when blank (off). */
@@ -296,6 +330,7 @@ export class Settings {
         this.session.dated.set({});
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
+        this.perms.set({});
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -314,6 +349,16 @@ export class Settings {
 
   protected setFrom(key: string, value: string): void {
     this.fromInputs.update((m) => ({ ...m, [key]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected setPerm(action: string, value: string): void {
+    this.permInputs.update((m) => ({ ...m, [action]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected touchPerm(action: string): void {
+    this.permInputs.update((m) => ({ ...m, [action]: m[action] ?? '' }));
     this.settingsError.set(null);
   }
 
@@ -341,6 +386,7 @@ export class Settings {
     this.session.dated.set(s.dated ?? {});
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
+    this.perms.set(s.perms ?? {});
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -403,7 +449,7 @@ export class Settings {
     if (
       this.limitTouched() ||
       (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() &&
-        Object.keys(this.gradeTermsInput()).length === 0)
+        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -472,6 +518,16 @@ export class Settings {
       }
       changes.push({ key: 'proof-threshold', value: proof });
     }
+    for (const a of PERM_ACTIONS) {
+      const raw = this.permInputs()[a];
+      if (raw === undefined) continue;
+      const value = raw.trim();
+      if (value !== '' && !value.split(',').every((r) => r.trim() === 'clerk' || r.trim() === 'steward')) {
+        this.settingsError.set(`Enter the roles allowed to ${a} as a comma separated list of clerk and steward, or leave it blank.`);
+        return;
+      }
+      changes.push({ key: `perm-${a}`, value });
+    }
     for (const { key } of changes) {
       const from = (this.fromInputs()[key] ?? '').trim();
       if (DATED.has(key) && from !== '' && !validDate(from)) {
@@ -512,6 +568,12 @@ export class Settings {
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);
+        } else if (key.startsWith('perm-')) {
+          const a = key.slice('perm-'.length);
+          this.permInputs.update((m) => {
+            const { [a]: _, ...rest } = m;
+            return rest;
+          });
         } else if (key.startsWith('terms-')) {
           const g = key.slice('terms-'.length);
           this.gradeTermsInput.update((m) => {

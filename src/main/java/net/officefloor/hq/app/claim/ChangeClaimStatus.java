@@ -95,6 +95,8 @@ public class ChangeClaimStatus {
         if (action.equals("settle") && claim.deferredOn(claims.today(id)))
             throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be settled before then.");
         boolean steward = "steward".equals(settings.role(id, by));
+        if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
+            throw new InvalidSheetException("Your role may not " + action + " a claim.");
         String why = reason == null ? "" : reason.trim();
         if (action.equals("approve") || action.equals("reject")) {
             if (!steward) throw new InvalidSheetException("Only a steward can " + action + " a pending claim.");

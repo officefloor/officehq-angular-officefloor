@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @RequestBody ClosePeriodRequest request,
-            PeriodRepository periods, Rollup rollup, Audit audit,
+            PeriodRepository periods, net.officefloor.hq.app.setting.SettingRepository settings, Rollup rollup, Audit audit,
             ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -26,6 +26,8 @@ public class ClosePeriod {
         periods.lockSheet(id);
         PeriodResponse period = periods.find(id, name);
         if (period == null) throw new InvalidSheetException("No such period.");
+        if (!settings.allowed(id, "close", by))
+            throw new InvalidSheetException("Your role may not close a period.");
         if (period.closed()) throw new InvalidSheetException("Period " + name + " is already closed.");
         Map<Long, BigDecimal> byPerson = rollup.periodDueByPerson(id, LocalDate.parse(period.from()),
                 LocalDate.parse(period.to()));

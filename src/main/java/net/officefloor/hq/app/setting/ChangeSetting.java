@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * dated: a save records its value from a from-date (blank: the sheet's today), keeping the values
  * already recorded; a save from a from-date already recorded replaces that value. SETTING_CHANGED
  * ends with from=&lt;date&gt; when a from-date was given.
+ * <p>
+ * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen; not dated) takes the comma separated
+ * roles that may take the action, or blank for the standing rule.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -42,10 +45,24 @@ public class ChangeSetting {
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof) throw new InvalidSheetException("Unknown setting.");
+        boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (policy || numbering) {
+        if (perm) {
+            if (raw.isEmpty()) value = null;
+            else {
+                java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+                for (String r : raw.split(",", -1)) {
+                    String t = r.trim();
+                    if (!SettingRepository.ROLES.contains(t))
+                        throw new InvalidSheetException("Enter the roles allowed to " + key.substring(5)
+                                + " as a comma separated list of clerk and steward, or leave it blank.");
+                    roles.add(t);
+                }
+                value = String.join(",", roles);
+            }
+        } else if (policy || numbering) {
             if (raw.isEmpty()) value = null;
             else {
                 try {

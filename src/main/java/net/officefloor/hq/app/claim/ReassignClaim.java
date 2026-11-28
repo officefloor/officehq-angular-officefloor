@@ -33,8 +33,8 @@ public class ReassignClaim {
         }
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
-        if (!"steward".equals(settings.role(id, by)))
-            throw new InvalidSheetException("Only a steward can move a claim to another person.");
+        if (!settings.allowed(id, "reassign", by))
+            throw new InvalidSheetException("Your role may not move a claim to another person.");
         if (!java.util.List.of("DRAFT", "OPEN", "PENDING").contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be moved.");
         if (claim.isCorrection())

@@ -228,4 +228,31 @@ public class SettingRepository {
         if (own != null) return Integer.parseInt(own);
         return Integer.parseInt(dated(sheetId, TERMS).on(on.toString()));
     }
+
+    /** The actions whose roles are set by the permission matrix (perm-&lt;action&gt;). */
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    /** The roles a user may hold. */
+    public static final List<String> ROLES = List.of("clerk", "steward");
+
+    /** The standing rule for an action when its permission entry is blank. */
+    public static String defaultPerm(String action) {
+        return "reassign".equals(action) || "reopen".equals(action) ? "steward" : "clerk,steward";
+    }
+
+    /** Each action's permission entry as set, by action ("" when blank: the standing rule). */
+    public java.util.Map<String, String> perms(String sheetId) {
+        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+        for (String a : PERM_ACTIONS) {
+            String v = get(sheetId, "perm-" + a);
+            m.put(a, v == null ? "" : v);
+        }
+        return m;
+    }
+
+    /** Whether a user's role on the sheet may take an action of the permission matrix. */
+    public boolean allowed(String sheetId, String action, String user) {
+        String v = get(sheetId, "perm-" + action);
+        if (v == null || v.isBlank()) v = defaultPerm(action);
+        return java.util.Arrays.asList(v.split(",")).contains(role(sheetId, user));
+    }
 }
