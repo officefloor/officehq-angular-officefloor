@@ -26,22 +26,9 @@ public class BulkOpenClaims {
             ObjectResponse<BulkOpenResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
-        Set<Long> wanted = new LinkedHashSet<>();
-        if (request != null && request.claimIds() != null)
-            for (Long cid : request.claimIds()) if (cid != null) wanted.add(cid);
-        // List order: people by id (the order added), then a person's claims newest first.
+        List<Long> ids = request == null ? null : request.claimIds();
         List<ClaimResponse> selected = new ArrayList<>();
-        int missing = 0;
-        for (Long cid : wanted) {
-            ClaimResponse c = claims.find(id, cid);
-            if (c == null) missing++;
-            else selected.add(c);
-        }
-        java.util.Map<Long, Integer> place = new java.util.HashMap<>();
-        List<ClaimResponse> listed = claims.list(id);
-        for (int i = 0; i < listed.size(); i++) place.put(listed.get(i).id(), i);
-        selected.sort(Comparator.comparingLong(ClaimResponse::personId)
-                .thenComparingInt(c -> place.getOrDefault(c.id(), Integer.MAX_VALUE)));
+        int missing = inListOrder(id, ids, claims, selected);
         int opened = 0;
         int refused = missing;
         for (ClaimResponse c : selected) {
@@ -53,5 +40,27 @@ public class BulkOpenClaims {
             }
         }
         response.send(new BulkOpenResponse(opened, refused));
+    }
+
+    /**
+     * Collect the selected claims (each once) into {@code selected} in list order — people by id (the
+     * order added), then a person's claims newest first; returns how many ids named no claim.
+     */
+    static int inListOrder(String id, List<Long> claimIds, ClaimRepository claims, List<ClaimResponse> selected) {
+        Set<Long> wanted = new LinkedHashSet<>();
+        if (claimIds != null)
+            for (Long cid : claimIds) if (cid != null) wanted.add(cid);
+        int missing = 0;
+        for (Long cid : wanted) {
+            ClaimResponse c = claims.find(id, cid);
+            if (c == null) missing++;
+            else selected.add(c);
+        }
+        java.util.Map<Long, Integer> place = new java.util.HashMap<>();
+        List<ClaimResponse> listed = claims.list(id);
+        for (int i = 0; i < listed.size(); i++) place.put(listed.get(i).id(), i);
+        selected.sort(Comparator.comparingLong(ClaimResponse::personId)
+                .thenComparingInt(c -> place.getOrDefault(c.id(), Integer.MAX_VALUE)));
+        return missing;
     }
 }

@@ -167,6 +167,18 @@ function csvField(v: string): string {
         @if (bulkOpenError(); as err) {
           <p role="alert" data-testid="bulk-open-error">{{ err }}</p>
         }
+        <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
+          Settle selected claims
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <p role="status">
+            Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkSettleError(); as err) {
+          <p role="alert" data-testid="bulk-settle-error">{{ err }}</p>
+        }
       </section>
       <ul data-testid="people-list">
         @for (p of listed(); track p.id) {
@@ -445,6 +457,10 @@ export class People {
   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
   protected readonly bulkOpenError = signal<string | null>(null);
   protected readonly bulkOpening = signal(false);
+  /** What the last bulk settle reported; cleared while the next one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly bulkSettleError = signal<string | null>(null);
+  protected readonly bulkSettling = signal(false);
   protected readonly quickName = signal('');
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
@@ -471,6 +487,8 @@ export class People {
         this.selectedClaims.set(new Set());
         this.bulkOpenResult.set(null);
         this.bulkOpenError.set(null);
+        this.bulkSettleResult.set(null);
+        this.bulkSettleError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -750,6 +768,46 @@ export class People {
       return next;
     });
     this.bulkOpenError.set(null);
+    this.bulkSettleError.set(null);
+  }
+
+  /**
+   * Settle the selected claims together: the server settles each that can be settled in list order
+   * (one going to PENDING counts as settled) and leaves each that cannot as it is. Shows how many were
+   * settled and how many refused.
+   */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettling()) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkSettleError.set('Load a sheet first.');
+      return;
+    }
+    const claimIds = [...this.selectedClaims()];
+    this.bulkSettling.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ settled: number; refused: number }>(`${base}/bulk-settle`, { by, claimIds }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.selectedClaims.set(new Set());
+        this.bulkSettleResult.set(r);
+      }
+    } catch (err) {
+      this.bulkSettleError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected claims could not be settled.',
+      );
+    } finally {
+      this.bulkSettling.set(false);
+    }
   }
 
   /**
