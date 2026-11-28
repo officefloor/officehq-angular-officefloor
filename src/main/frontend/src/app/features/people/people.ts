@@ -77,6 +77,16 @@ interface Aged {
 }
 
 /** One person named as another's patron. */
+/** The descendants' figures added up, with this sheet's own live figures (see the consolidated endpoint). */
+interface Consolidated {
+  peopleCount: number;
+  dueTotal: string;
+  overdueTotal: string;
+  selfPeopleCount: number;
+  selfDueTotal: string;
+  selfOverdueTotal: string;
+}
+
 interface Patron {
   personId: number;
   patronId: number;
@@ -525,6 +535,22 @@ function csvField(v: string): string {
             >
               Merge
             </button>
+            <label [attr.for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+            <input
+              [id]="'person-transfer-to-' + p.id"
+              data-testid="person-transfer-to"
+              [value]="transferInputs().get(p.id) ?? ''"
+              (input)="setTransferInput(p.id, inputValue($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-transfer"
+              [attr.aria-label]="'Transfer ' + p.name"
+              [disabled]="transferring() !== null"
+              (click)="transfer(p)"
+            >
+              Transfer
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
             — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
@@ -604,6 +630,10 @@ export class People {
   private readonly peopleById = computed(() => new Map(this.people().map((p) => [p.id, p])));
   /** The person (by id; blank: none chosen) each row's person is to be merged into. */
   protected readonly mergeChoices = signal<Map<number, string>>(new Map());
+  /** The sheet id typed on each row to transfer its person to. */
+  protected readonly transferInputs = signal<Map<number, string>>(new Map());
+  /** The person being transferred. */
+  protected readonly transferring = signal<number | null>(null);
   /** The person being merged. */
   protected readonly merging = signal<number | null>(null);
   /** The alias typed on each row. */
@@ -709,20 +739,32 @@ export class People {
   );
   protected readonly money = money;
   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
-  protected readonly descendants = signal<{ peopleCount: number; dueTotal: string; overdueTotal: string }>({
+  protected readonly descendants = signal<Consolidated>({
     peopleCount: 0,
     dueTotal: '0.00',
     overdueTotal: '0.00',
+    selfPeopleCount: 0,
+    selfDueTotal: '0.00',
+    selfOverdueTotal: '0.00',
   });
+  /** Whether an as-of date is set: the consolidated figures then use this sheet's live figures from the server. */
+  private readonly asOfSet = computed(() => this.session.asOf() !== null);
   /** People on this sheet and all its descendants. */
-  protected readonly consolidatedPeople = computed(() => this.people().length + this.descendants().peopleCount);
+  protected readonly consolidatedPeople = computed(
+    () => (this.asOfSet() ? this.descendants().selfPeopleCount : this.people().length) + this.descendants().peopleCount,
+  );
   /** This sheet's due-total as shown, plus each descendant's as that sheet shows it. */
   protected readonly consolidatedDueTotal = computed(() =>
-    money(cents(this.dueTotal()) + cents(this.descendants().dueTotal)),
+    money(
+      cents(this.asOfSet() ? this.descendants().selfDueTotal : this.dueTotal()) + cents(this.descendants().dueTotal),
+    ),
   );
   /** This sheet's overdue-total as shown, plus each descendant's as that sheet shows it. */
   protected readonly consolidatedOverdueTotal = computed(() =>
-    money(cents(this.overdueTotal()) + cents(this.descendants().overdueTotal)),
+    money(
+      cents(this.asOfSet() ? this.descendants().selfOverdueTotal : this.overdueTotal()) +
+        cents(this.descendants().overdueTotal),
+    ),
   );
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
@@ -882,6 +924,7 @@ export class People {
         this.patronChoices.set(new Map());
         this.aliasInputs.set(new Map());
         this.mergeChoices.set(new Map());
+        this.transferInputs.set(new Map());
         this.patronError.set(null);
         this.rowError.set(null);
         this.quickError.set(null);
@@ -1134,6 +1177,46 @@ export class People {
       });
     } finally {
       this.merging.set(null);
+    }
+  }
+
+  protected setTransferInput(id: number, value: string): void {
+    this.transferInputs.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Transfer the person to another sheet; this sheet's people and claims are re-read, as the totals move. */
+  protected async transfer(p: Person): Promise<void> {
+    if (this.transferring() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const to = (this.transferInputs().get(p.id) ?? '').trim();
+    if (to === '') {
+      this.rowError.set({ id: p.id, message: 'Enter the sheet id to transfer to.' });
+      return;
+    }
+    this.transferring.set(p.id);
+    try {
+      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/transfer`, { by, to }));
+      if (this.session.sheet() === sheet) {
+        await this.fetch(sheet);
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The person could not be transferred.',
+      });
+    } finally {
+      this.transferring.set(null);
     }
   }
 
@@ -1756,7 +1839,7 @@ export class People {
           this.http.get<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
         ),
         firstValueFrom(
-          this.http.get<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(
+          this.http.get<Consolidated>(
             `/api/sheets/${encodeURIComponent(sheet)}/consolidated`,
           ),
         ),

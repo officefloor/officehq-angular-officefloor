@@ -33,6 +33,9 @@ public class ListConsolidated {
             overdue = overdue.add(snap.overdueTotal());
             todo.addAll(settings.children(s));
         }
-        response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString()));
+        Rollup.Snapshot self = rollup.snapshot(id);
+        response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
+                people.list(id).size(), self.dueTotal().setScale(2).toPlainString(),
+                self.overdueTotal().setScale(2).toPlainString()));
     }
 }

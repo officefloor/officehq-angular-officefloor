@@ -1,0 +1,100 @@
+package net.officefloor.hq.app.person;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.claim.ClaimNumbers;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * A steward transfers a person to another sheet by id (see {@link PersonRepository#transfer}): not a
+ * retired person, not to this sheet itself, and not when their name, an alias or their contact is
+ * already on the other sheet. Each claim that had a number takes the other sheet's next one, in the
+ * order the claims were opened (the sheet's today when each was first opened, then the order they were
+ * added). This sheet audits PERSON_TRANSFERRED to=, the other PERSON_TRANSFERRED from=, each followed by
+ * its own figures. A refused transfer writes nothing. Responds with the person as they arrived.
+ */
+public class TransferPerson {
+    public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @RequestBody TransferRequest request, SheetRepository sheets, PersonRepository people,
+            ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
+        if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+        if (!"steward".equals(settings.role(id, by)))
+            throw new InvalidSheetException("Only a steward can transfer people.");
+        long pid;
+        try {
+            pid = Long.parseLong(personId);
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such person.");
+        }
+        PersonResponse person = people.find(id, pid);
+        if (person == null) throw new InvalidSheetException("No such person.");
+        String raw = request.to() == null ? "" : request.to().trim();
+        if (raw.isEmpty()) throw new InvalidSheetException("Enter the sheet id to transfer to.");
+        String to = SheetIds.id(raw);
+        if (to.equals(id)) throw new InvalidSheetException("A person cannot be transferred to their own sheet.");
+        if (person.retiredFrom() != null)
+            throw new InvalidSheetException(person.name() + " is retired and cannot be transferred.");
+        settings.refuseViewer(to, by);
+        if (people.nameTaken(to, person.name(), null))
+            throw new InvalidSheetException("The name " + person.name() + " is already on sheet " + to + ".");
+        for (String alias : person.aliases())
+            if (people.nameTaken(to, alias, null))
+                throw new InvalidSheetException("The alias " + alias + " is already on sheet " + to + ".");
+        if (person.contact() != null && people.contactTaken(to, person.contact(), null))
+            throw new InvalidSheetException("The contact " + person.contact() + " is already on sheet " + to + ".");
+
+        sheets.ensure(to, by);
+        Rollup.Snapshot sourceBefore = rollup.snapshot(id);
+        Rollup.Snapshot targetBefore = rollup.snapshot(to);
+
+        // The claims oldest first (by list place), so the newest stays the newest on the other sheet.
+        List<ClaimResponse> moving = new ArrayList<>(claims.ofPerson(id, pid));
+        java.util.Collections.reverse(moving);
+        PersonRepository.Transferred moved = people.transfer(id, pid, to);
+
+        // Numbered claims take the other sheet's next numbers in the order they were opened.
+        Map<Long, java.time.LocalDate> openedOn = people.firstOpenedOn(id, pid);
+        List<ClaimResponse> numbered = new ArrayList<>();
+        for (ClaimResponse c : moving) if (c.number() != null) numbered.add(c);
+        numbered.sort(Comparator
+                .comparing((ClaimResponse c) -> openedOn.getOrDefault(c.id(), java.time.LocalDate.parse(c.date())))
+                .thenComparingLong(ClaimResponse::id));
+        Map<String, String> renumbered = new HashMap<>();
+        for (ClaimResponse c : numbered) {
+            String number = ClaimNumbers.numberFor(to, c, claims, periods, settings);
+            claims.setNumber(to, moved.claimIds().get(c.id()), number);
+            renumbered.put(c.number(), number);
+        }
+        // A claim naming another by number (a correction, a split) names it by its new number when it moved too.
+        for (ClaimResponse c : moving) {
+            long newId = moved.claimIds().get(c.id());
+            people.setClaimLinks(to, newId, renumbered.getOrDefault(c.corrects(), c.corrects()),
+                    renumbered.getOrDefault(c.splitFrom(), c.splitFrom()));
+        }
+        people.removeTransferred(id, pid);
+
+        audit.record("PERSON_TRANSFERRED sheet=" + id + " by=" + by + " name=" + person.name() + " to=" + to);
+        rollup.report(id, by, sourceBefore);
+        audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + by + " name=" + person.name() + " from=" + id);
+        rollup.report(to, by, targetBefore);
+        response.send(people.find(to, moved.personId()));
+    }
+}

@@ -272,11 +272,7 @@ public class ChangeClaimStatus {
      */
     static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
             SettingRepository settings) {
-        java.time.LocalDate from = settings.periodNumberingFrom(id);
-        java.time.LocalDate today = claims.today(id);
-        if (from != null && today != null && !today.isBefore(from))
-            return claims.nextPeriodNumber(id, periods.containing(id, ClaimRepository.dueByOf(claim)));
-        return String.valueOf(claims.nextNumber(id));
+        return ClaimNumbers.numberFor(id, claim, claims, periods, settings);
     }
 
     /**
