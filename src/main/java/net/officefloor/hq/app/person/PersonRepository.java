@@ -99,6 +99,12 @@ public class PersonRepository {
                 (RowCallbackHandler) rs -> retirements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                         .add(new PastRetirement(rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString())),
                 sheetId);
+        Map<Long, List<String>> snapshots = new HashMap<>();
+        jdbc.query("SELECT person_id, snapshot_date, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
+                (RowCallbackHandler) rs -> snapshots.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
+                                : rs.getBigDecimal(3).setScale(2).toPlainString())),
+                sheetId);
         Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
@@ -110,9 +116,16 @@ public class PersonRepository {
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
-                    List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags()));
+                    List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
+                    List.copyOf(snapshots.getOrDefault(p.id(), List.of()))));
         }
         return out;
+    }
+
+    /** Record a snapshot line for a person: the day being left and their due-total then (null: n/a). */
+    public void recordSnapshot(String sheetId, long id, LocalDate day, BigDecimal dueTotal) {
+        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_date, due_total) VALUES (?, ?, ?, ?)",
+                sheetId, id, Date.valueOf(day), dueTotal);
     }
 
     /** Record a grade for a person on the sheet from a date, replacing one already from that date. */
@@ -425,6 +438,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
@@ -556,6 +570,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", id, sheetId);

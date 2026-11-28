@@ -12,7 +12,7 @@ public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
             SheetRepository repository, Rollup rollup, net.officefloor.hq.app.period.PeriodRepository periods,
             net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.setting.SettingRepository settings,
-            net.officefloor.hq.app.claim.ClaimRepository claims, ObjectResponse<SheetResponse> response)
+            net.officefloor.hq.app.claim.ClaimRepository claims, net.officefloor.hq.app.person.PersonRepository people, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -35,6 +35,9 @@ public class SetSheetToday {
         // Written while the day being left is still the sheet's today (so a delegation in force then
         // marks them); the sheet exists, so the change below goes through.
         for (String line : snapshotLines) audit.record(line);
+        LocalDate left = repository.today(id);
+        for (java.util.Map.Entry<Long, Rollup.Figures> e : figuresBefore.people().entrySet())
+            people.recordSnapshot(id, e.getKey(), left, e.getValue().due());
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
         // A new today releases every claim's editor lock.
         claims.unlockAll(id);

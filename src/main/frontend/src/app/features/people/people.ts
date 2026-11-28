@@ -52,6 +52,8 @@ interface Person {
   origin?: string | null;
   /** The person's past retirements: each from its date to the day they were unretired. */
   retirements?: { from: string; to: string }[];
+  /** The person's snapshot lines, oldest first: "<the day being left> <due-total>". */
+  snapshots?: string[];
 }
 
 /** The keys the people list can be sorted by on the screen. */
@@ -613,6 +615,11 @@ function csvField(v: string): string {
             <ul [attr.aria-label]="'Past retirements of ' + p.name">
               @for (r of p.retirements ?? []; track $index) {
                 <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+              }
+            </ul>
+            <ul [attr.aria-label]="'Snapshots of ' + p.name">
+              @for (s of p.snapshots ?? []; track $index) {
+                <li data-testid="person-snapshot-line">{{ s }}</li>
               }
             </ul>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>

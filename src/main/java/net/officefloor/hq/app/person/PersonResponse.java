@@ -9,17 +9,27 @@ import java.util.List;
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
  * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none). {@code grade} is the
+ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"). {@code grade} is the
  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
  * (the first, from the beginning of time, with a null from-date).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
         List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-        List<PastRetirement> retirements, List<String> tags) {
+        List<PastRetirement> retirements, List<String> tags, List<String> snapshots) {
 
     public PersonResponse {
         tags = tags == null ? List.of() : List.copyOf(tags);
+        snapshots = snapshots == null ? List.of() : List.copyOf(snapshots);
+    }
+
+    /** A person with no snapshot lines. */
+    public PersonResponse(long id, String name, String grade, long version, int statementCount,
+            String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+            List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+            List<PastRetirement> retirements, List<String> tags) {
+        this(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, held, grades, holds,
+                terms, contact, aliases, clashing, origin, retirements, tags, List.of());
     }
 
     /** A person with no tags. */
