@@ -1,0 +1,3 @@
+timeline:
+  class: net.officefloor.hq.app.audit.ViewClaimTimeline
+  govern: [ readonly-transaction ]

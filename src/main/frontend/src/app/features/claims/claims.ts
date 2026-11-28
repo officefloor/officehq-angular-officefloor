@@ -397,6 +397,13 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
           <button type="button" data-testid="claim-remind" [attr.aria-label]="'Remind claim ' + c.id"
             [disabled]="acting() === c.id" (click)="remind(c)">Remind</button>
+          <button type="button" data-testid="claim-timeline" [attr.aria-label]="'Show the timeline of claim ' + c.id"
+            (click)="showTimeline(c)">Timeline</button>
+          <ol [attr.aria-label]="'Timeline of claim ' + c.id" data-testid="claim-timeline-lines">
+            @for (line of timelines()[c.id] ?? []; track $index) {
+              <li data-testid="claim-timeline-line">{{ line }}</li>
+            }
+          </ol>
           <label [for]="'claim-date-new-' + c.id">Re-date to</label>
           <input
             [id]="'claim-date-new-' + c.id"
@@ -670,6 +677,35 @@ export class Claims {
       });
     } finally {
       this.acting.set(null);
+    }
+  }
+
+  /** Each claim's timeline as last shown: its audit lines, newest first, by claim id. */
+  protected readonly timelines = signal<Record<number, string[]>>({});
+  private timelineFetches = 0;
+
+  /** Show a claim's timeline: the audit lines about it, newest first, as the file holds them. */
+  protected async showTimeline(c: Claim): Promise<void> {
+    if (this.rowError()?.id === c.id) this.rowError.set(null);
+    this.timelines.update((t) => ({ ...t, [c.id]: [] }));
+    const sheet = this.session.sheet();
+    if (sheet === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const n = ++this.timelineFetches;
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/timeline`;
+      const res = await firstValueFrom(this.http.get<{ lines: string[] }>(url));
+      if (n === this.timelineFetches) this.timelines.update((t) => ({ ...t, [c.id]: res.lines ?? [] }));
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The timeline could not be read.',
+      });
     }
   }
 
