@@ -1018,32 +1018,49 @@ export class People {
     }
   }
 
-  /** A person's patrons' names, sorted, comma and space separated. */
+  /**
+   * A person's patrons with their shares in hundredths: 100.00 split equally in the order they were named,
+   * each share rounded half to even, the remainder going to the first-named patron.
+   */
+  private patronSharesOf(personId: number): { id: number; share: number }[] {
+    const ids = this.patronIdsByPerson().get(personId) ?? [];
+    if (ids.length === 0) return [];
+    const each = divHalfEven(10000, ids.length);
+    const shares = ids.map((id) => ({ id, share: each }));
+    shares[0].share += 10000 - each * ids.length;
+    return shares;
+  }
+
+  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(personId: number): string {
     const names = new Map(this.people().map((p) => [p.id, p.name]));
-    return (this.patronIdsByPerson().get(personId) ?? [])
-      .map((id) => names.get(id))
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return this.patronSharesOf(personId)
+      .filter((s) => names.has(s.id))
+      .map((s) => ({ name: names.get(s.id)!, share: s.share }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((s) => `${s.name} ${money(s.share)}`)
       .join(', ');
   }
 
   /**
-   * A person's backing in cents: their patrons' settled figures added up, over the patrons' SETTLED claims
-   * dated within the 90 days up to and including the sheet's today, each at its frozen figure (0 with none).
+   * A person's backing in cents: over their patrons, each patron's settled figure (their SETTLED claims
+   * dated within the 90 days up to and including the sheet's today, each at its frozen figure) times the
+   * patron's share divided by 100, summed and rounded half to even (0 with none).
    */
   protected backingOf(personId: number): number {
     const today = this.session.today();
     if (today === null) return 0;
     const from = addDays(today, -89);
-    const patrons = new Set(this.patronIdsByPerson().get(personId) ?? []);
-    if (patrons.size === 0) return 0;
-    let sum = 0;
+    const shares = this.patronSharesOf(personId);
+    if (shares.length === 0) return 0;
+    const figures = new Map<number, number>(shares.map((s) => [s.id, 0]));
     for (const c of this.claims()) {
-      if (!patrons.has(c.personId) || c.status !== 'SETTLED' || c.date < from || c.date > today) continue;
-      if (c.settledDue !== null) sum += cents(c.settledDue);
+      if (!figures.has(c.personId) || c.status !== 'SETTLED' || c.date < from || c.date > today) continue;
+      if (c.settledDue !== null) figures.set(c.personId, figures.get(c.personId)! + cents(c.settledDue));
     }
-    return sum;
+    let scaled = 0;
+    for (const s of shares) scaled += figures.get(s.id)! * s.share;
+    return divHalfEven(scaled, 10000);
   }
 
   /** The people a person may still name as a patron: anyone else on the sheet not already named. */
@@ -1872,6 +1889,14 @@ export class People {
       this.pasting.set(false);
     }
   }
+}
+
+/** n / d (d > 0) rounded half to even to a whole number. */
+function divHalfEven(n: number, d: number): number {
+  const q = Math.floor(n / d);
+  const r = n - q * d;
+  if (r * 2 > d || (r * 2 === d && q % 2 !== 0)) return q + 1;
+  return q;
 }
 
 /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
