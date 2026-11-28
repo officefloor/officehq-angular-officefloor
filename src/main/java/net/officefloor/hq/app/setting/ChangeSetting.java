@@ -85,6 +85,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * <p>
  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
+ * <p>
+ * max-open (not dated) takes a whole number, or blank for none: opening a claim (alone, in bulk or by a
+ * paste) is refused while its person already has that many OPEN or PENDING claims.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -111,6 +114,7 @@ public class ChangeSetting {
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean escalate = SettingRepository.ESCALATE_AFTER.equals(key);
         boolean reviewSla = SettingRepository.REVIEW_SLA.equals(key);
+        boolean maxOpen = SettingRepository.MAX_OPEN.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
         boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
@@ -122,7 +126,7 @@ public class ChangeSetting {
         boolean limit = SettingRepository.CLERK_LIMIT.equals(key)
                 || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.CLERK_LIMIT + "-" + g).equals(key));
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!score && !scoreLog && !defaultGrade && !perm && !kinds && !limit && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!score && !scoreLog && !defaultGrade && !perm && !kinds && !limit && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !maxOpen && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (score) {
@@ -213,6 +217,11 @@ public class ChangeSetting {
             if (raw.isEmpty()) value = null;
             else if (!raw.matches("\\d{1,4}"))
                 throw new InvalidSheetException("Enter the review SLA as a whole number of days, or leave it blank.");
+            else value = String.valueOf(Integer.parseInt(raw));
+        } else if (maxOpen) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.matches("\\d{1,4}"))
+                throw new InvalidSheetException("Enter the maximum of open claims as a whole number, or leave it blank.");
             else value = String.valueOf(Integer.parseInt(raw));
         } else if (gradeGrace) {
             if (raw.isEmpty()) value = null;

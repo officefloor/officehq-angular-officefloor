@@ -243,6 +243,14 @@ public class ChangeClaimStatus {
         // While the person's flag is in force, only a steward may open a claim of theirs.
         if (action.equals("open") && !steward && claims.personFlagged(id, claim.personId()))
             throw new InvalidSheetException("The person is flagged: only a steward can open their claim.");
+        // The sheet's maximum of open claims: a person already holding that many OPEN or PENDING claims
+        // cannot have another opened.
+        if (action.equals("open")) {
+            Integer maxOpen = settings.maxOpen(id);
+            if (maxOpen != null && claims.openOrPendingOf(id, claim.personId()) >= maxOpen)
+                throw new InvalidSheetException("The person already has " + maxOpen
+                        + " open or pending claims, the most the sheet allows.");
+        }
         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
             throw new InvalidSheetException("Your role may not " + action + " a claim.");
         String why = reason == null ? "" : reason.trim();

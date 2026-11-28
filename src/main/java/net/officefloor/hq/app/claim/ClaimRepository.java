@@ -382,6 +382,13 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** How many of a person's claims on the sheet are OPEN or PENDING. */
+    public int openOrPendingOf(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
+        return n == null ? 0 : n;
+    }
+
     /** Whether a person on the sheet has a flag in force on the sheet's today: on or before its until-date. */
     public boolean personFlagged(String sheetId, long personId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person p JOIN sheet s ON s.id = p.sheet_id"
