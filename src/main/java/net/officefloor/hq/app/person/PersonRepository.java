@@ -539,6 +539,13 @@ public class PersonRepository {
      */
     public void removeTransferred(String sheetId, long id) {
         String claimsOf = "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?";
+        // The tags the leaving claims ever carried stay listed as used on this sheet.
+        java.util.Set<String> leaving = new java.util.TreeSet<>();
+        for (String used : jdbc.queryForList("SELECT tags_used FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND tags_used IS NOT NULL", String.class, sheetId, id))
+            for (String t : used.split(",")) if (!t.isBlank()) leaving.add(t.trim());
+        for (String t : leaving)
+            jdbc.update("MERGE INTO sheet_tag_used (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, t);
         jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
         jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
         jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);

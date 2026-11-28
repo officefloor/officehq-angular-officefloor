@@ -487,6 +487,25 @@ function csvField(v: string): string {
             — from <span data-testid="person-origin">{{ p.origin ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+            <label [attr.for]="'person-inline-grade-' + p.id">Grade from today</label>
+            <select
+              [id]="'person-inline-grade-' + p.id"
+              data-testid="person-inline-grade"
+              (change)="setInlineGrade(p.id, inputValue($event))"
+            >
+              @for (g of grades; track g) {
+                <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-inline-grade-save"
+              [attr.aria-label]="'Save the grade of ' + p.name"
+              [disabled]="inlineGrading() === p.id"
+              (click)="inlineGrade(p)"
+            >
+              Save grade
+            </button>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             — tags <span data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</span>
@@ -746,6 +765,10 @@ export class People {
   protected readonly moving = signal<number | null>(null);
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
+  /** The grade chosen in each row's inline grade select (unset: the grade shown). */
+  protected readonly inlineGrades = signal<Map<number, string>>(new Map());
+  /** The person whose inline grade is being saved. */
+  protected readonly inlineGrading = signal<number | null>(null);
   /** The person a hold is being added for. */
   protected readonly holding = signal<number | null>(null);
   /** The hold from-date typed on each row (blank: the sheet's today). */
@@ -788,6 +811,8 @@ export class People {
   });
   /** The sheet's claims, newest first. */
   protected readonly claims = signal<Claim[]>([]);
+  /** Tags once carried by claims that have since left the sheet. */
+  protected readonly tagsLeft = signal<string[]>([]);
   protected readonly claimsByPerson = computed(() => {
     const by = new Map<number, Claim[]>();
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
@@ -1100,6 +1125,7 @@ export class People {
       untracked(() => {
         this.people.set([]);
         this.claims.set([]);
+        this.tagsLeft.set([]);
         this.rates.set([]);
         this.periods.set([]);
         this.patrons.set([]);
@@ -1119,6 +1145,7 @@ export class People {
         this.importAdded.set(null);
         this.importError.set(null);
         this.retireDates.set(new Map());
+        this.inlineGrades.set(new Map());
         this.holdFroms.set(new Map());
         this.holdTos.set(new Map());
         this.statementAsOfs.set(new Map());
@@ -1153,6 +1180,50 @@ export class People {
   protected setRetireDate(id: number, value: string): void {
     this.retireDates.update((m) => new Map(m).set(id, value));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected setInlineGrade(id: number, value: string): void {
+    this.inlineGrades.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Save the row's chosen grade from the sheet's today, as the person form would. */
+  protected async inlineGrade(p: Person): Promise<void> {
+    if (this.inlineGrading() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.inlineGrading.set(p.id);
+    try {
+      const grade = this.inlineGrades().get(p.id) ?? this.gradeToday(p);
+      await firstValueFrom(
+        this.http.post<Person>(`${this.url(sheet)}/${p.id}/grade`, { by, grade, version: p.version }),
+      );
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      if (this.session.sheet() === sheet) {
+        this.people.set(list);
+        this.inlineGrades.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The grade could not be saved.',
+      });
+    } finally {
+      this.inlineGrading.set(null);
+    }
   }
 
   /** Retire the person from the typed date (the sheet's today when blank). */
@@ -1752,6 +1823,7 @@ export class People {
     const totals = new Map<string, number>();
     for (const c of this.claims()) for (const t of [...(c.tagsUsed ?? []), ...(c.tags ?? [])]) if (!totals.has(t)) totals.set(t, 0);
     for (const p of this.people()) for (const t of p.tags ?? []) if (!totals.has(t)) totals.set(t, 0);
+    for (const t of this.tagsLeft()) if (!totals.has(t)) totals.set(t, 0);
     for (const c of this.claims()) {
       const p = people.get(c.personId);
       if (p === undefined) continue;
@@ -2205,7 +2277,7 @@ export class People {
     const n = ++this.fetches;
     try {
       const by = this.session.user() ?? '';
-      const [list, claims, rates, periods, patrons, watched, batch, descendants, plans] = await Promise.all([
+      const [list, claims, rates, periods, patrons, watched, batch, descendants, plans, tagsLeft] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
@@ -2223,12 +2295,14 @@ export class People {
           ),
         ),
         firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
+        firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags-left`)),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
         this.lastBatch.set(batch.last ?? null);
         this.descendants.set(descendants);
         this.claims.set(claims);
+        this.tagsLeft.set(tagsLeft);
         this.rates.set(rates);
         this.periods.set(periods);
         this.patrons.set(patrons);

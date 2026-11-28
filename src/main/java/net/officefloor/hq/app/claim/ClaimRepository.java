@@ -21,6 +21,11 @@ public class ClaimRepository {
         this.jdbc = jdbc;
     }
 
+    /** Tags once carried by claims that have since left the sheet, sorted. */
+    public List<String> tagsLeft(String sheetId) {
+        return jdbc.queryForList("SELECT tag FROM sheet_tag_used WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
+    }
+
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
         return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used, void_reason FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
