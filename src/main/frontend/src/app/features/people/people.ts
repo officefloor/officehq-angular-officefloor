@@ -392,6 +392,23 @@ function csvField(v: string): string {
         @if (bulkGradeError(); as err) {
           <p role="alert" data-testid="person-error">{{ err }}</p>
         }
+        <label for="bulk-retire-date">Retire the selected people from</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          [value]="bulkRetireFrom()"
+          (input)="bulkRetireFrom.set(inputValue($event)); bulkRetireError.set(null)"
+        />
+        <button type="button" data-testid="bulk-retire" [disabled]="bulkRetiring()" (click)="bulkRetire()">
+          Retire selected people
+        </button>
+        @if (bulkRetireResult(); as r) {
+          <p role="status">Retired <strong data-testid="bulk-retired">{{ r.retired }}</strong></p>
+        }
+        @if (bulkRetireError(); as err) {
+          <p role="alert" data-testid="person-error">{{ err }}</p>
+        }
       </section>
       <ul data-testid="people-list">
         @for (p of listed(); track p.id) {
@@ -947,6 +964,12 @@ export class People {
   protected readonly bulkGradeResult = signal<{ graded: number } | null>(null);
   protected readonly bulkGradeError = signal<string | null>(null);
   protected readonly bulkGrading = signal(false);
+  /** The date (blank: the sheet's today) to retire the selected people from. */
+  protected readonly bulkRetireFrom = signal('');
+  /** What the last bulk retire reported; cleared while the next one runs. */
+  protected readonly bulkRetireResult = signal<{ retired: number } | null>(null);
+  protected readonly bulkRetireError = signal<string | null>(null);
+  protected readonly bulkRetiring = signal(false);
   protected readonly quickName = signal('');
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
@@ -1001,6 +1024,8 @@ export class People {
         this.selectedPeople.set(new Set());
         this.bulkGradeResult.set(null);
         this.bulkGradeError.set(null);
+        this.bulkRetireResult.set(null);
+        this.bulkRetireError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -1616,7 +1641,57 @@ export class People {
       return next;
     });
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /**
+   * Retire the selected people from the chosen date (blank: the sheet's today): the server retires
+   * each in list order as the row's retire would. Shows how many were retired.
+   */
+  protected async bulkRetire(): Promise<void> {
+    if (this.bulkRetiring()) return;
+    this.bulkRetireResult.set(null);
+    this.bulkRetireError.set(null);
+    this.bulkGradeError.set(null);
+    const stale = this.rowError();
+    if (stale !== null && this.selectedPeople().has(stale.id)) this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkRetireError.set('Load a sheet first.');
+      return;
+    }
+    const personIds = [...this.selectedPeople()];
+    if (personIds.length === 0) {
+      this.bulkRetireError.set('Select the people to retire first.');
+      return;
+    }
+    this.bulkRetiring.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ retired: number }>(`${base}/bulk-retire`, {
+          by,
+          personIds,
+          from: this.bulkRetireFrom().trim(),
+        }),
+      );
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      if (this.session.sheet() === sheet) {
+        this.people.set(list);
+        this.selectedPeople.set(new Set());
+        this.bulkRetireResult.set(r);
+      }
+    } catch (err) {
+      this.bulkRetireError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected people could not be retired.',
+      );
+    } finally {
+      this.bulkRetiring.set(false);
+    }
   }
 
   /**
@@ -1627,6 +1702,7 @@ export class People {
     if (this.bulkGrading()) return;
     this.bulkGradeResult.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     const stale = this.rowError();
     if (stale !== null && this.selectedPeople().has(stale.id)) this.rowError.set(null);
     const sheet = this.session.sheet();

@@ -40,7 +40,7 @@ public class RetirePerson {
         response.send(people.find(id, pid));
     }
 
-    private static LocalDate date(RetireRequest request, LocalDate today) throws InvalidSheetException {
+    static LocalDate date(RetireRequest request, LocalDate today) throws InvalidSheetException {
         String raw = request == null || request.from() == null ? "" : request.from().trim();
         if (raw.isEmpty()) return today;
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter the date as yyyy-mm-dd.");
