@@ -2569,15 +2569,16 @@ export class People {
   protected readonly duesByPerson = computed(() => new Map(this.people().map((p) => [p.id, this.dueOf(p)] as const)));
 
   /**
-   * A person's excess in cents: how far the sum of their figures plus their cut total is above the cap;
-   * 0 otherwise (and for n/a).
+   * A person's excess in cents: how far the sum of their figures plus their cut total is above the cap,
+   * at most their figures (what the cap cuts off them); 0 otherwise (and for n/a).
    */
   protected excessOf(p: Person): number {
     const raw = this.rawDueOf(p);
     const cap = this.capCents();
     if (raw === null || cap === null) return 0;
     const over = raw + this.cutTotalOf(p.id) - cap;
-    return over > 0 ? over : 0;
+    // Only the person's own figures can be cut off by the cap: the excess is never more than they are.
+    return over > 0 ? Math.min(over, raw) : 0;
   }
 
   /** The sheet's cap in cents, or null when there is none. */

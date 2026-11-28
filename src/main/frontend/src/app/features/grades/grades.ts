@@ -37,10 +37,28 @@ function errorText(err: unknown, fallback: string): string {
           }
         </select>
         <button type="submit" data-testid="grade-retire" [disabled]="busy()">Retire grade</button>
-        @if (error(); as err) {
-          <p role="alert" data-testid="grade-error">{{ err }}</p>
-        }
       </form>
+      <form aria-label="Merge a grade into another" (submit)="merge($event)">
+        <label for="grade-merge-from">Merge grade</label>
+        <select id="grade-merge-from" data-testid="grade-merge-from" [value]="mergeFrom()"
+          (change)="mergeFrom.set(selectValue($event)); error.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g">{{ g }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">into</label>
+        <select id="grade-merge-into" data-testid="grade-merge-into" [value]="mergeInto()"
+          (change)="mergeInto.set(selectValue($event)); error.set(null)">
+          @for (g of grades; track g) {
+            <option [value]="g">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge" [disabled]="busy()">Merge grade</button>
+        <span aria-live="polite">People moved: <output data-testid="grade-merged">{{ merged() ?? '' }}</output></span>
+      </form>
+      @if (error(); as err) {
+        <p role="alert" data-testid="grade-error">{{ err }}</p>
+      }
     </section>
   `,
 })
@@ -54,11 +72,19 @@ export class Grades {
     GRADES.map((grade) => ({ grade, retired: this.retired().includes(grade) })),
   );
   protected readonly grade = signal<string>(GRADES[0]);
+  protected readonly mergeFrom = signal<string>(GRADES[0]);
+  protected readonly mergeInto = signal<string>(GRADES[1] ?? GRADES[0]);
+  protected readonly merged = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private fetches = 0;
 
   constructor() {
+    // A merge's count belongs to the sheet it was made on: another sheet starts with none.
+    effect(() => {
+      this.session.sheet();
+      untracked(() => this.merged.set(null));
+    });
     // Re-read the retired grades whenever a sheet is (re-)loaded.
     effect(() => {
       const sheet = this.session.sheet();
@@ -108,6 +134,36 @@ export class Grades {
       if (this.session.sheet() === sheet) this.retired.set(res.retired ?? []);
     } catch (err) {
       this.error.set(errorText(err, 'The grade could not be retired.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async merge(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    this.merged.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ merged: number }>(this.url(sheet) + '/grade-merge', {
+          by,
+          from: this.mergeFrom(),
+          into: this.mergeInto(),
+        }),
+      );
+      // Re-read the sheet so every view shows the people's new grades and figures.
+      if (this.session.sheet() === sheet) await this.session.loadSheet(sheet);
+      if (this.session.sheet() === sheet) this.merged.set(res.merged);
+    } catch (err) {
+      this.error.set(errorText(err, 'The grade could not be merged.'));
     } finally {
       this.busy.set(false);
     }
