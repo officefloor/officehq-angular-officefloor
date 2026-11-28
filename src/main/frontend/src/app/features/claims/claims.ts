@@ -42,6 +42,8 @@ export interface Claim {
   lockedBy?: string | null;
   /** Added while the period containing its due-by was soft-closed. */
   lateEntry?: boolean;
+  /** yyyy-mm-dd: the last sheet's today a reminder was written for it; null when never reminded. */
+  reminded?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -269,6 +271,7 @@ export function dueText(d: number | null): string {
           until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
+          — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -303,6 +306,8 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-defer" [attr.aria-label]="'Defer claim ' + c.id"
             [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
+          <button type="button" data-testid="claim-remind" [attr.aria-label]="'Remind claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="remind(c)">Remind</button>
           <label [for]="'claim-date-new-' + c.id">Re-date to</label>
           <input
             [id]="'claim-date-new-' + c.id"
@@ -468,6 +473,34 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be deferred.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Remind an OPEN or PENDING claim (once per sheet's today); a reminder not allowed is refused on its row. */
+  protected async remind(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/remind`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be reminded.',
       });
     } finally {
       this.acting.set(null);

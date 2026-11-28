@@ -13,12 +13,22 @@ package net.officefloor.hq.app.claim;
  * the date (yyyy-mm-dd) it was deferred until (null when never deferred): while the sheet's today is
  * before it, an OPEN claim is deferred, and its proofs count, and, for a claim split off another, the
  * number of the claim it was split from (null otherwise), and who holds its editor lock (null: no one),
- * and whether it is a late entry: added while the period containing its due-by was soft-closed.
+ * and whether it is a late entry: added while the period containing its due-by was soft-closed, and the
+ * last sheet's today a reminder was written for it (yyyy-mm-dd; null: never reminded).
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
         java.util.List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-        boolean lateEntry) {
+        boolean lateEntry, String reminded) {
+
+    /** A claim never reminded. */
+    public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+            java.util.List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+            boolean lateEntry) {
+        this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
+                log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, null);
+    }
 
     /** A claim that is not a late entry. */
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
@@ -62,7 +72,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     /** The same claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded);
     }
 
     /** A claim whose due-by is not known here. */

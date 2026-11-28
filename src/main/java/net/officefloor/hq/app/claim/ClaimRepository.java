@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ROW, sheetId));
     }
 
@@ -62,11 +62,12 @@ public class ClaimRepository {
             rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
             rs.getString(12), rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString(),
             java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
-            rs.getString(16), rs.getString(17), rs.getBoolean(18));
+            rs.getString(16), rs.getString(17), rs.getBoolean(18),
+            rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString());
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry"
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on"
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
     }
 
@@ -85,7 +86,7 @@ public class ClaimRepository {
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : withLogs(sheetId, found).get(0);
     }
@@ -93,7 +94,7 @@ public class ClaimRepository {
     /** The sheet's claim with a number, or null when no claim there has it. */
     public ClaimResponse findByNumber(String sheetId, String number) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE number = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE number = ? AND sheet_id = ?",
                 ROW, number, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -356,5 +357,11 @@ public class ClaimRepository {
         List<String> found = jdbc.query("SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?",
                 (rs, n) -> rs.getString(1), id, sheetId);
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Mark a claim reminded on a date if it is OPEN or PENDING and not reminded on it yet; returns whether it was. */
+    public boolean remind(String sheetId, long id, LocalDate on) {
+        return jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')"
+                + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(on), id, sheetId, Date.valueOf(on)) > 0;
     }
 }

@@ -1,0 +1,3 @@
+remind:
+  class: net.officefloor.hq.app.claim.RemindClaim
+  govern: [ transaction ]
