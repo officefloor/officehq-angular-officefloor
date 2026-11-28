@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { VoidReasons } from '../../core/void-reasons';
+import { ClaimTemplates } from '../../core/claim-templates';
 import { Period, periodOf } from '../periods/periods';
 import { GradeFrom, Rate, gradeAt, rateAt } from '../rates/rates';
 
@@ -282,6 +283,22 @@ export function dueText(d: number | null): string {
         <p role="alert" data-testid="claim-form-error">{{ err }}</p>
       }
     </form>
+    <div role="group" [attr.aria-label]="'Claim from a template for ' + personName()">
+      <label [for]="'claim-template-' + personId()">Template</label>
+      <select
+        [id]="'claim-template-' + personId()"
+        data-testid="claim-template-select"
+        (change)="templateName.set(selectValue($event)); error.set(null)"
+      >
+        <option value="" [selected]="templateName() === ''">Choose a template</option>
+        @for (t of claimTemplates.templates(); track t.name) {
+          <option [value]="t.name" [selected]="templateName() === t.name">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" [disabled]="busy()" (click)="addFromTemplate()">
+        Add claim from template
+      </button>
+    </div>
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
@@ -440,6 +457,9 @@ export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   protected readonly voidReasons = inject(VoidReasons);
+  protected readonly claimTemplates = inject(ClaimTemplates);
+  /** The template chosen to add a claim from ('' for none). */
+  protected readonly templateName = signal('');
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
@@ -987,6 +1007,37 @@ export class Claims {
       });
     } finally {
       this.acting.set(null);
+    }
+  }
+
+  /** Add a DRAFT claim from the chosen template: its amount and note as they are now, with no date. */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const name = this.templateName();
+    if (name === '') {
+      this.error.set('Choose a template.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/from-template`;
+      const c = await firstValueFrom(this.http.post<Claim>(url, { by, personId: this.personId(), name }));
+      this.saved.emit(c);
+    } catch (err) {
+      this.error.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The claim could not be added.',
+      );
+    } finally {
+      this.busy.set(false);
     }
   }
 

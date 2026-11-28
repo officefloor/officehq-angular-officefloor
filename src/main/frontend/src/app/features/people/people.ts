@@ -12,6 +12,7 @@ import { Holidays } from '../holidays/holidays';
 import { Header } from '../header/header';
 import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
+import { ClaimTemplatesList } from '../claim-templates/claim-templates';
 import { VoidReasons } from '../../core/void-reasons';
 
 interface Person {
@@ -127,7 +128,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList],
+  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -141,6 +142,7 @@ function csvField(v: string): string {
     <app-holidays />
     <app-audit-viewer />
     <app-void-reasons />
+    <app-claim-templates />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
     <section aria-labelledby="people-heading">
