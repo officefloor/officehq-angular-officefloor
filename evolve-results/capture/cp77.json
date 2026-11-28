@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6c0a9d79c34d00a829070eea26c43bad9fcde1fc",
+  "reset_sha": "",
+  "preagent_sha": "f1b573467085d54359115e5bf17fd76c7ce854a0",
+  "prev_sha": "f1b573467085d54359115e5bf17fd76c7ce854a0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6239088000000002,
+    "input_tokens": 30,
+    "output_tokens": 5986,
+    "cache_read_tokens": 560544,
+    "cache_creation_tokens": 48995,
+    "num_turns": 16,
+    "duration_ms": 247275,
+    "duration_api_ms": 55712,
+    "model": "claude-opus-5-5",
+    "session_id": "0427743e-92ae-49ef-bfb5-2b8b23359ece",
+    "stop_reason": "success",
+    "result_text": "I've added the note threshold, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **New setting:** the sheet has a `note-threshold`, an amount with up to two decimals. Blank means no threshold. Like the floor, each value applies from a date, and saving it writes `SETTING_CHANGED ... key=note-threshold value=<amount>` to the audit file, with `from=<date>` when a from-date was given.\n- **The rule:** a claim can't be opened if its note is empty or only spaces and its due is above the threshold in force on the claim's date. The claim shows its error, and nothing is stored or audited. A claim with no due figure yet (no rate set) is never refused.\n- **Bulk open:** the bulk open button applies the same rule one claim at a time, so a blocked claim counts as refused.\n\n**What changed**\n- **Server:** `SettingRepository` registers the new dated key and looks up the threshold for a given date. `ChangeSetting` accepts and checks the value. The check itself is in `ChangeClaimStatus.apply`, which both the single and bulk open go through.\n- **Screen:** the settings form in `settings.ts` has a \"Note threshold\" field and its from-date, using the test ids `setting-note-threshold`, `setting-note-threshold-from` and `setting-note-threshold-current`. It works the same way as the existing proof-threshold field.\n\nNo new database tables were needed; dated settings already have their own table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6239088000000002,
+        "num_turns": 16,
+        "duration_ms": 247275,
+        "duration_api_ms": 55712,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

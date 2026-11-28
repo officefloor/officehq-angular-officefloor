@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 6161d295..70eac5d5 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -47,7 +47,7 @@ function defaultPerm(action: string): string {
+ const GRADES = ['A', 'B', 'C'] as const;
+ 
+ /** The settings that carry a figure: each is saved from a from-date. */
+-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', ...GRADES.map((g) => `terms-${g}`)]);
++const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`)]);
+ 
+ const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
+ 
+@@ -237,6 +237,23 @@ function errorText(err: unknown, fallback: string): string {
+           [value]="fromInputs()['proof-threshold'] ?? ''"
+           (input)="setFrom('proof-threshold', inputValue($event))"
+         />
++        <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
++        <input
++          id="setting-note-threshold"
++          data-testid="setting-note-threshold"
++          inputmode="decimal"
++          [value]="noteInput()"
++          (input)="noteInput.set(inputValue($event)); noteTouched.set(true); settingsError.set(null)"
++          (keydown.delete)="noteTouched.set(true); settingsError.set(null)"
++          (keydown.backspace)="noteTouched.set(true); settingsError.set(null)"
++        />
++        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
++        <input
++          id="setting-note-threshold-from"
++          data-testid="setting-note-threshold-from"
++          [value]="fromInputs()['note-threshold'] ?? ''"
++          (input)="setFrom('note-threshold', inputValue($event))"
++        />
+         <label for="setting-grace-days">Grace days (a change of today closes a period this many days after its to-date; blank: off)</label>
+         <input
+           id="setting-grace-days"
+@@ -277,6 +294,7 @@ function errorText(err: unknown, fallback: string): string {
+       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
+       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
+       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
++      <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
+       @for (a of permActions; track a) {
+         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
+           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
+@@ -318,6 +336,13 @@ export class Settings {
+     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
+     return v === null || v === '' ? null : v;
+   });
++  protected readonly noteInput = signal('');
++  protected readonly noteTouched = signal(false);
++  /** The note threshold in force on the sheet's today; null when blank (none). */
++  protected readonly noteThreshold = computed(() => {
++    const v = valueIn(this.session.dated(), 'note-threshold', this.session.today());
++    return v === null || v === '' ? null : v;
++  });
+   protected readonly graceInput = signal('');
+   protected readonly graceTouched = signal(false);
+   /** The grace days as set; null when blank (off). */
+@@ -468,7 +493,7 @@ export class Settings {
+     const cap = this.capInput().trim();
+     if (
+       this.limitTouched() ||
+-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.graceTouched() &&
++      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
+         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+     ) {
+       const value = this.limitInput().trim();
+@@ -538,6 +563,14 @@ export class Settings {
+       }
+       changes.push({ key: 'proof-threshold', value: proof });
+     }
++    if (this.noteTouched()) {
++      const note = this.noteInput().trim();
++      if (note !== '' && !AMOUNT.test(note)) {
++        this.settingsError.set('Enter the note threshold as an amount with at most two decimals, or leave it blank.');
++        return;
++      }
++      changes.push({ key: 'note-threshold', value: note });
++    }
+     if (this.graceTouched()) {
+       const grace = this.graceInput().trim();
+       if (grace !== '' && !/^\d{1,4}$/.test(grace)) {
+@@ -593,6 +626,9 @@ export class Settings {
+         } else if (key === 'proof-threshold') {
+           this.proofInput.set('');
+           this.proofTouched.set(false);
++        } else if (key === 'note-threshold') {
++          this.noteInput.set('');
++          this.noteTouched.set(false);
+         } else if (key === 'grace-days') {
+           this.graceInput.set('');
+           this.graceTouched.set(false);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index c9a1f30a..45ae9a49 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -133,6 +133,14 @@ public class ChangeClaimStatus {
+                 throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                         + "): add a proof before it is " + (action.equals("settle") ? "settled" : "approved") + ".");
+         }
++        // A claim whose due is above the note threshold in force on its date cannot be opened with an empty note.
++        if (action.equals("open") && (claim.note() == null || claim.note().trim().isEmpty())) {
++            BigDecimal threshold = settings.noteThresholdOn(id, java.time.LocalDate.parse(claim.date()));
++            BigDecimal due = threshold == null ? null : dueNow(id, claim, claims, settings, rollup);
++            if (due != null && due.compareTo(threshold) > 0)
++                throw new InvalidSheetException("The claim's due is above the note threshold (" + threshold.toPlainString()
++                        + "): enter a note before it is opened.");
++        }
+         if (action.equals("settle") && !steward) {
+             BigDecimal limit = settings.clerkLimit(id);
+             if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index e3337d2e..94cfe2b1 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * sheet's today (a claim dated before it rounds half up, on or after it half to even); cap takes an
+  * amount with at most two decimals, or blank for none (a person's due-total is at most it); proof-threshold takes an
+  * amount with at most two decimals, or blank for none (a claim whose due is above the one in force on its date
+- * cannot be settled or approved without a proof). A change of the floor, the late percent, the policy date or the cap audits the
++ * cannot be settled or approved without a proof); note-threshold takes an amount with at most two decimals, or blank
++ * for none (a claim whose due is above the one in force on its date cannot be opened with an empty note). A change of the floor, the late percent, the policy date or the cap audits the
+  * figures it moved. A refused change writes nothing.
+  * <p>
+  * Every setting that carries a figure (all but the policy date and the period numbering date) is
+@@ -49,9 +50,10 @@ public class ChangeSetting {
+         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
+         boolean cap = SettingRepository.CAP.equals(key);
+         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
++        boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
+         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
+         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
+-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !grace) throw new InvalidSheetException("Unknown setting.");
++        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !note && !grace) throw new InvalidSheetException("Unknown setting.");
+         String raw = request.value() == null ? "" : request.value().trim();
+         String value;
+         if (perm) {
+@@ -102,6 +104,8 @@ public class ChangeSetting {
+                         ? "Enter the floor as an amount with at most two decimals."
+                         : proof
+                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
++                        : note
++                        ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
+                         : cap
+                         ? "Enter the cap as an amount with at most two decimals, or leave it blank."
+                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index aaa930d7..a23ca690 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -16,6 +16,8 @@ public class SettingRepository {
+     public static final String CAP = "cap";
+     /** A claim whose due is above the proof threshold in force on its date cannot be settled or approved without a proof. */
+     public static final String PROOF_THRESHOLD = "proof-threshold";
++    /** A claim whose due is above the note threshold in force on its date cannot be opened with an empty note. */
++    public static final String NOTE_THRESHOLD = "note-threshold";
+     /** The grades that may have their own terms (terms-&lt;grade&gt;). */
+     public static final List<String> GRADES = List.of("A", "B", "C");
+     /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
+@@ -101,7 +103,7 @@ public class SettingRepository {
+     /** Whether a key is dated: its values are recorded from a from-date. */
+     public static boolean isDated(String key) {
+         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
+-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
++                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
+     }
+ 
+     /**
+@@ -201,6 +203,12 @@ public class SettingRepository {
+         return v == null ? null : new BigDecimal(v).setScale(2);
+     }
+ 
++    /** The note threshold (two decimals) in force on a date, or null when blank or none. */
++    public BigDecimal noteThresholdOn(String sheetId, java.time.LocalDate on) {
++        String v = dated(sheetId, NOTE_THRESHOLD).on(on);
++        return v == null ? null : new BigDecimal(v).setScale(2);
++    }
++
+     /** The late percent (two decimals) in force on the sheet's today. 0.00 before any is recorded. */
+     public BigDecimal latePct(String sheetId) {
+         return new BigDecimal(onToday(sheetId, LATE_PCT)).setScale(2);
