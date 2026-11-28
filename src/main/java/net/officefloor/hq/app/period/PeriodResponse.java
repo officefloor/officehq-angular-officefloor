@@ -10,11 +10,20 @@ import java.util.Map;
  * cap on OPEN or PENDING claims per person (null for none), and each person's carried figure fixed when
  * it was closed or soft-closed (by person id; empty while open — a person missing from it shows 0.00),
  * and each person's opening balance for it (by person id; part of their live carried figure; a person
- * missing from it has none), and whether it is locked by a steward (a locked period cannot be reopened).
+ * missing from it has none), and whether it is locked by a steward (a locked period cannot be reopened),
+ * and its place in the order the sheet's periods were added (larger is later; null when not read from
+ * the store).
  */
 public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
         Map<String, String> personTotals, boolean soft, Integer cap, Map<String, String> personCarried,
-        Map<String, String> personOpening, boolean locked) {
+        Map<String, String> personOpening, boolean locked, Long added) {
+
+    /** A period whose place in the added order is not given. */
+    public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+            Map<String, String> personTotals, boolean soft, Integer cap, Map<String, String> personCarried,
+            Map<String, String> personOpening, boolean locked) {
+        this(name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, personOpening, locked, null);
+    }
 
     /** A period that is not locked. */
     public PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,

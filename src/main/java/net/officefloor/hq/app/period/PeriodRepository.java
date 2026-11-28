@@ -56,7 +56,7 @@ public class PeriodRepository {
             Map<String, String> openings) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                 totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried,
-                openings == null ? Map.of() : openings, p.locked());
+                openings == null ? Map.of() : openings, p.locked(), p.added());
     }
 
     /** Each person's opening balance per period (two decimals): by period name, then person id. */
@@ -100,14 +100,15 @@ public class PeriodRepository {
         return n != null && n > 0;
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked, added";
 
     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
         BigDecimal total = rs.getBigDecimal(5);
         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
                 total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6),
-                rs.getObject(7) == null ? null : rs.getInt(7), Map.of(), Map.of(), rs.getBoolean(8));
+                rs.getObject(7) == null ? null : rs.getInt(7), Map.of(), Map.of(), rs.getBoolean(8),
+                rs.getObject(9) == null ? null : rs.getLong(9));
     }
 
     /** The sheet's period of this name, or null. */

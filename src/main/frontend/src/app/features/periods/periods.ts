@@ -26,6 +26,8 @@ export interface Period {
   cap?: number | null;
   /** Locked by a steward: it cannot be reopened. */
   locked?: boolean;
+  /** Its place in the order the sheet's periods were added (larger is later); null or absent when not read from the store. */
+  added?: number | null;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */

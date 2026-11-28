@@ -505,6 +505,7 @@ const PERSON_COLUMNS = [
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+        <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
       </p>
       <section aria-label="Selected claims">
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
@@ -2424,6 +2425,35 @@ export class People {
       }
     }
     this.download(lines, `claims-${this.session.sheet() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Download the period figures as CSV: a header line, then one line per person and period, people in
+   * list order (retired people included) and periods in the order added, with each figure and carried
+   * figure as the person rows show them. Quoting and line ends as the people export.
+   */
+  protected async exportPeriods(): Promise<void> {
+    await this.session.settled();
+    const sheet = this.session.sheet();
+    if (sheet === null) return;
+    // The store keeps the order the periods were added in; a period it does not know (yet) goes last.
+    let order = new Map<string, number>();
+    try {
+      const stored = await firstValueFrom(this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`));
+      order = new Map(stored.map((p, i) => [p.name, p.added ?? i] as const));
+    } catch {
+      // Fall back to the periods as listed.
+    }
+    const periods = [...this.periods()].sort(
+      (a, b) => (order.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.name) ?? Number.MAX_SAFE_INTEGER),
+    );
+    const lines = [['person', 'period', 'figure', 'carried']];
+    for (const p of this.people()) {
+      for (const period of periods) {
+        lines.push([p.name, period.name, this.periodFigure(p.id, period.name), this.carriedFigure(p.id, period.name)]);
+      }
+    }
+    this.download(lines, `periods-${this.session.sheet() ?? 'sheet'}.csv`);
   }
 
   /**
