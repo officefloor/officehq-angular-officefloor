@@ -31,6 +31,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen; not dated) takes the comma separated
  * roles that may take the action, or blank for the standing rule.
  * <p>
+ * entry-date (not dated) takes a yyyy-mm-dd date, or blank for off: while set it is the default date
+ * of a new claim (the claim form, the quick-add bar, a pasted line and a correction).
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -48,12 +51,13 @@ public class ChangeSetting {
         boolean late = SettingRepository.LATE_PCT.equals(key);
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
+        boolean entry = SettingRepository.ENTRY_DATE.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !note && !grace) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (perm) {
@@ -69,14 +73,16 @@ public class ChangeSetting {
                 }
                 value = String.join(",", roles);
             }
-        } else if (policy || numbering) {
+        } else if (policy || numbering || entry) {
             if (raw.isEmpty()) value = null;
             else {
                 try {
                     if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new java.time.DateTimeException(raw);
                     value = java.time.LocalDate.parse(raw).toString();
                 } catch (java.time.DateTimeException e) {
-                    throw new InvalidSheetException(numbering
+                    throw new InvalidSheetException(entry
+                            ? "Enter the entry date as yyyy-mm-dd, or leave it blank."
+                            : numbering
                             ? "Enter the period numbering from-date as yyyy-mm-dd, or leave it blank."
                             : "Enter the policy date as yyyy-mm-dd, or leave it blank.");
                 }

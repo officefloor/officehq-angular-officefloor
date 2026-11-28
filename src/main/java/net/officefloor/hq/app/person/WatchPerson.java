@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Start or stop watching a person, for the signed-in user only. Asking for the state the user is
- * already in changes nothing and writes nothing.
+ * already in changes nothing and writes nothing. A viewer may not watch, and nobody may on an archived sheet.
  */
 public class WatchPerson {
     public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -18,7 +18,7 @@ public class WatchPerson {
             ObjectResponse<WatchResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
-        settings.refuseArchived(id);
+        settings.refuseViewer(id, by);
         long pid;
         try {
             pid = Long.parseLong(personId);

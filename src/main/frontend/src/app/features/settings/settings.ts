@@ -23,6 +23,8 @@ interface SettingsResponse {
   policyDate: string | null;
   /** yyyy-mm-dd; null when blank (period numbering off: claims take sheet-wide numbers). */
   periodNumberingFrom: string | null;
+  /** yyyy-mm-dd; null when blank (off): while set, the default date of a new claim instead of the sheet's today. */
+  entryDate: string | null;
   /** Each grade's own terms (days), by grade; a grade without its own uses the sheet's terms. */
   gradeTerms: Record<string, number>;
   /** Two decimals; null when blank (no cap): a person's due-total is at most this. */
@@ -203,6 +205,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="numberingTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="numberingTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-entry-date">Entry date (a new claim's default date, yyyy-mm-dd; blank: off)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          [value]="entryInput()"
+          (input)="entryInput.set(inputValue($event)); entryTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="entryTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="entryTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (a person's due-total is at most this; blank: none)</label>
         <input
           id="setting-cap"
@@ -301,6 +312,7 @@ function errorText(err: unknown, fallback: string): string {
       }
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
+      <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
     </section>
   `,
 })
@@ -357,6 +369,10 @@ export class Settings {
   protected readonly numberingTouched = signal(false);
   /** The period numbering from-date as set; null when blank (off). */
   protected readonly numberingFrom = signal<string | null>(null);
+  protected readonly entryInput = signal('');
+  protected readonly entryTouched = signal(false);
+  /** The entry date as set; null when blank (off). */
+  protected readonly entryDate = signal<string | null>(null);
   /** The from-dates typed for the dated settings since the last save, by key (blank: the sheet's today). */
   protected readonly fromInputs = signal<Record<string, string>>({});
   protected readonly settingsError = signal<string | null>(null);
@@ -373,6 +389,7 @@ export class Settings {
         this.session.dated.set({});
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
+        this.entryDate.set(null);
         this.perms.set({});
         this.graceDays.set(null);
         this.roleError.set(null);
@@ -430,6 +447,7 @@ export class Settings {
     this.session.dated.set(s.dated ?? {});
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
+    this.entryDate.set(s.entryDate ?? null);
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
   }
@@ -493,7 +511,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -547,6 +565,14 @@ export class Settings {
         return;
       }
       changes.push({ key: 'period-numbering-from', value: numberingFrom });
+    }
+    if (this.entryTouched()) {
+      const entryDate = this.entryInput().trim();
+      if (entryDate !== '' && !validDate(entryDate)) {
+        this.settingsError.set('Enter the entry date as yyyy-mm-dd, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'entry-date', value: entryDate });
     }
     if (this.capTouched()) {
       if (cap !== '' && !AMOUNT.test(cap)) {
@@ -620,6 +646,9 @@ export class Settings {
         } else if (key === 'period-numbering-from') {
           this.numberingInput.set('');
           this.numberingTouched.set(false);
+        } else if (key === 'entry-date') {
+          this.entryInput.set('');
+          this.entryTouched.set(false);
         } else if (key === 'cap') {
           this.capInput.set('');
           this.capTouched.set(false);

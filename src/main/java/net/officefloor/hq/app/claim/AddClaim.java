@@ -23,11 +23,12 @@ public class AddClaim {
         settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        LocalDate entryDate = settings.entryDate(id, today);
         Long personId = request == null ? null : request.personId();
         String personName = personId == null ? null : claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");
         BigDecimal amount = ClaimFields.amount(request);
-        LocalDate date = ClaimFields.date(request, today);
+        LocalDate date = ClaimFields.date(request, entryDate);
         String note = ClaimFields.note(request);
         String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         periods.requireOpen(id, date);

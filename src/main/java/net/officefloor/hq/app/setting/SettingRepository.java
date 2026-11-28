@@ -23,6 +23,8 @@ public class SettingRepository {
     /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
     public static final String GRACE_DAYS = "grace-days";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    /** The default date of a new claim while set (yyyy-mm-dd); blank: off, the sheet's today. Not dated. */
+    public static final String ENTRY_DATE = "entry-date";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -231,6 +233,18 @@ public class SettingRepository {
      */
     public java.time.LocalDate policyDate(String sheetId, java.time.LocalDate today) {
         String v = policyDateSet(sheetId);
+        return v == null ? today : java.time.LocalDate.parse(v);
+    }
+
+    /** The entry date as set (yyyy-mm-dd), or null when blank (off). */
+    public String entryDateSet(String sheetId) {
+        String v = get(sheetId, ENTRY_DATE);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** A new claim's default date: the entry date while set, else the sheet's {@code today}. */
+    public java.time.LocalDate entryDate(String sheetId, java.time.LocalDate today) {
+        String v = entryDateSet(sheetId);
         return v == null ? today : java.time.LocalDate.parse(v);
     }
 

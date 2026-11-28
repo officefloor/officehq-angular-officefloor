@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Give the selected people a grade from a date together. Each is changed in list order (the order
  * added) exactly as saving the person form with that grade and from-date would, with the same
- * PERSON_EDITED and rollup lines. Everything is checked first: a refusal changes no one.
+ * PERSON_EDITED and rollup lines. Everything is checked first: a refusal changes no one. A viewer
+ * may grade no one: the action reports 0 graded and writes nothing.
  */
 public class BulkGradePeople {
     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
@@ -26,7 +27,7 @@ public class BulkGradePeople {
             ObjectResponse<BulkGradeResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
-        settings.refuseViewer(id, by);
+        settings.refuseArchived(id);
         PersonRequest fields = new PersonRequest(by, null, request == null ? null : request.grade(), null,
                 request == null ? null : request.from(), null);
         String grade = PersonFields.grade(fields);
@@ -41,6 +42,11 @@ public class BulkGradePeople {
         List<PersonResponse> selected = new ArrayList<>();
         for (PersonResponse p : people.list(id)) if (wanted.remove(p.id())) selected.add(p);
         if (!wanted.isEmpty()) throw new InvalidSheetException("No such person.");
+        // A viewer may change no one: the selection is checked, and no one is graded.
+        if ("viewer".equals(settings.role(id, by))) {
+            response.send(new BulkGradeResponse(0));
+            return;
+        }
 
         int graded = 0;
         for (PersonResponse before : selected) {

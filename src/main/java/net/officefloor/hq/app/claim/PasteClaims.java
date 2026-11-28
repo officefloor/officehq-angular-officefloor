@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Paste DRAFT claims, one per line as name,amount,date,note (the note may hold commas; a blank date is
- * the sheet's today; the note may be absent). Every line is checked with the claim form's rules before
+ * the entry date while set, else the sheet's today; the note may be absent). Every line is checked with the claim form's rules before
  * anything is written: one failing line refuses the whole paste and writes nothing.
  */
 public class PasteClaims {
@@ -34,6 +34,7 @@ public class PasteClaims {
         settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        LocalDate entryDate = settings.entryDate(id, today);
         String text = request == null || request.text() == null ? "" : request.text();
 
         List<Line> lines = new ArrayList<>();
@@ -41,7 +42,7 @@ public class PasteClaims {
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
             try {
-                lines.add(check(id, raw[i], today, claims, periods, people));
+                lines.add(check(id, raw[i], entryDate, claims, periods, people));
             } catch (InvalidSheetException e) {
                 throw new InvalidSheetException("Line " + (i + 1) + ": " + e.getMessage());
             }
@@ -64,7 +65,7 @@ public class PasteClaims {
         response.send(new PasteResponse(lines.size()));
     }
 
-    private static Line check(String sheetId, String line, LocalDate today, ClaimRepository claims,
+    private static Line check(String sheetId, String line, LocalDate entryDate, ClaimRepository claims,
             PeriodRepository periods, PersonRepository people) throws InvalidSheetException {
         String[] f = line.split(",", 4);
         if (f.length < 2) throw new InvalidSheetException("Write the line as name,amount,date,note.");
@@ -75,7 +76,7 @@ public class PasteClaims {
         ClaimRequest request = new ClaimRequest(null, person.id(), f[1], f.length > 2 ? f[2] : "",
                 f.length > 3 ? f[3] : "", null);
         BigDecimal amount = ClaimFields.amount(request);
-        LocalDate date = ClaimFields.date(request, today);
+        LocalDate date = ClaimFields.date(request, entryDate);
         String note = ClaimFields.note(request);
         ClaimFields.corrects(request, amount, sheetId, person.id(), claims);
         periods.requireOpen(sheetId, date);

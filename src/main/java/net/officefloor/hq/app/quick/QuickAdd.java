@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Quick-add a DRAFT claim by the person's name: dated the sheet's today, with an empty note. A name
+ * Quick-add a DRAFT claim by the person's name: dated the entry date while set, else the sheet's today, with an empty note. A name
  * not on the sheet adds the person first, with grade A. One change: every check runs before anything
  * is written, so a refusal leaves no new person behind and writes nothing.
  */
@@ -36,13 +36,14 @@ public class QuickAdd {
         settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        LocalDate entryDate = settings.entryDate(id, today);
         String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
         // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
         if (amount.signum() < 0)
             throw new InvalidSheetException("A negative amount is a correction: add it on the person's claim form.");
-        LocalDate date = ClaimFields.date(claim, today);
+        LocalDate date = ClaimFields.date(claim, entryDate);
         String note = ClaimFields.note(claim);
         periods.requireOpen(id, date);
 
