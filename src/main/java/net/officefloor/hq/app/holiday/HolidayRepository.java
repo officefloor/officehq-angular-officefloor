@@ -43,4 +43,27 @@ public class HolidayRepository {
         while (holidays.contains(d)) d = d.plusDays(1);
         return d;
     }
+
+    /**
+     * The {@code days}-th business day after {@code date}: counting forward from the day after it, skipping
+     * every Saturday, Sunday and holiday on the sheet ({@code date} itself when {@code days} is not positive).
+     */
+    public LocalDate businessDaysAfter(String sheetId, LocalDate date, int days) {
+        Set<LocalDate> holidays = new HashSet<>(jdbc.query(
+                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date > ?",
+                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
+        return businessDaysAfter(holidays, date, days);
+    }
+
+    /** The {@code days}-th day after {@code date} that is not a Saturday, Sunday or one of {@code holidays}. */
+    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int days) {
+        LocalDate d = date;
+        int left = days;
+        while (left > 0) {
+            d = d.plusDays(1);
+            java.time.DayOfWeek w = d.getDayOfWeek();
+            if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d)) left--;
+        }
+        return d;
+    }
 }

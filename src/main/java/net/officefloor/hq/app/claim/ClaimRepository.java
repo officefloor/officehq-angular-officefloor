@@ -226,17 +226,17 @@ public class ClaimRepository {
 
     /** The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now. */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(termsOf(sheetId, personId, date)));
+        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, date));
     }
 
     /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with. */
     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(termsOfGrade(sheetId, grade, date)));
+        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, date));
     }
 
-    /** A due-by moved past the sheet's holidays now: the date itself, else the next day that is not a holiday. */
-    private LocalDate pastHolidays(String sheetId, LocalDate dueBy) {
-        return new net.officefloor.hq.app.holiday.HolidayRepository(jdbc).nextWorkingDay(sheetId, dueBy);
+    /** The terms-th business day after a claim's date, skipping weekends and the sheet's holidays now. */
+    private LocalDate businessDaysAfter(String sheetId, LocalDate date, int terms) {
+        return new net.officefloor.hq.app.holiday.HolidayRepository(jdbc).businessDaysAfter(sheetId, date, terms);
     }
 
     /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */

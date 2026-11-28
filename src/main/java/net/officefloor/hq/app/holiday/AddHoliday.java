@@ -12,8 +12,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Add a holiday to the sheet. A claim created afterwards whose due-by falls on a holiday is due by the
- * next day that is not one; existing due-by dates stay as they are. A date already on the list is refused.
+ * Add a holiday to the sheet. A claim created afterwards skips it (with weekends) when its terms are
+ * counted in business days; existing due-by dates stay as they are. A date already on the list is refused.
  */
 public class AddHoliday {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody HolidayRequest request,
