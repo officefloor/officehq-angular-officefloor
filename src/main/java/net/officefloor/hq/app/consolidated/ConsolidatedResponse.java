@@ -9,9 +9,17 @@ package net.officefloor.hq.app.consolidated;
  * Per grade (gradeDueTotals), the due-totals of the people (retired people left out) on that grade on their
  * sheet's today, added up over the descendants; per status (statusCounts), how many of the descendants'
  * claims have it. The sheet's own come with them (selfGradeDueTotals, selfStatusCounts).
+ * Each person of the descendants (members) and of the sheet itself (selfMembers): their name and aliases,
+ * their due-total (null when n/a) and overdue-total, so the tree's figures can be trimmed once over all of
+ * its people and its people counted once each (names and aliases matching as names are compared).
  */
 public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal, int selfPeopleCount,
         String selfDueTotal, String selfOverdueTotal, java.util.Map<String, String> gradeDueTotals,
         java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> selfGradeDueTotals,
-        java.util.Map<String, Integer> selfStatusCounts) {
+        java.util.Map<String, Integer> selfStatusCounts,
+        java.util.List<Member> members, java.util.List<Member> selfMembers) {
+
+    /** A person: their name and aliases, due-total (null when n/a) and overdue-total (two decimals). */
+    public record Member(java.util.List<String> names, String due, String overdue) {
+    }
 }

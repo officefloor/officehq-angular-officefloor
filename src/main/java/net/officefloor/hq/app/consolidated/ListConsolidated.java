@@ -47,6 +47,7 @@ public class ListConsolidated {
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDues = new LinkedHashMap<>();
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
+        List<ConsolidatedResponse.Member> members = new java.util.ArrayList<>();
         while (!todo.isEmpty()) {
             String s = todo.poll();
             if (!seen.add(s)) continue;
@@ -54,6 +55,7 @@ public class ListConsolidated {
             count += f.people();
             f.gradeDues().forEach((g, d) -> gradeDues.merge(g, d, BigDecimal::add));
             f.statusCounts().forEach((st, n) -> statusCounts.merge(st, n, Integer::sum));
+            members.addAll(f.members());
             due = due.add(f.snapshot().dueTotal());
             overdue = overdue.add(f.snapshot().overdueTotal());
             todo.addAll(settings.children(s));
@@ -62,7 +64,7 @@ public class ListConsolidated {
         response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
                 self.people(), self.snapshot().dueTotal().setScale(2).toPlainString(),
                 self.snapshot().overdueTotal().setScale(2).toPlainString(), text(gradeDues), statusCounts,
-                text(self.gradeDues()), self.statusCounts()));
+                text(self.gradeDues()), self.statusCounts(), members, self.members()));
     }
 
     /** Amounts as two-decimal text. */
@@ -77,7 +79,7 @@ public class ListConsolidated {
      * its today (n/a adds nothing); per status, how many of its claims have it.
      */
     private record Figures(int people, Rollup.Snapshot snapshot, Map<String, BigDecimal> gradeDues,
-            Map<String, Integer> statusCounts) {
+            Map<String, Integer> statusCounts, List<ConsolidatedResponse.Member> members) {
     }
 
     private static Figures of(List<PersonResponse> list, List<ClaimResponse> claimList, LocalDate today,
@@ -92,7 +94,17 @@ public class ListConsolidated {
         }
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
         for (ClaimResponse c : claimList) statusCounts.merge(c.status(), 1, Integer::sum);
-        return new Figures(list.size(), snapshot, gradeDues, statusCounts);
+        List<ConsolidatedResponse.Member> members = new java.util.ArrayList<>();
+        for (PersonResponse p : list) {
+            List<String> names = new java.util.ArrayList<>();
+            names.add(p.name());
+            if (p.aliases() != null) names.addAll(p.aliases());
+            Rollup.Figures f = snapshot.people().get(p.id());
+            String d = f == null ? "0.00" : f.due() == null ? null : f.due().setScale(2).toPlainString();
+            String o = f == null ? "0.00" : f.overdue().setScale(2).toPlainString();
+            members.add(new ConsolidatedResponse.Member(names, d, o));
+        }
+        return new Figures(list.size(), snapshot, gradeDues, statusCounts, members);
     }
 
     /** A sheet's figures now, or (with a date) as it stood at the end of that day, with that date as its today. */

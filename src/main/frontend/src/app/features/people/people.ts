@@ -104,6 +104,13 @@ interface Aged {
 }
 
 /** One person named as another's patron. */
+/** A person of the tree as the consolidated figures take them. */
+interface ConsolidatedMember {
+  names: string[];
+  due: string | null;
+  overdue: string;
+}
+
 /** The descendants' figures added up, with this sheet's own figures (see the consolidated endpoint; as of the as-of date while one is set). */
 interface Consolidated {
   peopleCount: number;
@@ -112,6 +119,10 @@ interface Consolidated {
   selfPeopleCount: number;
   selfDueTotal: string;
   selfOverdueTotal: string;
+  /** Each person of the descendants: name and aliases, due-total (null: n/a) and overdue-total. */
+  members?: ConsolidatedMember[];
+  /** Each person of this sheet (as of the as-of date): as members. */
+  selfMembers?: ConsolidatedMember[];
   /** Per grade, the descendants' due-totals of the people on it (retired left out), added up. */
   gradeDueTotals: Record<string, string>;
   /** Per status, how many of the descendants' claims have it. */
@@ -1297,22 +1308,31 @@ export class People {
   });
   /** Whether an as-of date is set: the consolidated figures then use this sheet's figures as of that date from the server. */
   private readonly asOfSet = computed(() => this.session.asOf() !== null);
-  /** People on this sheet and all its descendants. */
-  protected readonly consolidatedPeople = computed(
-    () => (this.asOfSet() ? this.descendants().selfPeopleCount : this.people().length) + this.descendants().peopleCount,
-  );
-  /** This sheet's due-total as shown, plus each descendant's as that sheet shows it. */
+  /**
+   * Every person of the tree (this sheet and its descendants): names (name and aliases), due-total in
+   * cents (null: n/a) and overdue-total in cents. This sheet's people are as shown now (as of the as-of
+   * date from the server while one is set).
+   */
+  private readonly treeMembers = computed(() => {
+    const d = this.descendants();
+    const own = this.asOfSet()
+      ? (d.selfMembers ?? []).map(memberCents)
+      : this.people().map((p) => ({
+          names: [p.name, ...(p.aliases ?? [])],
+          due: this.dueOf(p) ?? null,
+          overdue: this.overdueOf(p.id).cents,
+        }));
+    return [...own, ...(d.members ?? []).map(memberCents)];
+  });
+  /** People of the tree, each counted once: people whose names or aliases match (as names are compared) are one. */
+  protected readonly consolidatedPeople = computed(() => countDistinct(this.treeMembers().map((m) => m.names)));
+  /** The due-totals of everyone in the tree (n/a skipped), trimmed once of the highest and lowest when three or more. */
   protected readonly consolidatedDueTotal = computed(() =>
-    money(
-      cents(this.asOfSet() ? this.descendants().selfDueTotal : this.dueTotal()) + cents(this.descendants().dueTotal),
-    ),
+    money(trimmedSum(this.treeMembers().map((m) => m.due).filter((v): v is number => v !== null))),
   );
-  /** This sheet's overdue-total as shown, plus each descendant's as that sheet shows it. */
+  /** The overdue-totals of everyone in the tree, trimmed once of the highest and lowest when three or more. */
   protected readonly consolidatedOverdueTotal = computed(() =>
-    money(
-      cents(this.asOfSet() ? this.descendants().selfOverdueTotal : this.overdueTotal()) +
-        cents(this.descendants().overdueTotal),
-    ),
+    money(trimmedSum(this.treeMembers().map((m) => m.overdue))),
   );
   /** Per grade: this sheet's due-total on it as the summary shows it, plus each descendant's. */
   protected readonly consolidatedGrades = computed(() => {
@@ -3331,6 +3351,28 @@ function divHalfEven(n: number, d: number): number {
 }
 
 /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
+/** A consolidated member's figures in cents. */
+function memberCents(m: ConsolidatedMember): { names: string[]; due: number | null; overdue: number } {
+  return { names: m.names, due: m.due === null ? null : cents(m.due), overdue: cents(m.overdue) };
+}
+
+/** How many people there are when those sharing a name or alias (as names are compared) are one. */
+function countDistinct(people: string[][]): number {
+  const parent = people.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const byKey = new Map<string, number>();
+  people.forEach((names, i) => {
+    for (const n of names) {
+      const k = nameKey(n);
+      if (k === '') continue;
+      const j = byKey.get(k);
+      if (j === undefined) byKey.set(k, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  return people.filter((_, i) => find(i) === i).length;
+}
+
 function trimmedSum(figures: number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
   return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
