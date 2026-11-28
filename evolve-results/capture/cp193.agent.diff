@@ -1,0 +1,31 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e5cfaae4..58dcc427 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -294,6 +294,9 @@ const PERSON_COLUMNS = [
+       <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
+         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+       <p>Cut total: <strong data-testid="rollup-cut-total">{{ money(cutTotal()) }}</strong></p>
++      <p>Due by age: 0–30 <strong data-testid="rollup-aged-0-30">{{ money(agedTotal().d30) }}</strong>
++        — 31–60 <strong data-testid="rollup-aged-31-60">{{ money(agedTotal().d60) }}</strong>
++        — 61+ <strong data-testid="rollup-aged-61">{{ money(agedTotal().older) }}</strong></p>
+       @if (tagDueTotals().length > 0) {
+         <ul aria-label="Due total per tag">
+           @for (t of tagDueTotals(); track t.tag) {
+@@ -1108,6 +1111,16 @@ export class People {
+     }
+     return by;
+   });
++  /** The sheet's due by age: the people's age buckets added up (not trimmed). */
++  protected readonly agedTotal = computed(() => {
++    const t: Aged = { d30: 0, d60: 0, older: 0 };
++    for (const a of this.agedByPerson().values()) {
++      t.d30 += a.d30;
++      t.d60 += a.d60;
++      t.older += a.older;
++    }
++    return t;
++  });
+   protected readonly overdueCount = computed(() =>
+     this.people().reduce((sum, p) => sum + this.overdueOf(p.id).count, 0),
+   );
