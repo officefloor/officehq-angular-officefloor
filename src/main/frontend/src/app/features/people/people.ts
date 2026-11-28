@@ -273,6 +273,29 @@ function csvField(v: string): string {
         @if (bulkSettleError(); as err) {
           <p role="alert" data-testid="bulk-settle-error">{{ err }}</p>
         }
+        <label for="bulk-reassign-to">Move the selected claims to</label>
+        <select
+          id="bulk-reassign-to"
+          data-testid="bulk-reassign-to"
+          (change)="bulkReassignTo.set(inputValue($event)); bulkReassignError.set(null)"
+        >
+          <option value="" [selected]="bulkReassignTo() === ''">Choose a person</option>
+          @for (o of people(); track o.id) {
+            <option [value]="o.id" [selected]="bulkReassignTo() === '' + o.id">{{ o.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" [disabled]="bulkReassigning()" (click)="bulkReassign()">
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <p role="status">
+            Moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
+            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkReassignError(); as err) {
+          <p role="alert" data-testid="bulk-reassign-error">{{ err }}</p>
+        }
       </section>
       <section aria-label="Selected people">
         <label for="bulk-grade">Grade the selected people</label>
@@ -721,6 +744,12 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkSettleError = signal<string | null>(null);
   protected readonly bulkSettling = signal(false);
+  /** The person (by id; blank: none chosen) to move the selected claims to. */
+  protected readonly bulkReassignTo = signal('');
+  /** What the last bulk move reported; cleared while the next one runs. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly bulkReassignError = signal<string | null>(null);
+  protected readonly bulkReassigning = signal(false);
   /** The people ticked for a bulk action. */
   protected readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
   /** The grade, and its from-date (blank: the sheet's today), to give the selected people. */
@@ -767,6 +796,9 @@ export class People {
         this.bulkOpenError.set(null);
         this.bulkSettleResult.set(null);
         this.bulkSettleError.set(null);
+        this.bulkReassignTo.set('');
+        this.bulkReassignResult.set(null);
+        this.bulkReassignError.set(null);
         this.selectedPeople.set(new Set());
         this.bulkGradeResult.set(null);
         this.bulkGradeError.set(null);
@@ -1210,6 +1242,55 @@ export class People {
     });
     this.bulkOpenError.set(null);
     this.bulkSettleError.set(null);
+    this.bulkReassignError.set(null);
+  }
+
+  /**
+   * Move the selected claims to the chosen person together: the server moves each that can be moved in
+   * list order, by the rules of moving one claim, and leaves each that cannot as it is. Shows how many
+   * were moved and how many refused.
+   */
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassigning()) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkReassignError.set('Load a sheet first.');
+      return;
+    }
+    const to = this.bulkReassignTo();
+    if (to === '') {
+      this.bulkReassignError.set('Choose the person to move the claims to.');
+      return;
+    }
+    const claimIds = [...this.selectedClaims()];
+    this.bulkReassigning.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ reassigned: number; refused: number }>(`${base}/bulk-reassign`, {
+          by,
+          claimIds,
+          personId: Number(to),
+        }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.selectedClaims.set(new Set());
+        this.bulkReassignResult.set(r);
+      }
+    } catch (err) {
+      this.bulkReassignError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected claims could not be moved.',
+      );
+    } finally {
+      this.bulkReassigning.set(false);
+    }
   }
 
   /**

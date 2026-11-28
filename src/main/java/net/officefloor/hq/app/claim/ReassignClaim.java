@@ -32,6 +32,18 @@ public class ReassignClaim {
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such claim.");
         }
+        apply(id, by, cid, request == null ? null : request.personId(), true, claims, periods, people, settings,
+                audit, rollup);
+        response.send(claims.find(id, cid));
+    }
+
+    /**
+     * Move one claim by the rules above, writing its CLAIM_REASSIGNED and rollup lines; throws (having
+     * written nothing) when it cannot move. {@code refuseSame} refuses a move to the claim's own person.
+     */
+    static void apply(String id, String by, long cid, Long toId, boolean refuseSame, ClaimRepository claims,
+            PeriodRepository periods, PersonRepository people, SettingRepository settings, Audit audit,
+            Rollup rollup) throws InvalidSheetException {
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
         if (!settings.allowed(id, "reassign", by))
@@ -40,10 +52,9 @@ public class ReassignClaim {
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be moved.");
         if (claim.isCorrection())
             throw new InvalidSheetException("A correction stays with the person whose claim it corrects.");
-        Long toId = request == null ? null : request.personId();
         String toName = toId == null ? null : claims.personName(id, toId);
         if (toName == null) throw new InvalidSheetException("Choose the person to move the claim to.");
-        if (toId == claim.personId()) throw new InvalidSheetException("The claim is already this person's.");
+        if (refuseSame && toId == claim.personId()) throw new InvalidSheetException("The claim is already this person's.");
         String fromName = claims.personName(id, claim.personId());
         if (fromName == null) throw new InvalidSheetException("No such person.");
         LocalDate date = LocalDate.parse(claim.date());
@@ -57,6 +68,5 @@ public class ReassignClaim {
                 + (claim.number() == null ? "" : " number=" + claim.number())
                 + " from=" + fromName + " to=" + toName);
         rollup.report(id, by, figuresBefore);
-        response.send(claims.find(id, cid));
     }
 }
