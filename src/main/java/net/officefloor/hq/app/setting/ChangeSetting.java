@@ -36,6 +36,7 @@ public class ChangeSetting {
             ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String key = request == null || request.key() == null ? "" : request.key().trim();
         boolean floor = SettingRepository.FLOOR.equals(key);
         boolean gradeTerms = SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.TERMS + "-" + g).equals(key));

@@ -10,10 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Change a sheet's today. A refused change writes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
-            SheetRepository repository, Rollup rollup, ObjectResponse<SheetResponse> response)
+            SheetRepository repository, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String raw = request == null || request.today() == null ? "" : request.today().trim();
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter today as yyyy-mm-dd.");
         LocalDate today;

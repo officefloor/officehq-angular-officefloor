@@ -28,9 +28,10 @@ public class PasteClaims {
 
     public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
             SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people,
-            Audit audit, Rollup rollup, ObjectResponse<PasteResponse> response) throws InvalidSheetException {
+            Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PasteResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         String text = request == null || request.text() == null ? "" : request.text();

@@ -19,9 +19,10 @@ public class SetRate {
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
             SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup,
-            ObjectResponse<RateResponse> response) throws InvalidSheetException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<RateResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
         String raw = request.pct() == null ? "" : request.pct().trim();

@@ -18,9 +18,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class AddPeriod {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request,
             SheetRepository sheets, PeriodRepository periods, Audit audit,
-            ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) throw new InvalidSheetException("Enter a period name.");
         if (name.length() > 200) throw new InvalidSheetException("Enter a period name of at most 200 characters.");

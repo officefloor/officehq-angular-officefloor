@@ -30,9 +30,10 @@ public class QuickAdd {
 
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
             SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
-            Audit audit, Rollup rollup, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
+            Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null));

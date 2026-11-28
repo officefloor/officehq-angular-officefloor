@@ -49,6 +49,7 @@ public class ChangeClaimStatus {
     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
             throws InvalidSheetException {
+        settings.refuseViewer(id, by);
         if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup);
         List<String> from;
         String to;

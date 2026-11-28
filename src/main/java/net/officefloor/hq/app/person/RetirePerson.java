@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class RetirePerson {
     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody RetireRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
-            ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         long pid;

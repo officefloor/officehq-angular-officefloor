@@ -19,9 +19,10 @@ public class AddClaimProof {
 
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimProofRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit,
-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         long cid;
         try {
             cid = Long.parseLong(claimId);

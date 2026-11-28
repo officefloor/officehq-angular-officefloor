@@ -19,9 +19,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class DeferClaim {
     public void defer(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimDeferRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit,
-            Rollup rollup, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+            Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         long cid;
         try {
             cid = Long.parseLong(claimId);

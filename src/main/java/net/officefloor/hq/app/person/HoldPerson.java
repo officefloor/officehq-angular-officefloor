@@ -19,9 +19,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class HoldPerson {
     public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody HoldRequest request, SheetRepository sheets, PersonRepository people, Rollup rollup,
-            Audit audit, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         long pid;

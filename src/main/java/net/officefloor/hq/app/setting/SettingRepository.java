@@ -249,6 +249,12 @@ public class SettingRepository {
         return m;
     }
 
+    /** A viewer sees everything and may change nothing: refuse any change the user would make. */
+    public void refuseViewer(String sheetId, String user) throws net.officefloor.hq.app.sheet.InvalidSheetException {
+        if ("viewer".equals(role(sheetId, user)))
+            throw new net.officefloor.hq.app.sheet.InvalidSheetException("A viewer may not change anything.");
+    }
+
     /** Whether a user's role on the sheet may take an action of the permission matrix. */
     public boolean allowed(String sheetId, String action, String user) {
         String v = get(sheetId, "perm-" + action);

@@ -15,9 +15,10 @@ public class SavePerson {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody PersonRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
             Rollup rollup,
-            ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
         LocalDate gradeFrom = PersonFields.gradeFrom(request);

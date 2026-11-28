@@ -17,10 +17,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class AddPatron {
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody PatronRequest request, SheetRepository sheets, PersonRepository people,
-            PatronRepository patrons, Audit audit, ObjectResponse<PatronResponse> response)
+            PatronRepository patrons, Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PatronResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         long pid;
         try {

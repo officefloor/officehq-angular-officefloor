@@ -19,6 +19,7 @@ public class ReopenPeriod {
             ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         String name = request == null || request.name() == null ? "" : request.name().trim();
         periods.lockSheet(id);
         PeriodResponse period = periods.find(id, name);

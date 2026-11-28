@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class SaveClaim {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people, Audit audit, Rollup rollup,
-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         long cid;

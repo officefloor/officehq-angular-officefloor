@@ -5,7 +5,7 @@ import { DatedValue, Session, valueIn } from '../../core/session';
 
 export interface RoleAssignment {
   user: string;
-  /** clerk or steward. */
+  /** clerk, steward or viewer. */
   role: string;
 }
 
@@ -77,7 +77,7 @@ function errorText(err: unknown, fallback: string): string {
           [value]="roleUser()"
           (input)="roleUser.set(inputValue($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -88,6 +88,7 @@ function errorText(err: unknown, fallback: string): string {
         <datalist id="role-options">
           <option value="clerk"></option>
           <option value="steward"></option>
+          <option value="viewer"></option>
         </datalist>
         <button type="submit" data-testid="role-form-submit" [disabled]="roleBusy()">Set role</button>
         @if (roleError(); as err) {
@@ -405,8 +406,8 @@ export class Settings {
       this.roleError.set('Enter a user name (no spaces).');
       return;
     }
-    if (role !== 'clerk' && role !== 'steward') {
-      this.roleError.set('Choose a role: clerk or steward.');
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
+      this.roleError.set('Choose a role: clerk, steward or viewer.');
       return;
     }
     this.roleBusy.set(true);

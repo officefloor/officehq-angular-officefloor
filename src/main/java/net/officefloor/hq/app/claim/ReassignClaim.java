@@ -25,6 +25,7 @@ public class ReassignClaim {
             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
         long cid;
         try {
             cid = Long.parseLong(claimId);
