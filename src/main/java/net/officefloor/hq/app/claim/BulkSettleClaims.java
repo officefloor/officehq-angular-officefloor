@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Settle the selected claims together, all or nothing: when any of them cannot be settled by the user (any
  * refusal settling it alone would give; going to PENDING is not one), none is settled, every one counts as
- * refused and nothing is written. Otherwise each is settled in list order — people in the order added, a
+ * refused and nothing is written. Otherwise each is settled in list order — people in their list positions, a
  * person's claims newest first — exactly as settling it alone would (one that goes to PENDING counts as
  * settled), followed by one BATCH_SETTLED line with the batch's count and the frozen figures of those
  * SETTLED added up. One that settles at

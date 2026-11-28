@@ -17,8 +17,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Open the selected claims together. Each is opened (and numbered) in list order — people in the
- * order added, a person's claims newest first — exactly as opening it alone would; each that cannot
+ * Open the selected claims together. Each is opened (and numbered) in list order — people in their
+ * list positions, a person's claims newest first — exactly as opening it alone would; each that cannot
  * be opened is left as it is and counted as refused.
  */
 public class BulkOpenClaims {
@@ -44,8 +44,8 @@ public class BulkOpenClaims {
     }
 
     /**
-     * Collect the selected claims (each once) into {@code selected} in list order — people by id (the
-     * order added), then a person's claims newest first; returns how many ids named no claim.
+     * Collect the selected claims (each once) into {@code selected} in list order — people by their
+     * list positions, then a person's claims newest first; returns how many ids named no claim.
      */
     static int inListOrder(String id, List<Long> claimIds, ClaimRepository claims, List<ClaimResponse> selected) {
         Set<Long> wanted = new LinkedHashSet<>();
@@ -60,7 +60,9 @@ public class BulkOpenClaims {
         java.util.Map<Long, Integer> place = new java.util.HashMap<>();
         List<ClaimResponse> listed = claims.list(id);
         for (int i = 0; i < listed.size(); i++) place.put(listed.get(i).id(), i);
-        selected.sort(Comparator.comparingLong(ClaimResponse::personId)
+        java.util.Map<Long, Integer> personPlace = claims.personPlaces(id);
+        selected.sort(Comparator.comparingInt((ClaimResponse c) -> personPlace.getOrDefault(c.personId(), Integer.MAX_VALUE))
+                .thenComparingLong(ClaimResponse::personId)
                 .thenComparingInt(c -> place.getOrDefault(c.id(), Integer.MAX_VALUE)));
         return missing;
     }

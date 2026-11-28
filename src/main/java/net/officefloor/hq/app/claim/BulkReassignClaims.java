@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Move the selected claims to one person together. Each is moved in list order — people in the order
- * added, a person's claims newest first — by the rules of moving one claim (who may, which statuses,
+ * Move the selected claims to one person together. Each is moved in list order — people in their
+ * list positions, a person's claims newest first — by the rules of moving one claim (who may, which statuses,
  * closed periods, retirement, renumbering), with the same CLAIM_REASSIGNED and rollup lines; each that cannot move
  * is left as it is and counted as refused.
  */

@@ -30,9 +30,32 @@ public class PersonRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's people in the order they were added. */
+    /** The sheet's people in list order (by position, then id). */
     public List<PersonResponse> list(String sheetId) {
-        return withGrades(sheetId, jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id", ROW, sheetId));
+        return withGrades(sheetId, jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.position, p.id", ROW, sheetId));
+    }
+
+    /** SQL for the sheet's next position (one {@code ?} parameter: the sheet id): the end of its list. */
+    private static final String NEXT_POSITION =
+            "(SELECT COALESCE(MAX(o.position), 0) + 1 FROM person o WHERE o.sheet_id = ?)";
+
+    /** The ids of the sheet's people in list order. */
+    public List<Long> order(String sheetId) {
+        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id", Long.class, sheetId);
+    }
+
+    /**
+     * Swap two people's places in the sheet's list, so each takes the other's position. Positions are
+     * first renumbered 1.. in list order, so the two never share one.
+     */
+    public void swap(String sheetId, long a, long b) {
+        List<Long> ids = order(sheetId);
+        for (int i = 0; i < ids.size(); i++) {
+            long pid = ids.get(i);
+            long pos = pid == a ? ids.indexOf(b) + 1 : pid == b ? ids.indexOf(a) + 1 : i + 1;
+            jdbc.update("UPDATE person SET position = ? WHERE id = ? AND sheet_id = ? AND position <> ?",
+                    pos, pid, sheetId, pos);
+        }
     }
 
     /**
@@ -275,13 +298,15 @@ public class PersonRepository {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact, position) VALUES (?, ?, ?, ?, ?, "
+                            + NEXT_POSITION + ")", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             if (terms == null) ps.setNull(4, java.sql.Types.INTEGER);
             else ps.setInt(4, terms);
             ps.setString(5, contact);
+            ps.setString(6, sheetId);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -373,11 +398,13 @@ public class PersonRepository {
     public Transferred transfer(String sheetId, long id, String toSheet) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact)"
-                    + " SELECT ?, name, grade, terms, contact FROM person WHERE id = ? AND sheet_id = ?", new String[] { "ID" });
+            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact, position)"
+                    + " SELECT ?, name, grade, terms, contact, " + NEXT_POSITION
+                    + " FROM person WHERE id = ? AND sheet_id = ?", new String[] { "ID" });
             ps.setString(1, toSheet);
-            ps.setLong(2, id);
-            ps.setString(3, sheetId);
+            ps.setString(2, toSheet);
+            ps.setLong(3, id);
+            ps.setString(4, sheetId);
             return ps;
         }, keys);
         long newId = keys.getKey().longValue();

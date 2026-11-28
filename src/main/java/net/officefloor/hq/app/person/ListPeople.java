@@ -9,7 +9,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** The sheet's people, in the order they were added. */
+/** The sheet's people, in list order (by position). */
 public class ListPeople {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, PersonRepository people,

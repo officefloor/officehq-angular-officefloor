@@ -239,6 +239,15 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
     }
 
+    /** Each person's place in the sheet's list (0 first), by person id: by position, then id. */
+    public java.util.Map<Long, Integer> personPlaces(String sheetId) {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+        for (Long pid : jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id",
+                Long.class, sheetId))
+            out.put(pid, out.size());
+        return out;
+    }
+
     /** Whether the person is on the sheet. */
     public boolean personOnSheet(String sheetId, long personId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",

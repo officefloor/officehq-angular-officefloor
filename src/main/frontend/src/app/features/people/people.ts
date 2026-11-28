@@ -402,6 +402,24 @@ function csvField(v: string): string {
               (change)="selectPerson(p.id, checkedValue($event))"
             />
             <span data-testid="person-name">{{ p.name }}</span>
+            <button
+              type="button"
+              data-testid="person-move-up"
+              [attr.aria-label]="'Move ' + p.name + ' up'"
+              [disabled]="moving() === p.id"
+              (click)="move(p, 'up')"
+            >
+              Up
+            </button>
+            <button
+              type="button"
+              data-testid="person-move-down"
+              [attr.aria-label]="'Move ' + p.name + ' down'"
+              [disabled]="moving() === p.id"
+              (click)="move(p, 'down')"
+            >
+              Down
+            </button>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
@@ -635,6 +653,8 @@ export class People {
   );
   /** The retire-from date typed on each row (blank: the sheet's today). */
   protected readonly retireDates = signal<Map<number, string>>(new Map());
+  /** The person being moved up or down the list. */
+  protected readonly moving = signal<number | null>(null);
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
   /** The person a hold is being added for. */
@@ -1072,6 +1092,38 @@ export class People {
       });
     } finally {
       this.holding.set(null);
+    }
+  }
+
+  /**
+   * Move the person up or down the list, swapping them with the person listed next to them; the list
+   * is re-read in its new order.
+   */
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.moving() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.moving.set(p.id);
+    try {
+      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/move`, { by, direction }));
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      if (this.session.sheet() === sheet) this.people.set(list);
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The person could not be moved.',
+      });
+    } finally {
+      this.moving.set(null);
     }
   }
 
@@ -1546,6 +1598,7 @@ export class People {
       return next;
     });
     this.bulkGradeError.set(null);
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   /**
@@ -1556,6 +1609,8 @@ export class People {
     if (this.bulkGrading()) return;
     this.bulkGradeResult.set(null);
     this.bulkGradeError.set(null);
+    const stale = this.rowError();
+    if (stale !== null && this.selectedPeople().has(stale.id)) this.rowError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {

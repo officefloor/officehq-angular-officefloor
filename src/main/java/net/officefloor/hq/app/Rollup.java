@@ -36,7 +36,7 @@ public class Rollup {
         }
     }
 
-    /** Everyone's figures (by person id, in the order added) and the sheet's totals. */
+    /** Everyone's figures (by person id, in list order) and the sheet's totals. */
     public record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal,
             BigDecimal overdueTotal) {
     }
@@ -110,7 +110,7 @@ public class Rollup {
     }
 
     /**
-     * Each person's due-total for from..to (inclusive), by person id in the order added: the figures of
+     * Each person's due-total for from..to (inclusive), by person id in list order: the figures of
      * their claims whose due-by falls in it that counted by their status at the end of its last day (see
      * {@link #countsAtEnd}), each as shown now (a claim with no figure adds nothing); 0.00 when none.
      */

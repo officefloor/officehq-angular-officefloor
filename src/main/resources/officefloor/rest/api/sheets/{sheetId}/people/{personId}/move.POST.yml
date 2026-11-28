@@ -1,0 +1,3 @@
+move:
+  class: net.officefloor.hq.app.person.MovePerson
+  govern: [ transaction ]
