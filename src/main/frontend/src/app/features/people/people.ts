@@ -406,6 +406,26 @@ function csvField(v: string): string {
         @if (bulkReassignError(); as err) {
           <p role="alert" data-testid="bulk-reassign-error">{{ err }}</p>
         }
+        <label for="bulk-redate-date">Re-date the selected claims to</label>
+        <input
+          id="bulk-redate-date"
+          data-testid="bulk-redate-date"
+          type="date"
+          [value]="bulkRedateDate()"
+          (input)="bulkRedateDate.set(inputValue($event)); bulkRedateError.set(null)"
+        />
+        <button type="button" data-testid="bulk-redate" [disabled]="bulkRedating()" (click)="bulkRedate()">
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <p role="status">
+            Re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
+            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkRedateError(); as err) {
+          <p role="alert" data-testid="bulk-redate-error">{{ err }}</p>
+        }
       </section>
       <section aria-label="Selected people">
         <label for="bulk-grade">Grade the selected people</label>
@@ -1075,6 +1095,12 @@ export class People {
   protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
   protected readonly bulkReassignError = signal<string | null>(null);
   protected readonly bulkReassigning = signal(false);
+  /** The new date (yyyy-mm-dd) to give the selected claims. */
+  protected readonly bulkRedateDate = signal('');
+  /** What the last bulk re-date reported; cleared while the next one runs. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly bulkRedateError = signal<string | null>(null);
+  protected readonly bulkRedating = signal(false);
   /** The people ticked for a bulk action. */
   protected readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
   /** The grade, and its from-date (blank: the sheet's today), to give the selected people. */
@@ -1158,6 +1184,9 @@ export class People {
         this.bulkReassignTo.set('');
         this.bulkReassignResult.set(null);
         this.bulkReassignError.set(null);
+        this.bulkRedateDate.set('');
+        this.bulkRedateResult.set(null);
+        this.bulkRedateError.set(null);
         this.selectedPeople.set(new Set());
         this.bulkGradeResult.set(null);
         this.bulkGradeError.set(null);
@@ -2024,6 +2053,51 @@ export class People {
     this.bulkOpenError.set(null);
     this.bulkSettleError.set(null);
     this.bulkReassignError.set(null);
+    this.bulkRedateError.set(null);
+  }
+
+  /**
+   * Re-date the selected claims together: the server re-dates each that can be re-dated in list order,
+   * by the rules of re-dating one claim, and leaves each that cannot as it is. Shows how many were
+   * re-dated and how many refused.
+   */
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedating()) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkRedateError.set('Load a sheet first.');
+      return;
+    }
+    const date = this.bulkRedateDate().trim();
+    if (date === '') {
+      this.bulkRedateError.set('Enter the new date for the claims.');
+      return;
+    }
+    const claimIds = [...this.selectedClaims()];
+    this.bulkRedating.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ redated: number; refused: number }>(`${base}/bulk-redate`, { by, claimIds, date }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.selectedClaims.set(new Set());
+        this.bulkRedateResult.set(r);
+      }
+    } catch (err) {
+      this.bulkRedateError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected claims could not be re-dated.',
+      );
+    } finally {
+      this.bulkRedating.set(false);
+    }
   }
 
   /**

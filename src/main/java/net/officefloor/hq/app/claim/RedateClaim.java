@@ -33,13 +33,24 @@ public class RedateClaim {
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such claim.");
         }
+        apply(id, by, cid, request == null ? null : request.date(), claims, periods, people, settings, audit, rollup);
+        response.send(claims.find(id, cid));
+    }
+
+    /**
+     * Re-date one claim by the rules above, writing CLAIM_REDATED and the rollup lines; throws, writing
+     * nothing, when it is refused. Shared by the row's re-date and the bulk re-date.
+     */
+    static void apply(String id, String by, long cid, String rawDate, ClaimRepository claims,
+            PeriodRepository periods, PersonRepository people, SettingRepository settings, Audit audit,
+            Rollup rollup) throws InvalidSheetException {
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
         if (!"steward".equals(settings.role(id, by)))
             throw new InvalidSheetException("Only a steward can re-date a claim.");
         if (!java.util.List.of("OPEN", "PENDING").contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be re-dated.");
-        String raw = request == null || request.date() == null ? "" : request.date().trim();
+        String raw = rawDate == null ? "" : rawDate.trim();
         LocalDate date;
         try {
             date = LocalDate.parse(raw);
@@ -61,6 +72,5 @@ public class RedateClaim {
                 + (number == null ? "" : " number=" + number)
                 + " old=" + old + " new=" + date);
         rollup.report(id, by, figuresBefore);
-        response.send(claims.find(id, cid));
     }
 }
