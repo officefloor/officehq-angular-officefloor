@@ -9,13 +9,16 @@ export interface Rate {
   pct: string;
   /** yyyy-mm-dd it applies from; null when it applies from the beginning of time. */
   from: string | null;
+  /** yyyy-mm-dd it applies through (inclusive); null when open-ended. */
+  to?: string | null;
 }
 
 export const GRADES = ['A', 'B', 'C'] as const;
 
 /**
  * The percent of a grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the
- * latest on or before it (no from-date: from the beginning of time); null when none applies.
+ * latest on or before it (no from-date: from the beginning of time); null when none applies, or
+ * when that rate's to-date is before the date.
  */
 export function rateAt(rates: readonly Rate[], grade: string, date: string | null): string | null {
   let best: Rate | null = null;
@@ -24,7 +27,8 @@ export function rateAt(rates: readonly Rate[], grade: string, date: string | nul
     if (r.from !== null && (date === null || r.from > date)) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
-  return best?.pct ?? null;
+  if (best === null || (best.to != null && date !== null && best.to < date)) return null;
+  return best.pct;
 }
 
 /** A grade a person has from a date (null: from the beginning of time). */
@@ -77,6 +81,14 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
           [value]="from()"
           (input)="from.set(inputValue($event)); error.set(null)"
         />
+        <label for="rate-form-to">To (blank: open-ended)</label>
+        <input
+          id="rate-form-to"
+          type="date"
+          data-testid="rate-form-to"
+          [value]="to()"
+          (input)="to.set(inputValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
@@ -92,6 +104,9 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
                 <li [attr.data-testid]="'rate-row-' + g + '-' + (r.from ?? 'start')">
                   from <span data-testid="rate-from">{{ r.from ?? 'start' }}</span>:
                   <span data-testid="rate-pct">{{ r.pct }}</span>%
+                  @if (r.to) {
+                    to <span data-testid="rate-to">{{ r.to }}</span>
+                  }
                 </li>
               }
             </ul>
@@ -119,6 +134,7 @@ export class Rates {
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
 
@@ -152,6 +168,15 @@ export class Rates {
       this.error.set('Enter the from-date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    const to = this.to().trim();
+    if (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      this.error.set('Enter the to-date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
+    if (to !== '' && from !== '' && to < from) {
+      this.error.set('The to-date cannot be before the from-date.');
+      return;
+    }
     this.busy.set(true);
     try {
       const r = await firstValueFrom(
@@ -160,10 +185,12 @@ export class Rates {
           grade: this.grade(),
           pct,
           from: from === '' ? null : from,
+          to: to === '' ? null : to,
         }),
       );
       this.pct.set('');
       this.from.set('');
+      this.to.set('');
       this.saved.emit(r);
     } catch (err) {
       this.error.set(

@@ -265,7 +265,8 @@ public class Rollup {
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
-    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it, or null. */
+    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it,
+     * or null when there is none or its to-date is before the date. */
     private static String rateAt(List<RateResponse> list, String grade, String date) {
         RateResponse best = null;
         for (RateResponse r : list) {
@@ -274,6 +275,7 @@ public class Rollup {
             if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
                 best = r;
         }
-        return best == null ? null : best.pct();
+        if (best == null || (best.to() != null && date != null && best.to().compareTo(date) < 0)) return null;
+        return best.pct();
     }
 }

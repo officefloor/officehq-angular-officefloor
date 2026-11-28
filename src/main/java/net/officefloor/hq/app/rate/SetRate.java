@@ -39,14 +39,27 @@ public class SetRate {
                 throw new InvalidSheetException("Enter the from-date as yyyy-mm-dd, or leave it blank.");
             }
         }
+        String rawTo = request.to() == null ? "" : request.to().trim();
+        LocalDate to = null;
+        if (!rawTo.isEmpty()) {
+            try {
+                to = LocalDate.parse(rawTo);
+            } catch (DateTimeParseException e) {
+                throw new InvalidSheetException("Enter the to-date as yyyy-mm-dd, or leave it blank.");
+            }
+            if (from != null && to.isBefore(from))
+                throw new InvalidSheetException("The to-date cannot be before the from-date.");
+        }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        rates.set(id, grade, from, pct);
+        rates.set(id, grade, from, to, pct);
         String shown = pct.toPlainString();
         String fromShown = from == null ? null : from.toString();
+        String toShown = to == null ? null : to.toString();
         audit.record("RATE_SET sheet=" + id + " by=" + by + " grade=" + grade + " rate=" + shown
-                + (fromShown == null ? "" : " from=" + fromShown));
+                + (fromShown == null ? "" : " from=" + fromShown)
+                + (toShown == null ? "" : " to=" + toShown));
         rollup.report(id, by, figuresBefore);
-        response.send(new RateResponse(grade, shown, fromShown));
+        response.send(new RateResponse(grade, shown, fromShown, toShown));
     }
 }
