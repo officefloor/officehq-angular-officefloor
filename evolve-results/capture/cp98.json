@@ -1,0 +1,64 @@
+{
+  "checkpoint": 98,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp98_settle-batches",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ab9bd1ba1792d7f0a5300adc3bf17537290e8435",
+  "reset_sha": "",
+  "preagent_sha": "7f27df76b70c91ed4bf13ae9005f3daa9e74c15c",
+  "prev_sha": "7f27df76b70c91ed4bf13ae9005f3daa9e74c15c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2675588000000002,
+    "input_tokens": 50,
+    "output_tokens": 14717,
+    "cache_read_tokens": 1476534,
+    "cache_creation_tokens": 84714,
+    "num_turns": 25,
+    "duration_ms": 544788,
+    "duration_api_ms": 138919,
+    "model": "claude-opus-5-5",
+    "session_id": "2b4efa90-4ad0-4f4d-871c-8d030a238dbb",
+    "stop_reason": "success",
+    "result_text": "Settle batches are in, and `bin/e2e` now passes all 4 tests. The first run passed 3 of 4; the fourth failed on an older audit bug, which I also fixed (details below).\n\n**What changed**\n- **Stored data:** a new migration, `V51__settle_batch.sql`, adds a `settle_batch` table (sheet, number, who made it) and a nullable `batch` column on `claim`.\n- **Bulk settle** (`BulkSettleClaims.java`): the first claim a bulk settle settles (or sends to PENDING) creates the sheet's next batch number, and every claim it settles gets that number. A bulk settle that settles nothing creates no batch. The sheet row is locked first so two bulk settles at the same moment can't get the same number.\n- **One-at-a-time settles:** settling a claim on its own, or rejecting a pending claim back to OPEN, clears its batch number. The request didn't say what a reject should do, so that part was my choice.\n- **Reading it back:** each claim now carries `batch`. A new `GET /api/sheets/{id}/settle-batch` returns the last batch number, and it respects the as-of date like the other reads. The bulk settle reply also includes it, so the screen updates straight away.\n- **Screen:** each claim row shows `claim-batch`, and `bulk-settle-batch` beside the bulk settle button shows the last batch number. Both are blank when there's nothing to show.\n\n**The older bug**\n\"Settle batches scenario 2\" expected the `SNAPSHOT` audit lines written when today changes to end with `for=vic`, because a delegation from vic covered the day being left. `SetSheetToday` wrote those lines after moving today, so the delegation check looked at the new date, found none, and left the suffix off. I now write the SNAPSHOT lines just before today changes, after all the checks have passed. The PERIOD_CLOSED lines that follow still use the new date, which is what the test expects.\n\nThe audit format for settles is unchanged, since the test expects no new fields there.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2675588000000002,
+        "num_turns": 25,
+        "duration_ms": 544788,
+        "duration_api_ms": 138919,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp98.agent.jsonl",
+  "agent_diff_file": "cp98.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
