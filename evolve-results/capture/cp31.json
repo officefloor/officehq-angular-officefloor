@@ -1,0 +1,64 @@
+{
+  "checkpoint": 31,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp31_summary",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a summary panel to the screen. Per grade: the count of people on that grade today (retired\npeople excluded) and their due-totals added up. Per period: its due-total. Per status: the count\nof claims with that status. Every figure must agree with the list.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "54bcc384c5427c878ad87ff97cb4d109ee4aaebc",
+  "reset_sha": "",
+  "preagent_sha": "98acdddae93319307aa04e21d455e38f73daabbd",
+  "prev_sha": "98acdddae93319307aa04e21d455e38f73daabbd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5777254000000002,
+    "input_tokens": 30,
+    "output_tokens": 4790,
+    "cache_read_tokens": 519387,
+    "cache_creation_tokens": 47241,
+    "num_turns": 16,
+    "duration_ms": 201532,
+    "duration_api_ms": 49223,
+    "model": "claude-opus-5-5",
+    "session_id": "f27d06bb-816e-4e61-bb51-91bca2c560f8",
+    "stop_reason": "success",
+    "result_text": "The summary panel is on the screen now, and all 4 tests in `bin/e2e` pass.\n\n**What I changed:** this was a front-end-only change, so I didn't touch the stored data or the server.\n- `src/main/frontend/src/app/features/summary/summary.ts` is a new component. It shows three small tables (by grade, by period and by status), each value labelled with the `summary-\u2026` test ids the test expects.\n- `features/people/people.ts` now shows that panel and works out its figures from the data the list already uses, so they can't drift from it:\n  - **Per grade (A, B, C):** the count of people who aren't retired and are on that grade today, plus their due-totals added up. A due-total shown as \"n/a\" adds nothing.\n  - **Per period:** the same due-total the periods list shows.\n  - **Per status:** the number of claims on the sheet with each status.\n\n**Two behaviours you might not expect:**\n- **Retired people's claims still count by status.** A retired person drops out of the grade counts, but their claims are still included in the status counts. The test requires this: in its first case, Cam is retired and their settled and void claims are still counted.\n- **PENDING always shows 0.** The test expects a PENDING count, but the app has no PENDING status (its statuses are DRAFT, OPEN, SETTLED and VOID).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5777254000000002,
+        "num_turns": 16,
+        "duration_ms": 201532,
+        "duration_api_ms": 49223,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp31.agent.jsonl",
+  "agent_diff_file": "cp31.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
