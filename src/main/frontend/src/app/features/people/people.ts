@@ -40,7 +40,7 @@ interface Person {
   held: boolean;
   /** The person's holds, earliest first: their OPEN claims dated within one, unless bound by a statement, count in no live total. */
   holds: Hold[];
-  /** The person's own terms in days; null when they have none (their grade's, else the sheet's, apply). */
+  /** The person's own terms in days in force on the sheet's today; null when they have none (their grade's, else the sheet's, apply). */
   terms?: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact?: string | null;
@@ -229,6 +229,14 @@ const PERSON_COLUMNS = [
           data-testid="person-form-terms"
           [value]="terms()"
           (input)="terms.set(inputValue($event)); error.set(null)"
+        />
+        <label for="person-form-terms-from">Terms from (blank for always)</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(inputValue($event)); error.set(null)"
         />
         <label for="person-form-contact">Contact (blank for none)</label>
         <input
@@ -1237,6 +1245,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The form's own terms in days (blank: none). */
   protected readonly terms = signal('');
+  /** The date the form's terms apply from (blank: from the beginning of time). */
+  protected readonly termsFrom = signal('');
   /** The form's contact (blank: none). */
   protected readonly contact = signal('');
   /** The form's tags (comma separated; blank: none). */
@@ -2503,6 +2513,7 @@ export class People {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms == null ? '' : String(p.terms));
+    this.termsFrom.set('');
     this.contact.set(p.contact ?? '');
     this.tags.set((p.tags ?? []).join(', '));
   }
@@ -2518,6 +2529,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.tags.set('');
     this.error.set(null);
@@ -2611,6 +2623,7 @@ export class People {
       version: id === null ? null : this.editingVersion(),
       gradeFrom: id === null ? null : this.gradeFrom(),
       terms: this.terms().trim(),
+      termsFrom: this.termsFrom().trim(),
       contact: this.contact().trim(),
       tags: this.tags(),
     };

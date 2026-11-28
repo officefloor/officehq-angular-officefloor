@@ -20,13 +20,15 @@ public class AddPerson {
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
         Integer terms = PersonFields.terms(request);
+        java.time.LocalDate termsFrom = PersonFields.termsFrom(request);
         String contact = PersonFields.contact(request);
         java.util.List<String> tags = net.officefloor.hq.app.claim.ClaimFields.tags(request == null ? null : request.tags());
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
         PersonFields.uniqueContact(people, id, contact, null);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        long personId = people.add(id, name, grade, terms, contact);
+        long personId = people.add(id, name, grade, termsFrom == null ? terms : null, contact);
+        if (termsFrom != null) people.recordTerms(id, personId, termsFrom, terms);
         if (!tags.isEmpty()) people.setTags(id, personId, tags);
         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade
                 + (terms == null ? "" : " terms=" + terms)

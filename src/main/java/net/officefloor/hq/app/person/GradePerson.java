@@ -39,7 +39,7 @@ public class GradePerson {
         Long from = request.version() != null ? request.version() : before.version();
         if (!from.equals(before.version())) throw conflict();
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!people.update(id, pid, from, before.name(), before.terms(), before.contact())) throw conflict();
+        if (!people.update(id, pid, from, before.name(), before.contact())) throw conflict();
         // The grade the row showed, left as it was, records nothing (as the form with no from-date).
         if (!grade.equals(before.grade())) people.recordGrade(id, pid, today, grade);
         PersonResponse saved = people.find(id, pid);

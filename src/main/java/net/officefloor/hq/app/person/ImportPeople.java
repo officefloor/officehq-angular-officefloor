@@ -90,8 +90,9 @@ public class ImportPeople {
             if (before != null) {
                 Integer terms = line.terms() != null ? line.terms() : before.terms();
                 String contact = line.contact() != null ? line.contact() : before.contact();
-                if (!people.update(id, before.id(), before.version(), before.name(), terms, contact))
+                if (!people.update(id, before.id(), before.version(), before.name(), contact))
                     throw new InvalidSheetException("Someone else has changed " + before.name() + "; import again.");
+                if (line.terms() != null) people.recordTerms(id, before.id(), null, line.terms());
                 if (!line.grade().equals(before.grade())) people.recordGrade(id, before.id(), today, line.grade());
                 PersonResponse saved = people.find(id, before.id());
                 String gradeToday = saved != null ? saved.grade() : line.grade();

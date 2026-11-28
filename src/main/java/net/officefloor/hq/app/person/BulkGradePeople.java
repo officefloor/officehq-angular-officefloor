@@ -51,7 +51,7 @@ public class BulkGradePeople {
         int graded = 0;
         for (PersonResponse before : selected) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-            if (!people.update(id, before.id(), before.version(), before.name(), before.terms(), before.contact()))
+            if (!people.update(id, before.id(), before.version(), before.name(), before.contact()))
                 throw new InvalidSheetException("Someone else has changed " + before.name() + "; try again.");
             if (gradeFrom != null || !grade.equals(before.grade()))
                 people.recordGrade(id, before.id(), gradeFrom != null ? gradeFrom : today, grade);

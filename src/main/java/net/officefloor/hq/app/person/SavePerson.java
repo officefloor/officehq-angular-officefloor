@@ -23,6 +23,7 @@ public class SavePerson {
         String grade = PersonFields.grade(request);
         LocalDate gradeFrom = PersonFields.gradeFrom(request);
         Integer terms = PersonFields.terms(request);
+        LocalDate termsFrom = PersonFields.termsFrom(request);
         String contact = PersonFields.contact(request);
         java.util.List<String> tags = net.officefloor.hq.app.claim.ClaimFields.tags(request == null ? null : request.tags());
         long pid;
@@ -45,15 +46,19 @@ public class SavePerson {
                 throw new InvalidSheetException("The alias " + alias + " is already in use on a sheet of this sheet's tree.");
         PersonFields.uniqueContact(people, id, contact, pid);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!people.update(id, pid, from, name, terms, contact)) throw conflict();
+        if (!people.update(id, pid, from, name, contact)) throw conflict();
+        // The terms the row showed, left as they were with no from-date, record nothing.
+        boolean termsRecorded = termsFrom != null || !java.util.Objects.equals(terms, before.terms());
+        if (termsRecorded) people.recordTerms(id, pid, termsFrom, terms);
         if (request.tags() != null) people.setTags(id, pid, tags);
         // The grade the row showed, left as it was with no from-date, records nothing.
         if (gradeFrom != null || !grade.equals(before.grade()))
             people.recordGrade(id, pid, gradeFrom != null ? gradeFrom : today, grade);
         PersonResponse saved = people.find(id, pid);
         String gradeToday = saved != null ? saved.grade() : grade;
+        Integer termsToday = saved != null ? saved.terms() : terms;
         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + gradeToday
-                + (java.util.Objects.equals(terms, before.terms()) ? "" : " terms=" + (terms == null ? "" : terms))
+                + (termsRecorded ? " terms=" + (termsToday == null ? "" : termsToday) : "")
                 + (java.util.Objects.equals(contact, before.contact()) ? "" : " contact=" + (contact == null ? "" : contact)));
         rollup.report(id, by, figuresBefore);
         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));

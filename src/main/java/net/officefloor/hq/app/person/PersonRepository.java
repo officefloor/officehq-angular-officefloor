@@ -69,11 +69,23 @@ public class PersonRepository {
                 + " AND g.from_date <= " + date + " ORDER BY g.from_date DESC LIMIT 1), p.grade)";
     }
 
-    /** A person, with their first grade (column 3) and the grade in force on the sheet's today (column 10). */
+    /**
+     * SQL for the person's own terms in force on a date (one {@code ?} parameter) of the person aliased {@code p}:
+     * the dated terms with the latest from-date on or before it (null: none), else those from the beginning of time.
+     */
+    public static final String TERMS_ON = termsOn("?");
+
+    private static String termsOn(String date) {
+        // A dated record of none (null) reads as -1 here so it is told apart from no dated record at all.
+        return "NULLIF(COALESCE((SELECT COALESCE(t.terms, -1) FROM person_terms t WHERE t.person_id = p.id"
+                + " AND t.from_date <= " + date + " ORDER BY t.from_date DESC LIMIT 1), p.terms), -1)";
+    }
+
+    /** A person, with their first grade (column 3), the grade in force on the sheet's today (column 10) and their terms in force then (column 11). */
     private static final String SELECT =
             "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
                     + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + ", p.terms, p.contact, p.origin_sheet, p.tags FROM person p";
+                    + ", " + termsOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)") + ", p.contact, p.origin_sheet, p.tags FROM person p";
 
     /** The people (each with only their first grade) with every grade they have. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
@@ -142,6 +154,21 @@ public class PersonRepository {
                 sheetId, id, Date.valueOf(from));
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade) VALUES (?, ?, ?, ?)",
                 sheetId, id, Date.valueOf(from), grade);
+    }
+
+    /**
+     * Record a person's own terms (null: none). With a from-date they apply from it, replacing any already
+     * from that date and keeping the rest; with none they are the terms from the beginning of time.
+     */
+    public void recordTerms(String sheetId, long id, LocalDate from, Integer terms) {
+        if (from == null) {
+            jdbc.update("UPDATE person SET terms = ? WHERE id = ? AND sheet_id = ?", terms, id, sheetId);
+            return;
+        }
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+                sheetId, id, Date.valueOf(from));
+        jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)",
+                sheetId, id, Date.valueOf(from), terms);
     }
 
     private static final RowMapper<PersonResponse> ROW = (rs, n) -> new PersonResponse(rs.getLong(1),
@@ -363,9 +390,9 @@ public class PersonRepository {
      * Change a person on the sheet if it is still at the given version, moving it to the next one;
      * returns whether it was changed (false: no such person there, or saved since).
      */
-    public boolean update(String sheetId, long id, long version, String name, Integer terms, String contact) {
-        return jdbc.update("UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
-                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, contact, id, sheetId, version) > 0;
+    public boolean update(String sheetId, long id, long version, String name, String contact) {
+        return jdbc.update("UPDATE person SET name = ?, contact = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, contact, id, sheetId, version) > 0;
     }
 
     /**
@@ -458,6 +485,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
     }
 
@@ -505,6 +533,9 @@ public class PersonRepository {
         long newId = keys.getKey().longValue();
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade)"
                 + " SELECT ?, ?, from_date, grade FROM person_grade WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                toSheet, newId, sheetId, id);
+        jdbc.update("INSERT INTO person_terms (sheet_id, person_id, from_date, terms)"
+                + " SELECT ?, ?, from_date, terms FROM person_terms WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 toSheet, newId, sheetId, id);
         jdbc.update("INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date)"
                 + " SELECT ?, ?, seq, due_total, statement_date FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY seq",
@@ -589,6 +620,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+        jdbc.update("DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", id, sheetId);
     }

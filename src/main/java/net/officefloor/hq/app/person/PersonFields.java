@@ -59,7 +59,16 @@ public final class PersonFields {
 
     /** The date the grade applies from, or null when left blank. */
     public static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
-        String raw = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        return date(request == null ? null : request.gradeFrom());
+    }
+
+    /** The date the terms apply from, or null when left blank (from the beginning of time). */
+    public static LocalDate termsFrom(PersonRequest request) throws InvalidSheetException {
+        return date(request == null ? null : request.termsFrom());
+    }
+
+    private static LocalDate date(String value) throws InvalidSheetException {
+        String raw = value == null ? "" : value.trim();
         if (raw.isEmpty()) return null;
         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter the from-date as yyyy-mm-dd.");
         try {
