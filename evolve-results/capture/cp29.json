@@ -1,0 +1,64 @@
+{
+  "checkpoint": 29,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp29_reopen-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "25035f269e0f1c73e814d8376fd3b956ade08922",
+  "reset_sha": "",
+  "preagent_sha": "1b8d330bcabaaf83787695bbe9fdf14c50dd4ded",
+  "prev_sha": "1b8d330bcabaaf83787695bbe9fdf14c50dd4ded",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.49648619999999993,
+    "input_tokens": 24,
+    "output_tokens": 4225,
+    "cache_read_tokens": 399851,
+    "cache_creation_tokens": 41490,
+    "num_turns": 12,
+    "duration_ms": 173991,
+    "duration_api_ms": 40364,
+    "model": "claude-opus-5-5",
+    "session_id": "e682909f-59a6-498c-9273-7db16b53aed0",
+    "stop_reason": "success",
+    "result_text": "A steward can now reopen a closed period. All 4 acceptance tests pass when run with `bin/e2e`.\n\n- **Server:** I added a new endpoint, `POST /api/sheets/{sheetId}/periods/reopen` (`ReopenPeriod.java` plus `periods/reopen.POST.yml`).\n  - It refuses anyone who isn't a steward, and also refuses a period that isn't closed or doesn't exist.\n  - When it succeeds, it marks the period open again and drops the due-total that was fixed when it closed. It then writes `PERIOD_REOPENED sheet=<id> by=<user> period=<name>` to the audit file.\n- **Live total again:** after reopening, the period's due-total is worked out from the claims' current figures, the same way it is for any open period. Claims bound by a statement count at their bound figure, so the example in the test shows 11.00.\n- **Stored data:** no schema change was needed. `PeriodRepository.reopen` sets the period's existing `closed` and `closed_total` columns back to open and empty.\n- **Front end:** each period row now has a Reopen button (`period-reopen`). It is shown on open periods too, because the test presses it there and expects a refusal. A refusal appears in that row's `period-error`. I also made the existing Close action and Reopen share one handler in `periods.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.49648619999999993,
+        "num_turns": 12,
+        "duration_ms": 173991,
+        "duration_api_ms": 40364,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp29.agent.jsonl",
+  "agent_diff_file": "cp29.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
