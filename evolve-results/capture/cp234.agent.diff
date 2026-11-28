@@ -1,0 +1,109 @@
+diff --git a/e2e.log b/e2e.log
+index d49a1230..da35ee6a 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › grade merge retroactive › grade merge retroactive (19.6s)
+-  ✓  2 [chromium] › acceptance.spec.ts:114:7 › grade merge retroactive › grade merge retroactive scenario 1 (26.6s)
+-  ✓  3 [chromium] › acceptance.spec.ts:636:7 › grade merge retroactive › grade merge retroactive scenario 2 (46.5s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1029:7 › grade merge retroactive › grade merge retroactive scenario 3 (33.1s)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › tree export › tree export (15.1s)
++  ✓  2 [chromium] › acceptance.spec.ts:43:7 › tree export › tree export scenario 1 (31.3s)
++  ✓  3 [chromium] › acceptance.spec.ts:666:7 › tree export › tree export scenario 2 (42.9s)
++  ✓  4 [chromium] › acceptance.spec.ts:1467:7 › tree export › tree export scenario 3 (31.5s)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
++  Slow test file: [chromium] › acceptance.spec.ts (2.0m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.2m)
++  4 passed (2.1m)
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 77a754ab..f613e240 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -506,6 +506,7 @@ const PERSON_COLUMNS = [
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+         <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
++        <button type="button" data-testid="export-tree" (click)="exportTree()">Export people of the tree (CSV)</button>
+       </p>
+       <section aria-label="Selected claims">
+         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+@@ -2475,6 +2476,19 @@ export class People {
+     this.download(lines, `statement-${p.id}-${this.session.sheet() ?? 'sheet'}.csv`);
+   }
+ 
++  /**
++   * Download the people of the whole sheet tree as CSV: a header line, then one line per person, this
++   * sheet's people first in list order, then the other sheets' of the tree by sheet id, as the store holds
++   * them. Quoting and line ends as the people export.
++   */
++  protected async exportTree(): Promise<void> {
++    await this.session.settled();
++    const sheet = this.session.sheet();
++    if (sheet === null) return;
++    const rows = await firstValueFrom(this.http.get<string[][]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`));
++    this.download([['sheet', 'name', 'grade', 'due-total'], ...rows], `tree-${sheet}.csv`);
++  }
++
+   private download(lines: string[][], name: string): void {
+     const text = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+diff --git a/src/main/java/net/officefloor/hq/app/search/ExportTree.java b/src/main/java/net/officefloor/hq/app/search/ExportTree.java
+new file mode 100644
+index 00000000..2f67bcd7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/search/ExportTree.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.search;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The people of the sheet and of every other sheet of its tree, one row each as
++ * [sheet id, name, grade in force today, due-total]: this sheet's people first in list order, then
++ * the other sheets' by sheet id. The front end writes these rows out as CSV.
++ */
++public class ExportTree {
++    public void export(@PathVariable("sheetId") String sheetId, PersonRepository people, Rollup rollup,
++            ObjectResponse<List<List<String>>> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        List<String> sheets = new ArrayList<>();
++        sheets.add(id);
++        List<String> others = new ArrayList<>(people.tree(id));
++        others.sort(null);
++        sheets.addAll(others);
++        List<List<String>> rows = new ArrayList<>();
++        for (String s : sheets) {
++            Rollup.Snapshot snap = rollup.snapshot(s);
++            for (PersonResponse p : people.list(s)) {
++                Rollup.Figures f = snap.people().get(p.id());
++                BigDecimal due = f == null ? null : f.due();
++                rows.add(List.of(s, p.name(), String.valueOf(p.grade()),
++                        due == null ? "n/a" : due.setScale(2).toPlainString()));
++            }
++        }
++        response.send(rows);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+new file mode 100644
+index 00000000..fe2337a4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-people.GET.yml
+@@ -0,0 +1,3 @@
++export:
++  class: net.officefloor.hq.app.search.ExportTree
++  govern: [ readonly-transaction ]
