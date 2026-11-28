@@ -51,7 +51,7 @@ export function isBound(c: Claim): boolean {
   return c.stated && c.status !== 'PENDING';
 }
 
-type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 
 /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
@@ -252,6 +252,8 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
           <button type="button" data-testid="claim-approve" [attr.aria-label]="'Approve claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
+          <button type="button" data-testid="claim-resettle" [attr.aria-label]="'Re-settle claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'resettle')">Re-settle</button>
           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"

@@ -49,6 +49,7 @@ public class ChangeClaimStatus {
     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
             throws InvalidSheetException {
+        if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup);
         List<String> from;
         String to;
         String event;
@@ -152,6 +153,43 @@ public class ChangeClaimStatus {
         return changed != null ? changed : new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
                 claim.corrects(), claim.dueBy());
+    }
+
+    /**
+     * Re-settle a SETTLED claim (a steward only, never in a closed period): freeze it again at the figure
+     * it would have today as an OPEN claim bound by no statement (today's rates, grades, floor and late
+     * charge), logging a SETTLED line and auditing CLAIM_RESETTLED with the old and new figures.
+     */
+    private static ClaimResponse resettle(String id, String by, long cid, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            throws InvalidSheetException {
+        ClaimResponse claim = claims.find(id, cid);
+        if (claim == null) throw new InvalidSheetException("No such claim.");
+        periods.requireOpen(id, java.time.LocalDate.parse(claim.date()));
+        if (!claim.status().equals("SETTLED"))
+            throw new InvalidSheetException("A " + claim.status() + " claim cannot be re-settled.");
+        if (!"steward".equals(settings.role(id, by)))
+            throw new InvalidSheetException("Only a steward can re-settle a claim.");
+        String personName = claims.personName(id, claim.personId());
+        if (personName == null) throw new InvalidSheetException("No such person.");
+        String old = rollup.dueText(id, cid);
+        ClaimResponse asOpen = new ClaimResponse(claim.id(), claim.personId(), claim.amount(), claim.date(),
+                claim.note(), "OPEN", claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
+                claim.dueBy());
+        BigDecimal figure = dueNow(id, asOpen, claims, settings, rollup);
+        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+        if (!claims.changeStatus(id, cid, List.of("SETTLED"), "SETTLED"))
+            throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        claims.setSettledDue(id, cid, figure);
+        audit.record("CLAIM_RESETTLED sheet=" + id + " by=" + by + " person=" + personName
+                + " amount=" + claim.amount() + " date=" + claim.date()
+                + (claim.number() == null ? "" : " number=" + claim.number())
+                + " old=" + (old == null ? "n/a" : old)
+                + " new=" + (figure == null ? "n/a" : figure.setScale(2).toPlainString()));
+        rollup.report(id, by, figuresBefore);
+        claims.log(id, cid, "SETTLED", by, claims.today(id), rollup.dueText(id, cid));
+        ClaimResponse changed = claims.find(id, cid);
+        return changed != null ? changed : claim;
     }
 
     /**
