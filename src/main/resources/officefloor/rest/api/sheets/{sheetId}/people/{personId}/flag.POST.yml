@@ -1,0 +1,3 @@
+flag:
+  class: net.officefloor.hq.app.person.FlagPerson
+  govern: [ transaction ]

@@ -59,6 +59,8 @@ interface Person {
   snapshots?: string[];
   /** Each statement still standing, by date oldest first: "<statement date> <due-total>". */
   statements?: string[];
+  /** The reason of the person's flag while the sheet's today is on or before its until-date; "" when none is in force. */
+  flagShown?: string;
 }
 
 /** The keys the people list can be sorted by on the screen. */
@@ -742,6 +744,32 @@ const PERSON_COLUMNS = [
             >
               Hold
             </button>
+            — flag <span data-testid="person-flag-shown">{{ p.flagShown ?? '' }}</span>
+            <label [attr.for]="'person-flag-reason-' + p.id">Flag reason</label>
+            <input
+              [id]="'person-flag-reason-' + p.id"
+              type="text"
+              data-testid="person-flag-reason"
+              [value]="flagReasons().get(p.id) ?? ''"
+              (input)="setHoldDate(flagReasons, p.id, inputValue($event))"
+            />
+            <label [attr.for]="'person-flag-until-' + p.id">until</label>
+            <input
+              [id]="'person-flag-until-' + p.id"
+              type="date"
+              data-testid="person-flag-until"
+              [value]="flagUntils().get(p.id) ?? ''"
+              (input)="setHoldDate(flagUntils, p.id, inputValue($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-flag"
+              [attr.aria-label]="'Flag ' + p.name"
+              [disabled]="flagging() === p.id"
+              (click)="flag(p)"
+            >
+              Flag
+            </button>
             — active <span data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</span>
             — watched <span data-testid="person-watched">{{ watched().has(p.id) ? 'yes' : 'no' }}</span>
             <button
@@ -923,6 +951,12 @@ export class People {
   protected readonly holdFroms = signal<Map<number, string>>(new Map());
   /** The hold to-date typed on each row (blank: open-ended). */
   protected readonly holdTos = signal<Map<number, string>>(new Map());
+  /** The person a flag is being set for. */
+  protected readonly flagging = signal<number | null>(null);
+  /** The flag reason typed on each row. */
+  protected readonly flagReasons = signal<Map<number, string>>(new Map());
+  /** The flag until-date typed on each row. */
+  protected readonly flagUntils = signal<Map<number, string>>(new Map());
   /** The statement as-of date typed on each row (blank: the statement is taken now). */
   protected readonly statementAsOfs = signal<Map<number, string>>(new Map());
   /** The ids of the people the signed-in user watches. */
@@ -1411,6 +1445,8 @@ export class People {
         this.inlineGrades.set(new Map());
         this.holdFroms.set(new Map());
         this.holdTos.set(new Map());
+        this.flagReasons.set(new Map());
+        this.flagUntils.set(new Map());
         this.statementAsOfs.set(new Map());
         this.selectedClaims.set(new Set());
         this.bulkOpenResult.set(null);
@@ -1599,6 +1635,45 @@ export class People {
       });
     } finally {
       this.holding.set(null);
+    }
+  }
+
+  /** Flag the person with the typed reason until the typed date (a steward only). */
+  protected async flag(p: Person): Promise<void> {
+    if (this.flagging() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.flagging.set(p.id);
+    try {
+      const reason = (this.flagReasons().get(p.id) ?? '').trim();
+      const until = (this.flagUntils().get(p.id) ?? '').trim();
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/flag`, { by, reason, until }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+        for (const field of [this.flagReasons, this.flagUntils]) {
+          field.update((m) => {
+            const next = new Map(m);
+            next.delete(p.id);
+            return next;
+          });
+        }
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The flag could not be set.',
+      });
+    } finally {
+      this.flagging.set(null);
     }
   }
 

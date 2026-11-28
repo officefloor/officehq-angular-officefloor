@@ -124,6 +124,10 @@ public class PersonRepository {
                         .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
                                 : rs.getBigDecimal(3).setScale(2).toPlainString())),
                 sheetId);
+        Map<Long, String> flags = new HashMap<>();
+        jdbc.query("SELECT p.id, p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
+                + " AND p.flag_reason IS NOT NULL AND p.flag_until IS NOT NULL AND s.today IS NOT NULL AND s.today <= p.flag_until",
+                (RowCallbackHandler) rs -> flags.put(rs.getLong(1), rs.getString(2)), sheetId);
         Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
@@ -137,7 +141,7 @@ public class PersonRepository {
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
                     List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
                     List.copyOf(snapshots.getOrDefault(p.id(), List.of())),
-                    List.copyOf(statements.getOrDefault(p.id(), List.of()))));
+                    List.copyOf(statements.getOrDefault(p.id(), List.of())), flags.getOrDefault(p.id(), "")));
         }
         return out;
     }
@@ -224,6 +228,12 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
                 sheetId, id, Date.valueOf(from), Date.valueOf(on));
         jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
+    }
+
+    /** Flag a person on the sheet with a reason until a date (inclusive), replacing any flag before. */
+    public void flag(String sheetId, long id, String reason, LocalDate until) {
+        jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?",
+                reason, Date.valueOf(until), id, sheetId);
     }
 
     /** Add a hold on a person on the sheet, from a date to an optional date (null: open-ended). */

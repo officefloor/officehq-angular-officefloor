@@ -375,6 +375,14 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** Whether a person on the sheet has a flag in force on the sheet's today: on or before its until-date. */
+    public boolean personFlagged(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person p JOIN sheet s ON s.id = p.sheet_id"
+                + " WHERE p.id = ? AND p.sheet_id = ? AND p.flag_reason IS NOT NULL AND p.flag_until IS NOT NULL"
+                + " AND s.today IS NOT NULL AND s.today <= p.flag_until", Integer.class, personId, sheetId);
+        return n != null && n > 0;
+    }
+
     /** The person a claim on the sheet belongs to, or null when there is no such claim there. */
     public Long personOf(String sheetId, long claimId) {
         List<Long> found = jdbc.query("SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?",

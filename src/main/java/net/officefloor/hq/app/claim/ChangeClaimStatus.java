@@ -148,6 +148,9 @@ public class ChangeClaimStatus {
             }
         }
         boolean steward = "steward".equals(settings.role(id, by));
+        // While the person's flag is in force, only a steward may open a claim of theirs.
+        if (action.equals("open") && !steward && claims.personFlagged(id, claim.personId()))
+            throw new InvalidSheetException("The person is flagged: only a steward can open their claim.");
         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
             throw new InvalidSheetException("Your role may not " + action + " a claim.");
         String why = reason == null ? "" : reason.trim();
