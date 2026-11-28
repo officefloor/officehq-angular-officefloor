@@ -1,0 +1,151 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c2e62b07..e39dd5b9 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -201,6 +201,12 @@ function csvField(v: string): string {
+           <p role="alert" data-testid="person-form-error">{{ err }}</p>
+         }
+       </form>
++      <section aria-label="Consolidated figures">
++        <p>Consolidated (this sheet and its descendants): people
++          <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
++          due total <strong data-testid="consolidated-due-total">{{ consolidatedDueTotal() }}</strong>,
++          overdue total <strong data-testid="consolidated-overdue-total">{{ consolidatedOverdueTotal() }}</strong></p>
++      </section>
+       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+@@ -702,6 +708,22 @@ export class People {
+     money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
+   );
+   protected readonly money = money;
++  /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
++  protected readonly descendants = signal<{ peopleCount: number; dueTotal: string; overdueTotal: string }>({
++    peopleCount: 0,
++    dueTotal: '0.00',
++    overdueTotal: '0.00',
++  });
++  /** People on this sheet and all its descendants. */
++  protected readonly consolidatedPeople = computed(() => this.people().length + this.descendants().peopleCount);
++  /** This sheet's due-total as shown, plus each descendant's as that sheet shows it. */
++  protected readonly consolidatedDueTotal = computed(() =>
++    money(cents(this.dueTotal()) + cents(this.descendants().dueTotal)),
++  );
++  /** This sheet's overdue-total as shown, plus each descendant's as that sheet shows it. */
++  protected readonly consolidatedOverdueTotal = computed(() =>
++    money(cents(this.overdueTotal()) + cents(this.descendants().overdueTotal)),
++  );
+   /** The sheet's periods, earliest first. */
+   protected readonly periods = signal<Period[]>([]);
+   /**
+@@ -1721,7 +1743,7 @@ export class People {
+     const n = ++this.fetches;
+     try {
+       const by = this.session.user() ?? '';
+-      const [list, claims, rates, periods, patrons, watched, batch] = await Promise.all([
++      const [list, claims, rates, periods, patrons, watched, batch, descendants] = await Promise.all([
+         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
+         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
+@@ -1733,10 +1755,16 @@ export class People {
+         firstValueFrom(
+           this.http.get<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
+         ),
++        firstValueFrom(
++          this.http.get<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(
++            `/api/sheets/${encodeURIComponent(sheet)}/consolidated`,
++          ),
++        ),
+       ]);
+       if (n === this.fetches && this.session.sheet() === sheet) {
+         this.watched.set(new Set(watched));
+         this.lastBatch.set(batch.last ?? null);
++        this.descendants.set(descendants);
+         this.claims.set(claims);
+         this.rates.set(rates);
+         this.periods.set(periods);
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java
+new file mode 100644
+index 00000000..558ebc32
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ConsolidatedResponse.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.consolidated;
++
++/**
++ * The figures of a sheet's descendants (its children, their children and so on; the sheet itself not
++ * included): the number of people (retired included), and the due-totals and overdue-totals of each
++ * descendant as that sheet shows them, added up (two decimals).
++ */
++public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+new file mode 100644
+index 00000000..7d6e6e4c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/consolidated/ListConsolidated.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.consolidated;
++
++import java.math.BigDecimal;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.Set;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The figures of the sheet's descendants, added up (see {@link ConsolidatedResponse}). */
++public class ListConsolidated {
++    public void list(@PathVariable("sheetId") String sheetId, SettingRepository settings, PersonRepository people,
++            Rollup rollup, ObjectResponse<ConsolidatedResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        Set<String> seen = new HashSet<>();
++        seen.add(id);
++        Deque<String> todo = new ArrayDeque<>(settings.children(id));
++        int count = 0;
++        BigDecimal due = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        while (!todo.isEmpty()) {
++            String s = todo.poll();
++            if (!seen.add(s)) continue;
++            count += people.list(s).size();
++            Rollup.Snapshot snap = rollup.snapshot(s);
++            due = due.add(snap.dueTotal());
++            overdue = overdue.add(snap.overdueTotal());
++            todo.addAll(settings.children(s));
++        }
++        response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 0913d5ea..6f5ca947 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -270,6 +270,12 @@ public class SettingRepository {
+         return v == null || v.isEmpty() ? null : v;
+     }
+ 
++    /** The ids of the sheets naming this one as their parent, in id order. */
++    public java.util.List<String> children(String sheetId) {
++        return jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = ? AND setting_val = ? ORDER BY sheet_id",
++                String.class, PARENT, sheetId);
++    }
++
+     /** The pot as set, or null when blank (none). */
+     public String potSet(String sheetId) {
+         String v = get(sheetId, POT);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+new file mode 100644
+index 00000000..4e5912b8
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.consolidated.ListConsolidated
++  govern: [ readonly-transaction ]
