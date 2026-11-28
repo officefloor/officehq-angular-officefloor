@@ -54,13 +54,61 @@ public class ChangeClaimStatus {
     static void check(String id, String by, long cid, String action, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
-        apply(id, by, cid, action, null, claims, periods, settings, audit, rollup, watches, true);
+        apply(id, by, cid, action, null, claims, periods, settings, audit, rollup, watches, true, null);
     }
 
     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
-        return apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup, watches, false);
+        return apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup, watches, false, null);
+    }
+
+    /**
+     * Settle a claim with the four-eyes rules and the proof rule judged on another claim (the original a
+     * part was split off for a part-settle), not on the claim settled.
+     */
+    static ClaimResponse settleJudgedOn(String id, String by, long cid, ClaimResponse judged, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
+            throws InvalidSheetException {
+        return apply(id, by, cid, "settle", null, claims, periods, settings, audit, rollup, watches, false, judged);
+    }
+
+    /**
+     * Refuse, writing nothing, when the four-eyes rules or the proof rule would refuse the user settling the
+     * claim.
+     */
+    static void checkSettleRules(String id, String by, ClaimResponse claim, ClaimRepository claims,
+            SettingRepository settings, Rollup rollup) throws InvalidSheetException {
+        long cid = claim.id();
+        // Four eyes: the one who opened a claim cannot settle it.
+        if (by.equals(claim.openedBy()))
+            throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
+        if (by.equals(claims.editedBy(id, cid)))
+            throw new InvalidSheetException("You last edited this claim, so someone else must settle it.");
+        requireProof(id, "settle", claim, dueNow(id, claim, claims, settings, rollup), claims, settings);
+    }
+
+    /**
+     * A claim whose due is above the proof threshold in force on its date needs a proof to be settled
+     * or approved; while the sheet's proof kinds are set, at least one proof of each listed kind.
+     */
+    private static void requireProof(String id, String action, ClaimResponse claim, BigDecimal dueNow,
+            ClaimRepository claims, SettingRepository settings) throws InvalidSheetException {
+        List<String> proofKinds = settings.proofKinds(id);
+        boolean missingKind = proofKinds.stream().anyMatch(k -> ("photo".equals(k) ? claim.proofsPhoto() : claim.proofsReceipt()) == 0);
+        if (dueNow != null && (claim.proofs() == 0 || missingKind)) {
+            BigDecimal threshold = settings.proofThresholdOn(id,
+                    claims.gradeOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
+                    java.time.LocalDate.parse(claim.date()));
+            if (threshold != null && dueNow.compareTo(threshold) > 0) {
+                String when = action.equals("settle") ? "settled" : "approved";
+                if (claim.proofs() == 0)
+                    throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                            + "): add a proof before it is " + when + ".");
+                throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                        + "): add a proof of each kind (" + String.join(", ", proofKinds) + ") before it is " + when + ".");
+            }
+        }
     }
 
     /**
@@ -69,7 +117,7 @@ public class ChangeClaimStatus {
      */
     private static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches,
-            boolean checkOnly) throws InvalidSheetException {
+            boolean checkOnly, ClaimResponse judged) throws InvalidSheetException {
         settings.refuseViewer(id, by);
         if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup, watches);
         List<String> from;
@@ -184,10 +232,11 @@ public class ChangeClaimStatus {
                 voidReason = why;
             }
         }
-        // Four eyes: the one who opened a claim cannot settle it.
-        if (action.equals("settle") && by.equals(claim.openedBy()))
+        // Four eyes: the one who opened a claim cannot settle it (judged on the original for a part-settle).
+        if (action.equals("settle") && judged != null) checkSettleRules(id, by, judged, claims, settings, rollup);
+        if (action.equals("settle") && judged == null && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
-        if (action.equals("settle") && by.equals(claims.editedBy(id, cid)))
+        if (action.equals("settle") && judged == null && by.equals(claims.editedBy(id, cid)))
             throw new InvalidSheetException("You last edited this claim, so someone else must settle it.");
         // A clerk settling a claim whose due is above the clerk limit sends it to PENDING for a steward
         // (n/a is within any limit).
@@ -196,21 +245,7 @@ public class ChangeClaimStatus {
         // A claim whose due is above the proof threshold in force on its date needs a proof to be settled
         // or approved; refused before the clerk limit is considered.
         // While the sheet's proof kinds are set, such a claim needs at least one proof of each listed kind.
-        List<String> proofKinds = settings.proofKinds(id);
-        boolean missingKind = proofKinds.stream().anyMatch(k -> ("photo".equals(k) ? claim.proofsPhoto() : claim.proofsReceipt()) == 0);
-        if (dueNow != null && (claim.proofs() == 0 || missingKind)) {
-            BigDecimal threshold = settings.proofThresholdOn(id,
-                    claims.gradeOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
-                    java.time.LocalDate.parse(claim.date()));
-            if (threshold != null && dueNow.compareTo(threshold) > 0) {
-                String when = action.equals("settle") ? "settled" : "approved";
-                if (claim.proofs() == 0)
-                    throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
-                            + "): add a proof before it is " + when + ".");
-                throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
-                        + "): add a proof of each kind (" + String.join(", ", proofKinds) + ") before it is " + when + ".");
-            }
-        }
+        if (dueNow != null && judged == null) requireProof(id, action, claim, dueNow, claims, settings);
         // A claim whose due is above the note threshold in force on its date cannot be opened with an empty note.
         if (action.equals("open") && (claim.note() == null || claim.note().trim().isEmpty())) {
             BigDecimal threshold = settings.noteThresholdOn(id, java.time.LocalDate.parse(claim.date()));

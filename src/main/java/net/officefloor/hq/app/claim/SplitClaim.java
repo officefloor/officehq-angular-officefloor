@@ -28,13 +28,20 @@ public class SplitClaim {
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
-        settings.refuseViewer(id, by);
         long cid;
         try {
             cid = Long.parseLong(claimId);
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such claim.");
         }
+        long newId = split(id, by, cid, request == null ? null : request.amount(), claims, periods, settings, audit, rollup);
+        response.send(List.of(claims.find(id, cid), claims.find(id, newId)));
+    }
+
+    /** Split the amount off the claim as the split button does, returning the new claim's id. */
+    static long split(String id, String by, long cid, String amount, ClaimRepository claims, PeriodRepository periods,
+            SettingRepository settings, Audit audit, Rollup rollup) throws InvalidSheetException {
+        settings.refuseViewer(id, by);
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
         LocalDate date = LocalDate.parse(claim.date());
@@ -46,7 +53,7 @@ public class SplitClaim {
             throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be split.");
         if (!settings.allowed(id, "open", by))
             throw new InvalidSheetException("Your role may not open a claim, so it may not split one.");
-        String raw = request == null || request.amount() == null ? "" : request.amount().trim();
+        String raw = amount == null ? "" : amount.trim();
         if (!raw.matches("\\d+(\\.\\d{1,2})?"))
             throw new InvalidSheetException("Enter the amount to split off with at most two decimals.");
         BigDecimal part = new BigDecimal(raw).setScale(2);
@@ -79,6 +86,6 @@ public class SplitClaim {
                 + " amount=" + part.toPlainString() + " date=" + claim.date() + " number=" + number);
         rollup.report(id, by, figuresBefore);
         claims.log(id, newId, "OPEN", by, today, rollup.dueText(id, newId));
-        response.send(List.of(claims.find(id, cid), claims.find(id, newId)));
+        return newId;
     }
 }

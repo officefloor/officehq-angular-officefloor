@@ -458,6 +458,16 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-split" [attr.aria-label]="'Split claim ' + c.id"
             [disabled]="acting() === c.id" (click)="split(c)">Split</button>
+          <label [for]="'claim-settle-part-amount-' + c.id">Settle part</label>
+          <input
+            [id]="'claim-settle-part-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-settle-part-amount"
+            [value]="settlePartAmounts()[c.id] ?? ''"
+            (input)="setSettlePartAmount(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-settle-part" [attr.aria-label]="'Settle part of claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="settlePart(c)">Settle part</button>
           <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
           <select
             [id]="'claim-proof-kind-' + c.id"
@@ -891,6 +901,52 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be split.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The amount typed to part-settle each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<Record<number, string>>({});
+
+  protected setSettlePartAmount(id: number, amount: string): void {
+    this.settlePartAmounts.update((r) => ({ ...r, [id]: amount }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /**
+   * Part-settle an OPEN claim: the amount typed is split off and the new claim settled at once; a split or
+   * settle that is not allowed refuses the whole action on its row.
+   */
+  protected async settlePart(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.settlePartAmounts()[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Enter the amount to settle with at most two decimals.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/settle-part`;
+      const [original, created] = await firstValueFrom(this.http.post<[Claim, Claim]>(url, { by, amount }));
+      this.settlePartAmounts.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(original);
+      this.saved.emit(created);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be part-settled.',
       });
     } finally {
       this.acting.set(null);
