@@ -68,6 +68,7 @@ public class Rollup {
         BigDecimal cap = settings.cap(sheetId);
         Late late = late(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
+        SettingRepository.Dated modes = settings.roundings(sheetId);
         Map<String, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
@@ -83,7 +84,7 @@ public class Rollup {
                 // a correction counts toward due but not toward claimed
                 if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
-                        rounding(roundDate(c, dates), policy));
+                        rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
                     due = due.add(d);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
@@ -122,6 +123,7 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         Late late = late(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
+        SettingRepository.Dated modes = settings.roundings(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
         Map<String, String> dates = datesByNumber(claimList);
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
@@ -136,7 +138,7 @@ public class Rollup {
             if (p == null || in.compareTo(f) < 0 || in.compareTo(t) > 0) continue;
             if (!countsAtEnd(c, p, today, t)) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
-                    rounding(roundDate(c, dates), policy));
+                    rounding(roundDate(c, dates), policy, modes));
             if (d != null) totals.merge(p.id(), d, BigDecimal::add);
         }
         totals.replaceAll((k, v) -> v.setScale(2));
@@ -158,7 +160,7 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         Late late = late(sheetId);
         BigDecimal d = claimDue(c, rateAt(rates.effective(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
-                late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today)));
+                late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today), settings.roundings(sheetId)));
         return d == null ? "n/a" : d.setScale(2).toPlainString();
     }
 
@@ -306,7 +308,18 @@ public class Rollup {
             ClaimResponse corrected = claims.findByNumber(sheetId, c.corrects());
             if (corrected != null) date = corrected.date();
         }
-        return rounding(date, policy(sheetId));
+        return rounding(date, policy(sheetId), settings.roundings(sheetId));
+    }
+
+    /**
+     * How a claim dated {@code date} (yyyy-mm-dd) rounds: by the rounding mode in force on that date when
+     * one is, else by the policy date (see {@link #rounding(String, LocalDate)}).
+     */
+    public static RoundingMode rounding(String date, LocalDate policy, SettingRepository.Dated modes) {
+        String m = modes == null || date == null ? null : modes.on(LocalDate.parse(date));
+        if ("half-up".equals(m)) return RoundingMode.HALF_UP;
+        if ("half-even".equals(m)) return RoundingMode.HALF_EVEN;
+        return rounding(date, policy);
     }
 
     /**

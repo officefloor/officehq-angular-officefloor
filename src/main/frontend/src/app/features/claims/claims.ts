@@ -131,6 +131,8 @@ export interface Late {
   terms: number;
   today: string | null;
   policy: string | null;
+  /** The rounding mode ('half-up' or 'half-even') in force on a date; null when none (the policy date decides). */
+  rounding?: (date: string) => string | null;
   /** The grace days of a grade in force on a date (grace-<grade>); 0 when none. */
   grace: (grade: string | null, date: string) => number;
 }
@@ -149,9 +151,16 @@ export function roundDate(c: Claim, all: readonly Claim[]): string {
   return c.date;
 }
 
-/** Whether a claim's live figures round half up: its round date is before the policy date. */
-export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | null): boolean {
-  return policy !== null && roundDate(c, all) < policy;
+/**
+ * Whether a claim's live figures round half up: by the rounding mode in force on its round date when one
+ * is, else when its round date is before the policy date.
+ */
+export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | null, rounding?: (date: string) => string | null): boolean {
+  const date = roundDate(c, all);
+  const mode = rounding ? rounding(date) : null;
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
+  return policy !== null && date < policy;
 }
 
 /**
@@ -163,7 +172,7 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
  */
 export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[], grade: string | null = null): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
-  const halfUp = roundsHalfUp(c, all, late.policy);
+  const halfUp = roundsHalfUp(c, all, late.policy, late.rounding);
   const figure = isBound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp);
   if (figure === null) return null;
   const due = figure + lateCents(c, figure, late, halfUp, grade);

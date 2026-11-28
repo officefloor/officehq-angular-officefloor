@@ -14,6 +14,8 @@ public class SettingRepository {
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
     public static final String CAP = "cap";
+    /** Dated rounding mode (half-up or half-even; blank: none): a claim whose date has one in force rounds its live figures by it, else by the policy date. */
+    public static final String ROUNDING = "rounding";
     /** A claim whose due is above the proof threshold in force on its date cannot be settled or approved without a proof. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
     /** A claim whose due is above the note threshold in force on its date cannot be opened with an empty note. */
@@ -115,7 +117,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
+                || CAP.equals(key) || ROUNDING.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
     }
 
     /**
@@ -239,6 +241,11 @@ public class SettingRepository {
     /** The late percents by from-date: an overdue claim is charged, per 30-day boundary, the one in force on that boundary date. */
     public Dated latePcts(String sheetId) {
         return dated(sheetId, LATE_PCT);
+    }
+
+    /** The rounding modes by from-date: a claim whose date has one in force rounds its live figures by it. */
+    public Dated roundings(String sheetId) {
+        return dated(sheetId, ROUNDING);
     }
 
     /** The policy date as set (yyyy-mm-dd), or null when blank (then it is the sheet's today). */

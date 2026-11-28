@@ -23,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * for none (a claim whose due is above the one in force on its date cannot be opened with an empty note). A change of the floor, the late percent, the policy date or the cap audits the
  * figures it moved. A refused change writes nothing.
  * <p>
+ * rounding (dated) takes half-up or half-even, or blank for none: a claim whose date has one in force
+ * rounds every live figure by it, else by the policy date. Its change audits the figures it moved.
+ * <p>
  * Every setting that carries a figure (all but the policy date and the period numbering date) is
  * dated: a save records its value from a from-date (blank: the sheet's today), keeping the values
  * already recorded; a save from a from-date already recorded replaces that value. SETTING_CHANGED
@@ -76,6 +79,7 @@ public class ChangeSetting {
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean entry = SettingRepository.ENTRY_DATE.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
+        boolean rounding = SettingRepository.ROUNDING.equals(key);
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key)
                 || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.PROOF_THRESHOLD + "-" + g).equals(key));
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
@@ -85,10 +89,15 @@ public class ChangeSetting {
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (fiscal) {
+        if (rounding) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.equals("half-up") && !raw.equals("half-even"))
+                throw new InvalidSheetException("Enter the rounding mode as half-up or half-even, or leave it blank.");
+            else value = raw;
+        } else if (fiscal) {
             if (!raw.matches("\\d{1,2}") || Integer.parseInt(raw) < 1 || Integer.parseInt(raw) > 12)
                 throw new InvalidSheetException("Enter the fiscal year start month as a whole number from 1 to 12.");
             value = String.valueOf(Integer.parseInt(raw));
@@ -182,7 +191,7 @@ public class ChangeSetting {
         }
         java.time.LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late || policy || cap || gradeGrace || parent ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy || rounding || cap || gradeGrace || parent ? rollup.snapshot(id) : null;
         if (dated) settings.setDated(id, key, from == null ? today : from, value);
         else settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)

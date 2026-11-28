@@ -36,9 +36,11 @@ public class SetSheetToday {
         // marks them); the sheet exists, so the change below goes through.
         for (String line : snapshotLines) audit.record(line);
         LocalDate left = repository.today(id);
+        if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
+        // The snapshot lines are stored once the new today is in force: a view as of the day being left
+        // does not show them yet.
         for (java.util.Map.Entry<Long, Rollup.Figures> e : figuresBefore.people().entrySet())
             people.recordSnapshot(id, e.getKey(), left, e.getValue().due());
-        if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
         // A new today releases every claim's editor lock.
         claims.unlockAll(id);
         // No audit line of its own. With grace days set, every open period whose to-date plus them is

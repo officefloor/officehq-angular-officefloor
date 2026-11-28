@@ -56,7 +56,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'rounding', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -257,6 +257,22 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['cap'] ?? ''"
           (input)="setFrom('cap', inputValue($event))"
         />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          [value]="roundingInput()"
+          (input)="roundingInput.set(inputValue($event)); roundingTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="roundingTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="roundingTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          [value]="fromInputs()['rounding'] ?? ''"
+          (input)="setFrom('rounding', inputValue($event))"
+        />
         <label for="setting-proof-threshold">Proof threshold (a claim due above this needs a proof to be settled; blank: none)</label>
         <input
           id="setting-proof-threshold"
@@ -392,6 +408,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
+      <p>Rounding mode in force (blank: none): <span data-testid="setting-rounding-current">{{ session.rounding() }}</span></p>
       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
       @for (g of grades; track g) {
         <p>Proof threshold in force for grade {{ g }} (blank: none, the sheet's applies):
@@ -439,6 +456,8 @@ export class Settings {
   protected readonly policyTouched = signal(false);
   protected readonly capInput = signal('');
   protected readonly capTouched = signal(false);
+  protected readonly roundingInput = signal('');
+  protected readonly roundingTouched = signal(false);
   protected readonly proofInput = signal('');
   protected readonly proofTouched = signal(false);
   /** The proof threshold in force on the sheet's today; null when blank (none). */
@@ -659,7 +678,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -757,6 +776,14 @@ export class Settings {
       }
       changes.push({ key: `proof-threshold-${g}`, value });
     }
+    if (this.roundingTouched()) {
+      const rounding = this.roundingInput().trim();
+      if (rounding !== '' && rounding !== 'half-up' && rounding !== 'half-even') {
+        this.settingsError.set('Enter the rounding mode as half-up or half-even, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'rounding', value: rounding });
+    }
     if (this.noteTouched()) {
       const note = this.noteInput().trim();
       if (note !== '' && !AMOUNT.test(note)) {
@@ -852,6 +879,9 @@ export class Settings {
         } else if (key === 'cap') {
           this.capInput.set('');
           this.capTouched.set(false);
+        } else if (key === 'rounding') {
+          this.roundingInput.set('');
+          this.roundingTouched.set(false);
         } else if (key === 'proof-threshold') {
           this.proofInput.set('');
           this.proofTouched.set(false);

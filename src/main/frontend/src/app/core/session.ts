@@ -97,7 +97,14 @@ export class Session {
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
   readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
   /** What a claim's due depends on beyond its rate: the late percents, the terms, the sheet's today and the policy date. */
-  readonly late = computed(() => ({ pct: this.latePctOn(), terms: this.terms(), today: this.today(), policy: this.policyDate(), grace: this.graceOn() }));
+  readonly late = computed(() => ({ pct: this.latePctOn(), terms: this.terms(), today: this.today(), policy: this.policyDate(), rounding: this.roundingOn(), grace: this.graceOn() }));
+  /** The rounding mode ('half-up' or 'half-even') in force on a date; null when none (the policy date decides). */
+  readonly roundingOn = computed(() => {
+    const d = this.dated();
+    return (date: string | null) => blankToNull(valueIn(d, 'rounding', date));
+  });
+  /** The active sheet's rounding mode in force on its today; '' when none. */
+  readonly rounding = computed(() => this.roundingOn()(this.today()) ?? '');
   /** A grade's grace days (grace-<grade>) in force on a date; 0 when blank or none. */
   readonly graceOn = computed(() => {
     const d = this.dated();
