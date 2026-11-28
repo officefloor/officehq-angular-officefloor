@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5726773293eeae9c9a964bb8dd936f6ee315a0ae",
+  "reset_sha": "",
+  "preagent_sha": "0426445238f26b0524ec91dc63246632c9bcffbe",
+  "prev_sha": "0426445238f26b0524ec91dc63246632c9bcffbe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6499864,
+    "input_tokens": 28,
+    "output_tokens": 6443,
+    "cache_read_tokens": 563752,
+    "cache_creation_tokens": 51033,
+    "num_turns": 15,
+    "duration_ms": 311961,
+    "duration_api_ms": 63363,
+    "model": "claude-opus-5-5",
+    "session_id": "fafd871b-35ed-468f-a314-99e3b46b90ab",
+    "stop_reason": "success",
+    "result_text": "I added the restricted role, and all 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**What a restricted user sees:** their people list shows only the person with their name and the people in the crews that person leads or belongs to. If no person has their name, the list is empty. The totals row, header, summary, periods and pools still count everyone on the sheet. The narrower list is only applied on screen (`listed` in `people/people.ts`); the full people list still loads from the server.\n\n**Changes:**\n- **Stored data:** a new migration, `V93__role_restricted.sql`, rebuilds the role table so it accepts `restricted`. It follows the same pattern as the earlier migration that added `viewer`.\n- **Server:** `SetRole` now accepts `restricted`, and the error message lists all four roles. The `ROLE_SET` audit line is written as the test expects.\n- **Settings screen:** the role field now suggests and accepts `restricted`.\n- **People screen:** when the page loads, it also reads the sheet's crews and the user's role, then filters the list.\n\n**Decisions for you:**\n- **Restricted users can still act like clerks.** The request only covered what they see, so on the permission settings I treat a restricted user as a clerk. Without that they would have been blocked from actions like opening claims. Actions that need a steward still refuse them. If restricted users should be read-only like viewers, that's a small change.\n- **The filtering is only on screen.** Anyone who calls the API directly can still get every person. If this role is meant as real access control, the server needs to filter too, which also means working out how the sheet-wide figures stay correct for that user.\n- **The list updates on reload.** If someone changes the crews while a restricted user has the sheet open, that user sees the change after reloading the sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6499864,
+        "num_turns": 15,
+        "duration_ms": 311961,
+        "duration_api_ms": 63363,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
