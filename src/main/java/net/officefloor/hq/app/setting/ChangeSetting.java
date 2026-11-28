@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * whole number of days (a claim's due-by, fixed when it is created, is its date plus them); terms-&lt;grade&gt;
  * takes a whole number of days, or blank, for the terms of that grade (blank: the sheet's terms); late-pct takes a percent with at most
  * two decimals (an overdue claim's late charge); policy-date takes a yyyy-mm-dd date, or blank for the
- * sheet's today (a claim dated before it rounds half up, on or after it half to even). A change of the floor, the late percent or the policy date audits the
+ * sheet's today (a claim dated before it rounds half up, on or after it half to even); cap takes an
+ * amount with at most two decimals, or blank for none (a person's due-total is at most it). A change of the floor, the late percent, the policy date or the cap audits the
  * figures it moved. A refused change writes nothing.
  */
 public class ChangeSetting {
@@ -32,7 +33,8 @@ public class ChangeSetting {
         boolean late = SettingRepository.LATE_PCT.equals(key);
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering) throw new InvalidSheetException("Unknown setting.");
+        boolean cap = SettingRepository.CAP.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (policy || numbering) {
@@ -63,11 +65,13 @@ public class ChangeSetting {
                         ? "Enter the late percent with at most two decimals."
                         : floor
                         ? "Enter the floor as an amount with at most two decimals."
+                        : cap
+                        ? "Enter the cap as an amount with at most two decimals, or leave it blank."
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");
             value = new BigDecimal(raw).setScale(2).toPlainString();
         }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late || policy ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy || cap ? rollup.snapshot(id) : null;
         settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);

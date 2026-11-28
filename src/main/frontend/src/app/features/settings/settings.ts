@@ -25,6 +25,8 @@ interface SettingsResponse {
   periodNumberingFrom: string | null;
   /** Each grade's own terms (days), by grade; a grade without its own uses the sheet's terms. */
   gradeTerms: Record<string, number>;
+  /** Two decimals; null when blank (no cap): a person's due-total is at most this. */
+  cap: string | null;
 }
 
 /** The grades that may have their own terms. */
@@ -148,6 +150,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="numberingTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="numberingTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-cap">Cap (a person's due-total is at most this; blank: none)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="capInput()"
+          (input)="capInput.set(inputValue($event)); capTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="capTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="capTouched.set(true); settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -162,6 +174,7 @@ function errorText(err: unknown, fallback: string): string {
       }
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
+      <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
     </section>
   `,
@@ -192,6 +205,8 @@ export class Settings {
   protected readonly lateTouched = signal(false);
   protected readonly policyInput = signal('');
   protected readonly policyTouched = signal(false);
+  protected readonly capInput = signal('');
+  protected readonly capTouched = signal(false);
   protected readonly numberingInput = signal('');
   protected readonly numberingTouched = signal(false);
   /** The period numbering from-date as set; null when blank (off). */
@@ -214,6 +229,7 @@ export class Settings {
         this.session.latePct.set('0.00');
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
+        this.session.cap.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -258,6 +274,7 @@ export class Settings {
     this.session.latePct.set(s.latePct);
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
+    this.session.cap.set(s.cap ?? null);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -316,9 +333,10 @@ export class Settings {
     const latePct = this.lateInput().trim();
     const policyDate = this.policyInput().trim();
     const numberingFrom = this.numberingInput().trim();
+    const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -373,6 +391,13 @@ export class Settings {
       }
       changes.push({ key: 'period-numbering-from', value: numberingFrom });
     }
+    if (this.capTouched()) {
+      if (cap !== '' && !AMOUNT.test(cap)) {
+        this.settingsError.set('Enter the cap as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'cap', value: cap });
+    }
     this.settingsBusy.set(true);
     try {
       for (const { key, value } of changes) {
@@ -392,6 +417,9 @@ export class Settings {
         } else if (key === 'period-numbering-from') {
           this.numberingInput.set('');
           this.numberingTouched.set(false);
+        } else if (key === 'cap') {
+          this.capInput.set('');
+          this.capTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

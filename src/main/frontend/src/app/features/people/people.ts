@@ -249,6 +249,7 @@ function csvField(v: string): string {
             </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
+            — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
             <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
             <select
               [id]="'person-patron-select-' + p.id"
@@ -693,11 +694,31 @@ export class People {
   }
 
   /**
-   * A person's due-total in cents: the sum of the figures of their claims that count (each already
+   * A person's due-total in cents, held to the sheet's cap (n/a is not capped): the sum of the figures of their claims that count (each already
    * rounded; a claim with no figure adds nothing). Null ("n/a") when the grade in force today has no
    * rate, unless a claim that counts has a figure (fixed, or live at the grade in force on its date).
    */
   protected dueOf(p: Person): number | null {
+    const raw = this.rawDueOf(p);
+    const cap = this.capCents();
+    return raw === null || cap === null || raw <= cap ? raw : cap;
+  }
+
+  /** A person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise (and for n/a). */
+  protected excessOf(p: Person): number {
+    const raw = this.rawDueOf(p);
+    const cap = this.capCents();
+    return raw === null || cap === null || raw <= cap ? 0 : raw - cap;
+  }
+
+  /** The sheet's cap in cents, or null when there is none. */
+  private readonly capCents = computed(() => {
+    const cap = this.session.cap();
+    return cap === null || cap === '' ? null : cents(cap);
+  });
+
+  /** A person's due-total before the cap (see {@link dueOf}). */
+  private rawDueOf(p: Person): number | null {
     let sum = 0;
     let anyFigure = false;
     for (const c of this.claims()) {

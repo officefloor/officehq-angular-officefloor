@@ -62,6 +62,7 @@ public class Rollup {
         List<RateResponse> rateList = rates.list(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
+        BigDecimal cap = settings.cap(sheetId);
         Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
         LocalDate policy = settings.policyDate(sheetId, today);
         Map<String, String> dates = datesByNumber(claimList);
@@ -84,7 +85,7 @@ public class Rollup {
                 }
             }
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
-            BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : due;
+            BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : capped(due, cap);
             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa));
             claimedTotal = claimedTotal.add(claimed);
             if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
@@ -154,6 +155,11 @@ public class Rollup {
             audit.record("TOTALS sheet=" + sheetId + " by=" + by
                     + " claimed-total=" + after.claimedTotal().toPlainString()
                     + " due-total=" + after.dueTotal().toPlainString());
+    }
+
+    /** A due-total held to the cap: the cap when it is above it, else as it is; n/a (null) is not capped. */
+    public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap.setScale(2);
     }
 
     /**

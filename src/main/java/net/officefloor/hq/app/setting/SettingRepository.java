@@ -13,6 +13,7 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    public static final String CAP = "cap";
     /** The grades that may have their own terms (terms-&lt;grade&gt;). */
     public static final List<String> GRADES = List.of("A", "B", "C");
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
@@ -70,6 +71,12 @@ public class SettingRepository {
     public BigDecimal floor(String sheetId) {
         String v = get(sheetId, FLOOR);
         return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** The cap (two decimals): a person's due-total is at most this; null when blank (no cap). */
+    public BigDecimal cap(String sheetId) {
+        String v = get(sheetId, CAP);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 
     /** The late percent (two decimals): an overdue claim gains it for every full 30 days overdue. 0.00 until set. */

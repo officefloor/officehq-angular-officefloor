@@ -21,6 +21,8 @@ export class Session {
   readonly showRetired = signal(false);
   /** The active sheet's floor (two decimals): a claim's live due is at least this. Kept by the settings. */
   readonly floor = signal('1.00');
+  /** The active sheet's cap (two decimals), or null when blank (no cap): a person's due-total is at most this. Kept by the settings. */
+  readonly cap = signal<string | null>(null);
   /** The active sheet's terms in days: a claim's due-by is its date plus these. Kept by the settings. */
   readonly terms = signal(14);
   /** The active sheet's late percent (two decimals): an overdue claim gains it for every full 30 days overdue. Kept by the settings. */

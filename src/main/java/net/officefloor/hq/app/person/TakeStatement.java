@@ -60,7 +60,8 @@ public class TakeStatement {
             if (figure != null) anyFigure = true;
             claims.setStated(id, c.id(), true, figure);
         }
-        BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null : total;
+        BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
+                : Rollup.capped(total, settings.cap(id));
         people.recordStatement(id, pid, dueTotal, today);
         audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
                 + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);
