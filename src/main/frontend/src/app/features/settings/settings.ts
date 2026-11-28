@@ -43,6 +43,8 @@ interface SettingsResponse {
   scoreMid?: number | null;
   /** A whole number; null when blank: a person whose score is at or above it is HIGH (while both thresholds are set). */
   scoreHigh?: number | null;
+  /** Whether the score log is on: while on, a change of today writes each person's score to the audit file. */
+  scoreLog?: boolean;
   /** One of the grades; null when blank (A): the grade the quick-add bar and a blank import grade give a new person. */
   defaultGrade?: string | null;
   /** The proof kinds, comma separated; '' when blank (none): a claim above the proof threshold needs a proof of each. */
@@ -464,6 +466,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="scoreHighTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="scoreHighTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-score-log">Score log (on, or blank: off; while on, a change of today logs each person's score)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLogInput()"
+          (input)="scoreLogInput.set(inputValue($event)); scoreLogTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="scoreLogTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="scoreLogTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-default-grade">Default grade (A, B or C; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
         <input
           id="setting-default-grade"
@@ -540,6 +551,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
       <p>Score mid threshold (blank: none): <span data-testid="setting-score-mid-current">{{ session.scoreMid() ?? '' }}</span></p>
       <p>Score high threshold (blank: none): <span data-testid="setting-score-high-current">{{ session.scoreHigh() ?? '' }}</span></p>
+      <p>Score log (blank: off): <span data-testid="setting-score-log-current">{{ scoreLog() ? 'on' : '' }}</span></p>
       <p>Default grade (blank: A): <span data-testid="setting-default-grade-current">{{ defaultGrade() ?? '' }}</span></p>
       <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{{ proofKinds() }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
@@ -642,6 +654,10 @@ export class Settings {
   protected readonly scoreMidTouched = signal(false);
   protected readonly scoreHighInput = signal('');
   protected readonly scoreHighTouched = signal(false);
+  protected readonly scoreLogInput = signal('');
+  protected readonly scoreLogTouched = signal(false);
+  /** Whether the score log is on. */
+  protected readonly scoreLog = signal(false);
   protected readonly defaultGradeInput = signal('');
   protected readonly defaultGradeTouched = signal(false);
   /** The default grade as set; null when blank (A). */
@@ -687,6 +703,7 @@ export class Settings {
         this.session.reviewSla.set(null);
         this.session.scoreMid.set(null);
         this.session.scoreHigh.set(null);
+        this.scoreLog.set(false);
         this.defaultGrade.set(null);
         this.proofKinds.set('');
         this.session.pot.set(null);
@@ -787,6 +804,7 @@ export class Settings {
     this.session.reviewSla.set(s.reviewSla ?? null);
     this.session.scoreMid.set(s.scoreMid ?? null);
     this.session.scoreHigh.set(s.scoreHigh ?? null);
+    this.scoreLog.set(s.scoreLog ?? false);
     this.defaultGrade.set(s.defaultGrade ?? null);
     this.proofKinds.set(s.proofKinds ?? '');
     this.session.pot.set(s.pot ?? null);
@@ -854,7 +872,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.scoreLogTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.gradeLimitInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -1058,6 +1076,14 @@ export class Settings {
       }
       changes.push({ key: 'score-high', value: high });
     }
+    if (this.scoreLogTouched()) {
+      const log = this.scoreLogInput().trim();
+      if (log !== '' && log !== 'on') {
+        this.settingsError.set('Enter the score log as on, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'score-log', value: log });
+    }
     if (this.defaultGradeTouched()) {
       const grade = this.defaultGradeInput().trim();
       if (grade !== '' && !(GRADES as readonly string[]).includes(grade)) {
@@ -1160,6 +1186,9 @@ export class Settings {
         } else if (key === 'score-high') {
           this.scoreHighInput.set('');
           this.scoreHighTouched.set(false);
+        } else if (key === 'score-log') {
+          this.scoreLogInput.set('');
+          this.scoreLogTouched.set(false);
         } else if (key === 'default-grade') {
           this.defaultGradeInput.set('');
           this.defaultGradeTouched.set(false);

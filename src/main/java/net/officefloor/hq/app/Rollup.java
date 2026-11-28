@@ -29,8 +29,19 @@ public class Rollup {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
 
-    /** A person's figures; due null when n/a; overdue the sum of the figures of their overdue claims. */
-    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+    /**
+     * A person's figures; due null when n/a; overdue the sum of the figures of their overdue claims;
+     * settled the figures of their SETTLED claims that count; overdueCount how many of their claims that
+     * count are overdue.
+     */
+    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled,
+            int overdueCount) {
+        /** The score: settled / 100, minus 5 per overdue claim, rounded half to even to a whole number. */
+        public java.math.BigInteger score() {
+            return settled.divide(HUNDRED).subtract(BigDecimal.valueOf(5L * overdueCount))
+                    .setScale(0, RoundingMode.HALF_EVEN).toBigInteger();
+        }
+
         boolean sameAs(Figures o) {
             return o != null && claimed.compareTo(o.claimed) == 0 && Objects.equals(due, o.due)
                     && overdue.compareTo(o.overdue) == 0;
@@ -78,24 +89,28 @@ public class Rollup {
             BigDecimal claimed = ZERO;
             BigDecimal due = ZERO;
             BigDecimal overdue = ZERO;
+            BigDecimal settled = ZERO;
+            int overdueCount = 0;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id()) continue;
                 // a correction counts toward due but not toward claimed
                 if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 if (!counts(c, p, today)) continue;
+                if (isOverdue(c, late)) overdueCount++;
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                         rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
                     due = due.add(d);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
+                    if (c.status().equals("SETTLED")) settled = settled.add(d);
                     // a claim with a figure (fixed, or live at the grade in force on its date) shows the total
                     anyFigure = true;
                 }
             }
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
             BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : capped(due, cap);
-            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue));
+            figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue, settled, overdueCount));
             overdues.add(overdue);
             claimedTotal = claimedTotal.add(claimed);
             if (dueOrNa != null) dues.add(dueOrNa);

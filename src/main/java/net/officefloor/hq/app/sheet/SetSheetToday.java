@@ -27,8 +27,12 @@ public class SetSheetToday {
         }
         if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        // One SNAPSHOT per person, in list order, with the due-total on the day being left.
+        // While the score log is on, first one SCORE per person, in list order, with the score on the day being left.
         java.util.List<String> snapshotLines = new java.util.ArrayList<>();
+        if (settings.scoreLog(id))
+            for (Rollup.Figures f : figuresBefore.people().values())
+                snapshotLines.add("SCORE sheet=" + id + " by=" + by + " name=" + f.name() + " score=" + f.score());
+        // One SNAPSHOT per person, in list order, with the due-total on the day being left.
         for (Rollup.Figures f : figuresBefore.people().values())
             snapshotLines.add("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name()
                     + " due-total=" + (f.due() == null ? "n/a" : f.due().toPlainString()));

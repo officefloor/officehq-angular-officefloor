@@ -45,6 +45,8 @@ public class SettingRepository {
     public static final String SCORE_MID = "score-mid";
     /** The score at or above which a person's band is HIGH (whole number; blank: no bands). Not dated. */
     public static final String SCORE_HIGH = "score-high";
+    /** The score log switch (on, or blank: off). Not dated: while on, a change of today writes SCORE lines. */
+    public static final String SCORE_LOG = "score-log";
     /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
     public static final String PARENT = "parent";
     /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
@@ -323,6 +325,11 @@ public class SettingRepository {
     public Integer scoreThreshold(String sheetId, String key) {
         String v = get(sheetId, key);
         return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    /** Whether the score log is on. */
+    public boolean scoreLog(String sheetId) {
+        return "on".equals(get(sheetId, SCORE_LOG));
     }
 
     /** The alert threshold as set (two decimals), or null when blank (off). */
