@@ -196,4 +196,24 @@ export class Session {
         : 'The sheet could not be archived.';
     }
   }
+
+  /** Clone the active sheet to a never-used id (a steward only). Returns an error message, or null. */
+  async cloneTo(to: string): Promise<string | null> {
+    const sheetId = this.sheet();
+    const user = this.user();
+    if (user === null) return 'Sign in first.';
+    if (sheetId === null) return 'Load a sheet first.';
+    const target = to.trim();
+    if (target === '') return 'Enter the sheet id to clone to.';
+    try {
+      await firstValueFrom(
+        this.http.post<{ id: string; to: string }>(`/api/sheets/${encodeURIComponent(sheetId)}/clone`, { by: user, to: target }),
+      );
+      return null;
+    } catch (e) {
+      return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
+        ? e.error
+        : 'The sheet could not be cloned.';
+    }
+  }
 }
