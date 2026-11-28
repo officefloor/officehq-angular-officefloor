@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index c374388b..0725881d 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
++import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { dueText } from '../claims/claims';
+@@ -17,11 +17,18 @@ interface Crew {
+   memberIds: number[];
+ }
+ 
++/** A crew's lead and due-total in cents, as the crew's row shows it. */
++export interface CrewTotal {
++  leadId: number;
++  cents: number;
++}
++
+ interface CrewView {
+   crew: Crew;
+   lead: string;
+   members: { id: number; name: string }[];
+   dueTotal: string;
++  cents: number;
+ }
+ 
+ function errorText(err: unknown, fallback: string): string {
+@@ -104,6 +111,8 @@ export class Crews {
+   /** The refusal of the last member added to a crew, shown on that crew's row. */
+   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
+   private fetches = 0;
++  /** Each crew's lead and due-total, emitted whenever they change. */
++  readonly totals = output<CrewTotal[]>();
+ 
+   /** Each crew's lead, members and due-total: the lead's and the members' due-totals added up, n/a skipped. */
+   protected readonly views = computed<CrewView[]>(() => {
+@@ -117,11 +126,16 @@ export class Crews {
+         lead: names.get(crew.leadId) ?? '',
+         members: crew.memberIds.map((id) => ({ id, name: names.get(id) ?? '' })),
+         dueTotal: dueText(total),
++        cents: total,
+       };
+     });
+   });
+ 
+   constructor() {
++    effect(() => {
++      const totals = this.views().map((v) => ({ leadId: v.crew.leadId, cents: v.cents }));
++      untracked(() => this.totals.emit(totals));
++    });
+     effect(() => {
+       const sheet = this.session.sheet();
+       this.session.loads();
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index e1770dab..12f4c1fe 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -4,7 +4,8 @@ import { StatusSummary } from '../summary/summary';
+ // The sheet's header counters, shown at all times: people (retired included), claims per status
+ // (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them);
+ // then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
+-// (by name or alias, as names are compared), blank when there is no such person.
++// (by name or alias, as names are compared), blank when there is no such person; and the crew total:
++// the due-totals of the crews that person leads, added up, blank when they lead none.
+ @Component({
+   selector: 'app-header',
+   template: `
+@@ -24,6 +25,8 @@ import { StatusSummary } from '../summary/summary';
+         <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
+         <dt>My overdue total</dt>
+         <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
++        <dt>My crew due total</dt>
++        <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -35,4 +38,5 @@ export class Header {
+   readonly overdueTotal = input.required<string>();
+   readonly myDueTotal = input.required<string>();
+   readonly myOverdueTotal = input.required<string>();
++  readonly myCrewDueTotal = input.required<string>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 190a828e..1ced019d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -14,7 +14,7 @@ import { Header } from '../header/header';
+ import { ClassicSummary, GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
+ import { VoidReasonsList } from '../void-reasons/void-reasons';
+ import { Pools } from '../pools/pools';
+-import { Crews } from '../crews/crews';
++import { CrewTotal, Crews } from '../crews/crews';
+ import { ClaimTemplatesList } from '../claim-templates/claim-templates';
+ import { VoidReasons } from '../../core/void-reasons';
+ import { PersonPlans, Plan } from '../plans/plans';
+@@ -178,6 +178,7 @@ const PERSON_COLUMNS = [
+       [overdueTotal]="overdueTotal()"
+       [myDueTotal]="myDueTotal()"
+       [myOverdueTotal]="myOverdueTotal()"
++      [myCrewDueTotal]="myCrewDueTotal()"
+     />
+     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
+     <app-settings />
+@@ -188,7 +189,7 @@ const PERSON_COLUMNS = [
+     <app-void-reasons />
+     <app-claim-templates />
+     <app-pools [people]="people()" />
+-    <app-crews [people]="people()" [dues]="duesByPerson()" />
++    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" />
+     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
+     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
+@@ -1020,6 +1021,15 @@ export class People {
+     const p = this.me();
+     return p === null ? '' : money(this.overdueOf(p.id).cents);
+   });
++  /** Each crew's lead and due-total, as the crews show them. */
++  protected readonly crewTotals = signal<CrewTotal[]>([]);
++  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
++  protected readonly myCrewDueTotal = computed(() => {
++    const p = this.me();
++    if (p === null) return '';
++    const led = this.crewTotals().filter((t) => t.leadId === p.id);
++    return led.length === 0 ? '' : money(led.reduce((sum, t) => sum + t.cents, 0));
++  });
+   protected readonly money = money;
+   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
+   protected readonly descendants = signal<Consolidated>({
