@@ -1,0 +1,153 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index ebbcf529..4bf2e676 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -28,7 +28,7 @@ export interface Claim {
+   statedDue: string | null;
+   /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
+   corrects: string | null;
+-  /** yyyy-mm-dd: fixed when the claim was created (its date plus its person's grade's terms then). */
++  /** yyyy-mm-dd: fixed when the claim was created (the terms-th business day after its date, skipping weekends and the sheet's holidays). */
+   dueBy?: string | null;
+   /** Its status log, oldest first: one line per status it has had ("<STATUS> by <user> on <date> due=<due>"). */
+   log?: string[];
+diff --git a/src/main/java/db/migration/V45__claim_due_by_business_days.java b/src/main/java/db/migration/V45__claim_due_by_business_days.java
+new file mode 100644
+index 00000000..ecad0123
+--- /dev/null
++++ b/src/main/java/db/migration/V45__claim_due_by_business_days.java
+@@ -0,0 +1,60 @@
++package db.migration;
++
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.holiday.HolidayRepository;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Terms count business days: a claim's due-by is the terms-th business day after its date, skipping
++ * Saturdays, Sundays and the sheet's holidays. Every claim already on a sheet is re-worked this way with
++ * the terms it was fixed with (its due-by less its date, less the days it was moved past holidays) and the
++ * sheet's holidays as this change arrives.
++ */
++public class V45__claim_due_by_business_days extends BaseJavaMigration {
++
++    private record Row(long id, String sheetId, LocalDate date, LocalDate dueBy) {
++    }
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        var con = context.getConnection();
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (Statement st = con.createStatement();
++                ResultSet rs = st.executeQuery("SELECT sheet_id, holiday_date FROM holiday")) {
++            while (rs.next())
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++        }
++        List<Row> rows = new ArrayList<>();
++        try (Statement st = con.createStatement();
++                ResultSet rs = st.executeQuery("SELECT id, sheet_id, claim_date, due_by FROM claim WHERE due_by IS NOT NULL")) {
++            while (rs.next())
++                rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
++        }
++        try (PreparedStatement up = con.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            for (Row r : rows) {
++                Set<LocalDate> sheetHolidays = holidays.getOrDefault(r.sheetId(), Set.of());
++                // Undo a move past holidays to recover the calendar due-by the terms gave.
++                LocalDate calendar = r.dueBy();
++                while (calendar.isAfter(r.date()) && sheetHolidays.contains(calendar.minusDays(1)))
++                    calendar = calendar.minusDays(1);
++                int terms = (int) Math.max(0, ChronoUnit.DAYS.between(r.date(), calendar));
++                up.setDate(1, Date.valueOf(HolidayRepository.businessDaysAfter(sheetHolidays, r.date(), terms)));
++                up.setLong(2, r.id());
++                up.addBatch();
++            }
++            up.executeBatch();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index c71397f3..b207bf36 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -226,17 +226,17 @@ public class ClaimRepository {
+ 
+     /** The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now. */
+     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+-        return pastHolidays(sheetId, date.plusDays(termsOf(sheetId, personId, date)));
++        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, date));
+     }
+ 
+     /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with. */
+     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
+-        return pastHolidays(sheetId, date.plusDays(termsOfGrade(sheetId, grade, date)));
++        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, date));
+     }
+ 
+-    /** A due-by moved past the sheet's holidays now: the date itself, else the next day that is not a holiday. */
+-    private LocalDate pastHolidays(String sheetId, LocalDate dueBy) {
+-        return new net.officefloor.hq.app.holiday.HolidayRepository(jdbc).nextWorkingDay(sheetId, dueBy);
++    /** The terms-th business day after a claim's date, skipping weekends and the sheet's holidays now. */
++    private LocalDate businessDaysAfter(String sheetId, LocalDate date, int terms) {
++        return new net.officefloor.hq.app.holiday.HolidayRepository(jdbc).businessDaysAfter(sheetId, date, terms);
+     }
+ 
+     /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
+index 59947c7c..2160cc06 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
+@@ -12,8 +12,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+- * Add a holiday to the sheet. A claim created afterwards whose due-by falls on a holiday is due by the
+- * next day that is not one; existing due-by dates stay as they are. A date already on the list is refused.
++ * Add a holiday to the sheet. A claim created afterwards skips it (with weekends) when its terms are
++ * counted in business days; existing due-by dates stay as they are. A date already on the list is refused.
+  */
+ public class AddHoliday {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody HolidayRequest request,
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+index 9c94a023..9bbd3c90 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/HolidayRepository.java
+@@ -43,4 +43,27 @@ public class HolidayRepository {
+         while (holidays.contains(d)) d = d.plusDays(1);
+         return d;
+     }
++
++    /**
++     * The {@code days}-th business day after {@code date}: counting forward from the day after it, skipping
++     * every Saturday, Sunday and holiday on the sheet ({@code date} itself when {@code days} is not positive).
++     */
++    public LocalDate businessDaysAfter(String sheetId, LocalDate date, int days) {
++        Set<LocalDate> holidays = new HashSet<>(jdbc.query(
++                "SELECT holiday_date FROM holiday WHERE sheet_id = ? AND holiday_date > ?",
++                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, Date.valueOf(date)));
++        return businessDaysAfter(holidays, date, days);
++    }
++
++    /** The {@code days}-th day after {@code date} that is not a Saturday, Sunday or one of {@code holidays}. */
++    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int days) {
++        LocalDate d = date;
++        int left = days;
++        while (left > 0) {
++            d = d.plusDays(1);
++            java.time.DayOfWeek w = d.getDayOfWeek();
++            if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d)) left--;
++        }
++        return d;
++    }
+ }
