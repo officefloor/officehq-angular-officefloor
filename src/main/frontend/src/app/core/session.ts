@@ -90,6 +90,8 @@ export class Session {
   readonly policyDateSet = signal<string | null>(null);
   /** The active sheet's pot as set (two decimals), or null when blank (none). Kept by the settings. */
   readonly pot = signal<string | null>(null);
+  /** The month (1 to 12) the active sheet's fiscal year starts in; 1 unless set. Kept by the settings. */
+  readonly fiscalStartMonth = signal(1);
   /** The active sheet's parent sheet id, or null when none. Kept by the settings. */
   readonly parent = signal<string | null>(null);
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */

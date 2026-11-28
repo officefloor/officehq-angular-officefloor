@@ -20,6 +20,13 @@ export interface Period {
   soft: boolean;
 }
 
+/** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */
+export function fiscalYearOf(date: string, startMonth: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return `FY${month >= startMonth ? year : year - 1}`;
+}
+
 /** The period whose dates (inclusive) contain a date (yyyy-mm-dd), or null when none does. */
 export function periodOf(periods: readonly Period[], date: string): Period | null {
   return periods.find((p) => p.from <= date && date <= p.to) ?? null;
@@ -81,6 +88,17 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
         @if (generated() !== null) {
           <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
         }
+      </form>
+      <form aria-label="Generate a fiscal year's monthly periods" (submit)="generateFy($event)">
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          [value]="fyYear()"
+          (input)="fyYear.set(inputValue($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
         @if (genError(); as err) {
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
@@ -91,6 +109,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             <span data-testid="period-name">{{ p.name }}</span>:
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
+            (<span data-testid="period-fy">{{ fiscalYearOf(p.from, session.fiscalStartMonth()) }}</span>)
             — due
             <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
@@ -134,7 +153,8 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
 })
 export class Periods {
   private readonly http = inject(HttpClient);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
+  protected readonly fiscalYearOf = fiscalYearOf;
   /** The sheet's periods, earliest first. */
   readonly periods = input.required<Period[]>();
   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
@@ -155,6 +175,7 @@ export class Periods {
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
   protected readonly genError = signal<string | null>(null);
+  protected readonly fyYear = signal('');
   protected readonly generating = signal(false);
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
@@ -276,12 +297,36 @@ export class Periods {
       this.genError.set('The to-date must be on or after the from-date.');
       return;
     }
+    await this.runGenerate(sheet, 'generate', { by, from, to });
+  }
+
+  /** Generate the twelve monthly periods of a fiscal year, from the sheet's fiscal start month of that year. */
+  protected async generateFy(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter the fiscal year as yyyy.');
+      return;
+    }
+    await this.runGenerate(sheet, 'generate-fy', { by, year });
+  }
+
+  private async runGenerate(sheet: string, path: string, body: Record<string, string>): Promise<void> {
     this.generating.set(true);
     try {
       const res = await firstValueFrom(
         this.http.post<{ made: number; periods: Period[] }>(
-          `/api/sheets/${encodeURIComponent(sheet)}/periods/generate`,
-          { by, from, to },
+          `/api/sheets/${encodeURIComponent(sheet)}/periods/${path}`,
+          body,
         ),
       );
       if (this.session.sheet() === sheet) for (const p of res.periods) this.saved.emit(p);

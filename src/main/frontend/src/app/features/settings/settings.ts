@@ -37,6 +37,7 @@ interface SettingsResponse {
   graceDays: number | null;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
+  fiscalStartMonth?: number;
   /** The parent sheet's id; null when none: a grade with no rate in force takes its ancestors'. */
   parent?: string | null;
 }
@@ -317,6 +318,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="potTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="potTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalInput()"
+          (input)="fiscalInput.set(inputValue($event)); fiscalTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="fiscalTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="fiscalTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet id (a grade with no rate in force takes its rate; blank: none)</label>
         <input
           id="setting-parent"
@@ -380,6 +391,7 @@ function errorText(err: unknown, fallback: string): string {
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
+      <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{{ session.fiscalStartMonth() }}</span></p>
       <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
@@ -441,6 +453,8 @@ export class Settings {
   });
   protected readonly potInput = signal('');
   protected readonly potTouched = signal(false);
+  protected readonly fiscalInput = signal('');
+  protected readonly fiscalTouched = signal(false);
   protected readonly parentInput = signal('');
   protected readonly parentTouched = signal(false);
   protected readonly graceInput = signal('');
@@ -481,6 +495,7 @@ export class Settings {
         this.perms.set({});
         this.graceDays.set(null);
         this.session.pot.set(null);
+        this.session.fiscalStartMonth.set(1);
         this.session.parent.set(null);
         this.parentInput.set('');
         this.parentTouched.set(false);
@@ -563,6 +578,7 @@ export class Settings {
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
     this.session.pot.set(s.pot ?? null);
+    this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
     this.session.parent.set(s.parent ?? null);
   }
 
@@ -625,7 +641,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -739,6 +755,14 @@ export class Settings {
       }
       changes.push({ key: 'pot', value: pot });
     }
+    if (this.fiscalTouched()) {
+      const month = this.fiscalInput().trim();
+      if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) {
+        this.settingsError.set('Enter the fiscal year start month as a whole number from 1 to 12.');
+        return;
+      }
+      changes.push({ key: 'fiscal-start-month', value: month });
+    }
     if (this.parentTouched()) {
       const parent = this.parentInput().trim();
       if (parent !== '' && parent === sheet) {
@@ -811,6 +835,9 @@ export class Settings {
         } else if (key === 'pot') {
           this.potInput.set('');
           this.potTouched.set(false);
+        } else if (key === 'fiscal-start-month') {
+          this.fiscalInput.set('');
+          this.fiscalTouched.set(false);
         } else if (key === 'parent') {
           this.parentInput.set('');
           this.parentTouched.set(false);

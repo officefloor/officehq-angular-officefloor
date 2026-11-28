@@ -49,6 +49,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * has this sheet as an ancestor: a grade with no rate in force on a date takes the parent's, then its
  * parent's, up to three levels up. Its change audits the figures it moved.
  * <p>
+ * fiscal-start-month (not dated) takes a whole number from 1 to 12 (1 unless set): the month the sheet's
+ * fiscal year starts in. A fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in.
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -75,11 +78,16 @@ public class ChangeSetting {
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
+        boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !parent) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (parent) {
+        if (fiscal) {
+            if (!raw.matches("\\d{1,2}") || Integer.parseInt(raw) < 1 || Integer.parseInt(raw) > 12)
+                throw new InvalidSheetException("Enter the fiscal year start month as a whole number from 1 to 12.");
+            value = String.valueOf(Integer.parseInt(raw));
+        } else if (parent) {
             value = raw.isEmpty() ? null : raw;
             if (value != null) {
                 if (value.equals(id)) throw new InvalidSheetException("A sheet cannot be its own parent.");

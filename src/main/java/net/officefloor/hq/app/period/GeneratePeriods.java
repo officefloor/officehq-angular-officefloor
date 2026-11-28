@@ -40,6 +40,16 @@ public class GeneratePeriods {
         YearMonth last = YearMonth.from(to);
         if (first.plusMonths(MAX_MONTHS).isBefore(last))
             throw new InvalidSheetException("Generate at most " + MAX_MONTHS + " months at once.");
+        List<PeriodResponse> made = makeMonths(id, by, first, last, periods, audit);
+        response.send(new GeneratePeriodsResponse(made.size(), made));
+    }
+
+    /**
+     * Make one period per calendar month from first to last (inclusive), named yyyy-mm, leaving out a
+     * month whose name is taken or whose days overlap a period of the sheet; the periods made, earliest first.
+     */
+    static List<PeriodResponse> makeMonths(String id, String by, YearMonth first, YearMonth last,
+            PeriodRepository periods, Audit audit) {
         periods.lockSheet(id);
         List<PeriodResponse> made = new ArrayList<>();
         for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
@@ -51,7 +61,7 @@ public class GeneratePeriods {
             audit.record("PERIOD_ADDED sheet=" + id + " by=" + by + " period=" + name + " from=" + start + " to=" + end);
             made.add(new PeriodResponse(name, start.toString(), end.toString(), false, null, Map.of()));
         }
-        response.send(new GeneratePeriodsResponse(made.size(), made));
+        return made;
     }
 
     private static LocalDate date(String raw, String which, LocalDate today) throws InvalidSheetException {

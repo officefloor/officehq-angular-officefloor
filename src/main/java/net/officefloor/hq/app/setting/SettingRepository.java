@@ -31,6 +31,8 @@ public class SettingRepository {
     public static final String POT = "pot";
     /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
     public static final String PARENT = "parent";
+    /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -280,6 +282,12 @@ public class SettingRepository {
     public String potSet(String sheetId) {
         String v = get(sheetId, POT);
         return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        String v = get(sheetId, FISCAL_START_MONTH);
+        return v == null || v.isEmpty() ? 1 : Integer.parseInt(v);
     }
 
     /** The grace days as set, or null when blank (off). */
