@@ -1,0 +1,216 @@
+diff --git a/src/main/frontend/src/app/features/audit/audit-viewer.ts b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+new file mode 100644
+index 00000000..e7aa255f
+--- /dev/null
++++ b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+@@ -0,0 +1,83 @@
++import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++function errorText(err: unknown, fallback: string): string {
++  return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
++}
++
++// The audit viewer: the sheet's audit lines, newest first, exactly as the audit file holds them. A name in
++// the filter keeps only the lines about that person (name=<name> or person=<name>). It only reads the file.
++@Component({
++  selector: 'app-audit-viewer',
++  template: `
++    <section aria-labelledby="audit-heading">
++      <h2 id="audit-heading">Audit</h2>
++      <form aria-label="Audit viewer" (submit)="show($event)">
++        <label for="audit-filter">Person (blank for every line)</label>
++        <input id="audit-filter" data-testid="audit-filter" [value]="filter()"
++          (input)="filter.set(inputValue($event)); error.set(null)" />
++        <button type="submit" data-testid="audit-show" [disabled]="busy()">Show audit</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="audit-error">{{ err }}</p>
++        }
++      </form>
++      <ol aria-label="Audit lines">
++        @for (line of lines(); track $index) {
++          <li data-testid="audit-line">{{ line }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class AuditViewer {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  protected readonly filter = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++  private fetches = 0;
++
++  constructor() {
++    // A different sheet's lines never linger.
++    effect(() => {
++      this.session.sheet();
++      untracked(() => {
++        this.fetches++;
++        this.lines.set([]);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected inputValue(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async show(e: Event): Promise<void> {
++    e.preventDefault();
++    this.error.set(null);
++    this.lines.set([]);
++    const sheet = this.session.sheet();
++    if (sheet === null) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const n = ++this.fetches;
++    this.busy.set(true);
++    try {
++      const params = new HttpParams().set('name', this.filter().trim());
++      const res = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/audit`, { params }),
++      );
++      if (n === this.fetches && this.session.sheet() === sheet) this.lines.set(res.lines ?? []);
++    } catch (err) {
++      if (n === this.fetches) this.error.set(errorText(err, 'The audit could not be read.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f21f6815..e6986026 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -7,6 +7,7 @@ import { Period, Periods } from '../periods/periods';
+ import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { Delegation } from '../delegation/delegation';
++import { AuditViewer } from '../audit/audit-viewer';
+ import { Holidays } from '../holidays/holidays';
+ import { Header } from '../header/header';
+ import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
+@@ -124,7 +125,7 @@ function csvField(v: string): string {
+ // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList],
++  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -136,6 +137,7 @@ function csvField(v: string): string {
+     <app-settings />
+     <app-delegation />
+     <app-holidays />
++    <app-audit-viewer />
+     <app-void-reasons />
+     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index ef52684a..131f91de 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -68,6 +68,22 @@ public class Audit {
+         }
+     }
+ 
++    /** Every line the file holds for the sheet, in file order (read straight from the file). */
++    public synchronized java.util.List<String> linesFor(String sheet) {
++        if (!Files.exists(file)) return java.util.List.of();
++        try {
++            String tag = "sheet=" + sheet;
++            java.util.List<String> out = new java.util.ArrayList<>();
++            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
++                String[] parts = line.split(" ", 3);
++                if (parts.length >= 2 && parts[1].equals(tag)) out.add(line);
++            }
++            return out;
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
+     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
+     public synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/audit/AuditViewResponse.java b/src/main/java/net/officefloor/hq/app/audit/AuditViewResponse.java
+new file mode 100644
+index 00000000..c6cba3b7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/AuditViewResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.List;
++
++/** The sheet's audit lines, newest first, exactly as the audit file holds them. */
++public record AuditViewResponse(List<String> lines) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java b/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java
+new file mode 100644
+index 00000000..458e6041
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * The sheet's audit lines as the file holds them, newest first. With a name, only the lines about
++ * that person: those carrying name=&lt;name&gt; or person=&lt;name&gt; (case and surrounding spaces ignored).
++ */
++public class ViewAudit {
++
++    /** A name/person field: its value runs up to the next " key=" field or the end of the line. */
++    private static final Pattern FIELD = Pattern.compile("(?:^| )(?:name|person)=(.*?)(?= [A-Za-z][\\w-]*=|$)");
++
++    public void view(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "name", required = false) String name, Audit audit,
++            ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++        List<String> lines = new ArrayList<>();
++        for (String line : audit.linesFor(id)) {
++            if (wanted.isEmpty() || about(line, wanted)) lines.add(line);
++        }
++        java.util.Collections.reverse(lines);
++        response.send(new AuditViewResponse(lines));
++    }
++
++    private static boolean about(String line, String wanted) {
++        Matcher m = FIELD.matcher(line);
++        while (m.find()) {
++            if (m.group(1).trim().toLowerCase(Locale.ROOT).equals(wanted)) return true;
++        }
++        return false;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+new file mode 100644
+index 00000000..4b98f484
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+@@ -0,0 +1,2 @@
++view:
++  class: net.officefloor.hq.app.audit.ViewAudit
