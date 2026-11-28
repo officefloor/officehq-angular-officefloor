@@ -257,7 +257,9 @@ public class ChangeClaimStatus {
         if (action.equals("review") && !steward)
             throw new InvalidSheetException("Only a steward can review a claim.");
         if (action.equals("approve") || action.equals("reject")) {
-            if (!steward) throw new InvalidSheetException("Only a steward can " + action + " a pending claim.");
+            // The person's approver may approve or reject their PENDING claims as a steward may.
+            if (!steward && !by.equals(claims.personApprover(id, claim.personId())))
+                throw new InvalidSheetException("Only a steward or the person's approver can " + action + " a pending claim.");
             // Four eyes: the one who opened a claim cannot approve it.
             if (action.equals("approve") && by.equals(claim.openedBy()))
                 throw new InvalidSheetException("You opened this claim, so another steward must approve it.");

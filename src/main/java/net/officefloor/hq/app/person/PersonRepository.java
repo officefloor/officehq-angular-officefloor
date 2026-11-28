@@ -128,6 +128,9 @@ public class PersonRepository {
         jdbc.query("SELECT p.id, p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.sheet_id = ?"
                 + " AND p.flag_reason IS NOT NULL AND p.flag_until IS NOT NULL AND s.today IS NOT NULL AND s.today <= p.flag_until",
                 (RowCallbackHandler) rs -> flags.put(rs.getLong(1), rs.getString(2)), sheetId);
+        Map<Long, String> approvers = new HashMap<>();
+        jdbc.query("SELECT id, approver FROM person WHERE sheet_id = ? AND approver IS NOT NULL",
+                (RowCallbackHandler) rs -> approvers.put(rs.getLong(1), rs.getString(2)), sheetId);
         Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
@@ -141,7 +144,8 @@ public class PersonRepository {
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
                     List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
                     List.copyOf(snapshots.getOrDefault(p.id(), List.of())),
-                    List.copyOf(statements.getOrDefault(p.id(), List.of())), flags.getOrDefault(p.id(), "")));
+                    List.copyOf(statements.getOrDefault(p.id(), List.of())), flags.getOrDefault(p.id(), ""),
+                    approvers.getOrDefault(p.id(), "")));
         }
         return out;
     }
@@ -228,6 +232,11 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
                 sheetId, id, Date.valueOf(from), Date.valueOf(on));
         jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
+    }
+
+    /** Set a person's approver on the sheet (null: none). */
+    public void setApprover(String sheetId, long id, String user) {
+        jdbc.update("UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?", user, id, sheetId);
     }
 
     /** Flag a person on the sheet with a reason until a date (inclusive), replacing any flag before. */

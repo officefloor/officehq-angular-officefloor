@@ -63,6 +63,8 @@ interface Person {
   statements?: string[];
   /** The reason of the person's flag while the sheet's today is on or before its until-date; "" when none is in force. */
   flagShown?: string;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; "" when none. */
+  approver?: string;
 }
 
 /** The keys the people list can be sorted by on the screen. */
@@ -844,6 +846,23 @@ const PERSON_COLUMNS = [
             @if (shows('aliases')) {
             — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
             }
+            — approver <span data-testid="person-approver">{{ p.approver ?? '' }}</span>
+            <label [attr.for]="'person-approver-input-' + p.id">Approver</label>
+            <input
+              [id]="'person-approver-input-' + p.id"
+              data-testid="person-approver-input"
+              [value]="approverInputs().get(p.id) ?? ''"
+              (input)="setApproverInput(p.id, inputValue($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-approver-save"
+              [attr.aria-label]="'Set approver for ' + p.name"
+              [disabled]="approverSaving() === p.id"
+              (click)="setApprover(p)"
+            >
+              Set approver
+            </button>
             <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
             <input
               [id]="'person-alias-input-' + p.id"
@@ -1055,6 +1074,10 @@ export class People {
   protected readonly transferring = signal<number | null>(null);
   /** The person being merged. */
   protected readonly merging = signal<number | null>(null);
+  /** The approver typed on each row. */
+  protected readonly approverInputs = signal<Map<number, string>>(new Map());
+  /** The person an approver is being set for. */
+  protected readonly approverSaving = signal<number | null>(null);
   /** The alias typed on each row. */
   protected readonly aliasInputs = signal<Map<number, string>>(new Map());
   /** The person an alias is being added for. */
@@ -1525,6 +1548,7 @@ export class People {
         this.watched.set(new Set());
         this.patronChoices.set(new Map());
         this.aliasInputs.set(new Map());
+        this.approverInputs.set(new Map());
         this.mergeChoices.set(new Map());
         this.transferInputs.set(new Map());
         this.patronError.set(null);
@@ -2012,6 +2036,47 @@ export class People {
       });
     } finally {
       this.transferring.set(null);
+    }
+  }
+
+  protected setApproverInput(id: number, value: string): void {
+    this.approverInputs.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Set the typed user as the person's approver (blank: none). */
+  protected async setApprover(p: Person): Promise<void> {
+    if (this.approverSaving() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const user = (this.approverInputs().get(p.id) ?? '').trim();
+    this.approverSaving.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/approver`, { by, user }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+        this.approverInputs.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The approver could not be set.',
+      });
+    } finally {
+      this.approverSaving.set(null);
     }
   }
 

@@ -375,6 +375,13 @@ public class ClaimRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The approver of a person on the sheet (null: none). */
+    public String personApprover(String sheetId, long personId) {
+        List<String> found = jdbc.queryForList("SELECT approver FROM person WHERE id = ? AND sheet_id = ?",
+                String.class, personId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Whether a person on the sheet has a flag in force on the sheet's today: on or before its until-date. */
     public boolean personFlagged(String sheetId, long personId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person p JOIN sheet s ON s.id = p.sheet_id"
