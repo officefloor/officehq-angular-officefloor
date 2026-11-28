@@ -27,9 +27,15 @@ public class SetSheetToday {
         }
         if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+        // One SNAPSHOT per person, in list order, with the due-total on the day being left.
+        java.util.List<String> snapshotLines = new java.util.ArrayList<>();
+        for (Rollup.Figures f : figuresBefore.people().values())
+            snapshotLines.add("SNAPSHOT sheet=" + id + " by=" + by + " name=" + f.name()
+                    + " due-total=" + (f.due() == null ? "n/a" : f.due().toPlainString()));
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
         // A new today releases every claim's editor lock.
         claims.unlockAll(id);
+        for (String line : snapshotLines) audit.record(line);
         // No audit line of its own. With grace days set, every open period whose to-date plus them is
         // before the new today is closed (earliest to-date first), as a close by hand would; a soft-closed
         // period stays soft-closed.
