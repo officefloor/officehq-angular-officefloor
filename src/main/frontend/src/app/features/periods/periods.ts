@@ -58,6 +58,31 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
           <p role="alert" data-testid="period-form-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Generate monthly periods" (submit)="generate($event)">
+        <label for="period-generate-from">Generate from</label>
+        <input
+          id="period-generate-from"
+          type="date"
+          data-testid="period-generate-from"
+          [value]="genFrom()"
+          (input)="genFrom.set(inputValue($event)); genError.set(null)"
+        />
+        <label for="period-generate-to">to</label>
+        <input
+          id="period-generate-to"
+          type="date"
+          data-testid="period-generate-to"
+          [value]="genTo()"
+          (input)="genTo.set(inputValue($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
+        }
+        @if (genError(); as err) {
+          <p role="alert" data-testid="period-generate-error">{{ err }}</p>
+        }
+      </form>
       <ul data-testid="periods-list">
         @for (p of periods(); track p.name) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -115,6 +140,13 @@ export class Periods {
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
   /** The period being closed. */
   protected readonly closing = signal<string | null>(null);
+
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal<string | null>(null);
+  protected readonly generating = signal(false);
+  /** How many periods the last generate made; null while one runs or before any. */
+  protected readonly generated = signal<number | null>(null);
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -202,6 +234,50 @@ export class Periods {
       );
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Generate one period per calendar month from the from-date's month to the to-date's month. */
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const today = this.session.today() ?? '';
+    const from = this.genFrom().trim() || today;
+    const to = this.genTo().trim() || today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      this.genError.set('Enter the from and to dates as yyyy-mm-dd.');
+      return;
+    }
+    if (to < from) {
+      this.genError.set('The to-date must be on or after the from-date.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ made: number; periods: Period[] }>(
+          `/api/sheets/${encodeURIComponent(sheet)}/periods/generate`,
+          { by, from, to },
+        ),
+      );
+      if (this.session.sheet() === sheet) for (const p of res.periods) this.saved.emit(p);
+      this.generated.set(res.made);
+    } catch (err) {
+      this.genError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The periods could not be generated.',
+      );
+    } finally {
+      this.generating.set(false);
     }
   }
 }
