@@ -210,6 +210,7 @@ const PERSON_COLUMNS = [
       [myOverdueTotal]="myOverdueTotal()"
       [myCrewDueTotal]="myCrewDueTotal()"
       [myReviewsCount]="myReviewsCount()"
+      [watchedDueTotal]="watchedDueTotal()"
     />
     <app-dashboard
       [steward]="steward()"
@@ -1356,6 +1357,11 @@ export class People {
     if (p === null) return '';
     const led = this.crewTotals().filter((t) => t.leadId === p.id);
     return led.length === 0 ? '' : money(led.reduce((sum, t) => sum + t.cents, 0));
+  });
+  /** The due-totals of the people the signed-in user watches, added up (n/a adds nothing); 0.00 when watching no one. */
+  protected readonly watchedDueTotal = computed(() => {
+    const watched = this.watched();
+    return money(this.people().filter((p) => watched.has(p.id)).reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0));
   });
   /** How many of the sheet's REVIEW claims have their review assigned to the signed-in user. */
   protected readonly myReviewsCount = computed(() => {
