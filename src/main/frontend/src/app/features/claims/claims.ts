@@ -83,9 +83,9 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether the last statement binds a claim's figure: stated, and not PENDING (which shows its live figure). */
+/** Whether the last statement binds a claim's figure: stated (PENDING included, like any claim that counts). */
 export function isBound(c: Claim): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';

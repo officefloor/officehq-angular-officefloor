@@ -306,9 +306,9 @@ public class Rollup {
         return c.status().equals("OPEN") || c.status().equals("PENDING");
     }
 
-    /** Whether a claim's figure is bound by its person's last statement: stated, and not PENDING. */
+    /** Whether a claim's figure is bound by its person's last statement: stated (PENDING included). */
     public static boolean bound(ClaimResponse c) {
-        return c.stated() && !c.status().equals("PENDING");
+        return c.stated();
     }
 
     /**

@@ -237,7 +237,7 @@ public class ChangeClaimStatus {
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         // Settling (or approving) fixes the due as it stands: the bound figure (else live at the grade's
-        // rate in force on the claim's date; a PENDING claim is never bound) with its
+        // rate in force on the claim's date; a PENDING claim is bound like any other) with its
         // late charge, then the floor, frozen in; with no figure it stays live (n/a until a rate is set).
         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
         if (settling) {
@@ -330,7 +330,7 @@ public class ChangeClaimStatus {
     }
 
     /**
-     * An OPEN or PENDING claim's due now: its figure (bound by the last statement unless PENDING, else live at its date's rate)
+     * An OPEN or PENDING claim's due now: its figure (bound by the last statement, else live at its date's rate)
      * plus its late charge on the sheet's today, and then at least the floor; null when it has no figure.
      */
     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
