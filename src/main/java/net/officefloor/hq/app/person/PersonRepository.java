@@ -387,6 +387,13 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The id of the person on the sheet with this name (case and surrounding spaces ignored; the first added), or null. */
+    public Long idNamed(String sheetId, String name) {
+        List<Long> found = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
+                + " ORDER BY id", Long.class, sheetId, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     public long add(String sheetId, String name, String grade, Integer terms, String contact) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

@@ -24,6 +24,8 @@ export interface Plan {
   paused: boolean;
   /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
   changes: string[];
+  /** The descendant sheet the plan generates its claims on; null for its own sheet. */
+  sheet: string | null;
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -46,6 +48,9 @@ function errorText(err: unknown, fallback: string): string {
               monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
+            @if (pl.sheet) {
+              on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>
+            }
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
             — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
             — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
@@ -87,6 +92,9 @@ function errorText(err: unknown, fallback: string): string {
         <label [attr.for]="'plan-form-end-' + personId()">end</label>
         <input [id]="'plan-form-end-' + personId()" type="date" data-testid="plan-form-end"
           [value]="end()" (input)="end.set(value($event)); error.set(null)" />
+        <label [attr.for]="'plan-form-sheet-' + personId()">on descendant sheet (optional)</label>
+        <input [id]="'plan-form-sheet-' + personId()" data-testid="plan-form-sheet"
+          [value]="targetSheet()" (input)="targetSheet.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="plan-form-submit" [disabled]="saving()">Add plan</button>
         @if (error(); as err) {
           <p role="alert" data-testid="plan-error">{{ err }}</p>
@@ -109,6 +117,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly targetSheet = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
   /** The last refused pause or resume, on its plan's row. */
@@ -218,6 +227,7 @@ export class PersonPlans {
           every: this.every(),
           day: this.day(),
           end: this.end(),
+          sheet: this.targetSheet(),
         }),
       );
       if (this.session.sheet() !== sheet) return;
@@ -226,6 +236,7 @@ export class PersonPlans {
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.targetSheet.set('');
       this.added.emit(plans);
     } catch (err) {
       this.error.set(errorText(err, 'The plan could not be added.'));

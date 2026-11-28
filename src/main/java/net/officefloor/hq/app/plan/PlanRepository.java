@@ -22,12 +22,12 @@ public class PlanRepository {
                 sheetId);
         LocalDate today = todays.isEmpty() ? null : todays.get(0);
         return jdbc.query("SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.day_of_month,"
-                + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id)"
+                + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.target_sheet"
                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, n) -> withNextDates(new PlanResponse(rs.getLong(1), rs.getLong(2),
                         rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
                         rs.getInt(5), (Integer) rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(),
-                        rs.getInt(8), "", false, List.of()), today),
+                        rs.getInt(8), "", false, List.of(), rs.getString(9)), today),
                 sheetId);
     }
 
@@ -42,7 +42,7 @@ public class PlanRepository {
                 .filter(on -> on.isAfter(today) && !skipped(pauses, on)).limit(NEXT_DATES).map(LocalDate::toString)
                 .collect(java.util.stream.Collectors.joining(", "));
         return new PlanResponse(plan.id(), plan.personId(), plan.amount(), plan.start(), plan.every(), plan.day(),
-                plan.end(), plan.generated(), next, paused, changes(plan.id()));
+                plan.end(), plan.generated(), next, paused, changes(plan.id()), plan.sheet());
     }
 
     /** A pause of a plan: from the day paused to the day resumed (null while still paused). */
@@ -86,11 +86,12 @@ public class PlanRepository {
         jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL", on, planId);
     }
 
-    public long add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
+    public long add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end,
+            String targetSheet) {
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(c -> {
             java.sql.PreparedStatement ps = c.prepareStatement("INSERT INTO plan (sheet_id, person_id, amount, start_date,"
-                    + " every_days, end_date, day_of_month) VALUES (?, ?, ?, ?, ?, ?, ?)", new String[] { "ID" });
+                    + " every_days, end_date, day_of_month, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
@@ -98,6 +99,7 @@ public class PlanRepository {
             ps.setInt(5, every);
             ps.setDate(6, java.sql.Date.valueOf(end));
             if (day == null) ps.setNull(7, java.sql.Types.INTEGER); else ps.setInt(7, day);
+            ps.setString(8, targetSheet);
             return ps;
         }, keys);
         return keys.getKey().longValue();

@@ -315,6 +315,18 @@ public class SettingRepository {
         return v == null || v.isEmpty() ? null : v;
     }
 
+    /** Every sheet below this one through parent settings (a cycle is followed once), in id order. */
+    public java.util.List<String> descendants(String sheetId) {
+        java.util.Set<String> seen = new java.util.TreeSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(java.util.List.of(sheetId));
+        while (!todo.isEmpty()) {
+            for (String child : children(todo.pop())) {
+                if (!child.equals(sheetId) && seen.add(child)) todo.push(child);
+            }
+        }
+        return new java.util.ArrayList<>(seen);
+    }
+
     /** The ids of the sheets naming this one as their parent, in id order. */
     public java.util.List<String> children(String sheetId) {
         return jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = ? AND setting_val = ? ORDER BY sheet_id",

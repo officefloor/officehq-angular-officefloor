@@ -39,9 +39,17 @@ public class AddPlan {
         if (rawEnd.isEmpty()) throw new InvalidSheetException("Enter the end date.");
         LocalDate end = date(rawEnd, "end", today);
         if (end.isBefore(start)) throw new InvalidSheetException("The end date must be on or after the start date.");
-        plans.add(id, personId, amount, start, every, day, end);
+        String rawSheet = request.sheet() == null ? "" : request.sheet().trim();
+        String target = null;
+        if (!rawSheet.isEmpty()) {
+            if (!settings.descendants(id).contains(rawSheet))
+                throw new InvalidSheetException("The sheet " + rawSheet + " is not a descendant of this sheet.");
+            target = rawSheet;
+        }
+        plans.add(id, personId, amount, start, every, day, end, target);
         audit.record("PLAN_ADDED sheet=" + id + " by=" + by + " name=" + personName + " amount=" + amount.toPlainString()
-                + " start=" + start + (day == null ? " every=" + every : " day=" + day) + " end=" + end);
+                + " start=" + start + (day == null ? " every=" + every : " day=" + day) + " end=" + end
+                + (target == null ? "" : " sheet=" + target));
         response.send(plans.list(id));
     }
 

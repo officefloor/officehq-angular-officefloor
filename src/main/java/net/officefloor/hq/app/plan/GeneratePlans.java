@@ -34,6 +34,11 @@ public class GeneratePlans {
         for (PlanResponse plan : plans.list(id)) {
             String personName = claims.personName(id, plan.personId());
             if (personName == null) continue;
+            // A plan naming a descendant sheet makes its claims there, for the person of the same name, by that sheet's rules.
+            String target = plan.sheet() == null ? id : plan.sheet();
+            Long personId = target.equals(id) ? Long.valueOf(plan.personId()) : people.idNamed(target, personName);
+            if (personId == null) continue;
+            String claimName = target.equals(id) ? personName : claims.personName(target, personId);
             java.math.BigDecimal amount = new java.math.BigDecimal(plan.amount());
             LocalDate end = LocalDate.parse(plan.end());
             if (today.isBefore(end)) end = today;
@@ -41,26 +46,27 @@ public class GeneratePlans {
             for (LocalDate on : planDates(plan, end)) {
                 if (PlanRepository.skipped(pauses, on)) continue;
                 if (plans.made(plan.id(), on)) continue;
-                LocalDate dueBy = claims.dueByFor(id, plan.personId(), on);
+                LocalDate dueBy = claims.dueByFor(target, personId, on);
                 try {
-                    periods.requireOpen(id, dueBy);
-                    people.requireNotRetiredOn(id, plan.personId(), on);
+                    periods.requireOpen(target, dueBy);
+                    people.requireNotRetiredOn(target, personId, on);
                     // the claim form refuses a viewer, so a viewer's generate makes nothing and reports 0
                     settings.refuseViewer(id, by);
+                    if (!target.equals(id)) settings.refuseViewer(target, by);
                 } catch (InvalidSheetException refused) {
                     continue;
                 }
-                Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-                long claimId = claims.add(id, plan.personId(), amount, on, "", null, null);
-                audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName + " amount="
+                Rollup.Snapshot figuresBefore = rollup.snapshot(target);
+                long claimId = claims.add(target, personId, amount, on, "", null, null);
+                audit.record("CLAIM_ADDED sheet=" + target + " by=" + by + " person=" + claimName + " amount="
                         + amount.toPlainString() + " date=" + on);
-                if (periods.softClosedOn(id, dueBy)) {
-                    claims.markLateEntry(id, claimId);
-                    audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + personName + " amount="
+                if (periods.softClosedOn(target, dueBy)) {
+                    claims.markLateEntry(target, claimId);
+                    audit.record("LATE_ENTRY sheet=" + target + " by=" + by + " person=" + claimName + " amount="
                             + amount.toPlainString() + " date=" + on);
                 }
-                rollup.report(id, by, figuresBefore);
-                claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
+                rollup.report(target, by, figuresBefore);
+                claims.log(target, claimId, "DRAFT", by, today, rollup.dueText(target, claimId));
                 plans.recordMade(id, plan.id(), on, claimId);
                 made++;
             }
