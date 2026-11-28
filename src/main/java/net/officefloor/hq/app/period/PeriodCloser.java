@@ -1,0 +1,33 @@
+package net.officefloor.hq.app.period;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+
+/** Closes a period: shared by a close by hand and the closes a change of the sheet's today makes. */
+public final class PeriodCloser {
+    private PeriodCloser() {
+    }
+
+    /**
+     * Close an open period now: fix its due-total and each person's, and write PERIOD_CLOSED (ending
+     * auto=yes for a close made by a change of the sheet's today). Returns the closed period.
+     */
+    public static PeriodResponse closeNow(String id, String by, PeriodResponse period, PeriodRepository periods,
+            Rollup rollup, Audit audit, boolean auto) {
+        String name = period.name();
+        Map<Long, BigDecimal> byPerson = rollup.periodDueByPerson(id, LocalDate.parse(period.from()),
+                LocalDate.parse(period.to()));
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal d : byPerson.values()) total = total.add(d);
+        periods.close(id, name, total, byPerson);
+        Map<String, String> personTotals = new LinkedHashMap<>();
+        byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
+        audit.record("PERIOD_CLOSED sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString()
+                + (auto ? " auto=yes" : ""));
+        return new PeriodResponse(name, period.from(), period.to(), true, total.toPlainString(), personTotals);
+    }
+}

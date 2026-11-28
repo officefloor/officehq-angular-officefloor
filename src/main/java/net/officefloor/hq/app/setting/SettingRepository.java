@@ -18,6 +18,8 @@ public class SettingRepository {
     public static final String PROOF_THRESHOLD = "proof-threshold";
     /** The grades that may have their own terms (terms-&lt;grade&gt;). */
     public static final List<String> GRADES = List.of("A", "B", "C");
+    /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
+    public static final String GRACE_DAYS = "grace-days";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
@@ -189,6 +191,12 @@ public class SettingRepository {
     public java.time.LocalDate policyDate(String sheetId, java.time.LocalDate today) {
         String v = policyDateSet(sheetId);
         return v == null ? today : java.time.LocalDate.parse(v);
+    }
+
+    /** The grace days as set, or null when blank (off). */
+    public Integer graceDays(String sheetId) {
+        String v = get(sheetId, GRACE_DAYS);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
     }
 
     /** The period numbering from-date as set (yyyy-mm-dd), or null when blank (period numbering off). */

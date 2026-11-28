@@ -29,6 +29,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * <p>
  * perm-&lt;action&gt; (open, settle, void, reassign, close, reopen; not dated) takes the comma separated
  * roles that may take the action, or blank for the standing rule.
+ * <p>
+ * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
+ * closes every open period whose to-date plus them is before the new today.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -46,8 +49,9 @@ public class ChangeSetting {
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
+        boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !grace) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (perm) {
@@ -75,6 +79,11 @@ public class ChangeSetting {
                             : "Enter the policy date as yyyy-mm-dd, or leave it blank.");
                 }
             }
+        } else if (grace) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.matches("\\d{1,4}"))
+                throw new InvalidSheetException("Enter the grace days as a whole number of days, or leave them blank.");
+            else value = String.valueOf(Integer.parseInt(raw));
         } else if (gradeTerms && raw.isEmpty()) {
             value = null;
         } else if (terms) {

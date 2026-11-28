@@ -30,14 +30,6 @@ public class ClosePeriod {
         if (!settings.allowed(id, "close", by))
             throw new InvalidSheetException("Your role may not close a period.");
         if (period.closed()) throw new InvalidSheetException("Period " + name + " is already closed.");
-        Map<Long, BigDecimal> byPerson = rollup.periodDueByPerson(id, LocalDate.parse(period.from()),
-                LocalDate.parse(period.to()));
-        BigDecimal total = BigDecimal.ZERO.setScale(2);
-        for (BigDecimal d : byPerson.values()) total = total.add(d);
-        periods.close(id, name, total, byPerson);
-        Map<String, String> personTotals = new LinkedHashMap<>();
-        byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
-        audit.record("PERIOD_CLOSED sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString());
-        response.send(new PeriodResponse(name, period.from(), period.to(), true, total.toPlainString(), personTotals));
+        response.send(PeriodCloser.closeNow(id, by, period, periods, rollup, audit, false));
     }
 }

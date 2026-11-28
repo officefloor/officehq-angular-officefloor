@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Change a sheet's today. A refused change writes nothing. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
-            SheetRepository repository, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<SheetResponse> response)
+            SheetRepository repository, Rollup rollup, net.officefloor.hq.app.period.PeriodRepository periods,
+            net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -26,7 +27,19 @@ public class SetSheetToday {
         if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
-        // No audit line of its own; only the figures the new today moved.
+        // No audit line of its own. With grace days set, every open period whose to-date plus them is
+        // before the new today is closed (earliest to-date first), as a close by hand would.
+        Integer grace = settings.graceDays(id);
+        if (grace != null) {
+            periods.lockSheet(id);
+            java.util.List<net.officefloor.hq.app.period.PeriodResponse> due = new java.util.ArrayList<>();
+            for (net.officefloor.hq.app.period.PeriodResponse p : periods.list(id))
+                if (!p.closed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today)) due.add(p);
+            due.sort(java.util.Comparator.comparing(net.officefloor.hq.app.period.PeriodResponse::to));
+            for (net.officefloor.hq.app.period.PeriodResponse p : due)
+                net.officefloor.hq.app.period.PeriodCloser.closeNow(id, by, p, periods, rollup, audit, true);
+        }
+        // Then only the figures the new today moved.
         rollup.report(id, by, figuresBefore);
         response.send(new SheetResponse(id, today.toString()));
     }

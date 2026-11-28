@@ -12,18 +12,20 @@ import java.util.List;
  * and its cap (two decimals; null: blank, no cap): a person's due-total is at most it.
  * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
  * recorded for each dated key by from-date, earliest first. {@code perms} holds each action's
- * permission entry (comma separated roles; "" when blank: the standing rule).
+ * permission entry (comma separated roles; "" when blank: the standing rule). {@code graceDays} is the
+ * grace days (null: blank, off).
  */
 public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, Integer> gradeTerms, String cap,
         java.util.Map<String, List<SettingRepository.DatedValue>> dated,
-        java.util.Map<String, String> perms) {
+        java.util.Map<String, String> perms, Integer graceDays) {
 
     /** The sheet's settings now. */
     public static SettingsResponse of(String id, SettingRepository settings) {
         return new SettingsResponse(settings.roles(id), settings.clerkLimitText(id),
                 settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(),
                 settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id),
-                settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id));
+                settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id),
+                settings.graceDays(id));
     }
 }

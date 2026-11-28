@@ -31,6 +31,8 @@ interface SettingsResponse {
   dated: Record<string, DatedValue[]>;
   /** Each action's permission entry: comma separated roles; '' when blank (the standing rule). */
   perms: Record<string, string>;
+  /** Whole days; null when blank (off): a change of today closes every open period whose to-date plus these is before it. */
+  graceDays: number | null;
 }
 
 /** The actions of the permission matrix (setting perm-<action>). */
@@ -235,6 +237,16 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', inputValue($event))"
         />
+        <label for="setting-grace-days">Grace days (a change of today closes a period this many days after its to-date; blank: off)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          [value]="graceInput()"
+          (input)="graceInput.set(inputValue($event)); graceTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="graceTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="graceTouched.set(true); settingsError.set(null)"
+        />
         <fieldset>
           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -269,6 +281,7 @@ function errorText(err: unknown, fallback: string): string {
         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
+      <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
     </section>
   `,
@@ -305,6 +318,10 @@ export class Settings {
     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
     return v === null || v === '' ? null : v;
   });
+  protected readonly graceInput = signal('');
+  protected readonly graceTouched = signal(false);
+  /** The grace days as set; null when blank (off). */
+  protected readonly graceDays = signal<number | null>(null);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerm = defaultPerm;
   /** The permission entries typed since the last save, by action. */
@@ -332,6 +349,7 @@ export class Settings {
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
         this.perms.set({});
+        this.graceDays.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -388,6 +406,7 @@ export class Settings {
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
     this.perms.set(s.perms ?? {});
+    this.graceDays.set(s.graceDays ?? null);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -449,7 +468,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.graceTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -519,6 +538,14 @@ export class Settings {
       }
       changes.push({ key: 'proof-threshold', value: proof });
     }
+    if (this.graceTouched()) {
+      const grace = this.graceInput().trim();
+      if (grace !== '' && !/^\d{1,4}$/.test(grace)) {
+        this.settingsError.set('Enter the grace days as a whole number of days, or leave them blank.');
+        return;
+      }
+      changes.push({ key: 'grace-days', value: grace });
+    }
     for (const a of PERM_ACTIONS) {
       const raw = this.permInputs()[a];
       if (raw === undefined) continue;
@@ -566,6 +593,9 @@ export class Settings {
         } else if (key === 'proof-threshold') {
           this.proofInput.set('');
           this.proofTouched.set(false);
+        } else if (key === 'grace-days') {
+          this.graceInput.set('');
+          this.graceTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);
