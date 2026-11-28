@@ -187,6 +187,13 @@ function csvField(v: string): string {
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+      @if (tagDueTotals().length > 0) {
+        <ul aria-label="Due total per tag">
+          @for (t of tagDueTotals(); track t.tag) {
+            <li>Tag {{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.dueTotal }}</strong></li>
+          }
+        </ul>
+      }
       <form aria-label="Quick add a claim" (submit)="quickAdd($event)">
         <label for="quick-name">Quick add: name</label>
         <input
@@ -1069,6 +1076,25 @@ export class People {
       by.set(p.id, s);
     }
     return by;
+  });
+
+  /**
+   * For every tag ever used on the sheet (sorted), the due of the claims that count which carry it, added
+   * up (not capped nor trimmed); a claim with several tags counts in each.
+   */
+  protected readonly tagDueTotals = computed(() => {
+    const today = this.session.today();
+    const people = this.peopleById();
+    const totals = new Map<string, number>();
+    for (const c of this.claims()) for (const t of [...(c.tagsUsed ?? []), ...(c.tags ?? [])]) if (!totals.has(t)) totals.set(t, 0);
+    for (const c of this.claims()) {
+      const p = people.get(c.personId);
+      if (p === undefined || (c.tags ?? []).length === 0 || !countsLive(c, p, today)) continue;
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
+      if (d === null) continue;
+      for (const t of c.tags ?? []) totals.set(t, (totals.get(t) ?? 0) + d);
+    }
+    return [...totals.keys()].sort().map((tag) => ({ tag, dueTotal: money(totals.get(tag) ?? 0) }));
   });
 
   /** Everyone's settled-total added up (not trimmed). */

@@ -32,13 +32,15 @@ public class AddClaim {
         String note = ClaimFields.note(request);
         String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         String ref = ClaimFields.ref(request == null ? null : request.ref(), id, null, claims);
+        java.util.List<String> tags = ClaimFields.tags(request == null ? null : request.tags());
         LocalDate dueBy = claims.dueByFor(id, personId, date);
         periods.requireOpen(id, dueBy);
         people.requireNotRetiredOn(id, personId, date);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         long claimId = claims.add(id, personId, amount, date, note, corrects, ref);
+        if (!tags.isEmpty()) claims.setTags(id, claimId, tags);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
-                + " amount=" + amount.toPlainString() + " date=" + date + ClaimFields.refAudit(ref));
+                + " amount=" + amount.toPlainString() + " date=" + date + ClaimFields.refAudit(ref) + ClaimFields.tagsAudit(tags));
         if (periods.softClosedOn(id, dueBy)) {
             claims.markLateEntry(id, claimId);
             audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + personName

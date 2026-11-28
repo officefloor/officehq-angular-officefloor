@@ -79,4 +79,26 @@ public final class ClaimFields {
     public static String refAudit(String ref) {
         return ref == null ? "" : " ref=" + ref;
     }
+
+    /**
+     * The tags: comma separated, each trimmed and lower-cased, blanks and repeats dropped, sorted; empty when
+     * none are given.
+     */
+    public static java.util.List<String> tags(String raw) throws InvalidSheetException {
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        if (raw != null)
+            for (String t : raw.split(",")) {
+                String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+                if (tag.isEmpty()) continue;
+                if (tag.length() > 100) throw new InvalidSheetException("A tag is too long.");
+                tags.add(tag);
+            }
+        if (String.join(",", tags).length() > 2000) throw new InvalidSheetException("There are too many tags.");
+        return java.util.List.copyOf(tags);
+    }
+
+    /** The audit suffix for tags: " tags=<comma separated, sorted>", or nothing when there are none. */
+    public static String tagsAudit(java.util.List<String> tags) {
+        return tags == null || tags.isEmpty() ? "" : " tags=" + String.join(",", tags);
+    }
 }

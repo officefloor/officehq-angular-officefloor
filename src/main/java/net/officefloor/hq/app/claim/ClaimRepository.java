@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ROW, sheetId));
     }
 
@@ -63,11 +63,16 @@ public class ClaimRepository {
             rs.getString(12), rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString(),
             java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
             rs.getString(16), rs.getString(17), rs.getBoolean(18),
-            rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20));
+            rs.getDate(19) == null ? null : rs.getDate(19).toLocalDate().toString(), rs.getString(20),
+            tagList(rs.getString(21)), tagList(rs.getString(22)));
+
+    private static List<String> tagList(String stored) {
+        return stored == null || stored.isEmpty() ? List.of() : List.of(stored.split(","));
+    }
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref"
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used"
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
     }
 
@@ -86,7 +91,7 @@ public class ClaimRepository {
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : withLogs(sheetId, found).get(0);
     }
@@ -94,7 +99,7 @@ public class ClaimRepository {
     /** The sheet's claim with a number, or null when no claim there has it. */
     public ClaimResponse findByNumber(String sheetId, String number) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE number = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, tags_used FROM claim WHERE number = ? AND sheet_id = ?",
                 ROW, number, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -207,6 +212,19 @@ public class ClaimRepository {
         long id = add(sheetId, personId, amount, date, note, corrects);
         if (ref != null) jdbc.update("UPDATE claim SET ref = ? WHERE id = ? AND sheet_id = ?", ref, id, sheetId);
         return id;
+    }
+
+    /**
+     * Set a claim's tags (sorted; empty: none), adding them to every tag it has ever carried. A tag never
+     * holds a comma, so they are stored comma separated.
+     */
+    public void setTags(String sheetId, long id, List<String> tags) {
+        ClaimResponse c = find(sheetId, id);
+        if (c == null) return;
+        java.util.TreeSet<String> used = new java.util.TreeSet<>(c.tagsUsed());
+        used.addAll(tags);
+        jdbc.update("UPDATE claim SET tags = ?, tags_used = ? WHERE id = ? AND sheet_id = ?",
+                tags.isEmpty() ? null : String.join(",", tags), used.isEmpty() ? null : String.join(",", used), id, sheetId);
     }
 
     /** Whether a claim on the sheet other than {@code except} (null: none) has the reference, without regard to case. */

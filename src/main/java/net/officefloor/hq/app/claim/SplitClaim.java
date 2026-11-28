@@ -67,6 +67,8 @@ public class SplitClaim {
         String number = ChangeClaimStatus.numberFor(id, fresh, claims, periods, settings);
         claims.setNumber(id, newId, number);
         claims.setSplitFrom(id, newId, claim.number());
+        // The part split off carries the original's tags.
+        if (!claim.tags().isEmpty()) claims.setTags(id, newId, claim.tags());
         // A split is judged by the original claim alone: the part split off is a late entry when it is.
         if (claim.lateEntry()) claims.markLateEntry(id, newId);
         audit.record("CLAIM_SPLIT sheet=" + id + " by=" + by + " person=" + personName
