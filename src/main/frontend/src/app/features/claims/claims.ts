@@ -69,6 +69,8 @@ export interface Claim {
   held?: boolean;
   /** The people it is shared with, in the order shared: each holds their share (percent, two decimals) of its due. */
   shares?: ClaimShare[];
+  /** The user a steward assigned its review to; null when no one. */
+  reviewAssigned?: string | null;
 }
 
 /** A share of a claim: the person holding it, and their share (percent, two decimals). */
@@ -593,6 +595,16 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-share-add" [attr.aria-label]="'Share claim ' + c.id"
             [disabled]="acting() === c.id" (click)="addShare(c)">Share</button>
+          <p>Review assigned to: <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span></p>
+          <label [for]="'claim-review-user-' + c.id">Assign review to</label>
+          <input
+            [id]="'claim-review-user-' + c.id"
+            data-testid="claim-review-user"
+            [value]="reviewUsers()[c.id] ?? ''"
+            (input)="setReviewUser(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-review-assign" [attr.aria-label]="'Assign the review of claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="assignReview(c)">Assign review</button>
           <ol [attr.aria-label]="'Comments on claim ' + c.id" data-testid="claim-comments">
             @for (line of c.comments ?? []; track $index) {
               <li data-testid="claim-comments-line">{{ line }}</li>
@@ -1104,6 +1116,45 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be shared.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<Record<number, string>>({});
+
+  protected setReviewUser(id: number, text: string): void {
+    this.reviewUsers.update((r) => ({ ...r, [id]: text }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Assign a REVIEW claim's review to the user typed; one not allowed is refused on its row (the server decides). */
+  protected async assignReview(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/review-assign`;
+      const saved = await firstValueFrom(
+        this.http.post<Claim>(url, { by, user: this.reviewUsers()[c.id] ?? '' }),
+      );
+      this.reviewUsers.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The review could not be assigned.',
       });
     } finally {
       this.acting.set(null);

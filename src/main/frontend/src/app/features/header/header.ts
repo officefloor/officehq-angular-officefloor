@@ -5,7 +5,8 @@ import { StatusSummary } from '../summary/summary';
 // (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them);
 // then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
 // (by name or alias, as names are compared), blank when there is no such person; and the crew total:
-// the due-totals of the crews that person leads, added up, blank when they lead none.
+// the due-totals of the crews that person leads, added up, blank when they lead none; and how many REVIEW
+// claims have their review assigned to the user.
 @Component({
   selector: 'app-header',
   template: `
@@ -27,6 +28,8 @@ import { StatusSummary } from '../summary/summary';
         <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
         <dt>My crew due total</dt>
         <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
+        <dt>My reviews</dt>
+        <dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd>
       </dl>
     </header>
   `,
@@ -39,4 +42,5 @@ export class Header {
   readonly myDueTotal = input.required<string>();
   readonly myOverdueTotal = input.required<string>();
   readonly myCrewDueTotal = input.required<string>();
+  readonly myReviewsCount = input.required<number>();
 }

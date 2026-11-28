@@ -209,6 +209,7 @@ const PERSON_COLUMNS = [
       [myDueTotal]="myDueTotal()"
       [myOverdueTotal]="myOverdueTotal()"
       [myCrewDueTotal]="myCrewDueTotal()"
+      [myReviewsCount]="myReviewsCount()"
     />
     <app-dashboard
       [steward]="steward()"
@@ -1355,6 +1356,11 @@ export class People {
     if (p === null) return '';
     const led = this.crewTotals().filter((t) => t.leadId === p.id);
     return led.length === 0 ? '' : money(led.reduce((sum, t) => sum + t.cents, 0));
+  });
+  /** How many of the sheet's REVIEW claims have their review assigned to the signed-in user. */
+  protected readonly myReviewsCount = computed(() => {
+    const user = this.session.user();
+    return this.claims().filter((c) => c.status === 'REVIEW' && user !== null && c.reviewAssigned === user).length;
   });
   protected readonly money = money;
   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */

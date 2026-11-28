@@ -19,14 +19,14 @@ package net.officefloor.hq.app.claim;
  * ("<user> on <date>: <text>"), and the number of the settle batch that settled it (null: none), and its lines, in the order added
  * ("<label> <qty> x <unit>"; empty: none), and whether a steward waived its late charge (a waived claim bears none), and how many of its proofs are photos
  * (the rest are receipts), and whether it is held (a held claim still counts in every total), and the people it is
- * shared with, each with their share, in the order shared.
+ * shared with, each with their share, in the order shared, and the user its review is assigned to (null: no one).
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
         java.util.List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
         boolean lateEntry, String reminded, String ref, java.util.List<String> tags, java.util.List<String> tagsUsed, String voidReason,
         java.util.List<String> comments, Integer batch, java.util.List<String> lines, boolean waived, int proofsPhoto, boolean held,
-        java.util.List<ClaimShare> shares) {
+        java.util.List<ClaimShare> shares, String reviewAssigned) {
 
     /** A holder of a share of a claim: the person (id and name) and their share (percent, two decimals). */
     public record ClaimShare(long personId, String name, String share) {
@@ -59,7 +59,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
             java.util.List<String> comments, Integer batch, java.util.List<String> lines, boolean waived, int proofsPhoto) {
         this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
                 log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, tagsUsed, voidReason,
-                comments, batch, lines, waived, proofsPhoto, false, null);
+                comments, batch, lines, waived, proofsPhoto, false, null, null);
     }
 
     /** A claim shared with no one. */
@@ -70,21 +70,28 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
             java.util.List<String> comments, Integer batch, java.util.List<String> lines, boolean waived, int proofsPhoto, boolean held) {
         this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
                 log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, tagsUsed, voidReason,
-                comments, batch, lines, waived, proofsPhoto, held, null);
+                comments, batch, lines, waived, proofsPhoto, held, null, null);
     }
 
     /** The same claim with its share holders, in the order shared. */
     public ClaimResponse withShares(java.util.List<ClaimShare> holders) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, batch, lines, waived, proofsPhoto, held, holders);
+                tags, tagsUsed, voidReason, comments, batch, lines, waived, proofsPhoto, held, holders, reviewAssigned);
+    }
+
+    /** The same claim with the user its review is assigned to (null: no one). */
+    public ClaimResponse withReviewAssigned(String user) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
+                tags, tagsUsed, voidReason, comments, batch, lines, waived, proofsPhoto, held, shares, user);
     }
 
     /** The same claim, held or not. */
     public ClaimResponse withHeld(boolean h) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, batch, lines, waived, proofsPhoto, h, shares);
+                tags, tagsUsed, voidReason, comments, batch, lines, waived, proofsPhoto, h, shares, reviewAssigned);
     }
 
     /** How many of its proofs are receipts (every proof that is not a photo). */
@@ -96,7 +103,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse withProofsPhoto(int photos) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, batch, lines, waived, photos, held, shares);
+                tags, tagsUsed, voidReason, comments, batch, lines, waived, photos, held, shares, reviewAssigned);
     }
 
     /** A claim whose late charge was not waived. */
@@ -114,7 +121,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse withWaived(boolean w) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, batch, lines, w, proofsPhoto, held, shares);
+                tags, tagsUsed, voidReason, comments, batch, lines, w, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** A claim whose lines are not read here. */
@@ -132,7 +139,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse withLines(java.util.List<String> added) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, batch, added, waived, proofsPhoto, held, shares);
+                tags, tagsUsed, voidReason, comments, batch, added, waived, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** A claim settled by no batch. */
@@ -150,7 +157,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse withBatch(Integer number) {
         return new ClaimResponse(id, personId, amount, date, note, status, this.number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, comments, number, lines, waived, proofsPhoto, held, shares);
+                tags, tagsUsed, voidReason, comments, number, lines, waived, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** A claim whose comments are not read here. */
@@ -167,7 +174,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse withComments(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                 statedDue, corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref,
-                tags, tagsUsed, voidReason, lines, batch, this.lines, waived, proofsPhoto, held, shares);
+                tags, tagsUsed, voidReason, lines, batch, this.lines, waived, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** A claim voided with no reason (or not voided). */
@@ -248,7 +255,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     /** The same claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, tagsUsed, voidReason, comments, batch, this.lines, waived, proofsPhoto, held, shares);
+                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, tagsUsed, voidReason, comments, batch, this.lines, waived, proofsPhoto, held, shares, reviewAssigned);
     }
 
     /** A claim whose due-by is not known here. */

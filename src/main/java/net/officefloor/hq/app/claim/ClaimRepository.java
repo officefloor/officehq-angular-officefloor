@@ -50,6 +50,11 @@ public class ClaimRepository {
                 sheetId, claimId, personId, share);
     }
 
+    /** Assign a claim's review to a user. */
+    public void setReviewUser(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET review_user = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
+    }
+
     /** Add a line to a claim: its label, quantity and unit amount. */
     public void addLine(String sheetId, long claimId, String label, int qty, BigDecimal unit) {
         jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
@@ -115,9 +120,15 @@ public class ClaimRepository {
                             .add(new ClaimResponse.ClaimShare(rs.getLong(2), rs.getString(3),
                                     rs.getBigDecimal(4).setScale(2).toPlainString()));
                 }, sheetId);
+        java.util.Map<Long, String> reviewers = new java.util.HashMap<>();
+        jdbc.query("SELECT id, review_user FROM claim WHERE sheet_id = ? AND review_user IS NOT NULL",
+                rs -> {
+                    reviewers.put(rs.getLong(1), rs.getString(2));
+                }, sheetId);
         for (ClaimResponse c : found)
             out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id()))
-                    .withLines(claimLines.get(c.id())).withShares(shares.get(c.id())));
+                    .withLines(claimLines.get(c.id())).withShares(shares.get(c.id()))
+                    .withReviewAssigned(reviewers.get(c.id())));
         return out;
     }
 
