@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 3d7f6759..07d22ce0 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -18,7 +18,7 @@ export interface Claim {
+   /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED, VOID or
+    *  DELETED (a deleted draft, counted nowhere; restorable on the sheet's today it was deleted). */
+   status: ClaimStatus;
+-  /** Given when opened; null for a draft or a voided claim. */
++  /** Given when settled or approved (kept when voided); null until then. */
+   /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
+   number: string | null;
+   /** The due fixed when it was settled (two decimals); null while live (not settled, or settled with no rate). */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index e784119a..eac1be7b 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -82,7 +82,7 @@ function errorText(err: unknown, fallback: string): string {
+ 
+ // The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor, the terms, the late percent
+ // and the policy date (a claim dated before it rounds half up, on or after it half to even), and the period
+-// numbering from-date (from it on, a claim opened is numbered within its period).
++// numbering from-date (from it on, a claim settled is numbered within its period).
+ @Component({
+   selector: 'app-settings',
+   template: `
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index dab66e1f..577108f0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+- * Open the selected claims together. Each is opened (and numbered) in list order — people in their
++ * Open the selected claims together. Each is opened in list order — people in their
+  * list positions, a person's claims newest first — exactly as opening it alone would; each that cannot
+  * be opened is left as it is and counted as refused.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 8f621d61..71dfbb9f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
+  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
+  * VOID; a voided claim keeps its number). Opening a claim whose due is above the review threshold in force on its
+- * date sends it to REVIEW (unnumbered, in no total) instead; a steward's review makes it OPEN and numbers it. A SETTLED claim may be voided only by a steward, within 7 days
++ * date sends it to REVIEW (unnumbered, in no total) instead; a steward's review makes it OPEN (still unnumbered: a claim is numbered when it is settled or approved). A SETTLED claim may be voided only by a steward, within 7 days
+  * of its settlement (the status log's SETTLED date) by the sheet's today; delete (DRAFT to DELETED, counted
+  * nowhere) and restore (DELETED back to DRAFT, only on the sheet's today it was deleted); its frozen figure is reversed out
+  * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
+@@ -338,7 +338,7 @@ public class ChangeClaimStatus {
+             settledDue = dueNow;
+             claims.setSettledDue(id, cid, settledDue);
+         }
+-        // Numbered only once the status change went through, so a refused open uses no number.
++        // Numbered only once the status change went through, so a refused settle uses no number.
+         String number = claim.number();
+         String auditNumber = number;
+         String openedBy = claim.openedBy();
+@@ -346,7 +346,8 @@ public class ChangeClaimStatus {
+             openedBy = by;
+             claims.setOpenedBy(id, cid, by);
+         }
+-        if ((action.equals("open") && !toReview) || action.equals("review")) {
++        // A claim is numbered when it is settled (or approved); one already numbered keeps its number.
++        if (settling && number == null) {
+             number = numberFor(id, claim, claims, periods, settings);
+             auditNumber = number;
+             claims.setNumber(id, cid, number);
+@@ -415,7 +416,7 @@ public class ChangeClaimStatus {
+     }
+ 
+     /**
+-     * The number a claim opened now receives: with period numbering on (a from-date set and the sheet's
++     * The number a claim settled now receives: with period numbering on (a from-date set and the sheet's
+      * today on or after it) the next in its period's sequence (the period containing its due-by: <period>-<n>, or X-<n> in no period),
+      * else the sheet's next number.
+      */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
+index 9fa0084e..9abe594f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
+@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.setting.SettingRepository;
+ 
+-/** How a sheet numbers the claims opened on it (or arriving on it already numbered). */
++/** How a sheet numbers the claims settled on it (or arriving on it already numbered). */
+ public final class ClaimNumbers {
+     private ClaimNumbers() {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 177ef1e1..9706ddb8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -2,8 +2,8 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen reads it: the amount with two decimals, the date as yyyy-mm-dd, and its
+- * status (DRAFT, OPEN, PENDING, SETTLED or VOID), and its number (given when opened and kept when voided;
+- * null for a draft or a claim voided as a draft), and its due fixed when it was settled (two decimals; null while it is not settled, or
++ * status (DRAFT, OPEN, PENDING, SETTLED or VOID), and its number (given when settled or approved and kept when voided;
++ * null until then, as for a claim voided unsettled), and its due fixed when it was settled (two decimals; null while it is not settled, or
+  * when it was settled with no rate, so the screen works it out from the rate in force), and who opened
+  * it (null until opened), and whether its figure is bound by its person's last statement, with that
+  * bound due, late charge included (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index a511c3f9..4793298b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -70,9 +70,7 @@ public class SplitClaim {
+         if (!claims.changeStatus(id, newId, List.of("DRAFT"), "OPEN"))
+             throw new IllegalStateException("The new claim could not be opened.");
+         claims.setOpenedBy(id, newId, by);
+-        ClaimResponse fresh = claims.find(id, newId);
+-        String number = ChangeClaimStatus.numberFor(id, fresh, claims, periods, settings);
+-        claims.setNumber(id, newId, number);
++        // The part split off is unsettled, so it has no number yet (numbered when it is settled).
+         claims.setSplitFrom(id, newId, claim.number());
+         // The part split off carries the original's tags.
+         if (!claim.tags().isEmpty()) claims.setTags(id, newId, claim.tags());
+@@ -81,9 +79,9 @@ public class SplitClaim {
+         audit.record("CLAIM_SPLIT sheet=" + id + " by=" + by + " person=" + personName
+                 + " amount=" + rest.toPlainString() + " date=" + claim.date()
+                 + (claim.number() == null ? "" : " number=" + claim.number())
+-                + " into=" + number);
++                + " into=");
+         audit.record("CLAIM_OPENED sheet=" + id + " by=" + by + " person=" + personName
+-                + " amount=" + part.toPlainString() + " date=" + claim.date() + " number=" + number);
++                + " amount=" + part.toPlainString() + " date=" + claim.date());
+         rollup.report(id, by, figuresBefore);
+         claims.log(id, newId, "OPEN", by, today, rollup.dueText(id, newId));
+         return newId;
+diff --git a/src/main/resources/db/migration/V94__number_on_settle.sql b/src/main/resources/db/migration/V94__number_on_settle.sql
+new file mode 100644
+index 00000000..3f6d4d73
+--- /dev/null
++++ b/src/main/resources/db/migration/V94__number_on_settle.sql
+@@ -0,0 +1,4 @@
++-- Claims are now numbered when they are settled (or approved), not when they are opened: an OPEN,
++-- PENDING or REVIEW claim opened from now on has no number until settlement. Claims already numbered
++-- keep their numbers, so no data changes.
++SELECT 1;
