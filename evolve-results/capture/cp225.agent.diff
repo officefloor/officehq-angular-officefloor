@@ -1,0 +1,244 @@
+diff --git a/e2e.log b/e2e.log
+index 0bff1ec7..18b7c286 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › cap includes cuts › cap includes cuts (14.9s)
+-  ✓  2 [chromium] › acceptance.spec.ts:103:7 › cap includes cuts › cap includes cuts scenario 1 (44.4s)
+-  ✓  3 [chromium] › acceptance.spec.ts:839:7 › cap includes cuts › cap includes cuts scenario 2 (34.5s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1360:7 › cap includes cuts › cap includes cuts scenario 3 (33.2s)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › grade merge › grade merge (24.4s)
++  ✓  2 [chromium] › acceptance.spec.ts:157:7 › grade merge › grade merge scenario 1 (32.3s)
++  ✓  3 [chromium] › acceptance.spec.ts:766:7 › grade merge › grade merge scenario 2 (42.7s)
++  ✓  4 [chromium] › acceptance.spec.ts:1526:7 › grade merge › grade merge scenario 3 (36.9s)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
++  Slow test file: [chromium] › acceptance.spec.ts (2.3m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.2m)
++  4 passed (2.3m)
+diff --git a/src/main/frontend/src/app/features/grades/grades.ts b/src/main/frontend/src/app/features/grades/grades.ts
+index 839dfb13..4fe23981 100644
+--- a/src/main/frontend/src/app/features/grades/grades.ts
++++ b/src/main/frontend/src/app/features/grades/grades.ts
+@@ -37,10 +37,28 @@ function errorText(err: unknown, fallback: string): string {
+           }
+         </select>
+         <button type="submit" data-testid="grade-retire" [disabled]="busy()">Retire grade</button>
+-        @if (error(); as err) {
+-          <p role="alert" data-testid="grade-error">{{ err }}</p>
+-        }
+       </form>
++      <form aria-label="Merge a grade into another" (submit)="merge($event)">
++        <label for="grade-merge-from">Merge grade</label>
++        <select id="grade-merge-from" data-testid="grade-merge-from" [value]="mergeFrom()"
++          (change)="mergeFrom.set(selectValue($event)); error.set(null)">
++          @for (g of grades; track g) {
++            <option [value]="g">{{ g }}</option>
++          }
++        </select>
++        <label for="grade-merge-into">into</label>
++        <select id="grade-merge-into" data-testid="grade-merge-into" [value]="mergeInto()"
++          (change)="mergeInto.set(selectValue($event)); error.set(null)">
++          @for (g of grades; track g) {
++            <option [value]="g">{{ g }}</option>
++          }
++        </select>
++        <button type="submit" data-testid="grade-merge" [disabled]="busy()">Merge grade</button>
++        <span aria-live="polite">People moved: <output data-testid="grade-merged">{{ merged() ?? '' }}</output></span>
++      </form>
++      @if (error(); as err) {
++        <p role="alert" data-testid="grade-error">{{ err }}</p>
++      }
+     </section>
+   `,
+ })
+@@ -54,11 +72,19 @@ export class Grades {
+     GRADES.map((grade) => ({ grade, retired: this.retired().includes(grade) })),
+   );
+   protected readonly grade = signal<string>(GRADES[0]);
++  protected readonly mergeFrom = signal<string>(GRADES[0]);
++  protected readonly mergeInto = signal<string>(GRADES[1] ?? GRADES[0]);
++  protected readonly merged = signal<number | null>(null);
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+   private fetches = 0;
+ 
+   constructor() {
++    // A merge's count belongs to the sheet it was made on: another sheet starts with none.
++    effect(() => {
++      this.session.sheet();
++      untracked(() => this.merged.set(null));
++    });
+     // Re-read the retired grades whenever a sheet is (re-)loaded.
+     effect(() => {
+       const sheet = this.session.sheet();
+@@ -112,4 +138,34 @@ export class Grades {
+       this.busy.set(false);
+     }
+   }
++
++  protected async merge(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set(null);
++    this.merged.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const res = await firstValueFrom(
++        this.http.post<{ merged: number }>(this.url(sheet) + '/grade-merge', {
++          by,
++          from: this.mergeFrom(),
++          into: this.mergeInto(),
++        }),
++      );
++      // Re-read the sheet so every view shows the people's new grades and figures.
++      if (this.session.sheet() === sheet) await this.session.loadSheet(sheet);
++      if (this.session.sheet() === sheet) this.merged.set(res.merged);
++    } catch (err) {
++      this.error.set(errorText(err, 'The grade could not be merged.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1aa48110..e44379d0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2569,15 +2569,16 @@ export class People {
+   protected readonly duesByPerson = computed(() => new Map(this.people().map((p) => [p.id, this.dueOf(p)] as const)));
+ 
+   /**
+-   * A person's excess in cents: how far the sum of their figures plus their cut total is above the cap;
+-   * 0 otherwise (and for n/a).
++   * A person's excess in cents: how far the sum of their figures plus their cut total is above the cap,
++   * at most their figures (what the cap cuts off them); 0 otherwise (and for n/a).
+    */
+   protected excessOf(p: Person): number {
+     const raw = this.rawDueOf(p);
+     const cap = this.capCents();
+     if (raw === null || cap === null) return 0;
+     const over = raw + this.cutTotalOf(p.id) - cap;
+-    return over > 0 ? over : 0;
++    // Only the person's own figures can be cut off by the cap: the excess is never more than they are.
++    return over > 0 ? Math.min(over, raw) : 0;
+   }
+ 
+   /** The sheet's cap in cents, or null when there is none. */
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+new file mode 100644
+index 00000000..a9a30cbc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** Who merges a grade, the grade merged and the grade its people are given. */
++public record GradeMergeRequest(String by, String from, String into) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java
+new file mode 100644
+index 00000000..b63d5946
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/GradeMergeResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.grade;
++
++/** How many people were given the other grade. */
++public record GradeMergeResponse(int merged) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+new file mode 100644
+index 00000000..14a31990
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/grade/MergeGrade.java
+@@ -0,0 +1,70 @@
++package net.officefloor.hq.app.grade;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * A steward merges a grade into another: every person whose grade in force today is the merged grade
++ * is given the other from the sheet's today, in list order, each exactly as the person form would (with
++ * the same PERSON_EDITED and rollup lines), then the rollup lines of all the merge moved. The same grade twice, or anyone but a steward, is refused
++ * and writes nothing.
++ */
++public class MergeGrade {
++    public void merge(@PathVariable("sheetId") String sheetId, @RequestBody GradeMergeRequest request,
++            SheetRepository sheets, SettingRepository settings, GradeRepository grades, PersonRepository people,
++            Audit audit, Rollup rollup, ObjectResponse<GradeMergeResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        settings.refuseArchived(id);
++        if (!"steward".equals(settings.role(id, by)))
++            throw new InvalidSheetException("Only a steward may merge grades.");
++        String from = request == null || request.from() == null ? "" : request.from().trim();
++        String into = request == null || request.into() == null ? "" : request.into().trim();
++        if (!GradeRepository.GRADES.contains(from) || !GradeRepository.GRADES.contains(into))
++            throw new InvalidSheetException("Choose two grades: A, B or C.");
++        if (from.equals(into)) throw new InvalidSheetException("Choose two different grades to merge.");
++
++        List<PersonResponse> moving = new ArrayList<>();
++        for (PersonResponse p : people.list(id)) if (from.equals(p.grade())) moving.add(p);
++        if (!moving.isEmpty()) grades.requireChoosable(id, into);
++
++        int merged = 0;
++        Rollup.Snapshot mergeBefore = rollup.snapshot(id);
++        audit.hold();
++        try {
++            audit.record("GRADE_MERGED sheet=" + id + " by=" + by + " from=" + from + " into=" + into);
++            for (PersonResponse before : moving) {
++                Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++                if (!people.update(id, before.id(), before.version(), before.name(), before.contact()))
++                    throw new InvalidSheetException("Someone else has changed " + before.name() + "; try again.");
++                people.recordGrade(id, before.id(), today, into);
++                PersonResponse saved = people.find(id, before.id());
++                String gradeToday = saved != null ? saved.grade() : into;
++                audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + before.name() + " grade=" + gradeToday);
++                rollup.report(id, by, figuresBefore);
++                merged++;
++            }
++            // Then the figures the merge as a whole moved.
++            rollup.report(id, by, mergeBefore);
++        } catch (InvalidSheetException | RuntimeException e) {
++            audit.discard();
++            throw e;
++        }
++        audit.release();
++        response.send(new GradeMergeResponse(merged));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merge.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merge.POST.yml
+new file mode 100644
+index 00000000..a77977f4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merge.POST.yml
+@@ -0,0 +1,3 @@
++merge:
++  class: net.officefloor.hq.app.grade.MergeGrade
++  govern: [ transaction ]
