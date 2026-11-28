@@ -2,7 +2,9 @@ import { Component, input } from '@angular/core';
 import { StatusSummary } from '../summary/summary';
 
 // The sheet's header counters, shown at all times: people (retired included), claims per status
-// (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them).
+// (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them);
+// then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
+// (by name or alias, as names are compared), blank when there is no such person.
 @Component({
   selector: 'app-header',
   template: `
@@ -18,6 +20,10 @@ import { StatusSummary } from '../summary/summary';
         <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
         <dt>Overdue total</dt>
         <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
+        <dt>My due total</dt>
+        <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
+        <dt>My overdue total</dt>
+        <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
       </dl>
     </header>
   `,
@@ -27,4 +33,6 @@ export class Header {
   readonly statuses = input.required<StatusSummary[]>();
   readonly dueTotal = input.required<string>();
   readonly overdueTotal = input.required<string>();
+  readonly myDueTotal = input.required<string>();
+  readonly myOverdueTotal = input.required<string>();
 }

@@ -51,6 +51,11 @@ interface Person {
   retirements?: { from: string; to: string }[];
 }
 
+/** A name as names are compared: trimmed, ignoring case. */
+function nameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
 interface Hold {
   from: string;
@@ -152,6 +157,8 @@ function csvField(v: string): string {
       [statuses]="statusSummary()"
       [dueTotal]="dueTotal()"
       [overdueTotal]="overdueTotal()"
+      [myDueTotal]="myDueTotal()"
+      [myOverdueTotal]="myOverdueTotal()"
     />
     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
@@ -818,6 +825,23 @@ export class People {
   protected readonly overdueTotal = computed(() =>
     money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
   );
+  /** The person with the signed-in user's name (by name or alias, as names are compared: trimmed, ignoring case); null when none. */
+  private readonly me = computed(() => {
+    const user = this.session.user();
+    if (user === null) return null;
+    const key = nameKey(user);
+    return this.people().find((p) => nameKey(p.name) === key || (p.aliases ?? []).some((a) => nameKey(a) === key)) ?? null;
+  });
+  /** The signed-in user's own due-total (as their row shows it); blank when no person has their name. */
+  protected readonly myDueTotal = computed(() => {
+    const p = this.me();
+    return p === null ? '' : dueText(this.dueOf(p));
+  });
+  /** The signed-in user's own overdue-total (as their row shows it); blank when no person has their name. */
+  protected readonly myOverdueTotal = computed(() => {
+    const p = this.me();
+    return p === null ? '' : money(this.overdueOf(p.id).cents);
+  });
   protected readonly money = money;
   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
   protected readonly descendants = signal<Consolidated>({
