@@ -1,0 +1,76 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
+index 2ff69acb..9fa0084e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbers.java
+@@ -11,7 +11,8 @@ public final class ClaimNumbers {
+     /**
+      * The number a claim numbered now on the sheet receives: with period numbering on (a from-date set and
+      * the sheet's today on or after it) the next in its period's sequence (the period containing its
+-     * due-by: <period>-<n>, or X-<n> in no period), else the sheet's next number.
++     * due-by: <period>-<n>, or X-<n> in no period), else the next in the
++     * sheet-wide sequence of the fiscal year its due-by falls in (FY&lt;yyyy&gt;-&lt;n&gt;, shared across the tree).
+      */
+     public static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
+             SettingRepository settings) {
+@@ -19,6 +20,7 @@ public final class ClaimNumbers {
+         java.time.LocalDate today = claims.today(id);
+         if (from != null && today != null && !today.isBefore(from))
+             return claims.nextPeriodNumber(id, periods.containing(id, ClaimRepository.dueByOf(claim)));
+-        return String.valueOf(claims.nextNumber(id));
++        java.time.LocalDate dueBy = ClaimRepository.dueByOf(claim);
++        return claims.nextFiscalNumber(id, ClaimRepository.fiscalYearOf(dueBy, settings.fiscalStartMonth(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 07726586..0f1f05e3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -243,6 +243,38 @@ public class ClaimRepository {
+         return n;
+     }
+ 
++    /**
++     * Take the next number in a fiscal year's sequence, shared across the sheet's tree: one past the
++     * highest that fiscal year has reached on any sheet of the tree. Returns the label FY&lt;yyyy&gt;-&lt;n&gt;.
++     */
++    public String nextFiscalNumber(String sheetId, int fiscalYear) {
++        java.util.List<String> tree = new java.util.ArrayList<>(treeOf(sheetId));
++        java.util.Collections.sort(tree);
++        String key = "FY:" + fiscalYear;
++        long last = 0;
++        boolean found = false;
++        for (String s : tree) {
++            List<Long> seq = jdbc.queryForList("SELECT claim_seq FROM sheet WHERE id = ? FOR UPDATE", Long.class, s);
++            if (seq.isEmpty()) continue;
++            if (s.equals(sheetId)) found = true;
++            List<Long> fy = jdbc.queryForList("SELECT last_n FROM claim_period_seq WHERE sheet_id = ? AND seq_key = ?",
++                    Long.class, s, key);
++            if (!fy.isEmpty() && fy.get(0) != null) last = Math.max(last, fy.get(0));
++        }
++        if (!found) throw new IllegalStateException("No such sheet.");
++        long n = last + 1;
++        jdbc.update("MERGE INTO claim_period_seq t USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(220)), CAST(? AS BIGINT))) s(sid, k, n)"
++                + " ON t.sheet_id = s.sid AND t.seq_key = s.k"
++                + " WHEN MATCHED THEN UPDATE SET t.last_n = s.n"
++                + " WHEN NOT MATCHED THEN INSERT (sheet_id, seq_key, last_n) VALUES (s.sid, s.k, s.n)", sheetId, key, n);
++        return "FY" + fiscalYear + "-" + n;
++    }
++
++    /** The fiscal year (named by the calendar year its first day falls in) a date falls in. */
++    public static int fiscalYearOf(LocalDate date, int startMonth) {
++        return date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
++    }
++
+     /** The ids of every sheet in a sheet's tree: its topmost ancestor and all that ancestor's descendants. */
+     private java.util.Set<String> treeOf(String sheetId) {
+         java.util.Set<String> up = new java.util.HashSet<>();
+diff --git a/src/main/resources/db/migration/V67__fiscal_numbering.sql b/src/main/resources/db/migration/V67__fiscal_numbering.sql
+new file mode 100644
+index 00000000..2b4c4c64
+--- /dev/null
++++ b/src/main/resources/db/migration/V67__fiscal_numbering.sql
+@@ -0,0 +1,4 @@
++-- Sheet-wide numbering restarts each fiscal year: claims opened from now on are numbered FY<yyyy>-<n>,
++-- counted in claim_period_seq under seq_key 'FY:' || yyyy (shared across a sheet's tree).
++-- Numbers already given stay; sheet.claim_seq is kept but no longer advanced.
++SELECT 1;
