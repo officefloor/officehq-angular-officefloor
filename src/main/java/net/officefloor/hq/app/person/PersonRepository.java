@@ -119,7 +119,7 @@ public class PersonRepository {
                 sheetId);
         Map<Long, List<String>> statements = new HashMap<>();
         jdbc.query("SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ?"
-                + " ORDER BY statement_date, seq",
+                + " ORDER BY seq",
                 (RowCallbackHandler) rs -> statements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                         .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
                                 : rs.getBigDecimal(3).setScale(2).toPlainString())),

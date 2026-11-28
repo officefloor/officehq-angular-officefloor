@@ -6,6 +6,7 @@ import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, g
 import { Period, Periods, periodOf } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { Dashboard } from '../dashboard/dashboard';
 import { Delegation } from '../delegation/delegation';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Holidays } from '../holidays/holidays';
@@ -169,7 +170,7 @@ const PERSON_COLUMNS = [
 
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
+  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -179,6 +180,12 @@ const PERSON_COLUMNS = [
       [myDueTotal]="myDueTotal()"
       [myOverdueTotal]="myOverdueTotal()"
       [myCrewDueTotal]="myCrewDueTotal()"
+    />
+    <app-dashboard
+      [steward]="steward()"
+      [pending]="statusCount('PENDING')"
+      [review]="statusCount('REVIEW')"
+      [overdue]="overdueCount()"
     />
     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
@@ -1253,6 +1260,12 @@ export class People {
     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
   );
   /** Per status: how many of the sheet's claims have it. */
+  /** Whether the signed-in user is a steward on the sheet (by their role, or a delegation in force), as of the as-of date when set. */
+  protected readonly steward = signal(false);
+  /** How many of the sheet's claims have a status. */
+  protected statusCount(status: string): number {
+    return this.statusSummary().find((s) => s.status === status)?.count ?? 0;
+  }
   protected readonly statusSummary = computed<StatusSummary[]>(() => {
     const claims = this.claims();
     return SUMMARY_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
@@ -2633,12 +2646,16 @@ export class People {
         firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
         firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/tags-left`)),
       ]);
+      const role = await firstValueFrom(
+        this.http.get<{ role: string }>(`/api/sheets/${encodeURIComponent(sheet)}/role`, { params: { by } }),
+      ).catch(() => null);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
         this.lastBatch.set(batch.last ?? null);
         this.descendants.set(descendants);
         this.claims.set(claims);
         this.tagsLeft.set(tagsLeft);
+        this.steward.set(role?.role === 'steward');
         this.rates.set(rates);
         this.periods.set(periods);
         this.patrons.set(patrons);

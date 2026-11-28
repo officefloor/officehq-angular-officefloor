@@ -9,7 +9,7 @@ import java.util.List;
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
  * statement, count in no live total), and their own terms in days in force on the sheet's today (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"), and their statement lines (each statement still standing, by date oldest first, ties in the order taken, each "<statement date> <due-total>"). {@code grade} is the
+ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"), and their statement lines (each statement still standing, in the order taken, each "<statement date> <due-total>"). {@code grade} is the
  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
  * (the first, from the beginning of time, with a null from-date).
  */
