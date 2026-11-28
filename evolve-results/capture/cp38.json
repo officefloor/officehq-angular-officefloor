@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bb178d39dfe083cee4282a448a04b9d27949996b",
+  "reset_sha": "",
+  "preagent_sha": "0fff74ba54e40167b85ae617c4f481ee442774fe",
+  "prev_sha": "0fff74ba54e40167b85ae617c4f481ee442774fe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1134118,
+    "input_tokens": 6,
+    "output_tokens": 736,
+    "cache_read_tokens": 176167,
+    "cache_creation_tokens": 1311,
+    "num_turns": 2,
+    "duration_ms": 8437,
+    "duration_api_ms": 114660,
+    "model": "claude-opus-5-5",
+    "session_id": "35e432ec-e3cb-433c-a3cb-0d8056f2cbd5",
+    "stop_reason": "success",
+    "result_text": "Each grade can now have its own terms, and a claim's due-by is now fixed when the claim is created. All 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**Terms per grade**\n- Settings now has a terms field for each of grades A, B and C (`setting-terms-A` etc.), each showing the terms in force for that grade (`setting-terms-A-current` etc.).\n- Saving one writes `SETTING_CHANGED ... key=terms-<grade> value=<days>` to the audit file.\n- A grade with no terms of its own shows and uses the sheet's terms. Saving a grade's field blank clears its own terms; that writes an audit line ending in an empty `value=`.\n\n**Fixed due-by**\n- A new database migration (`V25__claim_due_by.sql`) adds a `due_by` column to claims.\n- When a claim is added (normal add or quick add), its due-by is set to its date plus the terms of the grade its person has on that date. Changing the terms or the claim's date later doesn't move it.\n- The overdue check and late charge use the stored due-by, in both the server totals (`Rollup.java`) and the screen.\n\n**Things to know**\n- **Claims that already exist:** the migration gives each one its date plus its sheet's current terms (14 if never set). Per-grade terms didn't exist before, so nothing else was possible.\n- **Moving a claim to another person** keeps its due-by. I chose this because the request says it's fixed at creation; it isn't recalculated for the new person's grade.\n- **Allowed grades:** the per-grade keys only accept A, B and C, the same fixed list that people and rates use.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1134118,
+        "num_turns": 2,
+        "duration_ms": 8437,
+        "duration_api_ms": 114660,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
