@@ -46,12 +46,28 @@ public class ChangeClaimStatus {
     }
 
     /**
-     * Apply one status change to one claim of a sheet, returning the changed claim; a change that is
-     * not allowed throws before anything is written (to the store or the audit file).
+     * Check, writing nothing, that one status change with no reason would go through; throws the refusal
+     * it would give otherwise.
      */
+    static void check(String id, String by, long cid, String action, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
+            throws InvalidSheetException {
+        apply(id, by, cid, action, null, claims, periods, settings, audit, rollup, watches, true);
+    }
+
     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
+        return apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup, watches, false);
+    }
+
+    /**
+     * Apply one status change to one claim of a sheet, returning the changed claim; a change that is
+     * not allowed throws before anything is written (to the store or the audit file).
+     */
+    private static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches,
+            boolean checkOnly) throws InvalidSheetException {
         settings.refuseViewer(id, by);
         if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup, watches);
         List<String> from;
@@ -167,6 +183,7 @@ public class ChangeClaimStatus {
         boolean settling = to.equals("SETTLED");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
+        if (checkOnly) return claim;
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
