@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
  * VOID; a voided claim keeps its number). A SETTLED claim may be voided only by a steward, within 7 days
- * of its settlement (the status log's SETTLED date) by the sheet's today; its frozen figure is reversed out
+ * of its settlement (the status log's SETTLED date) by the sheet's today; delete (DRAFT to DELETED, counted
+ * nowhere) and restore (DELETED back to DRAFT, only on the sheet's today it was deleted); its frozen figure is reversed out
  * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
@@ -99,6 +100,16 @@ public class ChangeClaimStatus {
                 to = "OPEN";
                 event = "CLAIM_REJECTED";
             }
+            case "delete" -> {
+                from = List.of("DRAFT");
+                to = "DELETED";
+                event = "CLAIM_DELETED";
+            }
+            case "restore" -> {
+                from = List.of("DELETED");
+                to = "DRAFT";
+                event = "CLAIM_RESTORED";
+            }
             default -> throw new InvalidSheetException("Unknown status change.");
         }
         ClaimResponse claim = claims.find(id, cid);
@@ -110,10 +121,19 @@ public class ChangeClaimStatus {
                 case "settle" -> "settled";
                 case "approve" -> "approved";
                 case "reject" -> "rejected";
+                case "delete" -> "deleted";
+                case "restore" -> "restored";
                 default -> "voided";
             } + ".");
         if (action.equals("settle") && claim.deferredOn(claims.today(id)))
             throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be settled before then.");
+        // A deleted claim can be restored only on the sheet's today it was deleted.
+        if (action.equals("restore")) {
+            java.time.LocalDate deletedOn = claims.lastLoggedOn(id, cid, "DELETED");
+            java.time.LocalDate today = claims.today(id);
+            if (deletedOn == null || today == null || !today.equals(deletedOn))
+                throw new InvalidSheetException("A deleted claim can only be restored on the day it was deleted.");
+        }
         boolean steward = "steward".equals(settings.role(id, by));
         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
             throw new InvalidSheetException("Your role may not " + action + " a claim.");

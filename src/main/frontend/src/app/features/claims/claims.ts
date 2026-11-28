@@ -15,7 +15,8 @@ export interface Claim {
   /** yyyy-mm-dd. */
   date: string;
   note: string;
-  /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED or VOID. */
+  /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED, VOID or
+   *  DELETED (a deleted draft, counted nowhere; restorable on the sheet's today it was deleted). */
   status: ClaimStatus;
   /** Given when opened; null for a draft or a voided claim. */
   /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
@@ -60,7 +61,7 @@ export interface Claim {
   batch?: number | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 /**
  * Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do,
@@ -85,7 +86,7 @@ export function isBound(c: Claim): boolean {
   return c.stated && c.status !== 'PENDING';
 }
 
-type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
 
 /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
@@ -358,6 +359,10 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
           <button type="button" data-testid="claim-resettle" [attr.aria-label]="'Re-settle claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'resettle')">Re-settle</button>
+          <button type="button" data-testid="claim-delete" [attr.aria-label]="'Delete claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'delete')">Delete</button>
+          <button type="button" data-testid="claim-restore" [attr.aria-label]="'Restore claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'restore')">Restore</button>
           <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
           <input
             [id]="'claim-reject-reason-' + c.id"
@@ -974,7 +979,7 @@ export class Claims {
     this.error.set(null);
   }
 
-  /** Open, settle, void, approve or reject a claim; a change its status does not allow is refused on its row. */
+  /** Open, settle, void, approve, reject, delete or restore a claim; a change its status does not allow is refused on its row. */
   protected async act(c: Claim, action: StatusAction): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);
