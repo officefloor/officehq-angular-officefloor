@@ -1018,7 +1018,7 @@ const PERSON_COLUMNS = [
               [personId]="p.id"
               [personName]="p.name"
               [plans]="plansByPerson().get(p.id) ?? []"
-              (added)="plans.set($event)"
+              (added)="plansChanged($event)"
             />
             <app-claims
               [personId]="p.id"
@@ -3357,6 +3357,19 @@ export class People {
   }
 
   /** Make the plans' DRAFT claims due so far; shows how many were made. */
+  /** A plan was added or changed: show the sheet's plans, and re-read the claims (a plan's new amount reaches its drafts). */
+  protected async plansChanged(plans: Plan[]): Promise<void> {
+    this.plans.set(plans);
+    const sheet = this.session.sheet();
+    if (sheet === null) return;
+    try {
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`));
+      if (this.session.sheet() === sheet) this.claims.set(claims);
+    } catch {
+      // the claims shown stay as they were until the sheet is re-loaded
+    }
+  }
+
   protected async generatePlans(e: Event): Promise<void> {
     e.preventDefault();
     if (this.generatingPlans()) return;

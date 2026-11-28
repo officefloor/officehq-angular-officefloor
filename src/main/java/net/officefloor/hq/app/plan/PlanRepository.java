@@ -112,6 +112,12 @@ public class PlanRepository {
         return n != null && n > 0;
     }
 
+    /** The ids of the claims the plan has made, in plan-date order. */
+    public List<Long> madeClaims(long planId) {
+        return jdbc.query("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY on_date, id",
+                (rs, n) -> rs.getLong(1), planId);
+    }
+
     public void recordMade(String sheetId, long planId, LocalDate on, long claimId) {
         jdbc.update("INSERT INTO plan_claim (sheet_id, plan_id, on_date, claim_id) VALUES (?, ?, ?, ?)", sheetId,
                 planId, on, claimId);
