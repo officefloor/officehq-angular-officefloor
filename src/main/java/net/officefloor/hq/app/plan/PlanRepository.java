@@ -27,7 +27,7 @@ public class PlanRepository {
                 (rs, n) -> withNextDates(new PlanResponse(rs.getLong(1), rs.getLong(2),
                         rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
                         rs.getInt(5), (Integer) rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(),
-                        rs.getInt(8), "", false), today),
+                        rs.getInt(8), "", false, List.of()), today),
                 sheetId);
     }
 
@@ -42,7 +42,7 @@ public class PlanRepository {
                 .filter(on -> on.isAfter(today) && !skipped(pauses, on)).limit(NEXT_DATES).map(LocalDate::toString)
                 .collect(java.util.stream.Collectors.joining(", "));
         return new PlanResponse(plan.id(), plan.personId(), plan.amount(), plan.start(), plan.every(), plan.day(),
-                plan.end(), plan.generated(), next, paused);
+                plan.end(), plan.generated(), next, paused, changes(plan.id()));
     }
 
     /** A pause of a plan: from the day paused to the day resumed (null while still paused). */
@@ -62,6 +62,20 @@ public class PlanRepository {
         for (Pause p : pauses)
             if (!on.isBefore(p.paused()) && (p.resumed() == null || on.isBefore(p.resumed()))) return true;
         return false;
+    }
+
+    /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
+    public List<String> changes(long planId) {
+        return jdbc.query("SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id",
+                (rs, n) -> rs.getDate(1).toLocalDate() + " amount=" + rs.getBigDecimal(2).setScale(2).toPlainString(),
+                planId);
+    }
+
+    /** Set the plan's amount for claims generated from now on, and record the change on the day. */
+    public void changeAmount(String sheetId, long planId, LocalDate on, BigDecimal amount) {
+        jdbc.update("UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?", amount, planId, sheetId);
+        jdbc.update("INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)", sheetId,
+                planId, on, amount);
     }
 
     public void pause(String sheetId, long planId, LocalDate on) {

@@ -22,6 +22,8 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused (no next dates while paused). */
   paused: boolean;
+  /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
+  changes: string[];
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -51,6 +53,18 @@ function errorText(err: unknown, fallback: string): string {
               (click)="setPaused(pl, true)">Pause plan</button>
             <button type="button" data-testid="plan-resume" [disabled]="busy() === pl.id"
               (click)="setPaused(pl, false)">Resume plan</button>
+            <label [attr.for]="'plan-amount-' + pl.id">New amount</label>
+            <input [id]="'plan-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
+              [value]="newAmounts()[pl.id] ?? ''" (input)="setNewAmount(pl.id, value($event))" />
+            <button type="button" data-testid="plan-amount-save" [disabled]="busy() === pl.id"
+              (click)="changeAmount(pl)">Save amount</button>
+            @if (pl.changes.length > 0) {
+              <ul [attr.aria-label]="'Amount changes of plan from ' + pl.start">
+                @for (line of pl.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ line }}</li>
+                }
+              </ul>
+            }
             @if (rowError()?.planId === pl.id) {
               <p role="alert" data-testid="plan-error">{{ rowError()?.message }}</p>
             }
@@ -102,6 +116,9 @@ export class PersonPlans {
   /** The plan whose pause or resume is running. */
   protected readonly busy = signal<number | null>(null);
 
+  /** The new amount typed on each plan's row. */
+  protected readonly newAmounts = signal<Record<number, string>>({});
+
   constructor() {
     effect(() => {
       this.session.sheet();
@@ -115,6 +132,40 @@ export class PersonPlans {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected setNewAmount(planId: number, text: string): void {
+    this.newAmounts.update((m) => ({ ...m, [planId]: text }));
+    if (this.rowError()?.planId === planId) this.rowError.set(null);
+  }
+
+  /** Change the plan's amount for the claims generated from the sheet's today on. */
+  protected async changeAmount(plan: Plan): Promise<void> {
+    if (this.busy() !== null) return;
+    this.rowError.set(null);
+    this.error.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ planId: plan.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busy.set(plan.id);
+    try {
+      const plans = await firstValueFrom(
+        this.http.post<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans/${plan.id}/amount`, {
+          by,
+          amount: this.newAmounts()[plan.id] ?? '',
+        }),
+      );
+      if (this.session.sheet() !== sheet) return;
+      this.newAmounts.update((m) => ({ ...m, [plan.id]: '' }));
+      this.added.emit(plans);
+    } catch (err) {
+      this.rowError.set({ planId: plan.id, message: errorText(err, 'The plan amount could not be changed.') });
+    } finally {
+      this.busy.set(null);
+    }
   }
 
   /** Pause (true) or resume (false) a plan on the sheet's today. */
