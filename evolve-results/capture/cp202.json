@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ccbcf39b008feee73dfc94b9c8a5dfff328e903e",
+  "reset_sha": "",
+  "preagent_sha": "af535ed76ec39c06db14a6eb8412253c1609ae4d",
+  "prev_sha": "af535ed76ec39c06db14a6eb8412253c1609ae4d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7582548000000001,
+    "input_tokens": 54,
+    "output_tokens": 8165,
+    "cache_read_tokens": 1064814,
+    "cache_creation_tokens": 47722,
+    "num_turns": 26,
+    "duration_ms": 1056039,
+    "duration_api_ms": 88326,
+    "model": "claude-opus-5-5",
+    "session_id": "ed5a0cf3-01ac-4a25-851c-1bb98b97c902",
+    "stop_reason": "success",
+    "result_text": "I added the snapshot comparison, and `bin/e2e` now passes all 4 tests in the spec.\n\n**What it does:** the people screen has a new \"Snapshot comparison\" section with a from-date (`snapshot-from`), a to-date (`snapshot-to`) and a **Compare snapshots** button (`snapshot-compare`). Pressing the button lists one `snapshot-line` per person, in the order the people list shows them, as `<name> <then> <now>`:\n- **then** is the due-total from the snapshot taken when the sheet's today was moved off the from-date. It's empty if there is no such snapshot.\n- **now** is the snapshot figure for the to-date the same way. If the to-date is blank, it's the person's current due-total, shown just as in their row (`n/a` when not applicable).\n- If the same day was left more than once, the latest snapshot for it is used.\n- Trailing blanks are trimmed, so a person with no snapshot on either date shows just their name.\n\n**Change made along the way:** the first run failed because the screen's copy of the people was out of date. After the hold on Ada, only Ada's row had been refreshed, so Ben's snapshots were missing from the comparison. The Compare button now reloads the people from the store before building the lines.\n\n**Things to know:**\n- The whole change is in `src/main/frontend/src/app/features/people/people.ts`. Snapshots were already stored per person and sent to the front end, so the server, database and audit records are unchanged.\n- That reload covers only the people. The current due-total (\"now\" with a blank to-date) is still worked out from the claims and rates the screen already has loaded.\n- The list follows what the people list shows, so retired people appear only when \"show retired\" is on.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7582548000000001,
+        "num_turns": 26,
+        "duration_ms": 1056039,
+        "duration_api_ms": 88326,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

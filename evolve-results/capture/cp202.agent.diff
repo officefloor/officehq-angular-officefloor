@@ -1,0 +1,65 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a9e5c25e..8cf3bf3a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -300,6 +300,20 @@ const PERSON_COLUMNS = [
+           <p role="alert" data-testid="person-form-error">{{ err }}</p>
+         }
+       </form>
++      <section aria-label="Snapshot comparison">
++        <label for="snapshot-from">Compare snapshot from</label>
++        <input id="snapshot-from" type="date" data-testid="snapshot-from" [value]="snapshotFrom()"
++          (input)="snapshotFrom.set(inputValue($event))" />
++        <label for="snapshot-to">to</label>
++        <input id="snapshot-to" type="date" data-testid="snapshot-to" [value]="snapshotTo()"
++          (input)="snapshotTo.set(inputValue($event))" />
++        <button type="button" data-testid="snapshot-compare" (click)="compareSnapshots()">Compare snapshots</button>
++        <ul aria-label="Snapshot comparison lines">
++          @for (l of snapshotLines(); track $index) {
++            <li data-testid="snapshot-line">{{ l }}</li>
++          }
++        </ul>
++      </section>
+       <section aria-label="Consolidated figures">
+         <p>Consolidated (this sheet and its descendants): people
+           <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
+@@ -1030,6 +1044,39 @@ export class People {
+     }
+     return lines;
+   });
++  /** The snapshot comparison: its from-date, to-date (blank: now) and its lines. */
++  protected readonly snapshotFrom = signal('');
++  protected readonly snapshotTo = signal('');
++  protected readonly snapshotLines = signal<string[]>([]);
++  /** The due-total a person's latest snapshot taken when leaving the given day shows ('' when none). */
++  private snapshotOn(p: Person, day: string): string {
++    let found = '';
++    for (const s of p.snapshots ?? []) if (s.startsWith(day + ' ')) found = s.slice(day.length + 1);
++    return found;
++  }
++  /** Per person in list order: "<name> <then> <now>", trimmed. */
++  protected async compareSnapshots(): Promise<void> {
++    const from = this.snapshotFrom().trim();
++    const to = this.snapshotTo().trim();
++    this.snapshotLines.set([]);
++    // The snapshots are re-read from the store: another change may have written some since the list loaded.
++    const sheet = this.session.sheet();
++    if (sheet) {
++      try {
++        const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++        if (this.session.sheet() === sheet) this.people.set(list);
++      } catch {
++        // compare with the list as it is
++      }
++    }
++    this.snapshotLines.set(
++      this.listed().map((p) => {
++        const then = from === '' ? '' : this.snapshotOn(p, from);
++        const now = to === '' ? dueText(this.dueOf(p)) : this.snapshotOn(p, to);
++        return [p.name, then, now].join(' ').trimEnd();
++      }),
++    );
++  }
+   protected readonly listed = computed(() => {
+     const shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+     return this.sorted(shown, this.session.sortBy());
