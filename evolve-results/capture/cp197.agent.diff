@@ -1,0 +1,166 @@
+diff --git a/src/main/frontend/src/app/features/activity/activity.ts b/src/main/frontend/src/app/features/activity/activity.ts
+new file mode 100644
+index 00000000..ee37800c
+--- /dev/null
++++ b/src/main/frontend/src/app/features/activity/activity.ts
+@@ -0,0 +1,71 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++function errorText(err: unknown, fallback: string): string {
++  return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
++}
++
++// The sheet's activity: for every user and event in its audit file, "<user> <EVENT> <count>",
++// sorted by user then event. It only reads the file.
++@Component({
++  selector: 'app-activity',
++  template: `
++    <section aria-labelledby="activity-heading">
++      <h2 id="activity-heading">Activity</h2>
++      <button type="button" data-testid="activity-show" [disabled]="busy()" (click)="show()">Show activity</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="activity-error">{{ err }}</p>
++      }
++      <ul aria-label="Activity lines">
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Activity {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++  private fetches = 0;
++
++  constructor() {
++    // A different sheet's lines never linger.
++    effect(() => {
++      this.session.sheet();
++      untracked(() => {
++        this.fetches++;
++        this.lines.set([]);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected async show(): Promise<void> {
++    this.error.set(null);
++    this.lines.set([]);
++    const sheet = this.session.sheet();
++    if (sheet === null) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const n = ++this.fetches;
++    this.busy.set(true);
++    try {
++      const res = await firstValueFrom(
++        this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/activity`),
++      );
++      if (n === this.fetches && this.session.sheet() === sheet) this.lines.set(res.lines ?? []);
++    } catch (err) {
++      if (n === this.fetches) this.error.set(errorText(err, 'The activity could not be read.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c0b79bfd..cd80a1e0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -9,6 +9,7 @@ import { Settings } from '../settings/settings';
+ import { Dashboard } from '../dashboard/dashboard';
+ import { Delegation } from '../delegation/delegation';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { Activity } from '../activity/activity';
+ import { Holidays } from '../holidays/holidays';
+ import { TreeSearch } from '../search/tree-search';
+ import { Header } from '../header/header';
+@@ -181,7 +182,7 @@ const PERSON_COLUMNS = [
+ 
+ @Component({
+   selector: 'app-people',
+-  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
++  imports: [Activity, AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -204,6 +205,7 @@ const PERSON_COLUMNS = [
+     <app-holidays />
+     <app-tree-search />
+     <app-audit-viewer />
++    <app-activity />
+     <app-void-reasons />
+     <app-claim-templates />
+     <app-sheet-notes />
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ActivityResponse.java b/src/main/java/net/officefloor/hq/app/audit/ActivityResponse.java
+new file mode 100644
+index 00000000..ae76956e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/ActivityResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.List;
++
++/** The sheet's activity: one "<user> <EVENT> <count>" line per user and event, sorted by user then event. */
++public record ActivityResponse(List<String> lines) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java b/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java
+new file mode 100644
+index 00000000..98870379
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The sheet's activity: for every user and every event in the sheet's audit lines, one line
++ * "&lt;user&gt; &lt;EVENT&gt; &lt;count&gt;", sorted by user then event. It only reads the audit file.
++ */
++public class ViewActivity {
++
++    public void view(@PathVariable("sheetId") String sheetId, Audit audit,
++            ObjectResponse<ActivityResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        Map<String, Map<String, Integer>> counts = new TreeMap<>();
++        for (String line : audit.linesFor(id)) {
++            String[] parts = line.split(" ");
++            if (parts.length < 3 || !parts[2].startsWith("by=")) continue;
++            String user = parts[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        response.send(new ActivityResponse(lines));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 00000000..52998ac5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,2 @@
++view:
++  class: net.officefloor.hq.app.audit.ViewActivity
