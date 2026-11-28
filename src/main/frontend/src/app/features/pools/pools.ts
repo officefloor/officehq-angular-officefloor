@@ -17,11 +17,19 @@ function heldOn(p: PoolPerson | undefined, date: string | null): boolean {
   return date !== null && (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
 }
 
-/** A member: a person (personId) or another pool (poolId). */
+/** A member: a person (personId) or another pool (poolId), with the dates of the membership (null: open-ended). */
 interface PoolMember {
   personId: number | null;
   poolId: number | null;
   share: string;
+  from?: string | null;
+  to?: string | null;
+}
+
+/** Whether the membership's dates (inclusive) include the date (no date: always). */
+function memberOn(m: PoolMember, date: string | null): boolean {
+  if (date === null) return true;
+  return (m.from == null || date >= m.from) && (m.to == null || date <= m.to);
 }
 
 interface Pool {
@@ -130,6 +138,12 @@ function errorText(err: unknown, fallback: string): string {
               [value]="shares().get(v.pool.id) ?? ''" (input)="setShare(v.pool.id, inputValue($event))" />
             <button type="button" data-testid="pool-member-add" [disabled]="adding() === v.pool.id"
               (click)="addMember(v.pool)">Add member</button>
+            <label [attr.for]="'pool-member-from-' + v.pool.id">From (optional)</label>
+            <input [id]="'pool-member-from-' + v.pool.id" data-testid="pool-member-from" placeholder="yyyy-mm-dd"
+              [value]="froms().get(v.pool.id) ?? ''" (input)="setFrom(v.pool.id, inputValue($event))" />
+            <label [attr.for]="'pool-member-to-' + v.pool.id">To (optional)</label>
+            <input [id]="'pool-member-to-' + v.pool.id" data-testid="pool-member-to" placeholder="yyyy-mm-dd"
+              [value]="tos().get(v.pool.id) ?? ''" (input)="setTo(v.pool.id, inputValue($event))" />
             @if (memberError(); as err) {
               @if (err.id === v.pool.id) {
                 <p role="alert" data-testid="pool-error">{{ err.message }}</p>
@@ -155,6 +169,10 @@ export class Pools {
   protected readonly choices = signal<Map<number, string>>(new Map());
   /** The share typed on each pool's row, by pool id. */
   protected readonly shares = signal<Map<number, string>>(new Map());
+  /** The from-date typed on each pool's row, by pool id (blank: none). */
+  protected readonly froms = signal<Map<number, string>>(new Map());
+  /** The to-date typed on each pool's row, by pool id (blank: none). */
+  protected readonly tos = signal<Map<number, string>>(new Map());
   /** The pool a member is being added to. */
   protected readonly adding = signal<number | null>(null);
   /** The refusal of the last member added to a pool, shown on that pool's row. */
@@ -174,25 +192,27 @@ export class Pools {
     const views = new Map<number, PoolView>();
     const build = (pool: Pool, pot: number | null): void => {
       let total = 0;
+      // A member whose dates do not include today is left out entirely: no share counted, no cut.
       const members = pool.members.map((m) => {
+        const outside = !memberOn(m, today);
         if (m.poolId !== null) {
           const sub = byId.get(m.poolId);
-          total += cents(m.share);
-          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, cut: '' };
+          if (!outside) total += cents(m.share);
+          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, outside, cut: '' };
         }
         const p = m.personId === null ? undefined : people.get(m.personId);
         const retired = p !== undefined && p.retiredFrom !== null;
-        if (!retired) total += cents(m.share);
-        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), cut: '' };
+        if (!retired && !outside) total += cents(m.share);
+        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
       });
       const balanced = total === 10000;
       let c: number[] | null = null;
       const personCuts: { personId: number; cents: number }[] = [];
       if (balanced && pot !== null) {
-        c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held })));
-        members.forEach((m, i) => (m.cut = moneyText(c![i])));
+        c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
+        members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
         pool.members.forEach((m, i) => {
-          if (m.personId !== null) personCuts.push({ personId: m.personId, cents: c![i] });
+          if (m.personId !== null && !members[i].outside) personCuts.push({ personId: m.personId, cents: c![i] });
         });
       }
       views.set(pool.id, {
@@ -204,7 +224,7 @@ export class Pools {
       });
       members.forEach((m, i) => {
         const sub = m.poolId === null ? undefined : byId.get(m.poolId);
-        if (sub !== undefined && !views.has(sub.id)) build(sub, c === null ? null : c[i]);
+        if (sub !== undefined && !views.has(sub.id)) build(sub, c === null || m.outside ? null : c[i]);
       });
     };
     const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
@@ -275,6 +295,16 @@ export class Pools {
     if (this.memberError()?.id === poolId) this.memberError.set(null);
   }
 
+  protected setFrom(poolId: number, value: string): void {
+    this.froms.update((m) => new Map(m).set(poolId, value));
+    if (this.memberError()?.id === poolId) this.memberError.set(null);
+  }
+
+  protected setTo(poolId: number, value: string): void {
+    this.tos.update((m) => new Map(m).set(poolId, value));
+    if (this.memberError()?.id === poolId) this.memberError.set(null);
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return;
@@ -318,17 +348,21 @@ export class Pools {
       return;
     }
     const share = (this.shares().get(pool.id) ?? '').trim();
+    const from = (this.froms().get(pool.id) ?? '').trim();
+    const to = (this.tos().get(pool.id) ?? '').trim();
     this.adding.set(pool.id);
     try {
       const res = await firstValueFrom(
         this.http.post<Pool[]>(`${this.url(sheet)}/${pool.id}/members`, choice.startsWith('pool:')
-          ? { by, poolId: Number(choice.slice(5)), share }
-          : { by, personId: Number(choice), share }),
+          ? { by, poolId: Number(choice.slice(5)), share, from, to }
+          : { by, personId: Number(choice), share, from, to }),
       );
       this.fetches++;
       if (this.session.sheet() === sheet) this.pools.set(res ?? []);
       this.shares.update((m) => new Map(m).set(pool.id, ''));
       this.choices.update((m) => new Map(m).set(pool.id, ''));
+      this.froms.update((m) => new Map(m).set(pool.id, ''));
+      this.tos.update((m) => new Map(m).set(pool.id, ''));
     } catch (err) {
       this.memberError.set({ id: pool.id, message: errorText(err, 'The member could not be added.') });
     } finally {

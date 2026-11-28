@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,19 +27,24 @@ public class PoolRepository {
                     names.put(rs.getLong(1), rs.getString(2));
                 }, sheetId);
         Map<Long, List<PoolResponse.Member>> members = new LinkedHashMap<>();
-        jdbc.query("SELECT pool_id, person_id, member_pool_id, share FROM pool_member WHERE sheet_id = ? ORDER BY id",
+        jdbc.query("SELECT pool_id, person_id, member_pool_id, share, from_date, to_date FROM pool_member WHERE sheet_id = ? ORDER BY id",
                 rs -> {
                     long person = rs.getLong(2);
                     Long personId = rs.wasNull() ? null : person;
                     long pool = rs.getLong(3);
                     Long poolId = rs.wasNull() ? null : pool;
                     members.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PoolResponse.Member(
-                            personId, poolId, rs.getBigDecimal(4).setScale(2).toPlainString()));
+                            personId, poolId, rs.getBigDecimal(4).setScale(2).toPlainString(), date(rs.getDate(5)),
+                            date(rs.getDate(6))));
                 }, sheetId);
         List<PoolResponse> out = new ArrayList<>();
         for (Map.Entry<Long, String> e : names.entrySet())
             out.add(new PoolResponse(e.getKey(), e.getValue(), List.copyOf(members.getOrDefault(e.getKey(), List.of()))));
         return out;
+    }
+
+    private static String date(java.sql.Date d) {
+        return d == null ? null : d.toLocalDate().toString();
     }
 
     public boolean has(String sheetId, String name) {
@@ -65,9 +71,10 @@ public class PoolRepository {
         return n != null && n > 0;
     }
 
-    public void addMember(String sheetId, long poolId, long personId, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)", sheetId,
-                poolId, personId, share);
+    public void addMember(String sheetId, long poolId, long personId, BigDecimal share, LocalDate from,
+            LocalDate to) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, person_id, share, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, personId, share, from, to);
     }
 
     /** The pool this pool is a member of, or null when it is a member of none. */
@@ -85,8 +92,9 @@ public class PoolRepository {
                 Long.class, sheetId, poolId);
     }
 
-    public void addPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share) VALUES (?, ?, ?, ?)",
-                sheetId, poolId, memberPoolId, share);
+    public void addPoolMember(String sheetId, long poolId, long memberPoolId, BigDecimal share, LocalDate from,
+            LocalDate to) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_id, member_pool_id, share, from_date, to_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, poolId, memberPoolId, share, from, to);
     }
 }
