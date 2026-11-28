@@ -18,6 +18,8 @@ export interface Period {
   personTotals: Record<string, string>;
   /** Each person's carried figure fixed when it was closed or soft-closed (two decimals), by person id; empty while open. */
   personCarried?: Record<string, string>;
+  /** Each person's opening balance for it (two decimals), by person id: part of their live carried figure. */
+  personOpening?: Record<string, string>;
   /** Soft-closed: its due-total and each person's are fixed, but claims dated inside it can still change. */
   soft: boolean;
   /** The most OPEN or PENDING claims one person may have in it; null for no cap. */

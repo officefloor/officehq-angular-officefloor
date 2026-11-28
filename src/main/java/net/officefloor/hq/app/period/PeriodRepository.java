@@ -37,12 +37,41 @@ public class PeriodRepository {
                 carried.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
                         .put(Long.toString(rs.getLong(2)), c.setScale(2).toPlainString());
         }, sheetId);
-        return found.stream().map(p -> withTotals(p, totals.get(p.name()), carried.get(p.name()))).toList();
+        Map<String, Map<String, String>> openings = new HashMap<>();
+        for (Map.Entry<String, Map<Long, BigDecimal>> e : openings(sheetId).entrySet()) {
+            Map<String, String> m = new LinkedHashMap<>();
+            e.getValue().forEach((k, v) -> m.put(Long.toString(k), v.toPlainString()));
+            openings.put(e.getKey(), m);
+        }
+        return found.stream().map(p -> withTotals(p, totals.get(p.name()), carried.get(p.name()),
+                openings.get(p.name()))).toList();
     }
 
-    private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals, Map<String, String> carried) {
+    private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals, Map<String, String> carried,
+            Map<String, String> openings) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried);
+                totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried,
+                openings == null ? Map.of() : openings);
+    }
+
+    /** Each person's opening balance per period (two decimals): by period name, then person id. */
+    public Map<String, Map<Long, BigDecimal>> openings(String sheetId) {
+        Map<String, Map<Long, BigDecimal>> found = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, amount FROM opening_balance WHERE sheet_id = ? ORDER BY person_id",
+                rs -> {
+                    found.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                            .put(rs.getLong(2), rs.getBigDecimal(3).setScale(2));
+                }, sheetId);
+        return found;
+    }
+
+    /** Add an amount to a person's opening balance for a period of the sheet. */
+    public void addOpening(String sheetId, String period, long personId, BigDecimal amount) {
+        int n = jdbc.update("UPDATE opening_balance SET amount = amount + ? WHERE sheet_id = ? AND period_name = ?"
+                + " AND person_id = ?", amount, sheetId, period, personId);
+        if (n == 0)
+            jdbc.update("INSERT INTO opening_balance (sheet_id, period_name, person_id, amount) VALUES (?, ?, ?, ?)",
+                    sheetId, period, personId, amount);
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap";

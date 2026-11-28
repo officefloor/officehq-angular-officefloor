@@ -347,6 +347,23 @@ const PERSON_COLUMNS = [
           <p role="alert" data-testid="paste-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Paste opening balances" (submit)="importOpenings($event)">
+        <label for="opening-import">Paste opening balances, one per line: name,period,amount</label>
+        <textarea
+          id="opening-import"
+          data-testid="opening-import"
+          rows="3"
+          [value]="openingText()"
+          (input)="openingText.set(inputValue($event)); openingError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="opening-import-submit" [disabled]="openingBusy()">Add opening balances</button>
+        @if (openingDone() !== null) {
+          <p role="status">Lines added <strong data-testid="opening-import-done">{{ openingDone() }}</strong></p>
+        }
+        @if (openingError(); as err) {
+          <p role="alert" data-testid="opening-error">{{ err }}</p>
+        }
+      </form>
       <form aria-label="Generate plan claims" (submit)="generatePlans($event)">
         <button type="submit" data-testid="plan-generate" [disabled]="generatingPlans()">Generate plan claims</button>
         @if (plansGenerated() !== null) {
@@ -1134,7 +1151,8 @@ export class People {
           }
         }
         const earlier = periods.filter((q) => q.to < period.from);
-        let sum = 0;
+        const opening = period.personOpening?.[String(p.id)];
+        let sum = opening === undefined ? 0 : cents(opening);
         for (const c of this.claimsByPerson().get(p.id) ?? []) {
           const due = dueBy(c, terms);
           if (!earlier.some((q) => due >= q.from && due <= q.to)) continue;
@@ -1320,6 +1338,11 @@ export class People {
   protected readonly pasteAdded = signal<{ added: number } | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasting = signal(false);
+  protected readonly openingText = signal('');
+  /** How many lines the last opening-balance paste put through; cleared while the next one runs. */
+  protected readonly openingDone = signal<number | null>(null);
+  protected readonly openingError = signal<string | null>(null);
+  protected readonly openingBusy = signal(false);
   /** The sheet's plans in the order added. */
   protected readonly plans = signal<Plan[]>([]);
   /** Each person's plans, in the order added. */
@@ -1355,6 +1378,8 @@ export class People {
         this.quickError.set(null);
         this.pasteAdded.set(null);
         this.pasteError.set(null);
+        this.openingDone.set(null);
+        this.openingError.set(null);
         this.plans.set([]);
         this.plansGenerated.set(null);
         this.plansGenerateError.set(null);
@@ -2763,6 +2788,40 @@ export class People {
       );
     } finally {
       this.generatingPlans.set(false);
+    }
+  }
+
+  /** Add each pasted opening balance to its person's carried figure for the period; any failing line refuses the whole paste. */
+  protected async importOpenings(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.openingBusy()) return;
+    this.openingDone.set(null);
+    this.openingError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.openingError.set('Load a sheet first.');
+      return;
+    }
+    this.openingBusy.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ added: number }>(`${base}/paste-openings`, { by, text: this.openingText() }),
+      );
+      const periods = await firstValueFrom(this.http.get<Period[]>(`${base}/periods`));
+      if (this.session.sheet() !== sheet) return;
+      this.periods.set(periods);
+      this.openingText.set('');
+      this.openingDone.set(r.added);
+    } catch (err) {
+      this.openingError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The opening balances could not be added.',
+      );
+    } finally {
+      this.openingBusy.set(false);
     }
   }
 

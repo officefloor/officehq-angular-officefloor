@@ -42,6 +42,10 @@ public final class PeriodCloser {
             all.add(new LocalDate[] { LocalDate.parse(q.from()), LocalDate.parse(q.to()) });
         Map<Long, BigDecimal> carried = rollup.carriedByPerson(id, LocalDate.parse(period.from()),
                 LocalDate.parse(period.to()), all);
+        Map<Long, BigDecimal> opening = periods.openings(id).get(name);
+        if (opening != null)
+            for (Map.Entry<Long, BigDecimal> e : opening.entrySet())
+                if (carried.containsKey(e.getKey())) carried.merge(e.getKey(), e.getValue(), BigDecimal::add);
         if (soft) periods.softClose(id, name, total, byPerson, carried);
         else periods.close(id, name, total, byPerson, carried);
         Map<String, String> personTotals = new LinkedHashMap<>();
@@ -51,6 +55,12 @@ public final class PeriodCloser {
         Map<String, String> personCarried = new LinkedHashMap<>();
         carried.forEach((k, v) -> personCarried.put(Long.toString(k), v.toPlainString()));
         return new PeriodResponse(name, period.from(), period.to(), !soft, total.toPlainString(), personTotals, soft,
-                period.cap(), personCarried);
+                period.cap(), personCarried, opening == null ? Map.of() : openingText(opening));
+    }
+
+    private static Map<String, String> openingText(Map<Long, BigDecimal> opening) {
+        Map<String, String> m = new LinkedHashMap<>();
+        opening.forEach((k, v) -> m.put(Long.toString(k), v.toPlainString()));
+        return m;
     }
 }
