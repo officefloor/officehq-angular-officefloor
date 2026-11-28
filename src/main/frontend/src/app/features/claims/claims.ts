@@ -1161,6 +1161,8 @@ export class Claims {
     this.acting.set(c.id);
     // The editor fills at once, so what is typed while the lock is taken is not overwritten by it.
     this.openEditor(c);
+    let release = (): void => undefined;
+    this.lockPending = new Promise<void>((resolve) => (release = resolve));
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/lock`;
       const locked = await firstValueFrom(this.http.post<Claim>(url, { by }));
@@ -1176,8 +1178,13 @@ export class Claims {
       });
     } finally {
       this.acting.set(null);
+      this.lockPending = null;
+      release();
     }
   }
+
+  /** Settles once the claim lock being taken for the open editor is answered (null: none pending). */
+  private lockPending: Promise<void> | null = null;
 
   /** The amount typed in each claim's row, by claim id. */
   protected readonly inlineAmounts = signal<Record<number, string>>({});
@@ -1347,6 +1354,20 @@ export class Claims {
     // A second submit while the first is unanswered is dropped, so it never stores a second record.
     if (this.busy()) return;
     this.error.set(null);
+    // Saving the form is the next action: an earlier refusal on a claim's row no longer stands.
+    this.rowError.set(null);
+    // A save typed while the editor's lock is still being taken waits for it: a refused lock closes the
+    // editor and shows its refusal on the claim's row, and then there is nothing to save.
+    const editing = this.editingId();
+    if (editing !== null && this.lockPending !== null) {
+      this.busy.set(true);
+      try {
+        await this.lockPending;
+      } finally {
+        this.busy.set(false);
+      }
+      if (this.editingId() !== editing) return;
+    }
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {

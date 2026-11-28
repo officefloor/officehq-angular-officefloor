@@ -98,6 +98,8 @@ export class Crews {
   readonly people = input<CrewPerson[]>([]);
   /** Each person's due-total in cents (null: n/a), by person id. */
   readonly dues = input<Map<number, number | null>>(new Map());
+  /** Each person's name as the screen shows it ("<name> (<grade today>)"), by person id. */
+  readonly labels = input<Map<number, string>>(new Map());
 
   protected readonly crews = signal<Crew[]>([]);
   protected readonly name = signal('');
@@ -126,7 +128,7 @@ export class Crews {
       for (const id of [crew.leadId, ...crew.memberIds]) total += dues.get(id) ?? 0;
       return {
         crew,
-        lead: names.get(crew.leadId) ?? '',
+        lead: this.labels().get(crew.leadId) ?? names.get(crew.leadId) ?? '',
         members: crew.memberIds.map((id) => ({ id, name: names.get(id) ?? '' })),
         dueTotal: dueText(total),
         cents: total,

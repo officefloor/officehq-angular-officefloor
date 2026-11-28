@@ -208,7 +208,7 @@ const PERSON_COLUMNS = [
     <app-claim-templates />
     <app-sheet-notes />
     <app-pools #poolList [people]="people()" />
-    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
+    <app-crews [people]="people()" [labels]="namesWithGrade()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
@@ -583,7 +583,7 @@ const PERSON_COLUMNS = [
               [checked]="selectedPeople().has(p.id)"
               (change)="selectPerson(p.id, checkedValue($event))"
             />
-            <span data-testid="person-name">{{ p.name }}</span>
+            <span data-testid="person-name">{{ nameWithGrade(p) }}</span>
             <button
               type="button"
               data-testid="person-move-up"
@@ -1804,14 +1804,14 @@ export class People {
     return shares;
   }
 
-  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+  /** A person's patrons as "<name> (<grade today>) <share>", sorted by name, comma and space separated. */
   protected patronNamesOf(personId: number): string {
-    const names = new Map(this.people().map((p) => [p.id, p.name]));
+    const people = new Map(this.people().map((p) => [p.id, p]));
     return this.patronSharesOf(personId)
-      .filter((s) => names.has(s.id))
-      .map((s) => ({ name: names.get(s.id)!, share: s.share }))
+      .filter((s) => people.has(s.id))
+      .map((s) => ({ name: people.get(s.id)!.name, label: this.nameWithGrade(people.get(s.id)!), share: s.share }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .map((s) => `${s.name} ${money(s.share)}`)
+      .map((s) => `${s.label} ${money(s.share)}`)
       .join(', ');
   }
 
@@ -2176,6 +2176,14 @@ export class People {
   protected gradeToday(p: Person): string {
     return this.gradeOn(p, this.session.today());
   }
+
+  /** A person's name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
+  protected nameWithGrade(p: Person): string {
+    return `${p.name} (${this.gradeToday(p)})`;
+  }
+
+  /** Each person's name as the screen shows it, by person id. */
+  protected readonly namesWithGrade = computed(() => new Map(this.people().map((p) => [p.id, this.nameWithGrade(p)])));
 
   /** The grade's rate in force on the sheet's today, or null when none applies. */
   protected rateOf(grade: string): string | null {

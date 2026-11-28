@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /**
  * The people of the sheet and of every other sheet of its tree whose name or an alias contains the
- * text (case ignored), one line each as "&lt;sheet id&gt; &lt;name&gt; &lt;due-total&gt;": this sheet's
+ * text (case ignored), one line each as "&lt;sheet id&gt; &lt;name&gt; (&lt;grade in force today&gt;) &lt;due-total&gt;": this sheet's
  * people first in list order, then the other sheets' by sheet id.
  */
 public class SearchTree {
@@ -36,7 +36,7 @@ public class SearchTree {
                 if (!matches(p, needle)) continue;
                 Rollup.Figures f = snap.people().get(p.id());
                 BigDecimal due = f == null ? null : f.due();
-                lines.add(s + " " + p.name() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+                lines.add(s + " " + p.name() + " (" + p.grade() + ") " + (due == null ? "n/a" : due.setScale(2).toPlainString()));
             }
         }
         response.send(lines);
