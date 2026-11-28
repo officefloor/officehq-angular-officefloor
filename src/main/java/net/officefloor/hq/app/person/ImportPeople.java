@@ -33,7 +33,7 @@ public class ImportPeople {
     }
 
     public void importPeople(@PathVariable("sheetId") String sheetId, @RequestBody ImportRequest request,
-            SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup, SettingRepository settings,
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades, PersonRepository people, Audit audit, Rollup rollup, SettingRepository settings,
             ObjectResponse<ImportResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -45,7 +45,7 @@ public class ImportPeople {
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
         Set<Long> matched = new HashSet<>();
-        String defaultGrade = settings.defaultGrade(id);
+        String defaultGrade = grades.defaultFor(id, settings.defaultGrade(id));
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
@@ -71,6 +71,7 @@ public class ImportPeople {
                                     "The alias " + alias + " is already in use on a sheet of this sheet's tree.");
                     PersonFields.uniqueContact(people, id, contact, existing.id());
                 }
+                if (existing == null || !grade.equals(existing.grade())) grades.requireChoosable(id, grade);
                 if (!names.add(name.toLowerCase(Locale.ROOT)) || (existing != null && !matched.add(existing.id())))
                     throw new InvalidSheetException("The name " + name + " is given twice in the import.");
                 if (contact != null && !contacts.add(contact))

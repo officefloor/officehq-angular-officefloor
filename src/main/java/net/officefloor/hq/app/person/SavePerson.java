@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Save an edited person. A refused save writes nothing. */
 public class SavePerson {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody PersonRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
+            @RequestBody PersonRequest request, SheetRepository sheets, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades,  Audit audit,
             Rollup rollup,
             net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
@@ -40,6 +40,8 @@ public class SavePerson {
         Long from = request.version();
         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
         if (!from.equals(current)) throw conflict();
+        // Keeping the grade the row showed, with no from-date, is not a choice of it.
+        if (gradeFrom != null || !grade.equals(before.grade())) grades.requireChoosable(id, grade);
         PersonFields.unique(people, id, name, pid);
         for (String alias : before.aliases())
             if (people.treeNameTaken(id, alias))

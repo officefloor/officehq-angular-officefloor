@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class QuickAdd {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
-            SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
             Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -35,7 +35,7 @@ public class QuickAdd {
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         LocalDate entryDate = settings.entryDate(id, today);
-        String newGrade = settings.defaultGrade(id);
+        String newGrade = grades.defaultFor(id, settings.defaultGrade(id));
         String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), newGrade, null, null, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
@@ -50,6 +50,7 @@ public class QuickAdd {
 
         boolean added = person == null;
         if (added) PersonFields.unique(people, id, name, null);
+        if (added) grades.requireChoosable(id, newGrade);
         if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);

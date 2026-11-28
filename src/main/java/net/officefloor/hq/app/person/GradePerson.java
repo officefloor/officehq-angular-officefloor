@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class GradePerson {
     public void grade(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody GradeRequest request, SheetRepository sheets, PersonRepository people,
+            @RequestBody GradeRequest request, SheetRepository sheets, PersonRepository people, net.officefloor.hq.app.grade.GradeRepository grades, 
             SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response)
             throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
@@ -38,6 +38,7 @@ public class GradePerson {
         if (before == null) throw new InvalidSheetException("No such person.");
         Long from = request.version() != null ? request.version() : before.version();
         if (!from.equals(before.version())) throw conflict();
+        if (!grade.equals(before.grade())) grades.requireChoosable(id, grade);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!people.update(id, pid, from, before.name(), before.contact())) throw conflict();
         // The grade the row showed, left as it was, records nothing (as the form with no from-date).

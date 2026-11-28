@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class BulkGradePeople {
     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
-            SheetRepository sheets, PersonRepository people, SettingRepository settings, Audit audit, Rollup rollup,
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades, PersonRepository people, SettingRepository settings, Audit audit, Rollup rollup,
             ObjectResponse<BulkGradeResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -48,6 +48,8 @@ public class BulkGradePeople {
             return;
         }
 
+        for (PersonResponse before : selected)
+            if (gradeFrom != null || !grade.equals(before.grade())) grades.requireChoosable(id, grade);
         int graded = 0;
         for (PersonResponse before : selected) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);

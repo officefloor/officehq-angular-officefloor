@@ -11,6 +11,7 @@ import { Delegation } from '../delegation/delegation';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Activity } from '../activity/activity';
 import { Holidays } from '../holidays/holidays';
+import { Grades } from '../grades/grades';
 import { TreeSearch } from '../search/tree-search';
 import { Header } from '../header/header';
 import { ClassicSummary, GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
@@ -203,7 +204,7 @@ const PERSON_COLUMNS = [
 
 @Component({
   selector: 'app-people',
-  imports: [Activity, AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
+  imports: [Activity, AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Grades, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -225,6 +226,7 @@ const PERSON_COLUMNS = [
     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
     <app-delegation />
+    <app-grades />
     <app-holidays />
     <app-tree-search />
     <app-audit-viewer />
