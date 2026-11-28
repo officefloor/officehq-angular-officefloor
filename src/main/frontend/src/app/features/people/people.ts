@@ -25,6 +25,12 @@ interface Person {
   held: boolean;
 }
 
+/** One person named as another's patron. */
+interface Patron {
+  personId: number;
+  patronId: number;
+}
+
 /** Whether a claim counts in the live totals: as {@link counts}, but not OPEN while its person is held. */
 function countsLive(c: Claim, held: boolean): boolean {
   return counts(c) && !(held && c.status === 'OPEN');
@@ -162,6 +168,32 @@ function countsLive(c: Claim, held: boolean): boolean {
             >
               {{ p.held ? 'Release' : 'Hold' }}
             </button>
+            — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
+            backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
+            <label [attr.for]="'person-patron-select-' + p.id">Add patron</label>
+            <select
+              [id]="'person-patron-select-' + p.id"
+              data-testid="person-patron-select"
+              [value]="patronChoices().get(p.id) ?? ''"
+              (change)="setPatronChoice(p.id, inputValue($event))"
+            >
+              <option value="" [selected]="(patronChoices().get(p.id) ?? '') === ''">Choose…</option>
+              @for (o of patronOptionsOf(p.id); track o.id) {
+                <option [value]="'' + o.id" [selected]="patronChoices().get(p.id) === '' + o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-patron-add"
+              [attr.aria-label]="'Add patron for ' + p.name"
+              [disabled]="patronAdding() === p.id"
+              (click)="addPatron(p)"
+            >
+              Add patron
+            </button>
+            @if (patronError()?.id === p.id) {
+              <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
+            }
             @if (rowError()?.id === p.id) {
               <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
             }
@@ -197,6 +229,20 @@ export class People {
   protected readonly holding = signal<number | null>(null);
   /** The ids of the people on hold. */
   private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
+  /** The sheet's patron links, in the order they were added. */
+  protected readonly patrons = signal<Patron[]>([]);
+  /** The patron chosen on each row, by id (blank: none chosen). */
+  protected readonly patronChoices = signal<Map<number, string>>(new Map());
+  /** The person a patron is being added for. */
+  protected readonly patronAdding = signal<number | null>(null);
+  /** The refusal of the last patron added on a row, shown on that row. */
+  protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+  /** Each person's patron ids. */
+  private readonly patronIdsByPerson = computed(() => {
+    const by = new Map<number, number[]>();
+    for (const l of this.patrons()) by.set(l.personId, [...(by.get(l.personId) ?? []), l.patronId]);
+    return by;
+  });
   /** The sheet's claims, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -295,6 +341,9 @@ export class People {
         this.claims.set([]);
         this.rates.set([]);
         this.periods.set([]);
+        this.patrons.set([]);
+        this.patronChoices.set(new Map());
+        this.patronError.set(null);
         this.rowError.set(null);
         this.quickError.set(null);
         this.retireDates.set(new Map());
@@ -321,6 +370,7 @@ export class People {
   protected async retire(p: Person): Promise<void> {
     if (this.retiring() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {
@@ -356,6 +406,7 @@ export class People {
   protected async toggleHold(p: Person): Promise<void> {
     if (this.holding() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {
@@ -378,6 +429,80 @@ export class People {
       });
     } finally {
       this.holding.set(null);
+    }
+  }
+
+  /** A person's patrons' names, sorted, comma and space separated. */
+  protected patronNamesOf(personId: number): string {
+    const names = new Map(this.people().map((p) => [p.id, p.name]));
+    return (this.patronIdsByPerson().get(personId) ?? [])
+      .map((id) => names.get(id))
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  /** A person's backing in cents: their patrons' due-totals added up, skipping n/a (0 with no patrons). */
+  protected backingOf(personId: number): number {
+    const people = new Map(this.people().map((p) => [p.id, p]));
+    let sum = 0;
+    for (const id of this.patronIdsByPerson().get(personId) ?? []) {
+      const patron = people.get(id);
+      if (patron !== undefined) sum += this.dueOf(patron) ?? 0;
+    }
+    return sum;
+  }
+
+  /** The people a person may still name as a patron: anyone else on the sheet not already named. */
+  protected patronOptionsOf(personId: number): Person[] {
+    const named = new Set(this.patronIdsByPerson().get(personId) ?? []);
+    return this.people().filter((p) => p.id !== personId && !named.has(p.id));
+  }
+
+  protected setPatronChoice(id: number, value: string): void {
+    this.patronChoices.update((m) => new Map(m).set(id, value));
+    if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  /** Name the chosen person as a patron of this one. */
+  protected async addPatron(p: Person): Promise<void> {
+    if (this.patronAdding() !== null) return;
+    this.patronError.set(null);
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.patronError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const choice = this.patronChoices().get(p.id) ?? '';
+    if (choice === '') {
+      this.patronError.set({ id: p.id, message: 'Choose a patron.' });
+      return;
+    }
+    this.patronAdding.set(p.id);
+    try {
+      const saved = await firstValueFrom(
+        this.http.post<Patron>(`${this.url(sheet)}/${p.id}/patrons`, { by, patronId: Number(choice) }),
+      );
+      if (this.session.sheet() === sheet) {
+        this.patrons.update((list) => [...list, saved]);
+        this.patronChoices.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.patronError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The patron could not be added.',
+      });
+    } finally {
+      this.patronAdding.set(null);
     }
   }
 
@@ -431,6 +556,7 @@ export class People {
   protected async statement(p: Person): Promise<void> {
     if (this.stating() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {
@@ -460,6 +586,7 @@ export class People {
 
   protected edit(p: Person): void {
     this.rowError.set(null);
+    this.patronError.set(null);
     this.error.set(null);
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);
@@ -486,16 +613,18 @@ export class People {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const [list, claims, rates, periods] = await Promise.all([
+      const [list, claims, rates, periods, patrons] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
         firstValueFrom(this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`)),
+        firstValueFrom(this.http.get<Patron[]>(`/api/sheets/${encodeURIComponent(sheet)}/patrons`)),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.claims.set(claims);
         this.rates.set(rates);
         this.periods.set(periods);
+        this.patrons.set(patrons);
         this.people.set(list);
       }
     } catch {
