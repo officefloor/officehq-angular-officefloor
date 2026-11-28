@@ -98,7 +98,7 @@ interface Aged {
 }
 
 /** One person named as another's patron. */
-/** The descendants' figures added up, with this sheet's own live figures (see the consolidated endpoint). */
+/** The descendants' figures added up, with this sheet's own figures (see the consolidated endpoint; as of the as-of date while one is set). */
 interface Consolidated {
   peopleCount: number;
   dueTotal: string;
@@ -1021,7 +1021,7 @@ export class People {
     selfDueTotal: '0.00',
     selfOverdueTotal: '0.00',
   });
-  /** Whether an as-of date is set: the consolidated figures then use this sheet's live figures from the server. */
+  /** Whether an as-of date is set: the consolidated figures then use this sheet's figures as of that date from the server. */
   private readonly asOfSet = computed(() => this.session.asOf() !== null);
   /** People on this sheet and all its descendants. */
   protected readonly consolidatedPeople = computed(
@@ -1083,7 +1083,8 @@ export class People {
   /**
    * Each person's carried figure per period (cents), by person id then period name: the figures (as shown
    * now) of their claims that count which belong to a period ending before this one starts and were still
-   * OPEN or PENDING at the end of this one, by the status log.
+   * OPEN or PENDING at the end of this one, by the status log. For a closed or soft-closed period, the
+   * figure fixed when it was closed (0 for a person added since).
    */
   private readonly carriedCents = computed(() => {
     const terms = this.session.terms();
@@ -1094,6 +1095,17 @@ export class People {
       const grades = this.gradesOf(p);
       const sums = new Map<string, number>();
       for (const period of periods) {
+        if (period.closed || period.soft) {
+          const fixed = period.personCarried?.[String(p.id)];
+          if (fixed !== undefined) {
+            sums.set(period.name, cents(fixed));
+            continue;
+          }
+          if (period.personTotals?.[String(p.id)] === undefined) {
+            sums.set(period.name, 0);
+            continue;
+          }
+        }
         const earlier = periods.filter((q) => q.to < period.from);
         let sum = 0;
         for (const c of this.claimsByPerson().get(p.id) ?? []) {

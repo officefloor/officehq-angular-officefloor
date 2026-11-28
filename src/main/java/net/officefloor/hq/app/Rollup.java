@@ -146,6 +146,47 @@ public class Rollup {
     }
 
     /**
+     * Each person's carried figure for the period from..to (inclusive), by person id in list order: the
+     * figures (as shown now) of their claims that count whose due-by falls in one of the {@code earlier}
+     * periods (each a from..to pair ending before this one starts) and that were still OPEN or PENDING at
+     * the end of this period's last day, by the status log; 0.00 when none.
+     */
+    public Map<Long, BigDecimal> carriedByPerson(String sheetId, LocalDate from, LocalDate to,
+            List<LocalDate[]> periods) {
+        List<RateResponse> rateList = rates.effective(sheetId);
+        SettingRepository.Dated floor = settings.floors(sheetId);
+        LocalDate today = sheets.today(sheetId);
+        Late late = late(sheetId);
+        LocalDate policy = settings.policyDate(sheetId, today);
+        SettingRepository.Dated modes = settings.roundings(sheetId);
+        List<ClaimResponse> claimList = claims.list(sheetId);
+        Map<String, String> dates = datesByNumber(claimList);
+        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
+        for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
+        String t = to.toString();
+        List<LocalDate[]> earlier = new java.util.ArrayList<>();
+        for (LocalDate[] q : periods) if (q[1].isBefore(from)) earlier.add(q);
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        for (Long pid : byId.keySet()) totals.put(pid, ZERO);
+        for (ClaimResponse c : claimList) {
+            PersonResponse p = byId.get(c.personId());
+            if (p == null) continue;
+            LocalDate due = ClaimRepository.dueByOf(c);
+            boolean inEarlier = false;
+            for (LocalDate[] q : earlier) if (!due.isBefore(q[0]) && !due.isAfter(q[1])) inEarlier = true;
+            if (!inEarlier) continue;
+            String status = statusAt(c, t);
+            if (!"OPEN".equals(status) && !"PENDING".equals(status)) continue;
+            if (!countsAtEnd(c, p, today, t)) continue;
+            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
+                    rounding(roundDate(c, dates), policy, modes));
+            if (d != null) totals.merge(p.id(), d, BigDecimal::add);
+        }
+        totals.replaceAll((k, v) -> v.setScale(2));
+        return totals;
+    }
+
+    /**
      * A claim's due as the screen shows it now (two decimals), or "n/a" when it has no figure; null when
      * there is no such claim on the sheet.
      */

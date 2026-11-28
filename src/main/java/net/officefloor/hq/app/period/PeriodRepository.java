@@ -28,16 +28,21 @@ public class PeriodRepository {
         List<PeriodResponse> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
                 PeriodRepository::row, sheetId);
         Map<String, Map<String, String>> totals = new HashMap<>();
-        jdbc.query("SELECT period_name, person_id, total FROM period_person_total WHERE sheet_id = ?", rs -> {
+        Map<String, Map<String, String>> carried = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, total, carried FROM period_person_total WHERE sheet_id = ?", rs -> {
             totals.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
                     .put(Long.toString(rs.getLong(2)), rs.getBigDecimal(3).setScale(2).toPlainString());
+            BigDecimal c = rs.getBigDecimal(4);
+            if (c != null)
+                carried.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                        .put(Long.toString(rs.getLong(2)), c.setScale(2).toPlainString());
         }, sheetId);
-        return found.stream().map(p -> withTotals(p, totals.get(p.name()))).toList();
+        return found.stream().map(p -> withTotals(p, totals.get(p.name()), carried.get(p.name()))).toList();
     }
 
-    private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals) {
+    private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals, Map<String, String> carried) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                totals == null ? Map.of() : totals, p.soft(), p.cap());
+                totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried);
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap";
@@ -57,30 +62,36 @@ public class PeriodRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Mark the period closed, keeping its due-total then and each person's due-total then (by person id). */
-    public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
-        fix(sheetId, name, true, false, total, personTotals);
+    /**
+     * Mark the period closed, keeping its due-total then and each person's due-total and carried figure
+     * then (by person id).
+     */
+    public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
+            Map<Long, BigDecimal> personCarried) {
+        fix(sheetId, name, true, false, total, personTotals, personCarried);
     }
 
     /**
-     * Mark the period soft-closed, keeping its due-total then and each person's due-total then (by person
-     * id); claims dated inside it can still change.
+     * Mark the period soft-closed, keeping its due-total then and each person's due-total and carried
+     * figure then (by person id); claims dated inside it can still change.
      */
-    public void softClose(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
-        fix(sheetId, name, false, true, total, personTotals);
+    public void softClose(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
+            Map<Long, BigDecimal> personCarried) {
+        fix(sheetId, name, false, true, total, personTotals, personCarried);
     }
 
     private void fix(String sheetId, String name, boolean closed, boolean soft, BigDecimal total,
-            Map<Long, BigDecimal> personTotals) {
+            Map<Long, BigDecimal> personTotals, Map<Long, BigDecimal> personCarried) {
         jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
                 closed, soft, total, sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet())
-            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
-                    sheetId, name, e.getKey(), e.getValue());
+            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried)"
+                    + " VALUES (?, ?, ?, ?, ?)", sheetId, name, e.getKey(), e.getValue(),
+                    personCarried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)));
     }
 
-    /** Mark the period open again: its due-total is live, no longer fixed. */
+    /** Mark the period open again: its due-total and each person's carried figure are live, no longer fixed. */
     public void reopen(String sheetId, String name) {
         jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
