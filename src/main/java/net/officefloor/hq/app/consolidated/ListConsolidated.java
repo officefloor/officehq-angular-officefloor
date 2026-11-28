@@ -78,7 +78,7 @@ public class ListConsolidated {
      * A sheet's people count and figures; per grade, the due-totals of its people not retired on that grade on
      * its today (n/a adds nothing); per status, how many of its claims have it.
      */
-    private record Figures(int people, Rollup.Snapshot snapshot, Map<String, BigDecimal> gradeDues,
+    record Figures(int people, Rollup.Snapshot snapshot, Map<String, BigDecimal> gradeDues,
             Map<String, Integer> statusCounts, List<ConsolidatedResponse.Member> members) {
     }
 
@@ -108,7 +108,7 @@ public class ListConsolidated {
     }
 
     /** A sheet's figures now, or (with a date) as it stood at the end of that day, with that date as its today. */
-    private static Figures figures(String sheet, LocalDate date, ChangeHistory history, PersonRepository people,
+    static Figures figures(String sheet, LocalDate date, ChangeHistory history, PersonRepository people,
             ClaimRepository claims, SheetRepository sheets, Rollup rollup, Audit audit) {
         if (date == null)
             return of(people.list(sheet), claims.list(sheet), sheets.today(sheet), rollup.snapshot(sheet));

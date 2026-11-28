@@ -325,6 +325,17 @@ const PERSON_COLUMNS = [
           }
         </ul>
       </section>
+      <section aria-label="Sheet comparison">
+        <label for="compare-sheet">Compare with sheet</label>
+        <input id="compare-sheet" type="text" data-testid="compare-sheet" [value]="compareOther()"
+          (input)="compareOther.set(inputValue($event))" />
+        <button type="button" data-testid="compare" (click)="compareSheets()">Compare</button>
+        <ul aria-label="Sheet comparison lines">
+          @for (l of compareLines(); track $index) {
+            <li data-testid="compare-line">{{ l }}</li>
+          }
+        </ul>
+      </section>
       <section aria-label="Consolidated figures">
         <p>Consolidated (this sheet and its descendants): people
           <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
@@ -1061,6 +1072,31 @@ export class People {
   protected readonly snapshotFrom = signal('');
   protected readonly snapshotTo = signal('');
   protected readonly snapshotLines = signal<string[]>([]);
+  /** The sheet comparison: the other sheet's id and its lines. */
+  protected readonly compareOther = signal('');
+  protected readonly compareLines = signal<string[]>([]);
+  /**
+   * Per grade of this sheet: "<grade> <this sheet's summary due-total> <the other sheet's>" (0.00 for a grade
+   * the other sheet has no one on); no lines when the other sheet does not exist.
+   */
+  protected async compareSheets(): Promise<void> {
+    const other = this.compareOther().trim();
+    this.compareLines.set([]);
+    if (other === '') return;
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ exists: boolean; gradeDueTotals: Record<string, string> }>(
+          `/api/sheets/${encodeURIComponent(other)}/grade-dues`,
+        ),
+      );
+      if (!res.exists) return;
+      this.compareLines.set(
+        this.gradeSummary().map((g) => `${g.grade} ${g.dueTotal} ${res.gradeDueTotals?.[g.grade] ?? money(0)}`),
+      );
+    } catch {
+      // no lines
+    }
+  }
   /** The due-total a person's latest snapshot taken when leaving the given day shows ('' when none). */
   private snapshotOn(p: Person, day: string): string {
     let found = '';
