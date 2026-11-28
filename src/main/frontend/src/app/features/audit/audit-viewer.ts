@@ -8,7 +8,8 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 // The audit viewer: the sheet's audit lines, newest first, exactly as the audit file holds them. A name in
-// the filter keeps only the lines about that person (name=<name> or person=<name>). It only reads the file.
+// the filter keeps only the lines about that person (name=<name> or person=<name>), then adds those of the
+// sheet's descendants and of the sheet a transferred person came from. It only reads the file.
 @Component({
   selector: 'app-audit-viewer',
   template: `

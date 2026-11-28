@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * The sheet's audit lines as the file holds them, newest first. With a name, only the lines about
  * that person: those carrying name=&lt;name&gt; or person=&lt;name&gt; (case and surrounding spaces ignored),
+ * then the lines about them from the sheet's descendants (each newest first, sheets by id),
  * then, for a person transferred here, the lines about them from the sheet they came from, newest first.
  */
 public class ViewAudit {
@@ -25,7 +26,8 @@ public class ViewAudit {
 
     public void view(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "name", required = false) String name, Audit audit,
-            PersonRepository people, ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
+            PersonRepository people, net.officefloor.hq.app.setting.SettingRepository settings,
+            ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         List<String> lines = new ArrayList<>();
@@ -34,6 +36,15 @@ public class ViewAudit {
         }
         java.util.Collections.reverse(lines);
         if (!wanted.isEmpty()) {
+            // Then the lines about them from the sheet's descendants: each sheet newest first, sheets by id.
+            for (String descendant : descendants(id, settings)) {
+                List<String> theirs = new ArrayList<>();
+                for (String line : audit.linesFor(descendant)) {
+                    if (about(line, wanted)) theirs.add(line);
+                }
+                java.util.Collections.reverse(theirs);
+                lines.addAll(theirs);
+            }
             // A person transferred here: then the lines about them from the sheet they came from, newest first.
             for (PersonRepository.Origin origin : people.originsOf(id, wanted)) {
                 String was = origin.name().trim().toLowerCase(Locale.ROOT);
@@ -46,6 +57,18 @@ public class ViewAudit {
             }
         }
         response.send(new AuditViewResponse(lines));
+    }
+
+    /** Every sheet below this one through parent settings (a cycle is followed once), in id order. */
+    private static List<String> descendants(String id, net.officefloor.hq.app.setting.SettingRepository settings) {
+        java.util.Set<String> seen = new java.util.TreeSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(id));
+        while (!todo.isEmpty()) {
+            for (String child : settings.children(todo.pop())) {
+                if (!child.equals(id) && seen.add(child)) todo.push(child);
+            }
+        }
+        return new ArrayList<>(seen);
     }
 
     private static boolean about(String line, String wanted) {
