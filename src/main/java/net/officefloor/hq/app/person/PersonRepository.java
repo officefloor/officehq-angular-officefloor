@@ -174,6 +174,16 @@ public class PersonRepository {
     }
 
     /**
+     * Make every grade record of a person's on one grade the other (their first grade and each dated one),
+     * so the other grade applies on every date the first did.
+     */
+    public void regradeAll(String sheetId, long id, String from, String into) {
+        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?", into, sheetId, id, from);
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?",
+                into, sheetId, id, from);
+    }
+
+    /**
      * Record a person's own terms (null: none). With a from-date they apply from it, replacing any already
      * from that date and keeping the rest; with none they are the terms from the beginning of time.
      */

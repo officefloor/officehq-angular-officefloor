@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * A steward merges a grade into another: every person whose grade in force today is the merged grade
  * is given the other from the sheet's today, in list order, each exactly as the person form would (with
- * the same PERSON_EDITED and rollup lines), then the rollup lines of all the merge moved. The same grade twice, or anyone but a steward, is refused
+ * the same PERSON_EDITED and rollup lines); the merge is retroactive, so every grade record of each moved
+ * person on the merged grade then becomes the other. Then the rollup lines of all the merge moved. The same grade twice, or anyone but a steward, is refused
  * and writes nothing.
  */
 public class MergeGrade {
@@ -59,6 +60,8 @@ public class MergeGrade {
                 rollup.report(id, by, figuresBefore);
                 merged++;
             }
+            // The merge is retroactive: every grade record of a moved person on the merged grade becomes the other.
+            for (PersonResponse before : moving) people.regradeAll(id, before.id(), from, into);
             // Then the figures the merge as a whole moved.
             rollup.report(id, by, mergeBefore);
         } catch (InvalidSheetException | RuntimeException e) {
