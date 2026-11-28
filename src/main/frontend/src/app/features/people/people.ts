@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
@@ -225,6 +225,7 @@ function csvField(v: string): string {
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
       <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
+      <p>Cut total: <strong data-testid="rollup-cut-total">{{ money(cutTotal()) }}</strong></p>
       @if (tagDueTotals().length > 0) {
         <ul aria-label="Due total per tag">
           @for (t of tagDueTotals(); track t.tag) {
@@ -436,6 +437,7 @@ function csvField(v: string): string {
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
             — settled <span data-testid="person-settled-total">{{ money(splitOf(p).settled) }}</span>
             — open <span data-testid="person-open-total">{{ money(splitOf(p).open) }}</span>
+            — cut total <span data-testid="person-cut-total">{{ money(cutTotalOf(p.id)) }}</span>
             @for (period of periods(); track period.name) {
               — {{ period.name }}
               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
@@ -1556,6 +1558,19 @@ export class People {
   });
 
   /** Everyone's settled-total added up (not trimmed). */
+  private readonly poolsView = viewChild(Pools);
+  /** Each person's cut total in cents across every pool they are a member of, by person id. */
+  private readonly personCutTotals = computed(() => this.poolsView()?.personCutTotals() ?? new Map<number, number>());
+  /** The sheet's cut total in cents: everyone's cut totals added up. */
+  protected readonly cutTotal = computed(() => {
+    const totals = this.personCutTotals();
+    return this.people().reduce((sum, p) => sum + (totals.get(p.id) ?? 0), 0);
+  });
+
+  protected cutTotalOf(id: number): number {
+    return this.personCutTotals().get(id) ?? 0;
+  }
+
   protected readonly settledTotal = computed(() =>
     money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.settled, 0)),
   );

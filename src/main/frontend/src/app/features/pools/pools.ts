@@ -27,6 +27,8 @@ interface PoolView {
   pool: Pool;
   /** Each member's cut is '' when the pool is unbalanced or it has no pot. */
   members: { key: string; name: string; share: string; retired: boolean; cut: string }[];
+  /** Each person member's cut in cents (only those with a cut shown), by person id. */
+  personCuts: { personId: number; cents: number }[];
   total: string;
   balanced: boolean;
 }
@@ -172,13 +174,18 @@ export class Pools {
       });
       const balanced = total === 10000;
       let c: number[] | null = null;
+      const personCuts: { personId: number; cents: number }[] = [];
       if (balanced && pot !== null) {
         c = cuts(pot, members.map((m) => ({ share: cents(m.share), retired: m.retired })));
         members.forEach((m, i) => (m.cut = moneyText(c![i])));
+        pool.members.forEach((m, i) => {
+          if (m.personId !== null) personCuts.push({ personId: m.personId, cents: c![i] });
+        });
       }
       views.set(pool.id, {
         pool,
         members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
+        personCuts,
         total: centsText(total),
         balanced,
       });
@@ -193,6 +200,18 @@ export class Pools {
     // Anything not reached (never expected: the store refuses cycles) shows without cuts.
     for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
     return pools.map((p) => views.get(p.id)!);
+  });
+
+  /**
+   * Each person's cut total in cents, by person id: their cuts across every pool they are a member of
+   * (a pool showing no cuts adds nothing).
+   */
+  readonly personCutTotals = computed<Map<number, number>>(() => {
+    const totals = new Map<number, number>();
+    for (const v of this.views()) {
+      for (const pc of v.personCuts) totals.set(pc.personId, (totals.get(pc.personId) ?? 0) + pc.cents);
+    }
+    return totals;
   });
 
   constructor() {
