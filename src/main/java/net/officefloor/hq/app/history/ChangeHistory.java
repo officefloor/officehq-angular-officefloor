@@ -160,6 +160,46 @@ public class ChangeHistory implements InitializingBean {
                 ps.executeBatch();
             }
         }
+        copyAncestorRates(conn, tables, sheetId);
+    }
+
+    /**
+     * Bring in the rates of the sheet's ancestors (by its parent setting as of the date, then each
+     * ancestor's live parent setting), as they stand now, so a rate the sheet takes from a parent is found
+     * as of a date as it is live. Their parent settings come too, so the chain can be followed up.
+     */
+    private void copyAncestorRates(Connection conn, List<String> tables, String sheetId) throws SQLException {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String current = parentOf(conn, SCHEMA, sheetId);
+        for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
+            if (current == null || current.isEmpty() || !seen.add(current)) break;
+            for (String table : List.of("RATE", "RATE_VERSION")) {
+                if (!tables.contains(table)) continue;
+                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
+                        + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
+                    ps.setString(1, current);
+                    ps.executeUpdate();
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
+                    + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
+                ps.setString(1, current);
+                ps.executeUpdate();
+            }
+            current = parentOf(conn, "PUBLIC", current);
+        }
+    }
+
+    /** A sheet's parent setting in a schema; null when it has none. */
+    private static String parentOf(Connection conn, String schema, String sheetId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT SETTING_VAL FROM " + schema
+                + ".SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 
     private static int columnCount(Connection conn, String table) throws SQLException {

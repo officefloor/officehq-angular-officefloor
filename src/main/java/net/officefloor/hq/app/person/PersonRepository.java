@@ -105,6 +105,13 @@ public class PersonRepository {
                         .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
                                 : rs.getBigDecimal(3).setScale(2).toPlainString())),
                 sheetId);
+        Map<Long, List<String>> statements = new HashMap<>();
+        jdbc.query("SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ?"
+                + " ORDER BY statement_date, seq",
+                (RowCallbackHandler) rs -> statements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
+                                : rs.getBigDecimal(3).setScale(2).toPlainString())),
+                sheetId);
         Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
@@ -117,7 +124,8 @@ public class PersonRepository {
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
                     List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
-                    List.copyOf(snapshots.getOrDefault(p.id(), List.of()))));
+                    List.copyOf(snapshots.getOrDefault(p.id(), List.of())),
+                    List.copyOf(statements.getOrDefault(p.id(), List.of()))));
         }
         return out;
     }

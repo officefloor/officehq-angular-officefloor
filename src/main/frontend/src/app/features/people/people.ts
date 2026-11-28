@@ -55,6 +55,8 @@ interface Person {
   retirements?: { from: string; to: string }[];
   /** The person's snapshot lines, oldest first: "<the day being left> <due-total>". */
   snapshots?: string[];
+  /** Each statement still standing, by date oldest first: "<statement date> <due-total>". */
+  statements?: string[];
 }
 
 /** The keys the people list can be sorted by on the screen. */
@@ -601,6 +603,11 @@ const PERSON_COLUMNS = [
             @if (shows('statement-date')) {
             on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
             }
+            <ul [attr.aria-label]="'Statements of ' + p.name">
+              @for (s of p.statements ?? []; track $index) {
+                <li data-testid="person-statement-line-line">{{ s }}</li>
+              }
+            </ul>
             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
             <input
               [id]="'person-statement-asof-' + p.id"
