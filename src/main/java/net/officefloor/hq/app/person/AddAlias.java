@@ -34,6 +34,8 @@ public class AddAlias {
         if (alias.length() > 200) throw new InvalidSheetException("The alias is too long.");
         if (people.nameTaken(id, alias, null))
             throw new InvalidSheetException("The name " + alias + " is already in use.");
+        if (people.treeNameTaken(id, alias))
+            throw new InvalidSheetException("The name " + alias + " is already in use on a sheet of this sheet's tree.");
         people.addAlias(id, pid, alias);
         audit.record("PERSON_ALIAS_ADDED sheet=" + id + " by=" + by + " name=" + person.name() + " alias=" + alias);
         PersonResponse saved = people.find(id, pid);

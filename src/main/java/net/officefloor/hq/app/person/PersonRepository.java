@@ -9,6 +9,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.Locale;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -67,14 +71,18 @@ public class PersonRepository {
                 (RowCallbackHandler) rs -> aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                         .add(rs.getString(2)),
                 sheetId);
+        Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
+            List<String> own = aliases.getOrDefault(p.id(), List.of());
+            boolean clashing = treeNames.contains(key(p.name()));
+            for (String a : own) clashing |= treeNames.contains(key(a));
             List<GradeFrom> grades = new ArrayList<>(p.grades());
             grades.addAll(dated.getOrDefault(p.id(), List.of()));
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
-                    List.copyOf(aliases.getOrDefault(p.id(), List.of()))));
+                    List.copyOf(own), clashing));
         }
         return out;
     }
@@ -94,7 +102,7 @@ public class PersonRepository {
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
-            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of());
+            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false);
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -176,6 +184,65 @@ public class PersonRepository {
                 "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND LOWER(TRIM(alias)) = LOWER(TRIM(?))",
                 Integer.class, sheetId, name);
         return (n != null && n > 0) || (a != null && a > 0);
+    }
+
+    private static String key(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors (by the parent
+     * setting) and its descendants and their descendants.
+     */
+    public List<String> tree(String sheetId) {
+        Set<String> out = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>();
+        seen.add(sheetId);
+        for (String a = parentOf(sheetId); a != null && seen.add(a); a = parentOf(a))
+            if (exists(a)) out.add(a);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(sheetId);
+        Set<String> visited = new HashSet<>();
+        visited.add(sheetId);
+        while (!queue.isEmpty()) {
+            String s = queue.poll();
+            for (String c : jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = 'parent'"
+                    + " AND setting_val = ? ORDER BY sheet_id", String.class, s)) {
+                if (!visited.add(c)) continue;
+                queue.add(c);
+                if (exists(c)) out.add(c);
+            }
+        }
+        out.remove(sheetId);
+        return List.copyOf(out);
+    }
+
+    private String parentOf(String sheetId) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, sheetId);
+        return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
+    }
+
+    private boolean exists(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return n != null && n > 0;
+    }
+
+    /** Every name and alias (trimmed, lower-cased) used on the other sheets of the sheet's tree. */
+    public Set<String> treeNames(String sheetId) {
+        Set<String> out = new HashSet<>();
+        for (String s : tree(sheetId)) {
+            for (String n : jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ?", String.class, s))
+                out.add(key(n));
+            for (String n : jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ?", String.class, s))
+                out.add(key(n));
+        }
+        return out;
+    }
+
+    /** Whether another sheet of the sheet's tree uses this name as a name or alias (ignoring case and spaces). */
+    public boolean treeNameTaken(String sheetId, String name) {
+        return treeNames(sheetId).contains(key(name));
     }
 
     /** Add an alias (stored as given; the caller trims and checks it) to a person on the sheet. */

@@ -58,6 +58,22 @@ public class TransferPerson {
         for (String alias : person.aliases())
             if (people.nameTaken(to, alias, null))
                 throw new InvalidSheetException("The alias " + alias + " is already on sheet " + to + ".");
+        {
+            java.util.Set<String> used = new java.util.HashSet<>();
+            for (String s : people.tree(to)) {
+                if (s.equals(id)) continue; // the person leaves this sheet
+                for (PersonResponse other : people.list(s)) {
+                    used.add(other.name().trim().toLowerCase(java.util.Locale.ROOT));
+                    for (String a : other.aliases()) used.add(a.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+            java.util.List<String> names = new java.util.ArrayList<>();
+            names.add(person.name());
+            names.addAll(person.aliases());
+            for (String n : names)
+                if (used.contains(n.trim().toLowerCase(java.util.Locale.ROOT)))
+                    throw new InvalidSheetException("The name " + n + " is already in use on a sheet of sheet " + to + "'s tree.");
+        }
         if (person.contact() != null && people.contactTaken(to, person.contact(), null))
             throw new InvalidSheetException("The contact " + person.contact() + " is already on sheet " + to + ".");
 

@@ -43,6 +43,8 @@ interface Person {
   contact?: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases?: string[];
+  /** Whether the person's name or an alias is used as a name or alias on another sheet of the sheet's tree. */
+  clashing?: boolean;
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -380,6 +382,7 @@ function csvField(v: string): string {
               (change)="selectPerson(p.id, checkedValue($event))"
             />
             <span data-testid="person-name">{{ p.name }}</span>
+            — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>

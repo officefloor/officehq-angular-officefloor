@@ -24,6 +24,8 @@ public final class PersonFields {
             throws InvalidSheetException {
         if (people.nameTaken(sheetId, name, exceptId))
             throw new InvalidSheetException("The name " + name + " is already in use.");
+        if (people.treeNameTaken(sheetId, name))
+            throw new InvalidSheetException("The name " + name + " is already in use on a sheet of this sheet's tree.");
     }
 
     public static String grade(PersonRequest request) throws InvalidSheetException {

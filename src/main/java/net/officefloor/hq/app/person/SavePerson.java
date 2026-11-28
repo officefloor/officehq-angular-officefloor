@@ -39,6 +39,9 @@ public class SavePerson {
         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
         if (!from.equals(current)) throw conflict();
         PersonFields.unique(people, id, name, pid);
+        for (String alias : before.aliases())
+            if (people.treeNameTaken(id, alias))
+                throw new InvalidSheetException("The alias " + alias + " is already in use on a sheet of this sheet's tree.");
         PersonFields.uniqueContact(people, id, contact, pid);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!people.update(id, pid, from, name, terms, contact)) throw conflict();

@@ -50,6 +50,7 @@ public class QuickAdd {
         periods.requireOpen(id, dueBy);
 
         boolean added = person == null;
+        if (added) PersonFields.unique(people, id, name, null);
         if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
