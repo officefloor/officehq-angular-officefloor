@@ -28,6 +28,8 @@ export interface Claim {
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
   corrects: string | null;
+  /** yyyy-mm-dd: fixed when the claim was created (its date plus its person's grade's terms then). */
+  dueBy?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -155,9 +157,9 @@ export function addDays(date: string, days: number): string {
   return `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
 }
 
-/** A claim's due-by: its date plus the sheet's terms (days). */
+/** A claim's due-by: fixed when it was created; for a claim without one, its date plus the sheet's terms (days). */
 export function dueBy(c: Claim, terms: number): string {
-  return addDays(c.date, terms);
+  return c.dueBy ?? addDays(c.date, terms);
 }
 
 /** Whether a claim is overdue: OPEN (or PENDING) and its due-by is before the sheet's today. */

@@ -36,6 +36,7 @@ public class AddClaim {
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
-        response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, corrects));
+        ClaimResponse added = claims.find(id, claimId);
+        response.send(added != null ? added : new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, corrects));
     }
 }

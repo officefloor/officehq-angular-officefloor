@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ROW, sheetId);
     }
 
@@ -32,11 +32,11 @@ public class ClaimRepository {
             rs.getString(5), rs.getString(6), rs.getString(7),
             rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getString(9),
             rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
-            rs.getString(12));
+            rs.getString(12), rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString());
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects"
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by"
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId);
     }
 
@@ -49,7 +49,7 @@ public class ClaimRepository {
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -57,7 +57,7 @@ public class ClaimRepository {
     /** The sheet's claim with a number, or null when no claim there has it. */
     public ClaimResponse findByNumber(String sheetId, String number) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE number = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE number = ? AND sheet_id = ?",
                 ROW, number, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -176,8 +176,31 @@ public class ClaimRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
+        jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?",
+                Date.valueOf(date.plusDays(termsOf(sheetId, personId, date))), id, sheetId);
         takeNextPlace(sheetId, id);
         return id;
+    }
+
+    /**
+     * The terms (days) of the grade a person on the sheet has in force on a date: that grade's own terms
+     * (terms-&lt;grade&gt;), else the sheet's terms, else the default.
+     */
+    public int termsOf(String sheetId, long personId, LocalDate on) {
+        List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
+                + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
+                Date.valueOf(on), personId, sheetId);
+        String own = grade.isEmpty() || grade.get(0) == null ? null
+                : setting(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS + "-" + grade.get(0));
+        if (own != null) return Integer.parseInt(own);
+        String sheet = setting(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS);
+        return sheet != null ? Integer.parseInt(sheet) : net.officefloor.hq.app.setting.SettingRepository.DEFAULT_TERMS;
+    }
+
+    private String setting(String sheetId, String key) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class, sheetId, key);
+        return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
     }
 
     /** Give a claim the sheet's next place in the list, so it is listed first (newest). */

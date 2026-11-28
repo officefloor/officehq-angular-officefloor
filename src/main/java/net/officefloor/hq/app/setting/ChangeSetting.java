@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Change a sheet setting. clerk-limit takes an amount with at most two decimals, or blank for no limit;
  * floor takes an amount with at most two decimals (a claim's live due is at least it); terms takes a
- * whole number of days (a claim's due-by is its date plus them); late-pct takes a percent with at most
+ * whole number of days (a claim's due-by, fixed when it is created, is its date plus them); terms-&lt;grade&gt;
+ * takes a whole number of days, or blank, for the terms of that grade (blank: the sheet's terms); late-pct takes a percent with at most
  * two decimals (an overdue claim's late charge); policy-date takes a yyyy-mm-dd date, or blank for the
  * sheet's today (a claim dated before it rounds half up, on or after it half to even). A change of the floor, the late percent or the policy date audits the
  * figures it moved. A refused change writes nothing.
@@ -26,7 +27,8 @@ public class ChangeSetting {
         String by = SheetIds.user(request == null ? null : request.by());
         String key = request == null || request.key() == null ? "" : request.key().trim();
         boolean floor = SettingRepository.FLOOR.equals(key);
-        boolean terms = SettingRepository.TERMS.equals(key);
+        boolean gradeTerms = SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.TERMS + "-" + g).equals(key));
+        boolean terms = SettingRepository.TERMS.equals(key) || gradeTerms;
         boolean late = SettingRepository.LATE_PCT.equals(key);
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
@@ -45,9 +47,13 @@ public class ChangeSetting {
                             : "Enter the policy date as yyyy-mm-dd, or leave it blank.");
                 }
             }
+        } else if (gradeTerms && raw.isEmpty()) {
+            value = null;
         } else if (terms) {
             if (!raw.matches("\\d{1,4}"))
-                throw new InvalidSheetException("Enter the terms as a whole number of days.");
+                throw new InvalidSheetException(gradeTerms
+                        ? "Enter the grade's terms as a whole number of days, or leave them blank."
+                        : "Enter the terms as a whole number of days.");
             value = String.valueOf(Integer.parseInt(raw));
         } else if (raw.isEmpty() && !floor && !late) {
             value = null;
@@ -65,7 +71,6 @@ public class ChangeSetting {
         settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
-        response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(), settings.policyDateSet(id), settings.periodNumberingFromSet(id)));
+        response.send(SettingsResponse.of(id, settings));
     }
 }

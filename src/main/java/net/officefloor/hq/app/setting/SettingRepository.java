@@ -13,6 +13,8 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    /** The grades that may have their own terms (terms-&lt;grade&gt;). */
+    public static final List<String> GRADES = List.of("A", "B", "C");
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
@@ -107,5 +109,15 @@ public class SettingRepository {
     public int terms(String sheetId) {
         String v = get(sheetId, TERMS);
         return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
+    }
+
+    /** Each grade's own terms in days, by grade; a grade without its own is absent (it uses the sheet's terms). */
+    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.util.Map<String, Integer> m = new java.util.TreeMap<>();
+        for (String g : GRADES) {
+            String v = get(sheetId, TERMS + "-" + g);
+            if (v != null && !v.isEmpty()) m.put(g, Integer.parseInt(v));
+        }
+        return m;
     }
 }

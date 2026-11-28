@@ -7,7 +7,16 @@ import java.util.List;
  * decimals): a claim's live due is at least the floor; and its terms in days (a claim's due-by is its
  * date plus these); and its late percent (two decimals): an overdue claim gains it of its figure for
  * every full 30 days it is overdue; and its policy date (yyyy-mm-dd; null: blank, so the sheet's today);
- * and its period numbering from-date (yyyy-mm-dd; null: blank, so claims take sheet-wide numbers).
+ * and its period numbering from-date (yyyy-mm-dd; null: blank, so claims take sheet-wide numbers);
+ * and each grade's own terms in days, by grade (a grade without its own uses the sheet's terms).
  */
-public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom) {
+public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
+        java.util.Map<String, Integer> gradeTerms) {
+
+    /** The sheet's settings now. */
+    public static SettingsResponse of(String id, SettingRepository settings) {
+        return new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
+                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(),
+                settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id));
+    }
 }

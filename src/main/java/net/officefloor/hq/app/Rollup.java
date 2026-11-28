@@ -216,15 +216,14 @@ public class Rollup {
     }
 
     /**
-     * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (its date plus the
-     * terms) on the sheet's today, the late percent of the figure for every full 30 days it is
+     * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (fixed when it was created) on the sheet's today, the late percent of the figure for every full 30 days it is
      * overdue, rounded to two decimals by {@code mode}; 0.00 otherwise (and always for a correction).
      * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
         if (figure == null || late == null || late.today() == null || !isOpen(c)) return ZERO;
         if (c.isCorrection()) return ZERO;
-        LocalDate dueBy = LocalDate.parse(c.date()).plusDays(late.terms());
+        LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
         if (periods <= 0 || late.pct().signum() == 0) return ZERO;

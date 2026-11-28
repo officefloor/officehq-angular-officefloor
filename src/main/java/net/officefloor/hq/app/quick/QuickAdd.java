@@ -61,7 +61,8 @@ public class QuickAdd {
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + person.name()
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
-        response.send(new QuickAddResponse(person, added,
+        ClaimResponse saved = claims.find(id, claimId);
+        response.send(new QuickAddResponse(person, added, saved != null ? saved :
                 new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, (String) null)));
     }
 }

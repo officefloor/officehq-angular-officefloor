@@ -149,7 +149,7 @@ public class ChangeClaimStatus {
         rollup.report(id, by, figuresBefore);
         return new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
-                claim.corrects());
+                claim.corrects(), claim.dueBy());
     }
 
     /**

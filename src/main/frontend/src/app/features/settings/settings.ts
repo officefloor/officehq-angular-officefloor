@@ -23,7 +23,12 @@ interface SettingsResponse {
   policyDate: string | null;
   /** yyyy-mm-dd; null when blank (period numbering off: claims take sheet-wide numbers). */
   periodNumberingFrom: string | null;
+  /** Each grade's own terms (days), by grade; a grade without its own uses the sheet's terms. */
+  gradeTerms: Record<string, number>;
 }
+
+/** The grades that may have their own terms. */
+const GRADES = ['A', 'B', 'C'] as const;
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -105,6 +110,18 @@ function errorText(err: unknown, fallback: string): string {
           [value]="termsInput()"
           (input)="termsInput.set(inputValue($event)); termsTouched.set(true); settingsError.set(null)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTermsInput()[g] ?? ''"
+            (input)="setGradeTerms(g, inputValue($event))"
+            (keydown.delete)="touchGradeTerms(g)"
+            (keydown.backspace)="touchGradeTerms(g)"
+          />
+        }
         <label for="setting-late-pct">Late percent (per full 30 days a claim is overdue)</label>
         <input
           id="setting-late-pct"
@@ -139,6 +156,10 @@ function errorText(err: unknown, fallback: string): string {
       <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span></p>
       <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
       <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
+      @for (g of grades; track g) {
+        <p>Terms in force for grade {{ g }} (days):
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] ?? session.terms() }}</span></p>
+      }
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
@@ -162,6 +183,11 @@ export class Settings {
   protected readonly floorTouched = signal(false);
   protected readonly termsInput = signal('');
   protected readonly termsTouched = signal(false);
+  protected readonly grades = GRADES;
+  /** Each grade's own terms as saved (absent: the sheet's terms). */
+  protected readonly gradeTerms = signal<Record<string, number>>({});
+  /** The grade terms typed since the last save, by grade. */
+  protected readonly gradeTermsInput = signal<Record<string, string>>({});
   protected readonly lateInput = signal('');
   protected readonly lateTouched = signal(false);
   protected readonly policyInput = signal('');
@@ -184,6 +210,7 @@ export class Settings {
         this.clerkLimit.set(null);
         this.session.floor.set('1.00');
         this.session.terms.set(14);
+        this.gradeTerms.set({});
         this.session.latePct.set('0.00');
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
@@ -196,6 +223,16 @@ export class Settings {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected setGradeTerms(grade: string, value: string): void {
+    this.gradeTermsInput.update((m) => ({ ...m, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected touchGradeTerms(grade: string): void {
+    this.gradeTermsInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
+    this.settingsError.set(null);
   }
 
   private url(sheet: string): string {
@@ -217,6 +254,7 @@ export class Settings {
     this.clerkLimit.set(s.clerkLimit);
     this.session.floor.set(s.floor);
     this.session.terms.set(s.terms);
+    this.gradeTerms.set(s.gradeTerms ?? {});
     this.session.latePct.set(s.latePct);
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
@@ -280,7 +318,8 @@ export class Settings {
     const numberingFrom = this.numberingInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched())
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() &&
+        Object.keys(this.gradeTermsInput()).length === 0)
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -302,6 +341,16 @@ export class Settings {
         return;
       }
       changes.push({ key: 'terms', value: terms });
+    }
+    for (const g of GRADES) {
+      const raw = this.gradeTermsInput()[g];
+      if (raw === undefined) continue;
+      const value = raw.trim();
+      if (value !== '' && !/^\d{1,4}$/.test(value)) {
+        this.settingsError.set("Enter the grade's terms as a whole number of days, or leave them blank.");
+        return;
+      }
+      changes.push({ key: `terms-${g}`, value });
     }
     if (this.lateTouched()) {
       if (!AMOUNT.test(latePct)) {
@@ -346,6 +395,12 @@ export class Settings {
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);
+        } else if (key.startsWith('terms-')) {
+          const g = key.slice('terms-'.length);
+          this.gradeTermsInput.update((m) => {
+            const { [g]: _, ...rest } = m;
+            return rest;
+          });
         } else {
           this.termsInput.set('');
           this.termsTouched.set(false);
