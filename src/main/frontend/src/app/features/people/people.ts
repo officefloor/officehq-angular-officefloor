@@ -431,9 +431,9 @@ export class People {
   );
   /** The sheet's rates, per grade and from-date; a grade missing here has no rate. */
   protected readonly rates = signal<Rate[]>([]);
-  /** Everyone's due-total added up, skipping those whose grade has no rate. */
+  /** Everyone's due-total added up, skipping those with n/a; trimmed of the highest and lowest when three or more. */
   protected readonly dueTotal = computed(() =>
-    money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
+    money(trimmedSum(this.people().map((p) => this.dueOf(p)).filter((d): d is number => d !== null && d !== undefined))),
   );
   /**
    * Each person's overdue claims that count (OPEN or PENDING, person not held, due-by before the sheet's today):
@@ -457,7 +457,7 @@ export class People {
     this.people().reduce((sum, p) => sum + this.overdueOf(p.id).count, 0),
   );
   protected readonly overdueTotal = computed(() =>
-    money(this.people().reduce((sum, p) => sum + this.overdueOf(p.id).cents, 0)),
+    money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
   );
   protected readonly money = money;
   /** The sheet's periods, earliest first. */
@@ -1224,4 +1224,10 @@ export class People {
       this.pasting.set(false);
     }
   }
+}
+
+/** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
+function trimmedSum(figures: number[]): number {
+  const sum = figures.reduce((a, b) => a + b, 0);
+  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }

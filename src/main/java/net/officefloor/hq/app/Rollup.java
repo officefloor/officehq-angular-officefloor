@@ -70,8 +70,8 @@ public class Rollup {
         Map<String, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
-        BigDecimal dueTotal = ZERO;
-        BigDecimal overdueTotal = ZERO;
+        List<BigDecimal> dues = new java.util.ArrayList<>();
+        List<BigDecimal> overdues = new java.util.ArrayList<>();
         for (PersonResponse p : people.list(sheetId)) {
             BigDecimal claimed = ZERO;
             BigDecimal due = ZERO;
@@ -92,11 +92,11 @@ public class Rollup {
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
             BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : capped(due, cap);
             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue));
-            overdueTotal = overdueTotal.add(overdue);
+            overdues.add(overdue);
             claimedTotal = claimedTotal.add(claimed);
-            if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
+            if (dueOrNa != null) dues.add(dueOrNa);
         }
-        return new Snapshot(figures, claimedTotal, dueTotal, overdueTotal);
+        return new Snapshot(figures, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
     }
 
     /**
@@ -177,6 +177,14 @@ public class Rollup {
                     + " claimed-total=" + after.claimedTotal().toPlainString()
                     + " due-total=" + after.dueTotal().toPlainString()
                     + " overdue-total=" + after.overdueTotal().toPlainString());
+    }
+
+    /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
+    public static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = ZERO;
+        for (BigDecimal f : figures) sum = sum.add(f);
+        if (figures.size() < 3) return sum;
+        return sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
     }
 
     /** A due-total held to the cap: the cap when it is above it, else as it is; n/a (null) is not capped. */
