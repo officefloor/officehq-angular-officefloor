@@ -1,0 +1,327 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 7f661847..8ec12476 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -43,6 +43,15 @@ interface Pool {
+   crew?: boolean;
+ }
+ 
++/** A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end. */
++interface CutHistory {
++  period: string;
++  to: string;
++  pot: string | null;
++  pools: Pool[];
++  people: PoolPerson[];
++}
++
+ interface PoolView {
+   pool: Pool;
+   /** Each member's cut is '' when the pool is unbalanced, it has no pot, or every member is retired. */
+@@ -107,6 +116,63 @@ function errorText(err: unknown, fallback: string): string {
+   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
+ }
+ 
++/**
++ * Each pool's view on a day (the sheet's today), from the pools, the people and the pot. A pool that is a
++ * member of none has the sheet's pot; a pool that is a member of another has its cut there as its pot
++ * (none when the pool above is unbalanced or has no pot).
++ */
++function buildViews(pools: Pool[], peopleList: PoolPerson[], sheetPot: string | null, today: string | null): PoolView[] {
++  const people = new Map(peopleList.map((p) => [p.id, p]));
++  const byId = new Map(pools.map((p) => [p.id, p]));
++  const views = new Map<number, PoolView>();
++  const build = (pool: Pool, pot: number | null): void => {
++    let total = 0;
++    // A member whose dates do not include today is left out entirely: no share counted, no cut.
++    const members = pool.members.map((m) => {
++      const outside = !memberOn(m, today);
++      if (m.poolId !== null) {
++        const sub = byId.get(m.poolId);
++        if (!outside) total += cents(m.share);
++        return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, outside, cut: '' };
++      }
++      const p = m.personId === null ? undefined : people.get(m.personId);
++      const retired = p !== undefined && p.retiredFrom !== null;
++      if (!outside) total += cents(m.share);
++      return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
++    });
++    const balanced = total === 10000;
++    // A pool whose every member (in its dates) is retired shows no cuts.
++    const inside = members.filter((m) => !m.outside);
++    const allRetired = inside.length > 0 && inside.every((m) => m.retired);
++    let c: number[] | null = null;
++    const personCuts: { personId: number; cents: number }[] = [];
++    if (balanced && pot !== null && !allRetired) {
++      c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
++      members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
++      pool.members.forEach((m, i) => {
++        if (m.personId !== null && !members[i].outside) personCuts.push({ personId: m.personId, cents: c![i] });
++      });
++    }
++    views.set(pool.id, {
++      pool,
++      members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
++      personCuts,
++      total: centsText(total),
++      balanced,
++    });
++    members.forEach((m, i) => {
++      const sub = m.poolId === null ? undefined : byId.get(m.poolId);
++      if (sub !== undefined && !views.has(sub.id)) build(sub, c === null || m.outside ? null : c[i]);
++    });
++  };
++  const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
++  const top = sheetPot !== null && sheetPot !== '' ? cents(sheetPot) : null;
++  for (const pool of pools) if (!inner.has(pool.id)) build(pool, top);
++  // Anything not reached (never expected: the store refuses cycles) shows without cuts.
++  for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
++  return pools.map((p) => views.get(p.id)!);
++}
++
+ // The sheet's pools: each has members (people with a share percent); balanced when the shares total 100.00.
+ // Each crew is also a pool, listed after the pools added here.
+ @Component({
+@@ -136,6 +202,9 @@ function errorText(err: unknown, fallback: string): string {
+                   {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
+                   — cut <span data-testid="pool-cut">{{ m.cut }}</span>
+                   @if (m.retired) { (retired) }
++                  @for (h of history(); track h.period) {
++                    — {{ h.period }} cut <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cuts.get(v.pool.id)?.get(m.key) ?? '' }}</span>
++                  }
+                 </li>
+               }
+             </ul>
+@@ -200,6 +269,9 @@ export class Pools {
+   /** The refusal of the last member added to a pool, shown on that pool's row. */
+   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
+   private fetches = 0;
++  /** The cut history as read: each ended period with the pools, people and pot as they stood at its end. */
++  protected readonly cutHistory = signal<CutHistory[]>([]);
++  private historyFetches = 0;
+   /** The pools that may be chosen as a member of another (not a crew's pool). */
+   protected readonly memberPools = computed(() => this.pools().filter((p) => !p.crew));
+ 
+@@ -207,60 +279,24 @@ export class Pools {
+    * Each pool's view. A pool that is a member of none has the sheet's pot; a pool that is a member of
+    * another has its cut there as its pot (none when the pool above is unbalanced or has no pot).
+    */
+-  protected readonly views = computed<PoolView[]>(() => {
+-    const people = new Map(this.people().map((p) => [p.id, p]));
+-    const pools = this.pools();
+-    const byId = new Map(pools.map((p) => [p.id, p]));
+-    const sheetPot = this.session.pot();
+-    const today = this.session.today();
+-    const views = new Map<number, PoolView>();
+-    const build = (pool: Pool, pot: number | null): void => {
+-      let total = 0;
+-      // A member whose dates do not include today is left out entirely: no share counted, no cut.
+-      const members = pool.members.map((m) => {
+-        const outside = !memberOn(m, today);
+-        if (m.poolId !== null) {
+-          const sub = byId.get(m.poolId);
+-          if (!outside) total += cents(m.share);
+-          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, held: false, outside, cut: '' };
+-        }
+-        const p = m.personId === null ? undefined : people.get(m.personId);
+-        const retired = p !== undefined && p.retiredFrom !== null;
+-        if (!outside) total += cents(m.share);
+-        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
+-      });
+-      const balanced = total === 10000;
+-      // A pool whose every member (in its dates) is retired shows no cuts.
+-      const inside = members.filter((m) => !m.outside);
+-      const allRetired = inside.length > 0 && inside.every((m) => m.retired);
+-      let c: number[] | null = null;
+-      const personCuts: { personId: number; cents: number }[] = [];
+-      if (balanced && pot !== null && !allRetired) {
+-        c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
+-        members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
+-        pool.members.forEach((m, i) => {
+-          if (m.personId !== null && !members[i].outside) personCuts.push({ personId: m.personId, cents: c![i] });
+-        });
++  /** Each pool's view on the sheet's today. */
++  protected readonly views = computed<PoolView[]>(() =>
++    buildViews(this.pools(), this.people(), this.session.pot(), this.session.today()),
++  );
++
++  /**
++   * For every period whose to-date is on or before the sheet's today (earliest first), its name and each
++   * member's cut as it stood at the end of it, by pool id then member key ('' when there was none).
++   */
++  protected readonly history = computed<{ period: string; cuts: Map<number, Map<string, string>> }[]>(() =>
++    this.cutHistory().map((h) => {
++      const cuts = new Map<number, Map<string, string>>();
++      for (const v of buildViews(h.pools ?? [], h.people ?? [], h.pot, h.to)) {
++        cuts.set(v.pool.id, new Map(v.members.map((m) => [m.key, m.cut])));
+       }
+-      views.set(pool.id, {
+-        pool,
+-        members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
+-        personCuts,
+-        total: centsText(total),
+-        balanced,
+-      });
+-      members.forEach((m, i) => {
+-        const sub = m.poolId === null ? undefined : byId.get(m.poolId);
+-        if (sub !== undefined && !views.has(sub.id)) build(sub, c === null || m.outside ? null : c[i]);
+-      });
+-    };
+-    const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
+-    const top = sheetPot !== null && sheetPot !== '' ? cents(sheetPot) : null;
+-    for (const pool of pools) if (!inner.has(pool.id)) build(pool, top);
+-    // Anything not reached (never expected: the store refuses cycles) shows without cuts.
+-    for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
+-    return pools.map((p) => views.get(p.id)!);
+-  });
++      return { period: h.period, cuts };
++    }),
++  );
+ 
+   /**
+    * Each person's cut total in cents, by person id: their cuts across every pool they are a member of
+@@ -280,10 +316,19 @@ export class Pools {
+       this.session.loads();
+       untracked(() => {
+         this.pools.set([]);
++        this.cutHistory.set([]);
+         this.memberError.set(null);
+         if (sheet !== null) void this.session.track(this.fetch(sheet));
+       });
+     });
++    // A new today (or as-of date) changes which periods have ended: re-read the cut history.
++    effect(() => {
++      this.session.today();
++      untracked(() => {
++        const sheet = this.session.sheet();
++        if (sheet !== null) void this.session.track(this.fetchHistory(sheet));
++      });
++    });
+     // Re-read the members when the people change (a merge moves a person's memberships to another).
+     effect(() => {
+       this.people();
+@@ -312,6 +357,19 @@ export class Pools {
+     } catch {
+       // stays as it is; the next load re-reads it
+     }
++    await this.fetchHistory(sheet);
++  }
++
++  private async fetchHistory(sheet: string): Promise<void> {
++    const n = ++this.historyFetches;
++    try {
++      const res = await firstValueFrom(
++        this.http.get<CutHistory[]>(`/api/sheets/${encodeURIComponent(sheet)}/cut-history`),
++      );
++      if (n === this.historyFetches && this.session.sheet() === sheet) this.cutHistory.set(res ?? []);
++    } catch {
++      // stays as it is; the next load re-reads it
++    }
+   }
+ 
+   /**
+@@ -414,6 +472,7 @@ export class Pools {
+       );
+       this.fetches++;
+       if (this.session.sheet() === sheet) this.pools.set(res ?? []);
++      void this.session.track(this.fetchHistory(sheet));
+       this.shares.update((m) => new Map(m).set(pool.id, ''));
+       this.choices.update((m) => new Map(m).set(pool.id, ''));
+       this.froms.update((m) => new Map(m).set(pool.id, ''));
+diff --git a/src/main/java/net/officefloor/hq/app/pool/CutHistoryResponse.java b/src/main/java/net/officefloor/hq/app/pool/CutHistoryResponse.java
+new file mode 100644
+index 00000000..7e899c6d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/CutHistoryResponse.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.pool;
++
++import java.util.List;
++import net.officefloor.hq.app.person.HoldInterval;
++
++/**
++ * A period whose to-date is on or before the sheet's today, with what a member's cut in it depends on as
++ * it stood at the end of its to-date: the pot then (two decimals; null: none), the pools and their
++ * members then, and the people then (their retirement and holds). The cuts are worked out from these
++ * the same way as the live ones, with the to-date as the sheet's today.
++ */
++public record CutHistoryResponse(String period, String to, String pot, List<PoolResponse> pools,
++        List<Person> people) {
++
++    /** A person as the cuts need them: retired (any date) or held on a day pauses their cut. */
++    public record Person(long id, String name, String retiredFrom, List<HoldInterval> holds) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java b/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java
+new file mode 100644
+index 00000000..86018d41
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java
+@@ -0,0 +1,58 @@
++package net.officefloor.hq.app.pool;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.period.PeriodResponse;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * The cut history: for every period (earliest first) whose to-date is on or before the sheet's today (the
++ * as-of date, when given), the pools, their members, the pot and the people's holds as they stood at the
++ * end of its to-date.
++ */
++public class ListCutHistory {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history,
++            SheetRepository sheets, PeriodRepository periods, ObjectResponse<List<CutHistoryResponse>> response)
++            throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        LocalDate asOf = AsOf.parse(asof);
++        LocalDate today = asOf != null ? asOf : sheets.today(id);
++        List<CutHistoryResponse> out = new ArrayList<>();
++        if (today == null) {
++            response.send(out);
++            return;
++        }
++        List<PeriodResponse> list = AsOf.read(history, id, asof, () -> periods.list(id),
++                jdbc -> new PeriodRepository(jdbc).list(id));
++        for (PeriodResponse p : list) {
++            LocalDate to;
++            try {
++                to = LocalDate.parse(p.to());
++            } catch (RuntimeException e) {
++                continue;
++            }
++            if (to.isAfter(today)) continue;
++            out.add(history.asOf(id, to, jdbc -> {
++                List<CutHistoryResponse.Person> people = new PersonRepository(jdbc).list(id).stream()
++                        .map(r -> new CutHistoryResponse.Person(r.id(), r.name(), r.retiredFrom(),
++                                r.holds() == null ? List.of() : r.holds()))
++                        .toList();
++                return new CutHistoryResponse(p.name(), p.to(), new SettingRepository(jdbc).potSet(id),
++                        new PoolRepository(jdbc).list(id), people);
++            }));
++        }
++        response.send(out);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml
+new file mode 100644
+index 00000000..d6e40988
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.pool.ListCutHistory
++  govern: [ readonly-transaction ]
