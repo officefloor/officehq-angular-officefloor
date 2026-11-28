@@ -845,11 +845,14 @@ export class People {
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
     return by;
   });
-  /** Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not while the person is held). */
+  /**
+   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not
+   * while the person is held), leaving out corrections (claims that correct another).
+   */
   private readonly claimedCents = computed(() => {
     const people = this.peopleById();
     const by = new Map<number, number>();
-    for (const c of this.claims()) if (countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (c.corrects == null && countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   /**

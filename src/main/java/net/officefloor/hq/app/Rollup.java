@@ -80,7 +80,8 @@ public class Rollup {
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id() || !counts(c, p, today)) continue;
-                claimed = claimed.add(new BigDecimal(c.amount()));
+                // a correction counts toward due but not toward claimed
+                if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                         rounding(roundDate(c, dates), policy));
                 if (d != null) {
