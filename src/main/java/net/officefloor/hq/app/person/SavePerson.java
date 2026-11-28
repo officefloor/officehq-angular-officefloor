@@ -20,7 +20,7 @@ public class SavePerson {
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
         String name = PersonFields.name(request);
-        String grade = PersonFields.grade(request);
+        String grade = PersonFields.grade(request, grades.all(id));
         LocalDate gradeFrom = PersonFields.gradeFrom(request);
         Integer terms = PersonFields.terms(request);
         LocalDate termsFrom = PersonFields.termsFrom(request);

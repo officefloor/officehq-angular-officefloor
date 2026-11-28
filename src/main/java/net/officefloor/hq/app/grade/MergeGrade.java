@@ -34,8 +34,9 @@ public class MergeGrade {
             throw new InvalidSheetException("Only a steward may merge grades.");
         String from = request == null || request.from() == null ? "" : request.from().trim();
         String into = request == null || request.into() == null ? "" : request.into().trim();
-        if (!GradeRepository.GRADES.contains(from) || !GradeRepository.GRADES.contains(into))
-            throw new InvalidSheetException("Choose two grades: A, B or C.");
+        List<String> known = grades.all(id);
+        if (!known.contains(from) || !known.contains(into))
+            throw new InvalidSheetException("Choose two of the sheet's grades.");
         if (from.equals(into)) throw new InvalidSheetException("Choose two different grades to merge.");
 
         List<PersonResponse> moving = new ArrayList<>();

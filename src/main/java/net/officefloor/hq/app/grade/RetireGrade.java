@@ -22,10 +22,10 @@ public class RetireGrade {
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         settings.refuseViewer(id, by);
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!GradeRepository.GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
+        if (!grades.all(id).contains(grade)) throw new InvalidSheetException("Choose one of the sheet's grades.");
         if (grades.isRetired(id, grade)) throw new InvalidSheetException("Grade " + grade + " is already retired.");
         grades.retire(id, grade);
         audit.record("GRADE_RETIRED sheet=" + id + " by=" + by + " grade=" + grade);
-        response.send(new GradesResponse(grades.retired(id)));
+        response.send(new GradesResponse(grades.all(id), grades.retired(id)));
     }
 }

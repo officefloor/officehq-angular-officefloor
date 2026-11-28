@@ -8,7 +8,7 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
-// The sheet's grades and which are retired. A retired grade stays with the people already on it, but
+// The sheet's grades (A, B and C, then any added) and which are retired. A retired grade stays with the people already on it, but
 // cannot be chosen for a new person or in an edit.
 @Component({
   selector: 'app-grades',
@@ -28,6 +28,12 @@ function errorText(err: unknown, fallback: string): string {
           }
         </tbody>
       </table>
+      <form aria-label="Add a grade" (submit)="add($event)">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input id="grade-add-code" data-testid="grade-add-code" type="text" autocomplete="off" [value]="code()"
+          (input)="code.set(inputValue($event)); error.set(null)" />
+        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
+      </form>
       <form aria-label="Retire a grade" (submit)="submit($event)">
         <label for="grade-retire-select">Grade to retire</label>
         <select id="grade-retire-select" data-testid="grade-retire-select" [value]="grade()"
@@ -66,11 +72,12 @@ export class Grades {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
 
-  protected readonly grades = GRADES;
   protected readonly retired = signal<string[]>([]);
   protected readonly rows = computed(() =>
-    GRADES.map((grade) => ({ grade, retired: this.retired().includes(grade) })),
+    this.session.grades().map((grade) => ({ grade, retired: this.retired().includes(grade) })),
   );
+  /** The code typed for a new grade. */
+  protected readonly code = signal('');
   protected readonly grade = signal<string>(GRADES[0]);
   protected readonly mergeFrom = signal<string>(GRADES[0]);
   protected readonly mergeInto = signal<string>(GRADES[1] ?? GRADES[0]);
@@ -97,6 +104,15 @@ export class Grades {
     });
   }
 
+  /** The sheet's grades, for every grade select. */
+  protected get grades(): readonly string[] {
+    return this.session.grades();
+  }
+
+  protected inputValue(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
   protected selectValue(e: Event): string {
     return (e.target as HTMLSelectElement).value;
   }
@@ -108,10 +124,40 @@ export class Grades {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const res = await firstValueFrom(this.http.get<{ retired: string[] }>(this.url(sheet) + '/grades'));
-      if (n === this.fetches && this.session.sheet() === sheet) this.retired.set(res.retired ?? []);
+      const res = await firstValueFrom(this.http.get<{ grades?: string[]; retired: string[] }>(this.url(sheet) + '/grades'));
+      if (n === this.fetches && this.session.sheet() === sheet) {
+        this.retired.set(res.retired ?? []);
+        if (res.grades && res.grades.length > 0) this.session.grades.set(res.grades);
+      }
     } catch {
       // stays as it is; the next load re-reads it
+    }
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ grades: string[]; retired: string[] }>(this.url(sheet) + '/grade-add', { by, grade: this.code() }),
+      );
+      this.fetches++;
+      if (this.session.sheet() === sheet) {
+        this.retired.set(res.retired ?? []);
+        if (res.grades && res.grades.length > 0) this.session.grades.set(res.grades);
+      }
+    } catch (err) {
+      this.error.set(errorText(err, 'The grade could not be added.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -128,7 +174,7 @@ export class Grades {
     this.busy.set(true);
     try {
       const res = await firstValueFrom(
-        this.http.post<{ retired: string[] }>(this.url(sheet) + '/grade-retire', { by, grade: this.grade() }),
+        this.http.post<{ grades?: string[]; retired: string[] }>(this.url(sheet) + '/grade-retire', { by, grade: this.grade() }),
       );
       this.fetches++;
       if (this.session.sheet() === sheet) this.retired.set(res.retired ?? []);

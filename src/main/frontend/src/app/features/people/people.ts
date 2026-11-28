@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, addDays, cents, ownCents, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isReviewLate, money } from '../claims/claims';
 import { Period, Periods, periodOf } from '../periods/periods';
-import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
+import { GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Dashboard } from '../dashboard/dashboard';
 import { Delegation } from '../delegation/delegation';
@@ -1050,7 +1050,10 @@ export class People {
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
   protected readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  /** The sheet's grades, for every grade select. */
+  protected get grades(): readonly string[] {
+    return this.session.grades();
+  }
   protected readonly people = signal<Person[]>([]);
   /** The people listed: retired people (anyone with a retirement date) only when "show retired" is on. */
   /** Whether the duplicate claims are shown. */
@@ -1420,7 +1423,7 @@ export class People {
   protected readonly consolidatedGrades = computed(() => {
     const d = this.descendants();
     const own = new Map(this.gradeSummary().map((g) => [g.grade, g.dueTotal]));
-    return GRADES.map((grade) => ({
+    return this.session.grades().map((grade) => ({
       grade,
       dueTotal: money(
         cents(this.asOfSet() ? (d.selfGradeDueTotals?.[grade] ?? '0.00') : (own.get(grade) ?? '0.00')) +
@@ -1553,7 +1556,7 @@ export class People {
   /** Per grade: the people on it today (retired people excluded), their due-totals added up (n/a adds nothing), and how many are active. */
   protected readonly gradeSummary = computed<GradeSummary[]>(() => {
     const active = this.people().filter((p) => p.retiredFrom === null);
-    return GRADES.map((grade) => {
+    return this.session.grades().map((grade) => {
       const on = active.filter((p) => this.gradeToday(p) === grade);
       return {
         grade,

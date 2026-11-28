@@ -12,7 +12,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 /**
- * Copies a sheet onto a never-used id: its today, settings (plain and dated), roles, rates, retired grades, holidays,
+ * Copies a sheet onto a never-used id: its today, settings (plain and dated), roles, rates, added and retired grades, holidays,
  * void reasons, claim templates, people (grades, terms, contact, aliases, holds, retirements, patrons,
  * place in the list, origin), pools with their members, periods (all open) and claims (status, frozen
  * settled figure, dates, note, tags, reference, proofs, status logs and comments). Not copied:
@@ -57,6 +57,8 @@ public class SheetCloner {
                 + " SELECT ?, grade, from_date, version, pct, to_date, after_seq FROM rate_version WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO holiday (sheet_id, holiday_date)"
                 + " SELECT ?, holiday_date FROM holiday WHERE sheet_id = ? ORDER BY id", to, from);
+        jdbc.update("INSERT INTO grade (sheet_id, grade)"
+                + " SELECT ?, grade FROM grade WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO grade_retired (sheet_id, grade)"
                 + " SELECT ?, grade FROM grade_retired WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_tag_used (sheet_id, tag)"

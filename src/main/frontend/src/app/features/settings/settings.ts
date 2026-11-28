@@ -487,7 +487,7 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="scoreLogTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="scoreLogTouched.set(true); settingsError.set(null)"
         />
-        <label for="setting-default-grade">Default grade (A, B or C; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
+        <label for="setting-default-grade">Default grade (one of the sheet's grades; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
         <input
           id="setting-default-grade"
           data-testid="setting-default-grade"
@@ -1113,8 +1113,8 @@ export class Settings {
     }
     if (this.defaultGradeTouched()) {
       const grade = this.defaultGradeInput().trim();
-      if (grade !== '' && !(GRADES as readonly string[]).includes(grade)) {
-        this.settingsError.set('Choose the default grade: A, B or C, or leave it blank for A.');
+      if (grade !== '' && !this.session.grades().includes(grade)) {
+        this.settingsError.set(`Choose the default grade: one of ${this.session.grades().join(', ')}, or leave it blank for A.`);
         return;
       }
       changes.push({ key: 'default-grade', value: grade });

@@ -25,7 +25,7 @@ public class GradePerson {
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
         String grade = PersonFields.grade(
-                new PersonRequest(by, null, request == null ? null : request.grade(), null, null, null, null));
+                new PersonRequest(by, null, request == null ? null : request.grade(), null, null, null, null), grades.all(id));
         long pid;
         try {
             pid = Long.parseLong(personId);

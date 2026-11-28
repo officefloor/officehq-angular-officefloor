@@ -30,7 +30,7 @@ public class BulkGradePeople {
         settings.refuseArchived(id);
         PersonRequest fields = new PersonRequest(by, null, request == null ? null : request.grade(), null,
                 request == null ? null : request.from(), null, null);
-        String grade = PersonFields.grade(fields);
+        String grade = PersonFields.grade(fields, grades.all(id));
         LocalDate gradeFrom = PersonFields.gradeFrom(fields);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");

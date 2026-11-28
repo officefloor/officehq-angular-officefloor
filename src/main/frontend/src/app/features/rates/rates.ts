@@ -40,6 +40,7 @@ function money(c: number): string {
   return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
+/** The grades every sheet has; a sheet may add more (see Session.grades). */
 export const GRADES = ['A', 'B', 'C'] as const;
 
 /**
@@ -235,7 +236,10 @@ export class Rates {
   /** A rate was set. */
   readonly saved = output<Rate>();
 
-  protected readonly grades = GRADES;
+  /** The sheet's grades: every select, the rates in force and the rate calendar list each. */
+  protected get grades(): readonly string[] {
+    return this.session.grades();
+  }
   /** Each grade's own rates (not its ancestors'), oldest from-date first (no from-date first of all). */
   protected readonly byGrade = computed(() => {
     const by = new Map<string, Rate[]>();

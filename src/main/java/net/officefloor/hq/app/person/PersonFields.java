@@ -2,13 +2,10 @@ package net.officefloor.hq.app.person;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 
 /** Checks a person's fields; a refused field writes nothing. */
 public final class PersonFields {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
-
     private PersonFields() {
     }
 
@@ -28,9 +25,10 @@ public final class PersonFields {
             throw new InvalidSheetException("The name " + name + " is already in use on a sheet of this sheet's tree.");
     }
 
-    public static String grade(PersonRequest request) throws InvalidSheetException {
+    /** The grade, which must be one of the sheet's grades ({@code known}). */
+    public static String grade(PersonRequest request, java.util.Collection<String> known) throws InvalidSheetException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
+        if (!known.contains(grade)) throw new InvalidSheetException("Choose one of the sheet's grades: " + String.join(", ", known) + ".");
         return grade;
     }
 

@@ -168,6 +168,8 @@ export class Session {
     }
     return out;
   });
+  /** The active sheet's grades: A, B and C, then those added, in the order they were added. */
+  readonly grades = signal<readonly string[]>(['A', 'B', 'C']);
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 
@@ -190,15 +192,29 @@ export class Session {
       const res = await firstValueFrom(
         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/load`, { by: user }),
       );
+      const grades = await this.readGrades(res.id);
       this.sheet.set(res.id);
       this.sheetToday.set(res.today);
       this.archived.set(res.archived);
+      this.grades.set(grades);
       this.loads.update((n) => n + 1);
       return null;
     } catch (e) {
       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
         ? e.error
         : 'The sheet could not be loaded.';
+    }
+  }
+
+  /** A sheet's grades (as of the as-of date while one is set); the built-in ones when they cannot be read. */
+  private async readGrades(sheetId: string): Promise<readonly string[]> {
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ grades?: string[] }>(`/api/sheets/${encodeURIComponent(sheetId)}/grades`),
+      );
+      return res.grades && res.grades.length > 0 ? res.grades : ['A', 'B', 'C'];
+    } catch {
+      return ['A', 'B', 'C'];
     }
   }
 

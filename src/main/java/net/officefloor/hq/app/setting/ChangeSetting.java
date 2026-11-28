@@ -91,8 +91,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
-            SheetRepository sheets, SettingRepository settings, Audit audit, Rollup rollup,
-            ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
+            SheetRepository sheets, SettingRepository settings, net.officefloor.hq.app.grade.GradeRepository grades,
+            Audit audit, Rollup rollup, ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
@@ -141,8 +141,8 @@ public class ChangeSetting {
             else value = raw;
         } else if (defaultGrade) {
             if (raw.isEmpty()) value = null;
-            else if (!SettingRepository.GRADES.contains(raw))
-                throw new InvalidSheetException("Choose the default grade: A, B or C, or leave it blank for A.");
+            else if (!grades.all(id).contains(raw))
+                throw new InvalidSheetException("Choose one of the sheet's grades as the default grade, or leave it blank for A.");
             else value = raw;
         } else if (rounding) {
             if (raw.isEmpty()) value = null;

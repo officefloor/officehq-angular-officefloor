@@ -12,13 +12,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Set a grade's rate (from a date, or from the beginning of time) on the sheet. A refused set writes nothing. */
 public class SetRate {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
-            SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup,
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades, RateRepository rates, Audit audit, Rollup rollup,
             net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<RateResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
-        if (request == null) throw new InvalidSheetException("Choose a grade: A, B or C.");
-        RateFields.Parsed parsed = RateFields.parse(request.grade(), request.pct(), request.from(), request.to());
+        if (request == null) throw new InvalidSheetException("Choose a grade.");
+        RateFields.Parsed parsed = RateFields.parse(grades.all(id), request.grade(), request.pct(), request.from(), request.to());
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         response.send(RateSetter.apply(id, by, parsed, sheets.today(id), rates, audit, rollup));
     }

@@ -56,7 +56,7 @@ public class ImportPeople {
                 PersonRequest fields = new PersonRequest(by, f[0], f[1].isBlank() ? defaultGrade : f[1], null, null, f.length > 2 ? f[2] : null,
                         f.length > 3 ? f[3] : null);
                 String name = PersonFields.name(fields);
-                String grade = PersonFields.grade(fields);
+                String grade = PersonFields.grade(fields, grades.all(id));
                 Integer terms = PersonFields.terms(fields);
                 String contact = PersonFields.contact(fields);
                 PersonResponse existing = people.findByName(id, name);

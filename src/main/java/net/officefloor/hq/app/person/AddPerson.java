@@ -18,7 +18,7 @@ public class AddPerson {
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
         String name = PersonFields.name(request);
-        String grade = PersonFields.grade(request);
+        String grade = PersonFields.grade(request, grades.all(id));
         Integer terms = PersonFields.terms(request);
         java.time.LocalDate termsFrom = PersonFields.termsFrom(request);
         String contact = PersonFields.contact(request);

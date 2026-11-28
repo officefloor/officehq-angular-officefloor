@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ImportRates {
     public void importRates(@PathVariable("sheetId") String sheetId, @RequestBody ImportRatesRequest request,
-            SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup, SettingRepository settings,
+            SheetRepository sheets, net.officefloor.hq.app.grade.GradeRepository grades, RateRepository rates, Audit audit, Rollup rollup, SettingRepository settings,
             ObjectResponse<ImportRatesResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -27,6 +27,7 @@ public class ImportRates {
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         String text = request == null || request.text() == null ? "" : request.text();
 
+        List<String> known = grades.all(id);
         List<RateFields.Parsed> lines = new ArrayList<>();
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
@@ -35,7 +36,7 @@ public class ImportRates {
                 String[] f = raw[i].split(",", -1);
                 if (f.length < 2 || f.length > 4)
                     throw new InvalidSheetException("Write the line as grade,rate,from,to.");
-                lines.add(RateFields.parse(f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
+                lines.add(RateFields.parse(known, f[0], f[1], f.length > 2 ? f[2] : null, f.length > 3 ? f[3] : null));
             } catch (InvalidSheetException e) {
                 throw new InvalidSheetException("Line " + (i + 1) + ": " + e.getMessage());
             }

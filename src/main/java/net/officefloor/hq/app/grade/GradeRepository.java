@@ -5,17 +5,29 @@ import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Stores each sheet's retired grades. */
+/** Stores each sheet's added and retired grades. */
 @Repository
 public class GradeRepository {
 
-    /** The grades of a sheet. */
+    /** The grades every sheet has. */
     public static final List<String> GRADES = List.of("A", "B", "C");
 
     private final JdbcTemplate jdbc;
 
     public GradeRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** The sheet's grades: A, B and C, then those added, in the order they were added. */
+    public List<String> all(String sheetId) {
+        List<String> out = new java.util.ArrayList<>(GRADES);
+        out.addAll(jdbc.queryForList("SELECT grade FROM grade WHERE sheet_id = ? ORDER BY id", String.class, sheetId));
+        return out;
+    }
+
+    /** Add a grade to the sheet. */
+    public void add(String sheetId, String grade) {
+        jdbc.update("INSERT INTO grade (sheet_id, grade) VALUES (?, ?)", sheetId, grade);
     }
 
     /** The sheet's retired grades, in grade order. */
