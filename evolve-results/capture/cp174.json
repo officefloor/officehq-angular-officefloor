@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec076f52cf2ff60f0a48b4b4662ec14cc5820568",
+  "reset_sha": "",
+  "preagent_sha": "bf23ae093370f17440fb5184e24d3477bb0dd5c4",
+  "prev_sha": "bf23ae093370f17440fb5184e24d3477bb0dd5c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0670605999999998,
+    "input_tokens": 52,
+    "output_tokens": 10261,
+    "cache_read_tokens": 1443243,
+    "cache_creation_tokens": 71623,
+    "num_turns": 27,
+    "duration_ms": 342996,
+    "duration_api_ms": 97366,
+    "model": "claude-opus-5-5",
+    "session_id": "749fb635-5bdf-4219-b4cd-d1f50602afb3",
+    "stop_reason": "success",
+    "result_text": "Stewards can now waive a claim's late charge, and all 4 acceptance tests pass when run with `bin/e2e`.\n\n**What it does**\n- Each claim has a **Waive late charge** button (`claim-waive`) and shows **waived yes/no** (`claim-waived`).\n- A waive is refused with the claim's error message if the user isn't a steward, if the claim isn't OPEN or PENDING, or if it's already waived. A refused waive changes nothing and writes nothing to the audit file.\n- A successful waive writes one line to the audit file, in the form the test expects: `CLAIM_WAIVED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 number=\u2026`.\n- From then on the claim has no late charge, however overdue it is. The minimum charge (the floor) still applies, so a waived claim can still show a due amount. If the waiver lowers anyone's figures, the usual `ROLLUP`/`TOTALS` lines are written after `CLAIM_WAIVED`.\n\n**Where the changes are**\n- **Stored data:** a new `waived` column on claims (migration `V80__claim_waived.sql`). Cloning a sheet copies it.\n- **Server:**\n  - A new endpoint, `POST /api/sheets/{sheetId}/claims/{claimId}/waive`, handled by `WaiveClaim.java`.\n  - `ClaimResponse` and `ClaimRepository` now carry the flag.\n  - `Rollup.lateCharge` returns zero for a waived claim, so settling it freezes a due amount with no late charge.\n  - Re-settling a claim keeps its waiver.\n- **Front end:** in `features/claims/claims.ts`, `lateCents` returns zero for a waived claim, matching the server. The new field, button and waive call are in the same file.\n\nThere is no way to undo a waiver; the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0670605999999998,
+        "num_turns": 27,
+        "duration_ms": 342996,
+        "duration_api_ms": 97366,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
