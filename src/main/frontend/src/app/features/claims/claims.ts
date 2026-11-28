@@ -18,7 +18,7 @@ export interface Claim {
   /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED, VOID or
    *  DELETED (a deleted draft, counted nowhere; restorable on the sheet's today it was deleted). */
   status: ClaimStatus;
-  /** Given when opened; null for a draft or a voided claim. */
+  /** Given when settled or approved (kept when voided); null until then. */
   /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
   number: string | null;
   /** The due fixed when it was settled (two decimals); null while live (not settled, or settled with no rate). */

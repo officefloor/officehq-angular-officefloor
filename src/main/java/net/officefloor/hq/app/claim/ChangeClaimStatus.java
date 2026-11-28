@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
  * VOID; a voided claim keeps its number). Opening a claim whose due is above the review threshold in force on its
- * date sends it to REVIEW (unnumbered, in no total) instead; a steward's review makes it OPEN and numbers it. A SETTLED claim may be voided only by a steward, within 7 days
+ * date sends it to REVIEW (unnumbered, in no total) instead; a steward's review makes it OPEN (still unnumbered: a claim is numbered when it is settled or approved). A SETTLED claim may be voided only by a steward, within 7 days
  * of its settlement (the status log's SETTLED date) by the sheet's today; delete (DRAFT to DELETED, counted
  * nowhere) and restore (DELETED back to DRAFT, only on the sheet's today it was deleted); its frozen figure is reversed out
  * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
@@ -338,7 +338,7 @@ public class ChangeClaimStatus {
             settledDue = dueNow;
             claims.setSettledDue(id, cid, settledDue);
         }
-        // Numbered only once the status change went through, so a refused open uses no number.
+        // Numbered only once the status change went through, so a refused settle uses no number.
         String number = claim.number();
         String auditNumber = number;
         String openedBy = claim.openedBy();
@@ -346,7 +346,8 @@ public class ChangeClaimStatus {
             openedBy = by;
             claims.setOpenedBy(id, cid, by);
         }
-        if ((action.equals("open") && !toReview) || action.equals("review")) {
+        // A claim is numbered when it is settled (or approved); one already numbered keeps its number.
+        if (settling && number == null) {
             number = numberFor(id, claim, claims, periods, settings);
             auditNumber = number;
             claims.setNumber(id, cid, number);
@@ -415,7 +416,7 @@ public class ChangeClaimStatus {
     }
 
     /**
-     * The number a claim opened now receives: with period numbering on (a from-date set and the sheet's
+     * The number a claim settled now receives: with period numbering on (a from-date set and the sheet's
      * today on or after it) the next in its period's sequence (the period containing its due-by: <period>-<n>, or X-<n> in no period),
      * else the sheet's next number.
      */

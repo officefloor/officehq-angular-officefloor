@@ -82,7 +82,7 @@ function errorText(err: unknown, fallback: string): string {
 
 // The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor, the terms, the late percent
 // and the policy date (a claim dated before it rounds half up, on or after it half to even), and the period
-// numbering from-date (from it on, a claim opened is numbered within its period).
+// numbering from-date (from it on, a claim settled is numbered within its period).
 @Component({
   selector: 'app-settings',
   template: `

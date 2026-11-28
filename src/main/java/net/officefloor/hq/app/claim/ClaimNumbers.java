@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.setting.SettingRepository;
 
-/** How a sheet numbers the claims opened on it (or arriving on it already numbered). */
+/** How a sheet numbers the claims settled on it (or arriving on it already numbered). */
 public final class ClaimNumbers {
     private ClaimNumbers() {
     }

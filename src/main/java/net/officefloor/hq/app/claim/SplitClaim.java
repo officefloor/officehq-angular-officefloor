@@ -70,9 +70,7 @@ public class SplitClaim {
         if (!claims.changeStatus(id, newId, List.of("DRAFT"), "OPEN"))
             throw new IllegalStateException("The new claim could not be opened.");
         claims.setOpenedBy(id, newId, by);
-        ClaimResponse fresh = claims.find(id, newId);
-        String number = ChangeClaimStatus.numberFor(id, fresh, claims, periods, settings);
-        claims.setNumber(id, newId, number);
+        // The part split off is unsettled, so it has no number yet (numbered when it is settled).
         claims.setSplitFrom(id, newId, claim.number());
         // The part split off carries the original's tags.
         if (!claim.tags().isEmpty()) claims.setTags(id, newId, claim.tags());
@@ -81,9 +79,9 @@ public class SplitClaim {
         audit.record("CLAIM_SPLIT sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + rest.toPlainString() + " date=" + claim.date()
                 + (claim.number() == null ? "" : " number=" + claim.number())
-                + " into=" + number);
+                + " into=");
         audit.record("CLAIM_OPENED sheet=" + id + " by=" + by + " person=" + personName
-                + " amount=" + part.toPlainString() + " date=" + claim.date() + " number=" + number);
+                + " amount=" + part.toPlainString() + " date=" + claim.date());
         rollup.report(id, by, figuresBefore);
         claims.log(id, newId, "OPEN", by, today, rollup.dueText(id, newId));
         return newId;

@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Open the selected claims together. Each is opened (and numbered) in list order — people in their
+ * Open the selected claims together. Each is opened in list order — people in their
  * list positions, a person's claims newest first — exactly as opening it alone would; each that cannot
  * be opened is left as it is and counted as refused.
  */
