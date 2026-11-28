@@ -37,6 +37,8 @@ interface SettingsResponse {
   graceDays: number | null;
   /** Whole days; null when blank (off): a reminder at least this many days after the previous one escalates the claim. */
   escalateAfter?: number | null;
+  /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
+  reviewSla?: number | null;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
   /** Two decimals; null when blank (off): a person whose due-total crosses above it is audited as ALERT. */
@@ -404,6 +406,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="escalateTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="escalateTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-review-sla">Review SLA (days a claim may stay in REVIEW before it is late; blank: none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSlaInput()"
+          (input)="reviewSlaInput.set(inputValue($event)); reviewSlaTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
+        />
         <fieldset>
           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -455,6 +467,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
+      <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
     </section>
@@ -538,6 +551,8 @@ export class Settings {
   protected readonly escalateTouched = signal(false);
   /** The escalation gap as set; null when blank (off). */
   protected readonly escalateAfter = signal<number | null>(null);
+  protected readonly reviewSlaInput = signal('');
+  protected readonly reviewSlaTouched = signal(false);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerm = defaultPerm;
   /** The permission entries typed since the last save, by action. */
@@ -572,6 +587,7 @@ export class Settings {
         this.perms.set({});
         this.graceDays.set(null);
         this.escalateAfter.set(null);
+        this.session.reviewSla.set(null);
         this.session.pot.set(null);
         this.alertThreshold.set(null);
         this.session.fiscalStartMonth.set(1);
@@ -657,6 +673,7 @@ export class Settings {
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
     this.escalateAfter.set(s.escalateAfter ?? null);
+    this.session.reviewSla.set(s.reviewSla ?? null);
     this.session.pot.set(s.pot ?? null);
     this.alertThreshold.set(s.alertThreshold ?? null);
     this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
@@ -722,7 +739,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -892,6 +909,14 @@ export class Settings {
       }
       changes.push({ key: 'escalate-after', value: gap });
     }
+    if (this.reviewSlaTouched()) {
+      const sla = this.reviewSlaInput().trim();
+      if (sla !== '' && !/^\d{1,4}$/.test(sla)) {
+        this.settingsError.set('Enter the review SLA as a whole number of days, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'review-sla', value: sla });
+    }
     for (const a of PERM_ACTIONS) {
       const raw = this.permInputs()[a];
       if (raw === undefined) continue;
@@ -969,6 +994,9 @@ export class Settings {
         } else if (key === 'escalate-after') {
           this.escalateInput.set('');
           this.escalateTouched.set(false);
+        } else if (key === 'review-sla') {
+          this.reviewSlaInput.set('');
+          this.reviewSlaTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

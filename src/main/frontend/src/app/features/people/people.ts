@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isReviewLate, money } from '../claims/claims';
 import { Period, Periods, periodOf } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -191,7 +191,7 @@ const PERSON_COLUMNS = [
     <app-pools #poolList [people]="people()" />
     <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
-    <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
+    <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -1229,6 +1229,12 @@ export class People {
   protected readonly statusSummary = computed<StatusSummary[]>(() => {
     const claims = this.claims();
     return SUMMARY_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
+  });
+  /** How many of the sheet's REVIEW claims are review-late (review day plus the review SLA before the sheet's today). */
+  protected readonly reviewLateCount = computed(() => {
+    const sla = this.session.reviewSla();
+    const today = this.session.today();
+    return this.claims().filter((c) => isReviewLate(c, sla, today)).length;
   });
   private readonly voidReasons = inject(VoidReasons);
   /** Per void reason on the list: how many of the sheet's VOID claims were voided with it. */

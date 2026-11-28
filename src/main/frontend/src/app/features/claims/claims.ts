@@ -233,6 +233,23 @@ export function isOverdue(c: Claim, terms: number, today: string | null, grace =
   return isOpen(c) && today !== null && !isDeferred(c, today) && addDays(dueBy(c, terms), grace) < today;
 }
 
+/** The day a claim last went to REVIEW (the sheet's today then, from its status log), or null when it never did. */
+export function reviewDay(c: Claim): string | null {
+  const log = c.log ?? [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const m = /^REVIEW by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(log[i]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** Whether a claim is review-late: in REVIEW, a review SLA is set, and its review day plus the SLA days is before the sheet's today. */
+export function isReviewLate(c: Claim, sla: number | null, today: string | null): boolean {
+  if (c.status !== 'REVIEW' || sla === null || today === null) return false;
+  const day = reviewDay(c);
+  return day !== null && addDays(day, sla) < today;
+}
+
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
 export function dueText(d: number | null): string {
   return d === null ? 'n/a' : money(d);
@@ -334,6 +351,7 @@ export function dueText(d: number | null): string {
           — tags <span data-testid="claim-tags">{{ (c.tags ?? []).join(', ') }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          — review late <span data-testid="claim-review-late">{{ reviewLate(c) ? 'yes' : 'no' }}</span>
           — batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
@@ -962,6 +980,10 @@ export class Claims {
 
   protected dueByOf(c: Claim): string {
     return dueBy(c, this.session.terms());
+  }
+
+  protected reviewLate(c: Claim): boolean {
+    return isReviewLate(c, this.session.reviewSla(), this.session.today());
   }
 
   protected overdue(c: Claim): boolean {

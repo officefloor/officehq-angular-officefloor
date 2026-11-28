@@ -28,6 +28,8 @@ public class SettingRepository {
     public static final String GRACE_DAYS = "grace-days";
     /** Undated escalation gap in days: a reminder at least this many days after the previous one escalates the claim; blank: off. */
     public static final String ESCALATE_AFTER = "escalate-after";
+    /** Undated review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is review-late; blank: none. */
+    public static final String REVIEW_SLA = "review-sla";
     /** Dated per-grade grace days (grace-&lt;grade&gt;): a claim is overdue only once its due-by plus them is before the sheet's today; blank: none. */
     public static final String GRACE = "grace";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
@@ -330,6 +332,12 @@ public class SettingRepository {
     /** The escalation gap in days as set, or null when blank (off). */
     public Integer escalateAfter(String sheetId) {
         String v = get(sheetId, ESCALATE_AFTER);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    /** The review SLA in days as set, or null when blank (none). */
+    public Integer reviewSla(String sheetId) {
+        String v = get(sheetId, REVIEW_SLA);
         return v == null || v.isEmpty() ? null : Integer.valueOf(v);
     }
 
