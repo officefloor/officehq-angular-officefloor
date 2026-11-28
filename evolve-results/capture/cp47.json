@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aeda9d1f4740b16a353cb46e0b12a76d340dd8d8",
+  "reset_sha": "",
+  "preagent_sha": "cb99e9eabd2e417f402ed6f3556bbf5e6203932f",
+  "prev_sha": "cb99e9eabd2e417f402ed6f3556bbf5e6203932f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7321554000000001,
+    "input_tokens": 30,
+    "output_tokens": 8345,
+    "cache_read_tokens": 639277,
+    "cache_creation_tokens": 54660,
+    "num_turns": 16,
+    "duration_ms": 219648,
+    "duration_api_ms": 73628,
+    "model": "claude-opus-5-5",
+    "session_id": "aaa6e5e5-fb60-4b49-97b1-f946d98b58a0",
+    "stop_reason": "success",
+    "result_text": "I've added the per-period figures to each person's row, and all 4 tests in the acceptance spec pass when run with `bin/e2e`.\n\n**What it does now**\n- Each person's row shows one figure per period on the sheet (`person-period-<name>-due-total`). It is the due of that person's claims that count and are dated inside the period.\n- While a period is open, these figures are live.\n- Closing a period saves every current person's figure at that moment. Later rate changes don't move it, and anyone added after the close shows 0.00 for that period.\n- Reopening deletes the saved figures, so the period goes back to live numbers.\n- A period's due-total, in both the periods list and the summary, is now worked out as the sum of the people's figures for it.\n\n**Changes**\n- **Stored data:** a new migration, `V29__period_person_total.sql`, adds a table that holds each person's figure for each closed period.\n- **Server:**\n  - `Rollup.periodDueByPerson` works out the figures per person, and the existing `periodDue` now adds those up.\n  - `ClosePeriod` saves the figures, and `PeriodRepository` reads them back with the periods and deletes them on reopen.\n  - The period data sent to the screen gains a `personTotals` field, keyed by person id.\n- **Front end:**\n  - `people.ts` computes each person's figures, using the saved value for a closed period, and shows them on the rows.\n  - `periods.ts` takes its period totals from that same sum.\n\n**One behaviour change:** a closed period's total used to be shown straight from the single total saved at close. It is now always the sum of the people's saved figures. The two give the same number, because the saved total is itself built as that sum.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7321554000000001,
+        "num_turns": 16,
+        "duration_ms": 219648,
+        "duration_api_ms": 73628,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
