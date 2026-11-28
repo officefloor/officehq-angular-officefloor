@@ -10,7 +10,7 @@ public final class RateSetter {
 
     public static RateResponse apply(String id, String by, RateFields.Parsed r, RateRepository rates, Audit audit, Rollup rollup) {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        rates.set(id, r.grade(), r.from(), r.to(), r.pct());
+        int version = rates.set(id, r.grade(), r.from(), r.to(), r.pct());
         String shown = r.pct().toPlainString();
         String fromShown = r.from() == null ? null : r.from().toString();
         String toShown = r.to() == null ? null : r.to().toString();
@@ -18,6 +18,6 @@ public final class RateSetter {
                 + (fromShown == null ? "" : " from=" + fromShown)
                 + (toShown == null ? "" : " to=" + toShown));
         rollup.report(id, by, figuresBefore);
-        return new RateResponse(r.grade(), shown, fromShown, toShown);
+        return new RateResponse(r.grade(), shown, fromShown, toShown, version);
     }
 }

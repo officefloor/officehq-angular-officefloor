@@ -13,6 +13,8 @@ export interface Rate {
   to?: string | null;
   /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that. */
   level?: number;
+  /** How many versions the rate has; its pct is always the newest one's. */
+  version?: number;
 }
 
 /** What a candidate rate would change: how many claims would show a different due, and the sum of the differences (cents). */
@@ -176,6 +178,7 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
                   @if (r.to) {
                     to <span data-testid="rate-to">{{ r.to }}</span>
                   }
+                  (version <span data-testid="rate-version">{{ r.version ?? 1 }}</span>)
                 </li>
               }
             </ul>

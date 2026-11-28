@@ -33,7 +33,7 @@ public class RateRepository {
             current = found.isEmpty() ? null : found.get(0);
             if (current == null || current.isEmpty() || !seen.add(current)) break;
             for (RateResponse r : list(current))
-                out.add(new RateResponse(r.grade(), r.pct(), r.from(), r.to(), level));
+                out.add(new RateResponse(r.grade(), r.pct(), r.from(), r.to(), level, r.version()));
         }
         return out;
     }
@@ -41,22 +41,37 @@ public class RateRepository {
     /** The sheet's rates, by grade, then by from-date (no from-date first). */
     public List<RateResponse> list(String sheetId) {
         return jdbc.query(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST",
+                "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST",
                 (rs, n) -> new RateResponse(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                         rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate().toString(),
-                        rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString()),
+                        rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString(), 0, rs.getInt(5)),
                 sheetId);
     }
 
-    /** Set (or replace) a grade's rate from a date (null: from the beginning of time) through an optional to-date on the sheet. */
-    public void set(String sheetId, String grade, LocalDate from, LocalDate to, BigDecimal pct) {
+    /**
+     * Set a grade's rate from a date (null: from the beginning of time) through an optional to-date on the sheet.
+     * When the grade and from-date already have a rate, the value it replaces is kept as an older version and
+     * the new value becomes the newest version. Returns the rate's version count after the set.
+     */
+    public int set(String sheetId, String grade, LocalDate from, LocalDate to, BigDecimal pct) {
         Date fromDate = from == null ? null : Date.valueOf(from);
         Date toDate = to == null ? null : Date.valueOf(to);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
+                + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate"
+                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                sheetId, grade, fromDate);
         int changed = jdbc.update(
-                "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                "UPDATE rate SET pct = ?, to_date = ?, version = version + 1"
+                        + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
                 pct, toDate, sheetId, grade, fromDate);
-        if (changed == 0)
-            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+        if (changed == 0) {
+            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, 1)",
                     sheetId, grade, pct, fromDate, toDate);
+            return 1;
+        }
+        Integer v = jdbc.queryForObject(
+                "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
+                Integer.class, sheetId, grade, fromDate);
+        return v == null ? 1 : v;
     }
 }
