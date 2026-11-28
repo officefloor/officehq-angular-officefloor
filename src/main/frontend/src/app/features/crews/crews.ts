@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { dueText } from '../claims/claims';
@@ -17,11 +17,18 @@ interface Crew {
   memberIds: number[];
 }
 
+/** A crew's lead and due-total in cents, as the crew's row shows it. */
+export interface CrewTotal {
+  leadId: number;
+  cents: number;
+}
+
 interface CrewView {
   crew: Crew;
   lead: string;
   members: { id: number; name: string }[];
   dueTotal: string;
+  cents: number;
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -104,6 +111,8 @@ export class Crews {
   /** The refusal of the last member added to a crew, shown on that crew's row. */
   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
   private fetches = 0;
+  /** Each crew's lead and due-total, emitted whenever they change. */
+  readonly totals = output<CrewTotal[]>();
 
   /** Each crew's lead, members and due-total: the lead's and the members' due-totals added up, n/a skipped. */
   protected readonly views = computed<CrewView[]>(() => {
@@ -117,11 +126,16 @@ export class Crews {
         lead: names.get(crew.leadId) ?? '',
         members: crew.memberIds.map((id) => ({ id, name: names.get(id) ?? '' })),
         dueTotal: dueText(total),
+        cents: total,
       };
     });
   });
 
   constructor() {
+    effect(() => {
+      const totals = this.views().map((v) => ({ leadId: v.crew.leadId, cents: v.cents }));
+      untracked(() => this.totals.emit(totals));
+    });
     effect(() => {
       const sheet = this.session.sheet();
       this.session.loads();

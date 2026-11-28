@@ -14,7 +14,7 @@ import { Header } from '../header/header';
 import { ClassicSummary, GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { Pools } from '../pools/pools';
-import { Crews } from '../crews/crews';
+import { CrewTotal, Crews } from '../crews/crews';
 import { ClaimTemplatesList } from '../claim-templates/claim-templates';
 import { VoidReasons } from '../../core/void-reasons';
 import { PersonPlans, Plan } from '../plans/plans';
@@ -178,6 +178,7 @@ const PERSON_COLUMNS = [
       [overdueTotal]="overdueTotal()"
       [myDueTotal]="myDueTotal()"
       [myOverdueTotal]="myOverdueTotal()"
+      [myCrewDueTotal]="myCrewDueTotal()"
     />
     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
@@ -188,7 +189,7 @@ const PERSON_COLUMNS = [
     <app-void-reasons />
     <app-claim-templates />
     <app-pools [people]="people()" />
-    <app-crews [people]="people()" [dues]="duesByPerson()" />
+    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
@@ -1019,6 +1020,15 @@ export class People {
   protected readonly myOverdueTotal = computed(() => {
     const p = this.me();
     return p === null ? '' : money(this.overdueOf(p.id).cents);
+  });
+  /** Each crew's lead and due-total, as the crews show them. */
+  protected readonly crewTotals = signal<CrewTotal[]>([]);
+  /** The due-totals of the crews the signed-in user's person leads, added up; blank when they lead none. */
+  protected readonly myCrewDueTotal = computed(() => {
+    const p = this.me();
+    if (p === null) return '';
+    const led = this.crewTotals().filter((t) => t.leadId === p.id);
+    return led.length === 0 ? '' : money(led.reduce((sum, t) => sum + t.cents, 0));
   });
   protected readonly money = money;
   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */

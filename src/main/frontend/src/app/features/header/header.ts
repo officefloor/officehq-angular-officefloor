@@ -4,7 +4,8 @@ import { StatusSummary } from '../summary/summary';
 // The sheet's header counters, shown at all times: people (retired included), claims per status
 // (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them);
 // then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
-// (by name or alias, as names are compared), blank when there is no such person.
+// (by name or alias, as names are compared), blank when there is no such person; and the crew total:
+// the due-totals of the crews that person leads, added up, blank when they lead none.
 @Component({
   selector: 'app-header',
   template: `
@@ -24,6 +25,8 @@ import { StatusSummary } from '../summary/summary';
         <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
         <dt>My overdue total</dt>
         <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
+        <dt>My crew due total</dt>
+        <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
       </dl>
     </header>
   `,
@@ -35,4 +38,5 @@ export class Header {
   readonly overdueTotal = input.required<string>();
   readonly myDueTotal = input.required<string>();
   readonly myOverdueTotal = input.required<string>();
+  readonly myCrewDueTotal = input.required<string>();
 }
