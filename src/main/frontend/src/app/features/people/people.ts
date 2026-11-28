@@ -6,6 +6,7 @@ import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isOpen, 
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { Header } from '../header/header';
 import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary } from '../summary/summary';
 
 interface Person {
@@ -64,8 +65,14 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Periods, Rates, Settings, Summary],
+  imports: [Claims, Header, Periods, Rates, Settings, Summary],
   template: `
+    <app-header
+      [peopleCount]="people().length"
+      [statuses]="statusSummary()"
+      [dueTotal]="dueTotal()"
+      [overdueTotal]="overdueTotal()"
+    />
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-settings />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
