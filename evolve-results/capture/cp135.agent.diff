@@ -1,0 +1,65 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 800ba1f6..5f6c5be5 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
++import { Component, DOCUMENT, computed, effect, inject, input, signal, untracked } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+@@ -91,6 +91,10 @@ function moneyText(c: number): string {
+   return c < 0 ? `-${centsText(-c)}` : centsText(c);
+ }
+ 
++function csvField(v: string): string {
++  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
++}
++
+ function errorText(err: unknown, fallback: string): string {
+   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
+ }
+@@ -110,6 +114,7 @@ function errorText(err: unknown, fallback: string): string {
+           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
+         }
+       </form>
++      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
+       <ul aria-label="Pools">
+         @for (v of views(); track v.pool.id) {
+           <li [attr.data-testid]="'pool-row-' + v.pool.name">
+@@ -161,6 +166,7 @@ function errorText(err: unknown, fallback: string): string {
+ export class Pools {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly document = inject(DOCUMENT);
+   /** The people on the sheet (retired ones too). */
+   readonly people = input<PoolPerson[]>([]);
+ 
+@@ -287,6 +293,26 @@ export class Pools {
+     }
+   }
+ 
++  /**
++   * Download the pools as CSV: a header line, then one line per member, pools in the order added and
++   * each pool's members in the order added, a pool member as pool:<name>, the cut as shown (empty when none).
++   */
++  protected exportCsv(): void {
++    const lines = [['pool', 'member', 'share', 'cut']];
++    for (const v of this.views()) {
++      for (const m of v.members) lines.push([v.pool.name, m.name, m.share, m.cut]);
++    }
++    const text = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
++    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
++    const a = this.document.createElement('a');
++    a.href = url;
++    a.download = `pools-${this.session.sheet() ?? 'sheet'}.csv`;
++    this.document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
+   protected inputValue(e: Event): string {
+     return (e.target as HTMLInputElement | HTMLSelectElement).value;
+   }
