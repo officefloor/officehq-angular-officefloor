@@ -195,6 +195,12 @@ function csvField(v: string): string {
             </button>
             — claimed <span data-testid="person-claimed">{{ claimedOf(p.id) }}</span>
             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+            @for (period of periods(); track period.name) {
+              — {{ period.name }}
+              <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
+                periodFigure(p.id, period.name)
+              }}</span>
+            }
             — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
             totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
@@ -395,21 +401,54 @@ export class People {
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
   /**
-   * Each period's due-total: the figures of the claims that count whose date falls in it (each
-   * already rounded; a claim with no figure adds nothing).
+   * Each person's live due-total per period (cents), by person id then period name: the figures of
+   * their claims that count whose date falls in it (each already rounded; a claim with no figure adds nothing).
    */
+  private readonly livePeriodCents = computed(() => {
+    const by = new Map<number, Map<string, number>>();
+    for (const p of this.people()) {
+      const grades = this.gradesOf(p);
+      const sums = new Map<string, number>();
+      for (const period of this.periods()) {
+        let sum = 0;
+        for (const c of this.claimsByPerson().get(p.id) ?? []) {
+          if (!countsLive(c, p) || c.date < period.from || c.date > period.to) continue;
+          sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floor(), this.session.late(), this.claims()) ?? 0;
+        }
+        sums.set(period.name, sum);
+      }
+      by.set(p.id, sums);
+    }
+    return by;
+  });
+  /**
+   * Each person's due-total per period (cents), by person id then period name: live for an open period;
+   * for a closed one the figure fixed when it was closed (0 for a person added since).
+   */
+  private readonly personPeriodCents = computed(() => {
+    const live = this.livePeriodCents();
+    const by = new Map<number, Map<string, number>>();
+    for (const p of this.people()) {
+      const sums = new Map<string, number>();
+      for (const period of this.periods()) {
+        const fixed = period.personTotals?.[String(p.id)];
+        sums.set(period.name, period.closed ? (fixed === undefined ? 0 : cents(fixed)) : (live.get(p.id)?.get(period.name) ?? 0));
+      }
+      by.set(p.id, sums);
+    }
+    return by;
+  });
+  /** A person's due-total for a period (two decimals). */
+  protected periodFigure(personId: number, period: string): string {
+    return money(this.personPeriodCents().get(personId)?.get(period) ?? 0);
+  }
+  /** Each period's due-total: the sum of the people's figures for it. */
   protected readonly periodDueTotals = computed(() => {
-    const grades = new Map(this.people().map((p) => [p.id, this.gradesOf(p)]));
-    const people = this.peopleById();
+    const figures = this.personPeriodCents();
     const totals = new Map<string, string>();
     for (const period of this.periods()) {
       let sum = 0;
-      for (const c of this.claims()) {
-        if (!countsLive(c, people.get(c.personId)) || c.date < period.from || c.date > period.to) continue;
-        const pg = grades.get(c.personId);
-        if (pg === undefined) continue;
-        sum += claimDueCents(c, rateAt(this.rates(), gradeAt(pg, c.date) ?? '', c.date), this.session.floor(), this.session.late(), this.claims()) ?? 0;
-      }
+      for (const p of this.people()) sum += figures.get(p.id)?.get(period.name) ?? 0;
       totals.set(period.name, money(sum));
     }
     return totals;
@@ -426,11 +465,7 @@ export class People {
   /** Per period: its due-total, as the periods list shows it. */
   protected readonly periodSummary = computed<PeriodSummary[]>(() => {
     const totals = this.periodDueTotals();
-    // A closed period shows the due-total fixed when it was closed, as the periods list does.
-    return this.periods().map((p) => ({
-      name: p.name,
-      dueTotal: p.closed ? (p.closedTotal ?? money(0)) : (totals.get(p.name) ?? money(0)),
-    }));
+    return this.periods().map((p) => ({ name: p.name, dueTotal: totals.get(p.name) ?? money(0) }));
   });
   /** Per status: how many of the sheet's claims have it. */
   protected readonly statusSummary = computed<StatusSummary[]>(() => {

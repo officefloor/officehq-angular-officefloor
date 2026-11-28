@@ -104,6 +104,16 @@ public class Rollup {
      * figure as the screen shows it; a claim with no figure adds nothing.
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
+        BigDecimal total = ZERO;
+        for (BigDecimal d : periodDueByPerson(sheetId, from, to).values()) total = total.add(d);
+        return total.setScale(2);
+    }
+
+    /**
+     * Each person's due-total for from..to (inclusive), by person id in the order added: the figures of
+     * their claims that count dated in it (a claim with no figure adds nothing); 0.00 when none.
+     */
+    public Map<Long, BigDecimal> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
         LocalDate today = sheets.today(sheetId);
@@ -115,16 +125,18 @@ public class Rollup {
         for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
         String t = to.toString();
-        BigDecimal total = ZERO;
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        for (Long pid : byId.keySet()) totals.put(pid, ZERO);
         for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
             if (p == null || !counts(c, p)) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                     rounding(roundDate(c, dates), policy));
-            if (d != null) total = total.add(d);
+            if (d != null) totals.merge(p.id(), d, BigDecimal::add);
         }
-        return total.setScale(2);
+        totals.replaceAll((k, v) -> v.setScale(2));
+        return totals;
     }
 
     /**

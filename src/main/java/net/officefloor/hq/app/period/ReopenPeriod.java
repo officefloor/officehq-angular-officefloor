@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.period;
 
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -27,6 +28,6 @@ public class ReopenPeriod {
         if (!period.closed()) throw new InvalidSheetException("Period " + name + " is not closed.");
         periods.reopen(id, name);
         audit.record("PERIOD_REOPENED sheet=" + id + " by=" + by + " period=" + name);
-        response.send(new PeriodResponse(name, period.from(), period.to(), false, null));
+        response.send(new PeriodResponse(name, period.from(), period.to(), false, null, Map.of()));
     }
 }

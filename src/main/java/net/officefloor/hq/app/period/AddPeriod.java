@@ -2,6 +2,7 @@ package net.officefloor.hq.app.period;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -34,7 +35,7 @@ public class AddPeriod {
         if (clash != null) throw new InvalidSheetException("The dates overlap period " + clash + ".");
         periods.add(id, name, from, to);
         audit.record("PERIOD_ADDED sheet=" + id + " by=" + by + " period=" + name + " from=" + from + " to=" + to);
-        response.send(new PeriodResponse(name, from.toString(), to.toString(), false, null));
+        response.send(new PeriodResponse(name, from.toString(), to.toString(), false, null, Map.of()));
     }
 
     private static LocalDate date(String raw, String which) throws InvalidSheetException {

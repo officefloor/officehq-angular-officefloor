@@ -2,6 +2,8 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -25,9 +27,14 @@ public class ClosePeriod {
         PeriodResponse period = periods.find(id, name);
         if (period == null) throw new InvalidSheetException("No such period.");
         if (period.closed()) throw new InvalidSheetException("Period " + name + " is already closed.");
-        BigDecimal total = rollup.periodDue(id, LocalDate.parse(period.from()), LocalDate.parse(period.to()));
-        periods.close(id, name, total);
+        Map<Long, BigDecimal> byPerson = rollup.periodDueByPerson(id, LocalDate.parse(period.from()),
+                LocalDate.parse(period.to()));
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal d : byPerson.values()) total = total.add(d);
+        periods.close(id, name, total, byPerson);
+        Map<String, String> personTotals = new LinkedHashMap<>();
+        byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
         audit.record("PERIOD_CLOSED sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString());
-        response.send(new PeriodResponse(name, period.from(), period.to(), true, total.toPlainString()));
+        response.send(new PeriodResponse(name, period.from(), period.to(), true, total.toPlainString(), personTotals));
     }
 }

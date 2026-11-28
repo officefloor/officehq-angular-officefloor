@@ -5,7 +5,10 @@ import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -22,8 +25,19 @@ public class PeriodRepository {
 
     /** The sheet's periods, earliest first. */
     public List<PeriodResponse> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date", PeriodRepository::row,
-                sheetId);
+        List<PeriodResponse> found = jdbc.query("SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date",
+                PeriodRepository::row, sheetId);
+        Map<String, Map<String, String>> totals = new HashMap<>();
+        jdbc.query("SELECT period_name, person_id, total FROM period_person_total WHERE sheet_id = ?", rs -> {
+            totals.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                    .put(Long.toString(rs.getLong(2)), rs.getBigDecimal(3).setScale(2).toPlainString());
+        }, sheetId);
+        return found.stream().map(p -> withTotals(p, totals.get(p.name()))).toList();
+    }
+
+    private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals) {
+        return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
+                totals == null ? Map.of() : totals);
     }
 
     private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
@@ -32,7 +46,7 @@ public class PeriodRepository {
         BigDecimal total = rs.getBigDecimal(5);
         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString());
+                total == null ? null : total.setScale(2).toPlainString(), Map.of());
     }
 
     /** The sheet's period of this name, or null. */
@@ -42,16 +56,21 @@ public class PeriodRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Mark the period closed, keeping its due-total then. */
-    public void close(String sheetId, String name, BigDecimal total) {
+    /** Mark the period closed, keeping its due-total then and each person's due-total then (by person id). */
+    public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
                 total, sheetId, name);
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet())
+            jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
+                    sheetId, name, e.getKey(), e.getValue());
     }
 
     /** Mark the period open again: its due-total is live, no longer fixed. */
     public void reopen(String sheetId, String name) {
         jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
+        jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }
 
     /**

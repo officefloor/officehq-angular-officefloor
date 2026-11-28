@@ -14,6 +14,8 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when it was closed (two decimals); null while open. */
   closedTotal: string | null;
+  /** Each person's due-total fixed when it was closed (two decimals), by person id; empty while open. */
+  personTotals: Record<string, string>;
 }
 
 /** The period whose dates (inclusive) contain a date (yyyy-mm-dd), or null when none does. */
@@ -63,9 +65,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             <span data-testid="period-from">{{ p.from }}</span> to
             <span data-testid="period-to">{{ p.to }}</span>
             — due
-            <span data-testid="period-due-total">{{
-              p.closed ? (p.closedTotal ?? '0.00') : (dueTotals().get(p.name) ?? '0.00')
-            }}</span>
+            <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
             @if (!p.closed) {
               <button
@@ -101,7 +101,7 @@ export class Periods {
   private readonly session = inject(Session);
   /** The sheet's periods, earliest first. */
   readonly periods = input.required<Period[]>();
-  /** Each period's due-total (two decimals), by name. */
+  /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
   readonly dueTotals = input.required<Map<string, string>>();
   /** A period was added or changed. */
   readonly saved = output<Period>();
