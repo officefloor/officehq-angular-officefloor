@@ -271,7 +271,10 @@ function csvField(v: string): string {
         ></textarea>
         <button type="submit" data-testid="import-submit" [disabled]="importing()">Import people</button>
         @if (importAdded(); as n) {
-          <p role="status">Added <strong data-testid="import-added">{{ n.added }}</strong></p>
+          <p role="status">
+            Added <strong data-testid="import-added">{{ n.added }}</strong>,
+            updated <strong data-testid="import-updated">{{ n.updated }}</strong>
+          </p>
         }
         @if (importError(); as err) {
           <p role="alert" data-testid="import-error">{{ err }}</p>
@@ -924,8 +927,8 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   protected readonly quickBusy = signal(false);
   protected readonly importText = signal('');
-  /** What the last import added; cleared while the next one runs. */
-  protected readonly importAdded = signal<{ added: number } | null>(null);
+  /** What the last import added and updated; cleared while the next one runs. */
+  protected readonly importAdded = signal<{ added: number; updated: number } | null>(null);
   protected readonly importError = signal<string | null>(null);
   protected readonly importing = signal(false);
   protected readonly pasteText = signal('');
@@ -1994,7 +1997,7 @@ export class People {
     }
   }
 
-  /** Add a person per pasted line; any failing line refuses the whole import. */
+  /** Add or update a person per pasted line; any failing line refuses the whole import. */
   protected async importPeople(e: Event): Promise<void> {
     e.preventDefault();
     if (this.importing()) return;
@@ -2010,7 +2013,7 @@ export class People {
     try {
       const base = `/api/sheets/${encodeURIComponent(sheet)}`;
       const r = await firstValueFrom(
-        this.http.post<{ added: number }>(`${base}/import-people`, { by, text: this.importText() }),
+        this.http.post<{ added: number; updated: number }>(`${base}/import-people`, { by, text: this.importText() }),
       );
       const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
       if (this.session.sheet() !== sheet) return;
