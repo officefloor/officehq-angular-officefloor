@@ -1,0 +1,79 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 4a110184..97b0ac0a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -140,6 +140,12 @@ public class ChangeClaimStatus {
+             java.time.LocalDate today = claims.today(id);
+             if (deletedOn == null || today == null || !today.equals(deletedOn))
+                 throw new InvalidSheetException("A deleted claim can only be restored on the day it was deleted.");
++            // A restored correction counts again: it may not exceed what remains of the claim it corrects.
++            if (claim.corrects() != null) {
++                ClaimResponse corrected = claims.findByNumber(id, claim.corrects());
++                if (corrected != null)
++                    ClaimFields.withinRemaining(id, corrected, new java.math.BigDecimal(claim.amount()), cid, claims);
++            }
+         }
+         boolean steward = "steward".equals(settings.role(id, by));
+         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java b/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java
+index 216fe5af..931944ee 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimFields.java
+@@ -25,6 +25,15 @@ public final class ClaimFields {
+      */
+     public static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
+             ClaimRepository claims) throws InvalidSheetException {
++        return corrects(request, amount, sheetId, personId, claims, null);
++    }
++
++    /**
++     * As {@link #corrects(ClaimRequest, BigDecimal, String, long, ClaimRepository)}, leaving the claim
++     * {@code except} (the one being edited; null: none) out of the corrections already made.
++     */
++    public static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
++            ClaimRepository claims, Long except) throws InvalidSheetException {
+         String raw = request == null || request.corrects() == null ? "" : request.corrects().trim();
+         if (amount.signum() >= 0) {
+             if (!raw.isEmpty())
+@@ -40,9 +49,28 @@ public final class ClaimFields {
+             throw new InvalidSheetException("This person has no claim numbered " + number + ".");
+         if (!"SETTLED".equals(corrected.status()))
+             throw new InvalidSheetException("Claim " + number + " is " + corrected.status() + "; only a settled claim can be corrected.");
++        withinRemaining(sheetId, corrected, amount, except, claims);
+         return number;
+     }
+ 
++    /**
++     * Refuses a correction of {@code amount} (negative) larger than what remains of the corrected claim: its
++     * amount less the corrections already made against it (VOID or DELETED ones, and {@code except}, left out).
++     */
++    public static void withinRemaining(String sheetId, ClaimResponse corrected, BigDecimal amount, Long except,
++            ClaimRepository claims) throws InvalidSheetException {
++        BigDecimal remaining = new BigDecimal(corrected.amount());
++        for (ClaimResponse c : claims.ofPerson(sheetId, corrected.personId())) {
++            if (!corrected.number().equals(c.corrects())) continue;
++            if (except != null && c.id() == except) continue;
++            if ("VOID".equals(c.status()) || "DELETED".equals(c.status())) continue;
++            remaining = remaining.add(new BigDecimal(c.amount()));
++        }
++        if (amount.negate().compareTo(remaining) > 0)
++            throw new InvalidSheetException("The correction exceeds what remains of claim " + corrected.number()
++                    + ": " + remaining.max(BigDecimal.ZERO).setScale(2).toPlainString() + ".");
++    }
++
+     /** The date: yyyy-mm-dd, or the sheet's today when left blank. */
+     public static LocalDate date(ClaimRequest request, LocalDate today) throws InvalidSheetException {
+         String raw = request == null || request.date() == null ? "" : request.date().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index 4bd3769d..71e6efa8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -43,7 +43,7 @@ public class SaveClaim {
+         }
+         LocalDate date = ClaimFields.date(request, today);
+         String note = ClaimFields.note(request);
+-        String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
++        String corrects = ClaimFields.corrects(request, amount, id, personId, claims, cid);
+         String ref = ClaimFields.ref(request == null ? null : request.ref(), id, cid, claims);
+         java.util.List<String> tags = ClaimFields.tags(request == null ? null : request.tags());
+         ClaimResponse current = claims.find(id, cid);
