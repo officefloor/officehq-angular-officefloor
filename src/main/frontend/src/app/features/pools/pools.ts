@@ -23,7 +23,8 @@ interface Pool {
 
 interface PoolView {
   pool: Pool;
-  members: { personId: number; name: string; share: string; retired: boolean }[];
+  /** Each member's cut is '' when the pool is unbalanced or the sheet has no pot. */
+  members: { personId: number; name: string; share: string; retired: boolean; cut: string }[];
   total: string;
   balanced: boolean;
 }
@@ -35,6 +36,32 @@ function cents(share: string): number {
 
 function centsText(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+}
+
+/** a / b rounded half to even (b > 0, a >= 0). */
+function divHalfEven(a: bigint, b: bigint): bigint {
+  const q = a / b;
+  const r2 = (a % b) * 2n;
+  return r2 > b || (r2 === b && q % 2n === 1n) ? q + 1n : q;
+}
+
+/**
+ * Each member's cut in cents: the pot times their share / 100, rounded half to even; a retired member
+ * 0. The remainder (the pot minus the cuts) goes to the active member with the largest share, the
+ * earliest added on a tie, so the cuts total the pot.
+ */
+function cuts(potCents: number, members: { share: number; retired: boolean }[]): number[] {
+  const out = members.map((m) => (m.retired ? 0 : Number(divHalfEven(BigInt(potCents) * BigInt(m.share), 10000n))));
+  let top = -1;
+  members.forEach((m, i) => {
+    if (!m.retired && (top < 0 || m.share > members[top].share)) top = i;
+  });
+  if (top >= 0) out[top] += potCents - out.reduce((a, b) => a + b, 0);
+  return out;
+}
+
+function moneyText(c: number): string {
+  return c < 0 ? `-${centsText(-c)}` : centsText(c);
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -66,6 +93,7 @@ function errorText(err: unknown, fallback: string): string {
               @for (m of v.members; track m.personId) {
                 <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.personId">
                   {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
+                  — cut <span data-testid="pool-cut">{{ m.cut }}</span>
                   @if (m.retired) { (retired) }
                 </li>
               }
@@ -116,15 +144,21 @@ export class Pools {
 
   protected readonly views = computed<PoolView[]>(() => {
     const people = new Map(this.people().map((p) => [p.id, p]));
+    const pot = this.session.pot();
     return this.pools().map((pool) => {
       let total = 0;
       const members = pool.members.map((m) => {
         const p = people.get(m.personId);
         const retired = p !== undefined && p.retiredFrom !== null;
         if (!retired) total += cents(m.share);
-        return { personId: m.personId, name: p?.name ?? '', share: m.share, retired };
+        return { personId: m.personId, name: p?.name ?? '', share: m.share, retired, cut: '' };
       });
-      return { pool, members, total: centsText(total), balanced: total === 10000 };
+      const balanced = total === 10000;
+      if (balanced && pot !== null && pot !== '') {
+        const c = cuts(cents(pot), members.map((m) => ({ share: cents(m.share), retired: m.retired })));
+        members.forEach((m, i) => (m.cut = moneyText(c[i])));
+      }
+      return { pool, members, total: centsText(total), balanced };
     });
   });
 

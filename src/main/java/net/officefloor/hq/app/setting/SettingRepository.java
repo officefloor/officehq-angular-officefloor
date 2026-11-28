@@ -27,6 +27,8 @@ public class SettingRepository {
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The default date of a new claim while set (yyyy-mm-dd); blank: off, the sheet's today. Not dated. */
     public static final String ENTRY_DATE = "entry-date";
+    /** The pot (two decimals) split among a balanced pool's members as their cuts; blank: none. Not dated. */
+    public static final String POT = "pot";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -258,6 +260,12 @@ public class SettingRepository {
     public java.time.LocalDate entryDate(String sheetId, java.time.LocalDate today) {
         String v = entryDateSet(sheetId);
         return v == null ? today : java.time.LocalDate.parse(v);
+    }
+
+    /** The pot as set (two decimals), or null when blank (none). */
+    public String potSet(String sheetId) {
+        String v = get(sheetId, POT);
+        return v == null || v.isEmpty() ? null : v;
     }
 
     /** The grace days as set, or null when blank (off). */

@@ -42,6 +42,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * claim whose person's grade in force on its date has one in force on that date uses it in place of the
  * sheet's proof threshold.
  * <p>
+ * pot (not dated) takes an amount with at most two decimals, or blank for none: a balanced pool's
+ * members each take a cut of it.
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -66,8 +69,9 @@ public class ChangeSetting {
                 || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.PROOF_THRESHOLD + "-" + g).equals(key));
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
+        boolean pot = SettingRepository.POT.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (perm) {
@@ -127,6 +131,8 @@ public class ChangeSetting {
                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
                         : note
                         ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
+                        : pot
+                        ? "Enter the pot as an amount with at most two decimals, or leave it blank."
                         : cap
                         ? "Enter the cap as an amount with at most two decimals, or leave it blank."
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");

@@ -35,6 +35,8 @@ interface SettingsResponse {
   perms: Record<string, string>;
   /** Whole days; null when blank (off): a change of today closes every open period whose to-date plus these is before it. */
   graceDays: number | null;
+  /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
+  pot?: string | null;
 }
 
 /** The actions of the permission matrix (setting perm-<action>). */
@@ -303,6 +305,16 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['note-threshold'] ?? ''"
           (input)="setFrom('note-threshold', inputValue($event))"
         />
+        <label for="setting-pot">Pot (split among a balanced pool's members as their cuts; blank: none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          [value]="potInput()"
+          (input)="potInput.set(inputValue($event)); potTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="potTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="potTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-grace-days">Grace days (a change of today closes a period this many days after its to-date; blank: off)</label>
         <input
           id="setting-grace-days"
@@ -356,6 +368,7 @@ function errorText(err: unknown, fallback: string): string {
         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
+      <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
@@ -414,6 +427,8 @@ export class Settings {
     const v = valueIn(this.session.dated(), 'note-threshold', this.session.today());
     return v === null || v === '' ? null : v;
   });
+  protected readonly potInput = signal('');
+  protected readonly potTouched = signal(false);
   protected readonly graceInput = signal('');
   protected readonly graceTouched = signal(false);
   /** The grace days as set; null when blank (off). */
@@ -451,6 +466,7 @@ export class Settings {
         this.entryDate.set(null);
         this.perms.set({});
         this.graceDays.set(null);
+        this.session.pot.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -529,6 +545,7 @@ export class Settings {
     this.entryDate.set(s.entryDate ?? null);
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
+    this.session.pot.set(s.pot ?? null);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -590,7 +607,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -696,6 +713,14 @@ export class Settings {
       }
       changes.push({ key: 'note-threshold', value: note });
     }
+    if (this.potTouched()) {
+      const pot = this.potInput().trim();
+      if (pot !== '' && !AMOUNT.test(pot)) {
+        this.settingsError.set('Enter the pot as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'pot', value: pot });
+    }
     if (this.graceTouched()) {
       const grace = this.graceInput().trim();
       if (grace !== '' && !/^\d{1,4}$/.test(grace)) {
@@ -757,6 +782,9 @@ export class Settings {
         } else if (key === 'note-threshold') {
           this.noteInput.set('');
           this.noteTouched.set(false);
+        } else if (key === 'pot') {
+          this.potInput.set('');
+          this.potTouched.set(false);
         } else if (key === 'grace-days') {
           this.graceInput.set('');
           this.graceTouched.set(false);

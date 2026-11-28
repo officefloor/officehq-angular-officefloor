@@ -86,6 +86,8 @@ export class Session {
   readonly latePct = computed(() => this.latePctOn()(this.today()));
   /** The active sheet's policy date as set (yyyy-mm-dd), or null when blank. Kept by the settings. */
   readonly policyDateSet = signal<string | null>(null);
+  /** The active sheet's pot as set (two decimals), or null when blank (none). Kept by the settings. */
+  readonly pot = signal<string | null>(null);
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
   readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
   /** What a claim's due depends on beyond its rate: the late percents, the terms, the sheet's today and the policy date. */
