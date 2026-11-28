@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * writes nothing. A line whose name matches a person on the sheet (by name or alias, as names are compared)
  * updates that person as the person form's save would: their grade is recorded from the sheet's today
  * (when it changes), and their terms and contact are set when the line gives them. Other lines add a
- * person exactly as the person form would add them. Lines are applied in order.
+ * person exactly as the person form would add them. A blank grade takes the sheet's default grade (A unless set). Lines are applied in order.
  */
 public class ImportPeople {
 
@@ -45,6 +45,7 @@ public class ImportPeople {
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
         Set<Long> matched = new HashSet<>();
+        String defaultGrade = settings.defaultGrade(id);
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
@@ -52,7 +53,7 @@ public class ImportPeople {
                 String[] f = raw[i].split(",", -1);
                 if (f.length < 2 || f.length > 4)
                     throw new InvalidSheetException("Write the line as name,grade,terms,contact.");
-                PersonRequest fields = new PersonRequest(by, f[0], f[1], null, null, f.length > 2 ? f[2] : null,
+                PersonRequest fields = new PersonRequest(by, f[0], f[1].isBlank() ? defaultGrade : f[1], null, null, f.length > 2 ? f[2] : null,
                         f.length > 3 ? f[3] : null);
                 String name = PersonFields.name(fields);
                 String grade = PersonFields.grade(fields);

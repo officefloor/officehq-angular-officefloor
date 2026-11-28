@@ -39,6 +39,8 @@ interface SettingsResponse {
   escalateAfter?: number | null;
   /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
   reviewSla?: number | null;
+  /** One of the grades; null when blank (A): the grade the quick-add bar and a blank import grade give a new person. */
+  defaultGrade?: string | null;
   /** The proof kinds, comma separated; '' when blank (none): a claim above the proof threshold needs a proof of each. */
   proofKinds?: string;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
@@ -418,6 +420,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-default-grade">Default grade (A, B or C; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGradeInput()"
+          (input)="defaultGradeInput.set(inputValue($event)); defaultGradeTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="defaultGradeTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="defaultGradeTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
         <input
           id="setting-proof-kinds"
@@ -479,6 +490,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
+      <p>Default grade (blank: A): <span data-testid="setting-default-grade-current">{{ defaultGrade() ?? '' }}</span></p>
       <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{{ proofKinds() }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
@@ -565,6 +577,10 @@ export class Settings {
   protected readonly escalateAfter = signal<number | null>(null);
   protected readonly reviewSlaInput = signal('');
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly defaultGradeInput = signal('');
+  protected readonly defaultGradeTouched = signal(false);
+  /** The default grade as set; null when blank (A). */
+  protected readonly defaultGrade = signal<string | null>(null);
   protected readonly proofKindsInput = signal('');
   protected readonly proofKindsTouched = signal(false);
   /** The proof kinds as set, comma separated; '' when blank (none). */
@@ -604,6 +620,7 @@ export class Settings {
         this.graceDays.set(null);
         this.escalateAfter.set(null);
         this.session.reviewSla.set(null);
+        this.defaultGrade.set(null);
         this.proofKinds.set('');
         this.session.pot.set(null);
         this.alertThreshold.set(null);
@@ -691,6 +708,7 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? null);
     this.escalateAfter.set(s.escalateAfter ?? null);
     this.session.reviewSla.set(s.reviewSla ?? null);
+    this.defaultGrade.set(s.defaultGrade ?? null);
     this.proofKinds.set(s.proofKinds ?? '');
     this.session.pot.set(s.pot ?? null);
     this.alertThreshold.set(s.alertThreshold ?? null);
@@ -757,7 +775,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -935,6 +953,14 @@ export class Settings {
       }
       changes.push({ key: 'review-sla', value: sla });
     }
+    if (this.defaultGradeTouched()) {
+      const grade = this.defaultGradeInput().trim();
+      if (grade !== '' && !(GRADES as readonly string[]).includes(grade)) {
+        this.settingsError.set('Choose the default grade: A, B or C, or leave it blank for A.');
+        return;
+      }
+      changes.push({ key: 'default-grade', value: grade });
+    }
     if (this.proofKindsTouched()) {
       const kinds = this.proofKindsInput().trim();
       if (kinds !== '' && !kinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
@@ -1023,6 +1049,9 @@ export class Settings {
         } else if (key === 'review-sla') {
           this.reviewSlaInput.set('');
           this.reviewSlaTouched.set(false);
+        } else if (key === 'default-grade') {
+          this.defaultGradeInput.set('');
+          this.defaultGradeTouched.set(false);
         } else if (key === 'proof-kinds') {
           this.proofKindsInput.set('');
           this.proofKindsTouched.set(false);

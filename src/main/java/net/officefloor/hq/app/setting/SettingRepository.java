@@ -30,6 +30,8 @@ public class SettingRepository {
     public static final String ESCALATE_AFTER = "escalate-after";
     /** Undated review SLA in days: a REVIEW claim whose review day plus them is before the sheet's today is review-late; blank: none. */
     public static final String REVIEW_SLA = "review-sla";
+    /** Undated default grade of a new person from the quick-add bar or an import line with a blank grade; blank: A. */
+    public static final String DEFAULT_GRADE = "default-grade";
     /** Dated per-grade grace days (grace-&lt;grade&gt;): a claim is overdue only once its due-by plus them is before the sheet's today; blank: none. */
     public static final String GRACE = "grace";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
@@ -344,6 +346,18 @@ public class SettingRepository {
     public Integer escalateAfter(String sheetId) {
         String v = get(sheetId, ESCALATE_AFTER);
         return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    /** The default grade as set, or null when blank (A). */
+    public String defaultGradeSet(String sheetId) {
+        String v = get(sheetId, DEFAULT_GRADE);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The grade a new person takes when none is given: the default grade, or A when blank. */
+    public String defaultGrade(String sheetId) {
+        String v = defaultGradeSet(sheetId);
+        return v == null ? "A" : v;
     }
 
     /** The review SLA in days as set, or null when blank (none). */

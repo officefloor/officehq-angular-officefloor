@@ -70,6 +70,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * while set, a claim above the proof threshold needs at least one proof of each listed kind before it can
  * be settled or approved.
  * <p>
+ * default-grade (not dated) takes one of the grades, or blank for A: the grade the quick-add bar gives a
+ * new person and an import line with a blank grade uses. Its change changes no one.
+ * <p>
  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
  */
@@ -103,11 +106,17 @@ public class ChangeSetting {
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean kinds = SettingRepository.PROOF_KINDS.equals(key);
+        boolean defaultGrade = SettingRepository.DEFAULT_GRADE.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!defaultGrade && !perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (rounding) {
+        if (defaultGrade) {
+            if (raw.isEmpty()) value = null;
+            else if (!SettingRepository.GRADES.contains(raw))
+                throw new InvalidSheetException("Choose the default grade: A, B or C, or leave it blank for A.");
+            else value = raw;
+        } else if (rounding) {
             if (raw.isEmpty()) value = null;
             else if (!raw.equals("half-up") && !raw.equals("half-even"))
                 throw new InvalidSheetException("Enter the rounding mode as half-up or half-even, or leave it blank.");

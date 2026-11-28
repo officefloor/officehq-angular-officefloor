@@ -22,12 +22,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Quick-add a DRAFT claim by the person's name: dated the entry date while set, else the sheet's today, with an empty note. A name
- * not on the sheet adds the person first, with grade A. One change: every check runs before anything
+ * not on the sheet adds the person first, with the sheet's default grade (A unless set). One change: every check runs before anything
  * is written, so a refusal leaves no new person behind and writes nothing.
  */
 public class QuickAdd {
-    private static final String NEW_GRADE = "A";
-
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
             SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
             Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
@@ -37,7 +35,8 @@ public class QuickAdd {
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         LocalDate entryDate = settings.entryDate(id, today);
-        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null, null));
+        String newGrade = settings.defaultGrade(id);
+        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), newGrade, null, null, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
         // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
@@ -46,7 +45,7 @@ public class QuickAdd {
         LocalDate date = ClaimFields.date(claim, entryDate);
         String note = ClaimFields.note(claim);
         PersonResponse person = people.findByName(id, name);
-        LocalDate dueBy = person == null ? claims.dueByForGrade(id, NEW_GRADE, date) : claims.dueByFor(id, person.id(), date);
+        LocalDate dueBy = person == null ? claims.dueByForGrade(id, newGrade, date) : claims.dueByFor(id, person.id(), date);
         periods.requireOpen(id, dueBy);
 
         boolean added = person == null;
@@ -54,10 +53,10 @@ public class QuickAdd {
         if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-            long personId = people.add(id, name, NEW_GRADE, null, null);
-            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + NEW_GRADE);
+            long personId = people.add(id, name, newGrade, null, null);
+            audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + newGrade);
             rollup.report(id, by, figuresBefore);
-            person = new PersonResponse(personId, name, NEW_GRADE, 1);
+            person = new PersonResponse(personId, name, newGrade, 1);
         }
 
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
