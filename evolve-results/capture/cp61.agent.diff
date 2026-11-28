@@ -1,0 +1,407 @@
+diff --git a/src/main/frontend/src/app/features/delegation/delegation.ts b/src/main/frontend/src/app/features/delegation/delegation.ts
+new file mode 100644
+index 00000000..2810a6ca
+--- /dev/null
++++ b/src/main/frontend/src/app/features/delegation/delegation.ts
+@@ -0,0 +1,134 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++/** A delegation of the steward role: to a user, by a steward, from a date to a date (yyyy-mm-dd), inclusive. */
++interface DelegationLine {
++  id: number;
++  user: string;
++  by: string;
++  from: string;
++  to: string;
++}
++
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
++
++function errorText(err: unknown, fallback: string): string {
++  return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
++}
++
++// A steward delegates the steward role to a user for a from-date to a to-date, inclusive (by the sheet's today).
++@Component({
++  selector: 'app-delegation',
++  template: `
++    <section aria-labelledby="delegation-heading">
++      <h2 id="delegation-heading">Delegate the steward role</h2>
++      <form aria-label="Delegate the steward role" (submit)="submit($event)">
++        <label for="delegate-user">User name</label>
++        <input id="delegate-user" data-testid="delegate-user" [value]="user()"
++          (input)="user.set(inputValue($event)); error.set(null)" />
++        <label for="delegate-from">From (yyyy-mm-dd; blank: today)</label>
++        <input id="delegate-from" data-testid="delegate-from" [value]="from()"
++          (input)="from.set(inputValue($event)); error.set(null)" />
++        <label for="delegate-to">To (yyyy-mm-dd)</label>
++        <input id="delegate-to" data-testid="delegate-to" [value]="to()"
++          (input)="to.set(inputValue($event)); error.set(null)" />
++        <button type="submit" data-testid="delegate-submit" [disabled]="busy()">Delegate</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="delegate-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Delegations">
++        @for (d of lines(); track d.id) {
++          <li data-testid="delegate-line">{{ d.user }} acts as a steward for {{ d.by }} from {{ d.from }} to {{ d.to }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class Delegation {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  protected readonly lines = signal<DelegationLine[]>([]);
++  protected readonly user = signal('');
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++  private fetches = 0;
++
++  constructor() {
++    // Re-read the delegations whenever a sheet is (re-)loaded.
++    effect(() => {
++      const sheet = this.session.sheet();
++      this.session.loads();
++      untracked(() => {
++        this.lines.set([]);
++        this.error.set(null);
++        if (sheet !== null) void this.fetch(sheet);
++      });
++    });
++  }
++
++  protected inputValue(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  private url(sheet: string): string {
++    return `/api/sheets/${encodeURIComponent(sheet)}`;
++  }
++
++  private async fetch(sheet: string): Promise<void> {
++    const n = ++this.fetches;
++    try {
++      const s = await firstValueFrom(this.http.get<{ delegations: DelegationLine[] }>(`${this.url(sheet)}/settings`));
++      if (n === this.fetches && this.session.sheet() === sheet) this.lines.set(s.delegations ?? []);
++    } catch {
++      // stays as it is; the next load re-reads it
++    }
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const user = this.user().trim();
++    const from = this.from().trim();
++    const to = this.to().trim();
++    if (user === '' || /\s/.test(user)) {
++      this.error.set('Enter a user name (no spaces).');
++      return;
++    }
++    if (from !== '' && !DATE.test(from)) {
++      this.error.set('Enter the from-date as yyyy-mm-dd.');
++      return;
++    }
++    if (!DATE.test(to)) {
++      this.error.set('Enter the to-date as yyyy-mm-dd.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const list = await firstValueFrom(
++        this.http.post<DelegationLine[]>(`${this.url(sheet)}/delegations`, { by, user, from, to }),
++      );
++      this.fetches++;
++      if (this.session.sheet() === sheet) this.lines.set(list);
++      this.user.set('');
++      this.from.set('');
++      this.to.set('');
++    } catch (err) {
++      this.error.set(errorText(err, 'The steward role could not be delegated.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 73abbd58..36bcc736 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -6,6 +6,7 @@ import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isDeferr
+ import { Period, Periods } from '../periods/periods';
+ import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
+ import { Settings } from '../settings/settings';
++import { Delegation } from '../delegation/delegation';
+ import { Header } from '../header/header';
+ import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary } from '../summary/summary';
+ 
+@@ -95,7 +96,7 @@ function csvField(v: string): string {
+ // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims, Header, Periods, Rates, Settings, Summary],
++  imports: [Claims, Delegation, Header, Periods, Rates, Settings, Summary],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -105,6 +106,7 @@ function csvField(v: string): string {
+     />
+     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+     <app-settings />
++    <app-delegation />
+     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" />
+     <section aria-labelledby="people-heading">
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 98962e53..ef52684a 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -7,6 +7,7 @@ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.nio.file.StandardOpenOption;
+ import org.springframework.beans.factory.annotation.Value;
++import net.officefloor.hq.app.setting.SettingRepository;
+ import org.springframework.stereotype.Service;
+ 
+ /**
+@@ -21,14 +22,40 @@ import org.springframework.stereotype.Service;
+ @Service
+ public class Audit {
+ 
++    /** Lines that only report figures: never marked as made for a delegating steward. */
++    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
++
+     private final Path file;
++    private final SettingRepository settings;
+ 
+-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
++    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, SettingRepository settings) {
+         this.file = Path.of(path);
++        this.settings = settings;
+     }
+ 
+-    /** Append one audit record. Tests assert the exact line(s) in the file. */
++    /**
++     * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user
++     * while a delegation of the steward role to them is in force ends with {@code for=<the steward who
++     * delegated>} (not a line that only reports figures).
++     */
+     public synchronized void record(String entry) {
++        write(entry + forSuffix(entry));
++    }
++
++    private String forSuffix(String entry) {
++        String[] parts = entry.split(" ");
++        if (parts.length < 3 || REPORTS.contains(parts[0])) return "";
++        String sheet = null, by = null;
++        for (String p : parts) {
++            if (sheet == null && p.startsWith("sheet=")) sheet = p.substring(6);
++            else if (by == null && p.startsWith("by=")) by = p.substring(3);
++        }
++        if (sheet == null || by == null) return "";
++        String delegator = settings.delegator(sheet, by);
++        return delegator == null ? "" : " for=" + delegator;
++    }
++
++    private void write(String entry) {
+         try {
+             Path parent = file.toAbsolutePath().getParent();
+             if (parent != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/Delegate.java b/src/main/java/net/officefloor/hq/app/setting/Delegate.java
+new file mode 100644
+index 00000000..d2e23205
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/Delegate.java
+@@ -0,0 +1,51 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * A steward (by their own role, not by a delegation) delegates the steward role to a user for a
++ * from-date to a to-date, inclusive. Responds with the sheet's delegations. A refused delegation writes nothing.
++ */
++public class Delegate {
++    public void delegate(@PathVariable("sheetId") String sheetId, @RequestBody DelegationRequest request,
++            SheetRepository sheets, SettingRepository settings, Audit audit,
++            ObjectResponse<List<DelegationResponse>> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        if (!"steward".equals(settings.ownRole(id, by)))
++            throw new InvalidSheetException("Only a steward can delegate the steward role.");
++        String user = request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty() || user.length() > 200 || user.contains(" "))
++            throw new InvalidSheetException("Enter a user name (no spaces).");
++        LocalDate from = date(request.from(), today, "Enter the from-date as yyyy-mm-dd.");
++        LocalDate to = date(request.to(), null, "Enter the to-date as yyyy-mm-dd.");
++        if (to.isBefore(from)) throw new InvalidSheetException("The to-date cannot be before the from-date.");
++        settings.addDelegation(id, user, by, from, to);
++        audit.record("DELEGATED sheet=" + id + " by=" + by + " user=" + user + " from=" + from + " to=" + to);
++        response.send(settings.delegations(id));
++    }
++
++    private static LocalDate date(String text, LocalDate blank, String error) throws InvalidSheetException {
++        String t = text == null ? "" : text.trim();
++        if (t.isEmpty()) {
++            if (blank == null) throw new InvalidSheetException(error);
++            return blank;
++        }
++        try {
++            return LocalDate.parse(t);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetException(error);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java b/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java
+new file mode 100644
+index 00000000..6d988d50
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** Who delegates, the user name the steward role is delegated to, and the from- and to-dates (yyyy-mm-dd; a blank from-date is the sheet's today). */
++public record DelegationRequest(String by, String user, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java b/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java
+new file mode 100644
+index 00000000..c0d43819
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** A delegation of the steward role: to a user, by a steward, from a date to a date (yyyy-mm-dd), inclusive. */
++public record DelegationResponse(long id, String user, String by, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 725d3c23..7eb84c5b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -40,13 +40,46 @@ public class SettingRepository {
+                 (rs, n) -> new RoleResponse(rs.getString(1), rs.getString(2)), sheetId);
+     }
+ 
+-    /** A user's role on the sheet: clerk unless assigned otherwise. */
++    /**
++     * A user's role on the sheet in every rule: steward while the sheet's today is inside a delegation
++     * of the steward role to them, else their own role.
++     */
+     public String role(String sheetId, String user) {
++        return delegator(sheetId, user) != null ? "steward" : ownRole(sheetId, user);
++    }
++
++    /** A user's own role on the sheet, ignoring delegations: clerk unless assigned otherwise. */
++    public String ownRole(String sheetId, String user) {
+         List<String> found = jdbc.queryForList(
+                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
+         return found.isEmpty() ? "clerk" : found.get(0);
+     }
+ 
++    /** Record a delegation of the steward role to a user, by a steward, from a date to a date, inclusive. */
++    public void addDelegation(String sheetId, String user, String by, java.time.LocalDate from, java.time.LocalDate to) {
++        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, delegated_by, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
++                sheetId, user, by, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
++    }
++
++    /** The sheet's delegations of the steward role, in the order they were made. */
++    public List<DelegationResponse> delegations(String sheetId) {
++        return jdbc.query("SELECT id, user_name, delegated_by, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
++                (rs, n) -> new DelegationResponse(rs.getLong(1), rs.getString(2), rs.getString(3),
++                        rs.getDate(4).toLocalDate().toString(), rs.getDate(5).toLocalDate().toString()), sheetId);
++    }
++
++    /**
++     * The steward who delegated the steward role to a user for a range holding the sheet's today (the
++     * latest such delegation), or null when none is in force.
++     */
++    public String delegator(String sheetId, String user) {
++        List<String> found = jdbc.queryForList(
++                "SELECT d.delegated_by FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
++                        + " WHERE d.sheet_id = ? AND d.user_name = ? AND s.today BETWEEN d.from_date AND d.to_date ORDER BY d.id DESC",
++                String.class, sheetId, user);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     public void setRole(String sheetId, String user, String role) {
+         jdbc.update("MERGE INTO sheet_role (sheet_id, user_name, role) KEY (sheet_id, user_name) VALUES (?, ?, ?)",
+                 sheetId, user, role);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 4af22ce9..5c1706bb 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -13,12 +13,12 @@ import java.util.List;
+  * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
+  * recorded for each dated key by from-date, earliest first. {@code perms} holds each action's
+  * permission entry (comma separated roles; "" when blank: the standing rule). {@code graceDays} is the
+- * grace days (null: blank, off).
++ * grace days (null: blank, off). {@code delegations} holds the delegations of the steward role, in the order made.
+  */
+ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, Integer> gradeTerms, String cap,
+         java.util.Map<String, List<SettingRepository.DatedValue>> dated,
+-        java.util.Map<String, String> perms, Integer graceDays) {
++        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations) {
+ 
+     /** The sheet's settings now. */
+     public static SettingsResponse of(String id, SettingRepository settings) {
+@@ -26,6 +26,6 @@ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, Stri
+                 settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(),
+                 settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id),
+                 settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id),
+-                settings.graceDays(id));
++                settings.graceDays(id), settings.delegations(id));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V36__delegation.sql b/src/main/resources/db/migration/V36__delegation.sql
+new file mode 100644
+index 00000000..93989f99
+--- /dev/null
++++ b/src/main/resources/db/migration/V36__delegation.sql
+@@ -0,0 +1,10 @@
++-- A steward's delegation of the steward role to a user for a from-date to a to-date, inclusive, by the sheet's today.
++CREATE TABLE sheet_delegation (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id) ON DELETE CASCADE,
++    user_name  VARCHAR(200) NOT NULL,
++    delegated_by VARCHAR(200) NOT NULL,
++    from_date  DATE NOT NULL,
++    to_date    DATE NOT NULL
++);
++CREATE INDEX sheet_delegation_user ON sheet_delegation (sheet_id, user_name);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml
+new file mode 100644
+index 00000000..da97d24b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml
+@@ -0,0 +1,3 @@
++delegate:
++  class: net.officefloor.hq.app.setting.Delegate
++  govern: [ transaction ]
