@@ -11,7 +11,7 @@ import { AuditViewer } from '../audit/audit-viewer';
 import { Holidays } from '../holidays/holidays';
 import { TreeSearch } from '../search/tree-search';
 import { Header } from '../header/header';
-import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
+import { ClassicSummary, GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { Pools } from '../pools/pools';
 import { ClaimTemplatesList } from '../claim-templates/claim-templates';
@@ -160,7 +160,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
+  imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -181,6 +181,7 @@ function csvField(v: string): string {
     <app-pools [people]="people()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
+    <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -1055,6 +1056,36 @@ export class People {
     });
     return this.periods().map((p) => ({ name: p.name, dueTotal: totalOf(p.name), change: change.get(p.name) ?? '' }));
   });
+  /**
+   * The classic summary per period: its due-total counting each claim (by its due date in the period) by
+   * its status now (OPEN, PENDING or SETTLED, as the live totals count it); for a closed or soft-closed
+   * period the figures fixed when it was closed.
+   */
+  protected readonly classicPeriodSummary = computed<{ name: string; dueTotal: string }[]>(() => {
+    const today = this.session.today();
+    const terms = this.session.terms();
+    return this.periods().map((period) => {
+      let sum = 0;
+      for (const p of this.people()) {
+        if (period.closed || period.soft) {
+          const fixed = period.personTotals?.[String(p.id)];
+          sum += fixed === undefined ? 0 : cents(fixed);
+          continue;
+        }
+        const grades = this.gradesOf(p);
+        for (const c of this.claimsByPerson().get(p.id) ?? []) {
+          const due = dueBy(c, terms);
+          if (due < period.from || due > period.to || !countsLive(c, p, today)) continue;
+          sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims(), gradeAt(grades, c.date)) ?? 0;
+        }
+      }
+      return { name: period.name, dueTotal: money(sum) };
+    });
+  });
+  /** The classic sheet due-total: everyone's due-total added up, skipping n/a, with no trimming. */
+  protected readonly classicDueTotal = computed(() =>
+    money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
+  );
   /** Per status: how many of the sheet's claims have it. */
   protected readonly statusSummary = computed<StatusSummary[]>(() => {
     const claims = this.claims();
