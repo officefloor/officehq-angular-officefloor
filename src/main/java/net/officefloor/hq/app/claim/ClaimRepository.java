@@ -291,4 +291,10 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, id, sheetId) > 0;
     }
+
+    /** Re-date a claim while it is still OPEN or PENDING and dated {@code was}; returns whether it was re-dated. */
+    public boolean redate(String sheetId, long id, LocalDate was, LocalDate date) {
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND claim_date = ?"
+                + " AND status IN ('OPEN', 'PENDING')", Date.valueOf(date), id, sheetId, Date.valueOf(was)) > 0;
+    }
 }
