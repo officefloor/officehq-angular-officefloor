@@ -6,6 +6,7 @@ import { Claim, Claims, cents, claimDueCents, counts, dueText, isOverdue, money 
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary } from '../summary/summary';
 
 interface Person {
   id: number;
@@ -42,11 +43,12 @@ function countsLive(c: Claim, held: boolean): boolean {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Periods, Rates, Settings],
+  imports: [Claims, Periods, Rates, Settings, Summary],
   template: `
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-settings />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+    <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -325,6 +327,24 @@ export class People {
     return totals;
   });
   protected readonly dueText = dueText;
+  /** Per grade: the people on it today (retired people excluded) and their due-totals added up (n/a adds nothing). */
+  protected readonly gradeSummary = computed<GradeSummary[]>(() => {
+    const active = this.people().filter((p) => p.retiredFrom === null);
+    return GRADES.map((grade) => {
+      const on = active.filter((p) => this.gradeToday(p) === grade);
+      return { grade, count: on.length, dueTotal: money(on.reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)) };
+    });
+  });
+  /** Per period: its due-total, as the periods list shows it. */
+  protected readonly periodSummary = computed<PeriodSummary[]>(() => {
+    const totals = this.periodDueTotals();
+    return this.periods().map((p) => ({ name: p.name, dueTotal: totals.get(p.name) ?? money(0) }));
+  });
+  /** Per status: how many of the sheet's claims have it. */
+  protected readonly statusSummary = computed<StatusSummary[]>(() => {
+    const claims = this.claims();
+    return SUMMARY_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   /** The date the form's grade applies from (blank: the sheet's today). */
