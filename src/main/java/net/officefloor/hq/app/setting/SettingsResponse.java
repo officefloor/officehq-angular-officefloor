@@ -5,8 +5,8 @@ import java.util.List;
 /**
  * The sheet's assigned roles, its clerk limit (two decimals; null: no limit) and its floor (two
  * decimals): a claim's live due is at least the floor; and its terms in days (a claim's due-by is its
- * date plus these); and its late percent (two decimals): an overdue claim gains it of its figure for
- * every full 30 days it is overdue; and its policy date (yyyy-mm-dd; null: blank, so the sheet's today);
+ * date plus these); and its late percent (two decimals): an overdue claim gains, for each full 30 days
+ * it is overdue, the one in force on that boundary date of its figure; and its policy date (yyyy-mm-dd; null: blank, so the sheet's today);
  * and its period numbering from-date (yyyy-mm-dd; null: blank, so claims take sheet-wide numbers);
  * and each grade's own terms in days, by grade (a grade without its own uses the sheet's terms);
  * and its cap (two decimals; null: blank, no cap): a person's due-total is at most it.

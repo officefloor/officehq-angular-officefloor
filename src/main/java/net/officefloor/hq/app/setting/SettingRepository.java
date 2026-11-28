@@ -173,7 +173,7 @@ public class SettingRepository {
         return new BigDecimal(onToday(sheetId, LATE_PCT)).setScale(2);
     }
 
-    /** The late percents by from-date: an overdue claim's late charge is at the one in force on its date. */
+    /** The late percents by from-date: an overdue claim is charged, per 30-day boundary, the one in force on that boundary date. */
     public Dated latePcts(String sheetId) {
         return dated(sheetId, LATE_PCT);
     }

@@ -238,7 +238,7 @@ public class Rollup {
 
     /**
      * What a claim's late charge depends on: the sheet's today, its terms (days) in force today, and the
-     * late percents by from-date (a claim's is the one in force on its date).
+     * late percents by from-date (each 30-day boundary is charged at the one in force on that boundary date).
      */
     public record Late(LocalDate today, int terms, SettingRepository.Dated pcts) {
         /** The late percent in force on a date (yyyy-mm-dd). */
@@ -312,8 +312,9 @@ public class Rollup {
     }
 
     /**
-     * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (fixed when it was created) on the sheet's today, the late percent of the figure for every full 30 days it is
-     * overdue, rounded to two decimals by {@code mode}; 0.00 otherwise (and always for a correction).
+     * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (fixed when it was created) on the sheet's today, for every full 30 days it is
+     * overdue (each boundary: the due-by plus 30, 60, 90 ... days) the late percent in force on that
+     * boundary date of the figure, rounded to two decimals by {@code mode}, the charges added up; 0.00 otherwise (and always for a correction).
      * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
@@ -322,10 +323,13 @@ public class Rollup {
         LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
-        BigDecimal pct = late.pctOn(c.date());
-        if (periods <= 0 || pct.signum() == 0) return ZERO;
-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
-                .divide(HUNDRED, 2, mode);
+        BigDecimal total = ZERO;
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k).toString());
+            if (pct.signum() == 0) continue;
+            total = total.add(figure.multiply(pct).divide(HUNDRED, 2, mode));
+        }
+        return total;
     }
 
     /** The floor a claim's live due is held to: none for a correction, else the sheet's floor in force on its date. */

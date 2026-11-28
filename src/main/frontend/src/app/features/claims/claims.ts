@@ -101,7 +101,7 @@ export function dueCents(c: number, pct: string | null, halfUp = false): number 
  * today, and the policy date in force (a claim dated before it rounds half up, on or after it half to even).
  */
 export interface Late {
-  /** The late percent in force on a date (a claim's is the one in force on its date). */
+  /** The late percent in force on a date (each 30-day boundary is charged at the one in force on it). */
   pct: (date: string) => string;
   terms: number;
   today: string | null;
@@ -150,13 +150,21 @@ export function daysBetween(from: string, to: string): number {
 }
 
 /**
- * A claim's late charge in cents on its figure: the late percent of it for every full 30 days it is
- * overdue (past its due-by on the sheet's today), rounded half to even (or half up); 0 when it is not overdue.
+ * A claim's late charge in cents on its figure: for every full 30 days it is overdue (past its due-by on
+ * the sheet's today), the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days)
+ * of it, rounded half to even (or half up), the charges added up; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figure: number, late: Late, halfUp = false): number {
   if (c.corrects != null || !isOverdue(c, late.terms, late.today) || late.today === null) return 0;
-  const periods = Math.floor(daysBetween(dueBy(c, late.terms), late.today) / 30);
-  return periods <= 0 ? 0 : (dueCents(figure * periods, late.pct(c.date), halfUp) ?? 0);
+  const by = dueBy(c, late.terms);
+  const periods = Math.floor(daysBetween(by, late.today) / 30);
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    const pct = late.pct(addDays(by, 30 * k));
+    if (Number(pct) === 0) continue;
+    total += dueCents(figure, pct, halfUp) ?? 0;
+  }
+  return total;
 }
 
 /** Whether a claim keeps a figure whatever the rates: a settled or stated one. */
