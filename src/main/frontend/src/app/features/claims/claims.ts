@@ -125,21 +125,19 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
 }
 
 /**
- * A claim's due in cents: fixed once settled (the late charge frozen in), else the figure its person's
- * last statement bound it to, otherwise its amount at the rate in force on its date, at least the floor
- * in force on its date; plus, while it is overdue, its late charge; null when no rate. A correction has no floor
- * and no late charge. Live figures round by the policy date (`all` holds the claim a correction corrects).
+ * A claim's due in cents: fixed once settled (the late charge frozen in); else its figure (the one its
+ * person's last statement bound, otherwise its amount at the rate in force on its date) plus, while it is
+ * overdue, its late charge on that figure, and then at least the floor in force on its date; null when no
+ * figure. A correction has no floor and no late charge. Live figures round by the policy date (`all` holds
+ * the claim a correction corrects).
  */
 export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[]): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   const halfUp = roundsHalfUp(c, all, late.policy);
-  let figure: number | null;
-  if (isBound(c)) figure = c.statedDue === null ? null : cents(c.statedDue);
-  else {
-    const live = dueCents(cents(c.amount), pct, halfUp);
-    figure = live === null || c.corrects != null ? live : Math.max(live, cents(floor(c.date)));
-  }
-  return figure === null ? null : figure + lateCents(c, figure, late, halfUp);
+  const figure = isBound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp);
+  if (figure === null) return null;
+  const due = figure + lateCents(c, figure, late, halfUp);
+  return c.corrects != null ? due : Math.max(due, cents(floor(c.date)));
 }
 
 /** Whole days from one yyyy-mm-dd date to another (calendar arithmetic, no clock). */

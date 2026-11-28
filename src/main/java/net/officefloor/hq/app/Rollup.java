@@ -310,13 +310,23 @@ public class Rollup {
 
     /**
      * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
-     * else live at its date's rate, at least the floor) plus its late charge; null when none.
+     * else live at its date's rate) plus its late charge, at least the floor; null when none.
      */
     private static BigDecimal claimDue(ClaimResponse c, String pct, SettingRepository.Dated floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         BigDecimal figure = bound(c) ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
-                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor), mode);
-        return figure == null ? null : figure.add(lateCharge(c, figure, late, mode));
+                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), mode);
+        return dueOn(c, figure, floorOf(c, floor), late, mode);
+    }
+
+    /**
+     * An unsettled claim's due on its figure (bound or live): the figure plus its late charge on it, and
+     * then at least the floor (none for a correction); null when there is no figure (n/a is not floored).
+     */
+    public static BigDecimal dueOn(ClaimResponse c, BigDecimal figure, BigDecimal floor, Late late, RoundingMode mode) {
+        if (figure == null) return null;
+        BigDecimal due = figure.add(lateCharge(c, figure, late, mode));
+        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
     /**
@@ -348,13 +358,12 @@ public class Rollup {
     }
 
     /**
-     * A claim's live due: its amount at a percent rate, rounded to two decimals by {@code mode}, and at
-     * least the floor; null when there is no rate (n/a is not floored).
+     * A claim's live figure: its amount at a percent rate, rounded to two decimals by {@code mode} (not
+     * floored: the floor is applied last, see {@link #dueOn}); null when there is no rate.
      */
-    public static BigDecimal liveDue(String amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
+    public static BigDecimal liveDue(String amount, BigDecimal pct, RoundingMode mode) {
         if (pct == null) return null;
-        BigDecimal due = new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, mode);
-        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+        return new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, mode);
     }
 
     /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it,

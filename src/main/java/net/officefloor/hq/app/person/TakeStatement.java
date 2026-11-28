@@ -55,9 +55,10 @@ public class TakeStatement {
             }
             counted++;
             java.math.RoundingMode mode = rollup.rounding(id, c);
-            BigDecimal figure = figure(c, claims, id, pid, floor, mode);
-            // The total includes each overdue claim's late charge; the claim binds only its figure.
-            if (figure != null) total = total.add(figure).add(Rollup.lateCharge(c, figure, late, mode));
+            BigDecimal figure = figure(c, claims, id, pid, mode);
+            // The total includes each claim's due as shown (late charge, then floor); the claim binds only its figure.
+            BigDecimal due = c.settledDue() != null ? figure : Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
+            if (due != null) total = total.add(due);
             if (figure != null) anyFigure = true;
             claims.setStated(id, c.id(), true, figure);
         }
@@ -72,12 +73,12 @@ public class TakeStatement {
 
     /**
      * A claim's figure now: settled, else bound by the last statement, else live at its date's rate
-     * (at least the floor, so a statement binds the floored figure).
+     * (the rate figure alone: a statement binds it unfloored).
      */
     private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
-            net.officefloor.hq.app.setting.SettingRepository.Dated floor, java.math.RoundingMode mode) {
+            java.math.RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), Rollup.floorOf(c, floor), mode);
+        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), mode);
     }
 }
