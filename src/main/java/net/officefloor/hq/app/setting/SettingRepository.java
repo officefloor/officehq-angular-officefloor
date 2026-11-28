@@ -11,6 +11,9 @@ public class SettingRepository {
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
+    public static final String LATE_PCT = "late-pct";
+    /** The late percent of a sheet that never set one. */
+    public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
     public static final int DEFAULT_TERMS = 14;
     /** The floor of a sheet that never set one. */
@@ -63,6 +66,12 @@ public class SettingRepository {
     public BigDecimal floor(String sheetId) {
         String v = get(sheetId, FLOOR);
         return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
+    /** The late percent (two decimals): an overdue claim gains it for every full 30 days overdue. 0.00 until set. */
+    public BigDecimal latePct(String sheetId) {
+        String v = get(sheetId, LATE_PCT);
+        return v == null || v.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
     }
 
     /** The terms in days: a claim's due-by is its date plus these. 14 until set. */

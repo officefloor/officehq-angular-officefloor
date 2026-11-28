@@ -233,7 +233,7 @@ export class People {
       const p = people.get(c.personId);
       if (p === undefined || !countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
       const o = by.get(p.id) ?? { count: 0, cents: 0 };
-      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor());
+      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor(), this.session.late());
       by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
     }
     return by;
@@ -261,7 +261,7 @@ export class People {
         if (!countsLive(c, held.has(c.personId)) || c.date < period.from || c.date > period.to) continue;
         const grade = grades.get(c.personId);
         if (grade === undefined) continue;
-        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date), this.session.floor()) ?? 0;
+        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date), this.session.floor(), this.session.late()) ?? 0;
       }
       totals.set(period.name, money(sum));
     }
@@ -404,7 +404,7 @@ export class People {
     let settledFigure = false;
     for (const c of this.claims()) {
       if (c.personId !== p.id || !countsLive(c, p.held)) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor());
+      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor(), this.session.late());
       if (d !== null) sum += d;
       if (hasFixedFigure(c)) settledFigure = true;
     }

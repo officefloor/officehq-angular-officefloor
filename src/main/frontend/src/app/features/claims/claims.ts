@@ -59,15 +59,46 @@ export function dueCents(c: number, pct: string | null): number | null {
   return r > 5000 || (r === 5000 && q % 2 === 1) ? q + 1 : q;
 }
 
+/** What a claim's late charge depends on: the late percent ("10.00"), the terms (days) and the sheet's today. */
+export interface Late {
+  pct: string;
+  terms: number;
+  today: string | null;
+}
+
 /**
- * A claim's due in cents: fixed once settled, else the figure its person's last statement bound it to,
- * otherwise its amount at the rate in force on its date, at least the floor ("1.00"); null when no rate.
+ * A claim's due in cents: fixed once settled (the late charge frozen in), else the figure its person's
+ * last statement bound it to, otherwise its amount at the rate in force on its date, at least the floor
+ * ("1.00"); plus, while it is overdue, its late charge; null when no rate.
  */
-export function claimDueCents(c: Claim, pct: string | null, floor: string): number | null {
+export function claimDueCents(c: Claim, pct: string | null, floor: string, late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
-  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  const live = dueCents(cents(c.amount), pct);
-  return live === null ? null : Math.max(live, cents(floor));
+  let figure: number | null;
+  if (c.stated) figure = c.statedDue === null ? null : cents(c.statedDue);
+  else {
+    const live = dueCents(cents(c.amount), pct);
+    figure = live === null ? null : Math.max(live, cents(floor));
+  }
+  return figure === null ? null : figure + lateCents(c, figure, late);
+}
+
+/** Whole days from one yyyy-mm-dd date to another (calendar arithmetic, no clock). */
+export function daysBetween(from: string, to: string): number {
+  const utc = (d: string) => {
+    const [y, m, day] = d.split('-').map(Number);
+    return Date.UTC(y, m - 1, day);
+  };
+  return Math.round((utc(to) - utc(from)) / 86400000);
+}
+
+/**
+ * A claim's late charge in cents on its figure: the late percent of it for every full 30 days it is
+ * overdue (past its due-by on the sheet's today), rounded half to even; 0 when it is not overdue.
+ */
+export function lateCents(c: Claim, figure: number, late: Late): number {
+  if (!isOverdue(c, late.terms, late.today) || late.today === null) return 0;
+  const periods = Math.floor(daysBetween(dueBy(c, late.terms), late.today) / 30);
+  return periods <= 0 ? 0 : (dueCents(figure * periods, late.pct) ?? 0);
 }
 
 /** Whether a claim keeps a figure whatever the rates: a settled or stated one. */
@@ -203,7 +234,7 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date), this.session.floor()));
+    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date), this.session.floor(), this.session.late()));
   }
 
   protected dueByOf(c: Claim): string {

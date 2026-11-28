@@ -63,12 +63,11 @@ public class ChangeClaimStatus {
         if (action.equals("settle") && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
         // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within any limit).
+        BigDecimal dueNow = action.equals("settle") ? dueNow(id, claim, claims, settings, rollup) : null;
         if (action.equals("settle") && !"steward".equals(settings.role(id, by))) {
             BigDecimal limit = settings.clerkLimit(id);
-            BigDecimal rate = limit == null ? null
-                    : claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
-            if (limit != null && rate != null) {
-                BigDecimal due = Rollup.liveDue(claim.amount(), rate, settings.floor(id));
+            if (limit != null && dueNow != null) {
+                BigDecimal due = dueNow;
                 if (due.compareTo(limit) > 0)
                     throw new InvalidSheetException("This claim's due " + due.toPlainString()
                             + " is above the clerk limit " + limit.toPlainString() + "; a steward must settle it.");
@@ -79,11 +78,12 @@ public class ChangeClaimStatus {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
-        // Settling fixes the due (at least the floor) at the grade's rate in force on the claim's date; with no rate it stays live (n/a until one is set).
+        // Settling fixes the due as it stands: the bound figure (else live at the grade's rate in force on
+        // the claim's date, at least the floor) with its late charge frozen in; with no figure it stays
+        // live (n/a until a rate is set).
         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
         if (action.equals("settle")) {
-            BigDecimal rate = claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()));
-            settledDue = Rollup.liveDue(claim.amount(), rate, settings.floor(id));
+            settledDue = dueNow;
             claims.setSettledDue(id, cid, settledDue);
         }
         // Numbered only once the status change went through, so a refused open uses no number.
@@ -105,5 +105,17 @@ public class ChangeClaimStatus {
         rollup.report(id, by, figuresBefore);
         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue()));
+    }
+
+    /**
+     * An OPEN claim's due now: its figure (bound by the last statement, else live at its date's rate,
+     * at least the floor) plus its late charge on the sheet's today; null when it has no figure.
+     */
+    private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
+            SettingRepository settings, Rollup rollup) {
+        BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
+                : Rollup.liveDue(claim.amount(),
+                        claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())), settings.floor(id));
+        return figure == null ? null : figure.add(Rollup.lateCharge(claim, figure, rollup.late(id)));
     }
 }

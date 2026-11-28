@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Take a person's statement: record their due-total now (on the sheet's today), bind each of their
- * claims that counts to its figure now, and unbind the rest. A refused statement writes nothing.
+ * claims that counts to its figure now (its late charge is not bound: it keeps following the sheet's
+ * today), and unbind the rest. The recorded due-total includes the late charges. A refused statement writes nothing.
  */
 public class TakeStatement {
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -37,20 +38,23 @@ public class TakeStatement {
 
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         BigDecimal floor = settings.floor(id);
+        Rollup.Late late = rollup.late(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
         // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean fixedFigure = false;
         int counted = 0;
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
-            boolean counts = c.status().equals("OPEN") || c.status().equals("SETTLED");
+            // Counts as in the totals: SETTLED, or OPEN while the person is not held.
+            boolean counts = c.status().equals("SETTLED") || (c.status().equals("OPEN") && !person.held());
             if (!counts) {
                 claims.setStated(id, c.id(), false, null);
                 continue;
             }
             counted++;
             BigDecimal figure = figure(c, claims, id, pid, floor);
-            if (figure != null) total = total.add(figure);
+            // The total includes each overdue claim's late charge; the claim binds only its figure.
+            if (figure != null) total = total.add(figure).add(Rollup.lateCharge(c, figure, late));
             if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixedFigure = true;
             claims.setStated(id, c.id(), true, figure);
         }

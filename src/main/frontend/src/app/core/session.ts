@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 interface SheetResponse {
@@ -23,6 +23,10 @@ export class Session {
   readonly floor = signal('1.00');
   /** The active sheet's terms in days: a claim's due-by is its date plus these. Kept by the settings. */
   readonly terms = signal(14);
+  /** The active sheet's late percent (two decimals): an overdue claim gains it for every full 30 days overdue. Kept by the settings. */
+  readonly latePct = signal('0.00');
+  /** What a claim's late charge depends on: the late percent, the terms and the sheet's today. */
+  readonly late = computed(() => ({ pct: this.latePct(), terms: this.terms(), today: this.today() }));
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 

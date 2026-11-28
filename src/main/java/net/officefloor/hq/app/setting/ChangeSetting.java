@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Change a sheet setting. clerk-limit takes an amount with at most two decimals, or blank for no limit;
  * floor takes an amount with at most two decimals (a claim's live due is at least it); terms takes a
- * whole number of days (a claim's due-by is its date plus them). A change of the
- * floor audits the figures it moved. A refused change writes nothing.
+ * whole number of days (a claim's due-by is its date plus them); late-pct takes a percent with at most
+ * two decimals (an overdue claim's late charge). A change of the floor or the late percent audits the
+ * figures it moved. A refused change writes nothing.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -25,28 +26,31 @@ public class ChangeSetting {
         String key = request == null || request.key() == null ? "" : request.key().trim();
         boolean floor = SettingRepository.FLOOR.equals(key);
         boolean terms = SettingRepository.TERMS.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms) throw new InvalidSheetException("Unknown setting.");
+        boolean late = SettingRepository.LATE_PCT.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (terms) {
             if (!raw.matches("\\d{1,4}"))
                 throw new InvalidSheetException("Enter the terms as a whole number of days.");
             value = String.valueOf(Integer.parseInt(raw));
-        } else if (raw.isEmpty() && !floor) {
+        } else if (raw.isEmpty() && !floor && !late) {
             value = null;
         } else {
             if (!raw.matches("\\d{1,9}(\\.\\d{1,2})?"))
-                throw new InvalidSheetException(floor
+                throw new InvalidSheetException(late
+                        ? "Enter the late percent with at most two decimals."
+                        : floor
                         ? "Enter the floor as an amount with at most two decimals."
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");
             value = new BigDecimal(raw).setScale(2).toPlainString();
         }
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late ? rollup.snapshot(id) : null;
         settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
         response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString(), settings.terms(id)));
+                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString()));
     }
 }

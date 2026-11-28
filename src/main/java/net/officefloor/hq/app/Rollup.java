@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ public class Rollup {
         List<RateResponse> rateList = rates.list(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
+        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
         BigDecimal dueTotal = ZERO;
@@ -71,7 +73,7 @@ public class Rollup {
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id() || !counts(c, p.held())) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor);
+                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor, late);
                 if (d != null) due = due.add(d);
                 if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixed = true;
             }
@@ -91,6 +93,7 @@ public class Rollup {
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
+        Late late = new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
         for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
@@ -100,7 +103,7 @@ public class Rollup {
             PersonResponse p = byId.get(c.personId());
             if (p == null || !counts(c, p.held())) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor);
+            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor, late);
             if (d != null) total = total.add(d);
         }
         return total.setScale(2);
@@ -128,14 +131,39 @@ public class Rollup {
         return c.status().equals("SETTLED") || (c.status().equals("OPEN") && !held);
     }
 
+    /** What a claim's late charge depends on: the sheet's today, its terms (days) and its late percent. */
+    public record Late(LocalDate today, int terms, BigDecimal pct) {
+    }
+
+    /** The sheet's late terms now. */
+    public Late late(String sheetId) {
+        return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
+    }
+
     /**
-     * A claim's figure: settled, else bound by the last statement, else live at its date's rate (at
-     * least the floor); null when none.
+     * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
+     * else live at its date's rate, at least the floor) plus its late charge; null when none.
      */
-    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor) {
+    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
-        if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        return liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floor);
+        BigDecimal figure = c.stated() ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
+                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floor);
+        return figure == null ? null : figure.add(lateCharge(c, figure, late));
+    }
+
+    /**
+     * A claim's late charge on its figure: while it is OPEN and past its due-by (its date plus the
+     * terms) on the sheet's today, the late percent of the figure for every full 30 days it is
+     * overdue, rounded half to even to two decimals; 0.00 otherwise. Never bound by a statement.
+     */
+    public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late) {
+        if (figure == null || late == null || late.today() == null || !"OPEN".equals(c.status())) return ZERO;
+        LocalDate dueBy = LocalDate.parse(c.date()).plusDays(late.terms());
+        if (!dueBy.isBefore(late.today())) return ZERO;
+        long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
+        if (periods <= 0 || late.pct().signum() == 0) return ZERO;
+        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+                .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
     }
 
     /**
