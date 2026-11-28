@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bea43c4c..c838f8e4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -129,6 +129,14 @@ function countsLive(c: Claim, p: Person | undefined, today: string | null): bool
+   return counts(c, today) && !(isOpen(c) && !isBound(c) && leftOut(c, p, today));
+ }
+ 
++/**
++ * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive}, but a hold (the
++ * person's or the claim's own) does not take it out — only the due figures leave the totals while held.
++ */
++function countsClaimed(c: Claim, p: Person | undefined, today: string | null): boolean {
++  return counts(c, today) && !(isOpen(c) && !isBound(c) && retiredOn(p, today));
++}
++
+ /**
+  * A claim's status at the end of a date (yyyy-mm-dd), as its status log records it: the status of the
+  * last line dated on or before it; null when the claim was added after it. A claim with no log read
+@@ -1003,13 +1011,13 @@ export class People {
+     return by;
+   });
+   /**
+-   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not
+-   * while the person is held), leaving out corrections (claims that correct another).
++   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (a held one still counts),
++   * leaving out corrections (claims that correct another).
+    */
+   private readonly claimedCents = computed(() => {
+     const people = this.peopleById();
+     const by = new Map<number, number>();
+-    for (const c of this.claims()) if (c.corrects == null && countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
++    for (const c of this.claims()) if (c.corrects == null && countsClaimed(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+     return by;
+   });
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5238884b..59c4aab3 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -80,9 +80,10 @@ public class Rollup {
+             BigDecimal overdue = ZERO;
+             boolean anyFigure = false;
+             for (ClaimResponse c : claimList) {
+-                if (c.personId() != p.id() || !counts(c, p, today)) continue;
+-                // a correction counts toward due but not toward claimed
+-                if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
++                if (c.personId() != p.id()) continue;
++                // a hold leaves a claim in claimed; a correction counts toward due but not toward claimed
++                if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
++                if (!counts(c, p, today)) continue;
+                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
+                         rounding(roundDate(c, dates), policy, modes));
+                 if (d != null) {
+@@ -261,6 +262,15 @@ public class Rollup {
+         return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !leftOut(c, p, today)));
+     }
+ 
++    /**
++     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold (the
++     * person's or the claim's own) does not take it out; only its due leaves the totals while held.
++     */
++    public static boolean countsClaimed(ClaimResponse c, PersonResponse p, LocalDate today) {
++        if (c.deferredOn(today)) return false;
++        return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.retiredOn(today)));
++    }
++
+     private static final java.util.regex.Pattern LOG_LINE =
+             java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+ 
