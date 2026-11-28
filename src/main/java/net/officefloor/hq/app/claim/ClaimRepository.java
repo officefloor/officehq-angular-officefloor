@@ -603,4 +603,9 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')"
                 + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(on), id, sheetId, Date.valueOf(on)) > 0;
     }
+
+    /** Mark a claim escalated if it was never escalated; returns whether it was (false: escalated before). */
+    public boolean escalate(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE", id, sheetId) > 0;
+    }
 }

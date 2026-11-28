@@ -61,6 +61,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
+ * <p>
+ * escalate-after (not dated) takes a whole number of days, or blank for off: reminding a claim whose
+ * previous reminder was at least that many days before the sheet's today escalates it (ESCALATE after
+ * the REMIND line), once per claim ever.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -85,12 +89,13 @@ public class ChangeSetting {
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean review = SettingRepository.REVIEW_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
+        boolean escalate = SettingRepository.ESCALATE_AFTER.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
         boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (rounding) {
@@ -144,6 +149,11 @@ public class ChangeSetting {
             if (raw.isEmpty()) value = null;
             else if (!raw.matches("\\d{1,4}"))
                 throw new InvalidSheetException("Enter the grace days as a whole number of days, or leave them blank.");
+            else value = String.valueOf(Integer.parseInt(raw));
+        } else if (escalate) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.matches("\\d{1,4}"))
+                throw new InvalidSheetException("Enter the escalation gap as a whole number of days, or leave it blank.");
             else value = String.valueOf(Integer.parseInt(raw));
         } else if (gradeGrace) {
             if (raw.isEmpty()) value = null;

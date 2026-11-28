@@ -26,6 +26,8 @@ public class SettingRepository {
     public static final List<String> GRADES = List.of("A", "B", "C");
     /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
     public static final String GRACE_DAYS = "grace-days";
+    /** Undated escalation gap in days: a reminder at least this many days after the previous one escalates the claim; blank: off. */
+    public static final String ESCALATE_AFTER = "escalate-after";
     /** Dated per-grade grace days (grace-&lt;grade&gt;): a claim is overdue only once its due-by plus them is before the sheet's today; blank: none. */
     public static final String GRACE = "grace";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
@@ -322,6 +324,12 @@ public class SettingRepository {
     /** The grace days as set, or null when blank (off). */
     public Integer graceDays(String sheetId) {
         String v = get(sheetId, GRACE_DAYS);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
+    }
+
+    /** The escalation gap in days as set, or null when blank (off). */
+    public Integer escalateAfter(String sheetId) {
+        String v = get(sheetId, ESCALATE_AFTER);
         return v == null || v.isEmpty() ? null : Integer.valueOf(v);
     }
 

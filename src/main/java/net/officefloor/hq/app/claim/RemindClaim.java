@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Remind an OPEN or PENDING claim: writes REMIND and marks the claim reminded on the sheet's today. A claim
  * may be reminded once per sheet's today; a second reminder that day, or a claim in any other status, is
- * refused, writing nothing.
+ * refused, writing nothing. With an escalation gap set, a reminder at least that many days after the
+ * claim's previous one also writes ESCALATE, once per claim ever.
  */
 public class RemindClaim {
     public void remind(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -37,11 +38,18 @@ public class RemindClaim {
             throw new InvalidSheetException("The claim was already reminded today (" + today + ").");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
+        Integer gap = settings.escalateAfter(id);
+        boolean due = gap != null && claim.reminded() != null && !claim.reminded().isEmpty()
+                && !LocalDate.parse(claim.reminded()).plusDays(gap).isAfter(today);
         if (!claims.remind(id, cid, today))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         audit.record("REMIND sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (claim.number() == null ? "" : " number=" + claim.number()));
+        if (due && claims.escalate(id, cid))
+            audit.record("ESCALATE sheet=" + id + " by=" + by + " person=" + personName
+                    + " amount=" + claim.amount() + " date=" + claim.date()
+                    + (claim.number() == null ? "" : " number=" + claim.number()));
         response.send(claims.find(id, cid));
     }
 }

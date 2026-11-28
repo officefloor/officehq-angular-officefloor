@@ -35,6 +35,8 @@ interface SettingsResponse {
   perms: Record<string, string>;
   /** Whole days; null when blank (off): a change of today closes every open period whose to-date plus these is before it. */
   graceDays: number | null;
+  /** Whole days; null when blank (off): a reminder at least this many days after the previous one escalates the claim. */
+  escalateAfter?: number | null;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
   /** Two decimals; null when blank (off): a person whose due-total crosses above it is audited as ALERT. */
@@ -392,6 +394,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="graceTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="graceTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-escalate-after">Escalation gap (a reminder this many days after the previous one escalates the claim; blank: off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateInput()"
+          (input)="escalateInput.set(inputValue($event)); escalateTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="escalateTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="escalateTouched.set(true); settingsError.set(null)"
+        />
         <fieldset>
           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -442,6 +454,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{{ session.fiscalStartMonth() }}</span></p>
       <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
+      <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
     </section>
@@ -521,6 +534,10 @@ export class Settings {
   protected readonly graceTouched = signal(false);
   /** The grace days as set; null when blank (off). */
   protected readonly graceDays = signal<number | null>(null);
+  protected readonly escalateInput = signal('');
+  protected readonly escalateTouched = signal(false);
+  /** The escalation gap as set; null when blank (off). */
+  protected readonly escalateAfter = signal<number | null>(null);
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerm = defaultPerm;
   /** The permission entries typed since the last save, by action. */
@@ -554,6 +571,7 @@ export class Settings {
         this.entryDate.set(null);
         this.perms.set({});
         this.graceDays.set(null);
+        this.escalateAfter.set(null);
         this.session.pot.set(null);
         this.alertThreshold.set(null);
         this.session.fiscalStartMonth.set(1);
@@ -638,6 +656,7 @@ export class Settings {
     this.entryDate.set(s.entryDate ?? null);
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
+    this.escalateAfter.set(s.escalateAfter ?? null);
     this.session.pot.set(s.pot ?? null);
     this.alertThreshold.set(s.alertThreshold ?? null);
     this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
@@ -703,7 +722,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -865,6 +884,14 @@ export class Settings {
       }
       changes.push({ key: 'grace-days', value: grace });
     }
+    if (this.escalateTouched()) {
+      const gap = this.escalateInput().trim();
+      if (gap !== '' && !/^\d{1,4}$/.test(gap)) {
+        this.settingsError.set('Enter the escalation gap as a whole number of days, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'escalate-after', value: gap });
+    }
     for (const a of PERM_ACTIONS) {
       const raw = this.permInputs()[a];
       if (raw === undefined) continue;
@@ -939,6 +966,9 @@ export class Settings {
         } else if (key === 'grace-days') {
           this.graceInput.set('');
           this.graceTouched.set(false);
+        } else if (key === 'escalate-after') {
+          this.escalateInput.set('');
+          this.escalateTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);
