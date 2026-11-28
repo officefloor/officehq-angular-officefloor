@@ -1,0 +1,213 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 7fe02670..8e2d00a1 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -49,7 +49,7 @@ function defaultPerm(action: string): string {
+ const GRADES = ['A', 'B', 'C'] as const;
+ 
+ /** The settings that carry a figure: each is saved from a from-date. */
+-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`)]);
++const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
+ 
+ const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
+ 
+@@ -267,6 +267,25 @@ function errorText(err: unknown, fallback: string): string {
+           [value]="fromInputs()['proof-threshold'] ?? ''"
+           (input)="setFrom('proof-threshold', inputValue($event))"
+         />
++        @for (g of grades; track g) {
++          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (in place of the sheet's for this grade; blank: none)</label>
++          <input
++            [id]="'setting-proof-threshold-' + g"
++            [attr.data-testid]="'setting-proof-threshold-' + g"
++            inputmode="decimal"
++            [value]="gradeProofInput()[g] ?? ''"
++            (input)="setGradeProof(g, inputValue($event))"
++            (keydown.delete)="touchGradeProof(g)"
++            (keydown.backspace)="touchGradeProof(g)"
++          />
++          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
++          <input
++            [id]="'setting-proof-threshold-' + g + '-from'"
++            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
++            [value]="fromInputs()['proof-threshold-' + g] ?? ''"
++            (input)="setFrom('proof-threshold-' + g, inputValue($event))"
++          />
++        }
+         <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
+         <input
+           id="setting-note-threshold"
+@@ -328,6 +347,10 @@ function errorText(err: unknown, fallback: string): string {
+       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
+       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
+       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
++      @for (g of grades; track g) {
++        <p>Proof threshold in force for grade {{ g }} (blank: none, the sheet's applies):
++          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] ?? '' }}</span></p>
++      }
+       <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
+       @for (a of permActions; track a) {
+         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
+@@ -373,6 +396,17 @@ export class Settings {
+     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
+     return v === null || v === '' ? null : v;
+   });
++  /** The proof threshold typed per grade since the last save, by grade (absent: untouched). */
++  protected readonly gradeProofInput = signal<Record<string, string>>({});
++  /** Each grade's own proof threshold in force on the sheet's today, by grade; absent when blank (none). */
++  protected readonly gradeProofThreshold = computed(() => {
++    const out: Record<string, string> = {};
++    for (const g of GRADES) {
++      const v = valueIn(this.session.dated(), `proof-threshold-${g}`, this.session.today());
++      if (v !== null && v !== '') out[g] = v;
++    }
++    return out;
++  });
+   protected readonly noteInput = signal('');
+   protected readonly noteTouched = signal(false);
+   /** The note threshold in force on the sheet's today; null when blank (none). */
+@@ -458,6 +492,16 @@ export class Settings {
+     this.settingsError.set(null);
+   }
+ 
++  protected setGradeProof(grade: string, value: string): void {
++    this.gradeProofInput.update((m) => ({ ...m, [grade]: value }));
++    this.settingsError.set(null);
++  }
++
++  protected touchGradeProof(grade: string): void {
++    this.gradeProofInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
++    this.settingsError.set(null);
++  }
++
+   protected touchGradeTerms(grade: string): void {
+     this.gradeTermsInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
+     this.settingsError.set(null);
+@@ -547,7 +591,7 @@ export class Settings {
+     if (
+       this.limitTouched() ||
+       (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
+-        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
++        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+     ) {
+       const value = this.limitInput().trim();
+       if (value !== '' && !AMOUNT.test(value)) {
+@@ -634,6 +678,16 @@ export class Settings {
+       }
+       changes.push({ key: 'proof-threshold', value: proof });
+     }
++    for (const g of GRADES) {
++      const raw = this.gradeProofInput()[g];
++      if (raw === undefined) continue;
++      const value = raw.trim();
++      if (value !== '' && !AMOUNT.test(value)) {
++        this.settingsError.set('Enter the proof threshold as an amount with at most two decimals, or leave it blank.');
++        return;
++      }
++      changes.push({ key: `proof-threshold-${g}`, value });
++    }
+     if (this.noteTouched()) {
+       const note = this.noteInput().trim();
+       if (note !== '' && !AMOUNT.test(note)) {
+@@ -715,6 +769,12 @@ export class Settings {
+             const { [a]: _, ...rest } = m;
+             return rest;
+           });
++        } else if (key.startsWith('proof-threshold-')) {
++          const g = key.slice('proof-threshold-'.length);
++          this.gradeProofInput.update((m) => {
++            const { [g]: _, ...rest } = m;
++            return rest;
++          });
+         } else if (key.startsWith('grace-')) {
+           const g = key.slice('grace-'.length);
+           this.gradeGraceInput.update((m) => {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index fb21a859..1b759fb5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -142,7 +142,9 @@ public class ChangeClaimStatus {
+         // A claim whose due is above the proof threshold in force on its date needs a proof to be settled
+         // or approved; refused before the clerk limit is considered.
+         if (dueNow != null && claim.proofs() == 0) {
+-            BigDecimal threshold = settings.proofThresholdOn(id, java.time.LocalDate.parse(claim.date()));
++            BigDecimal threshold = settings.proofThresholdOn(id,
++                    claims.gradeOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
++                    java.time.LocalDate.parse(claim.date()));
+             if (threshold != null && dueNow.compareTo(threshold) > 0)
+                 throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                         + "): add a proof before it is " + (action.equals("settle") ? "settled" : "approved") + ".");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 3e86a534..f8b66209 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -329,6 +329,14 @@ public class ClaimRepository {
+         return termsOfGrade(sheetId, grade.isEmpty() ? null : grade.get(0), on);
+     }
+ 
++    /** The grade a person on the sheet has in force on a date, or null when there is no such person. */
++    public String gradeOf(String sheetId, long personId, LocalDate on) {
++        List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
++                + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
++                Date.valueOf(on), personId, sheetId);
++        return grade.isEmpty() ? null : grade.get(0);
++    }
++
+     /** The terms in force on a date for a grade: its own terms (terms-&lt;grade&gt;), else the sheet's, else the starting 14. */
+     private int termsOfGrade(String sheetId, String grade, LocalDate on) {
+         String own = grade == null ? null
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index 5550b9ff..6618bc40 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -38,6 +38,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * in force on its date has grace in force on that date is overdue only once its due-by plus them is
+  * before the sheet's today, and its late charge's 30-day boundaries count from that day.
+  * <p>
++ * proof-threshold-&lt;grade&gt; (dated) takes an amount with at most two decimals, or blank for none: a
++ * claim whose person's grade in force on its date has one in force on that date uses it in place of the
++ * sheet's proof threshold.
++ * <p>
+  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
+  * closes every open period whose to-date plus them is before the new today.
+  */
+@@ -58,7 +62,8 @@ public class ChangeSetting {
+         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
+         boolean entry = SettingRepository.ENTRY_DATE.equals(key);
+         boolean cap = SettingRepository.CAP.equals(key);
+-        boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
++        boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key)
++                || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.PROOF_THRESHOLD + "-" + g).equals(key));
+         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
+         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
+         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index d07d7859..66d35474 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -107,7 +107,7 @@ public class SettingRepository {
+     /** Whether a key is dated: its values are recorded from a from-date. */
+     public static boolean isDated(String key) {
+         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
+-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key));
++                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
+     }
+ 
+     /**
+@@ -207,6 +207,16 @@ public class SettingRepository {
+         return v == null ? null : new BigDecimal(v).setScale(2);
+     }
+ 
++    /**
++     * The proof threshold (two decimals) in force on a date for a grade: the grade's own
++     * (proof-threshold-&lt;grade&gt;) in force on it when one is set, else the sheet's; null when none.
++     */
++    public BigDecimal proofThresholdOn(String sheetId, String grade, java.time.LocalDate on) {
++        String own = grade == null || !GRADES.contains(grade) ? null : dated(sheetId, PROOF_THRESHOLD + "-" + grade).on(on);
++        if (own != null) return new BigDecimal(own).setScale(2);
++        return proofThresholdOn(sheetId, on);
++    }
++
+     /** The note threshold (two decimals) in force on a date, or null when blank or none. */
+     public BigDecimal noteThresholdOn(String sheetId, java.time.LocalDate on) {
+         String v = dated(sheetId, NOTE_THRESHOLD).on(on);
