@@ -52,6 +52,8 @@ export class Session {
   readonly archived = signal(false);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
+  /** How this user's screen sorts the people list ('added': list order). Belongs to the screen, not the sheet. */
+  readonly sortBy = signal<'added' | 'name' | 'grade' | 'due-total'>('added');
   /** The active sheet's dated settings: each key's recorded values by from-date, earliest first. Kept by the settings. */
   readonly dated = signal<Record<string, DatedValue[]>>({});
   /** The floor (two decimals) in force on a date: a claim's live due is at least the one in force on its date. */

@@ -54,6 +54,10 @@ interface Person {
   retirements?: { from: string; to: string }[];
 }
 
+/** The keys the people list can be sorted by on the screen. */
+const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
 /** A name as names are compared: trimmed, ignoring case. */
 function nameKey(name: string): string {
   return name.trim().toLowerCase();
@@ -337,6 +341,17 @@ function csvField(v: string): string {
           (change)="session.showRetired.set(checkedValue($event))"
         />
         <label for="show-retired">Show retired</label>
+        <label for="sort-by">Sort by</label>
+        <select
+          id="sort-by"
+          data-testid="sort-by"
+          [value]="session.sortBy()"
+          (change)="session.sortBy.set(sortValue($event))"
+        >
+          @for (k of sortKeys; track k) {
+            <option [value]="k">{{ k }}</option>
+          }
+        </select>
       </p>
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
@@ -720,9 +735,11 @@ export class People {
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
   /** The people listed: retired people (anyone with a retirement date) only when "show retired" is on. */
-  protected readonly listed = computed(() =>
-    this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null),
-  );
+  protected readonly listed = computed(() => {
+    const shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+    return this.sorted(shown, this.session.sortBy());
+  });
+  protected readonly sortKeys = SORT_KEYS;
   /** The retire-from date typed on each row (blank: the sheet's today). */
   protected readonly retireDates = signal<Map<number, string>>(new Map());
   /** The person being moved up or down the list. */
@@ -1637,6 +1654,36 @@ export class People {
   }
 
   /** The grade in force for a person on the sheet's today. */
+  /** The people in the screen's order: list order, or stably by the key (due-total: n/a last). */
+  private sorted(list: Person[], key: SortKey): Person[] {
+    if (key === 'added') return list;
+    const keyed = list.map((p, i) => ({ p, i, k: this.sortKeyOf(p, key) }));
+    keyed.sort((a, b) => {
+      if (a.k === b.k) return a.i - b.i;
+      if (a.k === null) return 1;
+      if (b.k === null) return -1;
+      if (typeof a.k === 'number' && typeof b.k === 'number') return a.k - b.k;
+      return a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i;
+    });
+    return keyed.map((x) => x.p);
+  }
+
+  private sortKeyOf(p: Person, key: SortKey): string | number | null {
+    switch (key) {
+      case 'name':
+        return nameKey(p.name);
+      case 'grade':
+        return this.gradeToday(p);
+      default:
+        return this.dueOf(p);
+    }
+  }
+
+  protected sortValue(event: Event): SortKey {
+    const v = (event.target as HTMLSelectElement).value;
+    return (SORT_KEYS as readonly string[]).includes(v) ? (v as SortKey) : 'added';
+  }
+
   protected gradeToday(p: Person): string {
     return this.gradeOn(p, this.session.today());
   }
