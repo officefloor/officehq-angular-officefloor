@@ -18,6 +18,8 @@ export interface Period {
   personTotals: Record<string, string>;
   /** Soft-closed: its due-total and each person's are fixed, but claims dated inside it can still change. */
   soft: boolean;
+  /** The most OPEN or PENDING claims one person may have in it; null for no cap. */
+  cap?: number | null;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */
@@ -61,6 +63,14 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
           data-testid="period-form-to"
           [value]="to()"
           (input)="to.set(inputValue($event)); error.set(null)"
+        />
+        <label for="period-form-cap">Open claims cap per person</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="cap.set(inputValue($event)); error.set(null)"
         />
         <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
         @if (error(); as err) {
@@ -112,6 +122,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             (<span data-testid="period-fy">{{ fiscalYearOf(p.from, session.fiscalStartMonth()) }}</span>)
             — due
             <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
+            — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             @if (!p.closed) {
               <button
@@ -165,6 +176,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   /** The refusal of the last action on a period's row, shown on that row. */
@@ -254,14 +266,20 @@ export class Periods {
       this.error.set('The from-date must be on or before the to-date.');
       return;
     }
+    const cap = this.cap().trim();
+    if (cap !== '' && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('Enter the cap as a whole number of at least 1, or leave it blank.');
+      return;
+    }
     this.busy.set(true);
     try {
       const p = await firstValueFrom(
-        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet)}/periods`, { by, name, from, to }),
+        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet)}/periods`, { by, name, from, to, cap }),
       );
       this.name.set('');
       this.from.set('');
       this.to.set('');
+      this.cap.set('');
       this.saved.emit(p);
     } catch (err) {
       this.error.set(

@@ -62,8 +62,8 @@ public class SheetCloner {
         jdbc.update("INSERT INTO claim_template (sheet_id, name, amount, note)"
                 + " SELECT ?, name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY id", to, from);
         // Periods all open: no closed or soft-closed state and no fixed figures.
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date)"
-                + " SELECT ?, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date, name", to, from);
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap)"
+                + " SELECT ?, name, from_date, to_date, cap FROM period WHERE sheet_id = ? ORDER BY from_date, name", to, from);
 
         // People in list order, each with what is theirs alone.
         Map<Long, Long> personIds = new LinkedHashMap<>();

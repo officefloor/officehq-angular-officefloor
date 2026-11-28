@@ -37,16 +37,17 @@ public class PeriodRepository {
 
     private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                totals == null ? Map.of() : totals, p.soft());
+                totals == null ? Map.of() : totals, p.soft(), p.cap());
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap";
 
     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
         BigDecimal total = rs.getBigDecimal(5);
         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6));
+                total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6),
+                rs.getObject(7) == null ? null : rs.getInt(7));
     }
 
     /** The sheet's period of this name, or null. */
@@ -140,7 +141,33 @@ public class PeriodRepository {
     }
 
     public void add(String sheetId, String name, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
-                sheetId, name, Date.valueOf(from), Date.valueOf(to));
+        add(sheetId, name, from, to, null);
+    }
+
+    /** Add a period with a cap on OPEN or PENDING claims per person (null for none). */
+    public void add(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, cap) VALUES (?, ?, ?, ?, ?)",
+                sheetId, name, Date.valueOf(from), Date.valueOf(to), cap);
+    }
+
+    /**
+     * Refuse opening a claim of a person, due by this date, when the period containing the date caps
+     * open claims per person and the person already has that many OPEN or PENDING claims due by a date
+     * inside it.
+     */
+    public void requireUnderCap(String sheetId, long personId, LocalDate dueBy) throws InvalidSheetException {
+        if (dueBy == null) return;
+        List<PeriodResponse> found = jdbc.query(
+                "SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?"
+                        + " ORDER BY from_date LIMIT 1",
+                PeriodRepository::row, sheetId, Date.valueOf(dueBy), Date.valueOf(dueBy));
+        if (found.isEmpty() || found.get(0).cap() == null) return;
+        PeriodResponse p = found.get(0);
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING') AND COALESCE(due_by, claim_date) BETWEEN ? AND ?",
+                Integer.class, sheetId, personId, Date.valueOf(LocalDate.parse(p.from())), Date.valueOf(LocalDate.parse(p.to())));
+        if (n != null && n >= p.cap())
+            throw new InvalidSheetException("Period " + p.name() + " allows at most " + p.cap()
+                    + " open claims per person: this person already has " + n + ".");
     }
 }

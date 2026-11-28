@@ -200,6 +200,8 @@ public class ChangeClaimStatus {
                 event = "CLAIM_PENDING";
             }
         }
+        // A period capping open claims per person refuses one more OPEN or PENDING claim of the person in it.
+        if (action.equals("open")) periods.requireUnderCap(id, claim.personId(), ClaimRepository.dueByOf(claim));
         boolean settling = to.equals("SETTLED");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
