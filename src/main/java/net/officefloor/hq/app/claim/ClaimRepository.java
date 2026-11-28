@@ -187,13 +187,52 @@ public class ClaimRepository {
                 batch, id, sheetId, batch);
     }
 
-    /** Take the sheet's next claim number; atomic, so two openings at once never share one. */
+    /**
+     * Take the sheet's next claim number: the sheets of a tree (joined by their parent settings) share
+     * one sequence, so it is the next after the last number given on any sheet of the tree. Atomic: the
+     * tree's sheet rows are locked (in id order) first, so two openings at once never share one.
+     */
     public long nextNumber(String sheetId) {
-        Long n = jdbc.queryForObject(
-                "SELECT claim_seq FROM FINAL TABLE (UPDATE sheet SET claim_seq = claim_seq + 1 WHERE id = ?)",
-                Long.class, sheetId);
-        if (n == null) throw new IllegalStateException("No such sheet.");
+        java.util.List<String> tree = new java.util.ArrayList<>(treeOf(sheetId));
+        java.util.Collections.sort(tree);
+        long last = 0;
+        boolean found = false;
+        for (String s : tree) {
+            List<Long> seq = jdbc.queryForList("SELECT claim_seq FROM sheet WHERE id = ? FOR UPDATE", Long.class, s);
+            if (seq.isEmpty()) continue;
+            if (s.equals(sheetId)) found = true;
+            if (seq.get(0) != null) last = Math.max(last, seq.get(0));
+        }
+        if (!found) throw new IllegalStateException("No such sheet.");
+        long n = last + 1;
+        jdbc.update("UPDATE sheet SET claim_seq = ? WHERE id = ?", n, sheetId);
         return n;
+    }
+
+    /** The ids of every sheet in a sheet's tree: its topmost ancestor and all that ancestor's descendants. */
+    private java.util.Set<String> treeOf(String sheetId) {
+        java.util.Set<String> up = new java.util.HashSet<>();
+        String root = sheetId;
+        up.add(root);
+        while (true) {
+            List<String> p = jdbc.queryForList(
+                    "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, root);
+            String parent = p.isEmpty() ? null : p.get(0);
+            if (parent == null || parent.isEmpty() || !up.add(parent)) break;
+            root = parent;
+        }
+        java.util.Set<String> tree = new java.util.LinkedHashSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>();
+        tree.add(root);
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            String s = todo.poll();
+            for (String child : jdbc.queryForList(
+                    "SELECT sheet_id FROM sheet_setting WHERE setting_key = 'parent' AND setting_val = ?", String.class, s))
+                if (tree.add(child)) todo.add(child);
+        }
+        tree.add(sheetId);
+        return tree;
     }
 
     /**
