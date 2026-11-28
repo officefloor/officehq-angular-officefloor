@@ -14,6 +14,8 @@ public class SettingRepository {
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
     public static final String CAP = "cap";
+    /** A claim whose due is above the proof threshold in force on its date cannot be settled or approved without a proof. */
+    public static final String PROOF_THRESHOLD = "proof-threshold";
     /** The grades that may have their own terms (terms-&lt;grade&gt;). */
     public static final List<String> GRADES = List.of("A", "B", "C");
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
@@ -64,7 +66,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
     }
 
     /**
@@ -155,6 +157,12 @@ public class SettingRepository {
     /** The cap (two decimals) in force on the sheet's today: a person's due-total is at most this; null when none. */
     public BigDecimal cap(String sheetId) {
         String v = onToday(sheetId, CAP);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The proof threshold (two decimals) in force on a date, or null when blank or none. */
+    public BigDecimal proofThresholdOn(String sheetId, java.time.LocalDate on) {
+        String v = dated(sheetId, PROOF_THRESHOLD).on(on);
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 

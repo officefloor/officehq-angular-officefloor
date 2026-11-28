@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { DatedValue, Session } from '../../core/session';
+import { DatedValue, Session, valueIn } from '../../core/session';
 
 export interface RoleAssignment {
   user: string;
@@ -35,7 +35,7 @@ interface SettingsResponse {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', ...GRADES.map((g) => `terms-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', ...GRADES.map((g) => `terms-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -207,6 +207,23 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['cap'] ?? ''"
           (input)="setFrom('cap', inputValue($event))"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above this needs a proof to be settled; blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofInput()"
+          (input)="proofInput.set(inputValue($event)); proofTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="proofTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="proofTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          [value]="fromInputs()['proof-threshold'] ?? ''"
+          (input)="setFrom('proof-threshold', inputValue($event))"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -222,6 +239,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
+      <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
     </section>
   `,
@@ -251,6 +269,13 @@ export class Settings {
   protected readonly policyTouched = signal(false);
   protected readonly capInput = signal('');
   protected readonly capTouched = signal(false);
+  protected readonly proofInput = signal('');
+  protected readonly proofTouched = signal(false);
+  /** The proof threshold in force on the sheet's today; null when blank (none). */
+  protected readonly proofThreshold = computed(() => {
+    const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
+    return v === null || v === '' ? null : v;
+  });
   protected readonly numberingInput = signal('');
   protected readonly numberingTouched = signal(false);
   /** The period numbering from-date as set; null when blank (off). */
@@ -377,7 +402,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -439,6 +464,14 @@ export class Settings {
       }
       changes.push({ key: 'cap', value: cap });
     }
+    if (this.proofTouched()) {
+      const proof = this.proofInput().trim();
+      if (proof !== '' && !AMOUNT.test(proof)) {
+        this.settingsError.set('Enter the proof threshold as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'proof-threshold', value: proof });
+    }
     for (const { key } of changes) {
       const from = (this.fromInputs()[key] ?? '').trim();
       if (DATED.has(key) && from !== '' && !validDate(from)) {
@@ -473,6 +506,9 @@ export class Settings {
         } else if (key === 'cap') {
           this.capInput.set('');
           this.capTouched.set(false);
+        } else if (key === 'proof-threshold') {
+          this.proofInput.set('');
+          this.proofTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

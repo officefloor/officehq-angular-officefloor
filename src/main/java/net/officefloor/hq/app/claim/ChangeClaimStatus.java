@@ -111,6 +111,14 @@ public class ChangeClaimStatus {
         // (n/a is within any limit).
         BigDecimal dueNow = action.equals("settle") || action.equals("approve")
                 ? dueNow(id, claim, claims, settings, rollup) : null;
+        // A claim whose due is above the proof threshold in force on its date needs a proof to be settled
+        // or approved; refused before the clerk limit is considered.
+        if (dueNow != null && claim.proofs() == 0) {
+            BigDecimal threshold = settings.proofThresholdOn(id, java.time.LocalDate.parse(claim.date()));
+            if (threshold != null && dueNow.compareTo(threshold) > 0)
+                throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                        + "): add a proof before it is " + (action.equals("settle") ? "settled" : "approved") + ".");
+        }
         if (action.equals("settle") && !steward) {
             BigDecimal limit = settings.clerkLimit(id);
             if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {

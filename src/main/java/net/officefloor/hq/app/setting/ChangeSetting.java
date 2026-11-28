@@ -17,7 +17,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * takes a whole number of days, or blank, for the terms of that grade (blank: the sheet's terms); late-pct takes a percent with at most
  * two decimals (an overdue claim's late charge); policy-date takes a yyyy-mm-dd date, or blank for the
  * sheet's today (a claim dated before it rounds half up, on or after it half to even); cap takes an
- * amount with at most two decimals, or blank for none (a person's due-total is at most it). A change of the floor, the late percent, the policy date or the cap audits the
+ * amount with at most two decimals, or blank for none (a person's due-total is at most it); proof-threshold takes an
+ * amount with at most two decimals, or blank for none (a claim whose due is above the one in force on its date
+ * cannot be settled or approved without a proof). A change of the floor, the late percent, the policy date or the cap audits the
  * figures it moved. A refused change writes nothing.
  * <p>
  * Every setting that carries a figure (all but the policy date and the period numbering date) is
@@ -39,7 +41,8 @@ public class ChangeSetting {
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap) throw new InvalidSheetException("Unknown setting.");
+        boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (policy || numbering) {
@@ -70,6 +73,8 @@ public class ChangeSetting {
                         ? "Enter the late percent with at most two decimals."
                         : floor
                         ? "Enter the floor as an amount with at most two decimals."
+                        : proof
+                        ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
                         : cap
                         ? "Enter the cap as an amount with at most two decimals, or leave it blank."
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");
