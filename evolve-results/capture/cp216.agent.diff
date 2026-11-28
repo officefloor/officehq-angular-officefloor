@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 8ec12476..10031263 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -43,7 +43,10 @@ interface Pool {
+   crew?: boolean;
+ }
+ 
+-/** A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end. */
++/**
++ * A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end;
++ * a closed or soft-closed period (whatever its to-date) with them as they stood when it was closed.
++ */
+ interface CutHistory {
+   period: string;
+   to: string;
+@@ -286,7 +289,8 @@ export class Pools {
+ 
+   /**
+    * For every period whose to-date is on or before the sheet's today (earliest first), its name and each
+-   * member's cut as it stood at the end of it, by pool id then member key ('' when there was none).
++   * member's cut as it stood at the end of it (as fixed when it was closed, for a closed or soft-closed
++   * period), by pool id then member key ('' when there was none).
+    */
+   protected readonly history = computed<{ period: string; cuts: Map<number, Map<string, string>> }[]>(() =>
+     this.cutHistory().map((h) => {
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index be5417e2..0805867b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -48,6 +48,7 @@ public final class PeriodCloser {
+                 if (carried.containsKey(e.getKey())) carried.merge(e.getKey(), e.getValue(), BigDecimal::add);
+         if (soft) periods.softClose(id, name, total, byPerson, carried);
+         else periods.close(id, name, total, byPerson, carried);
++        periods.fixCuts(id, name, period.to());
+         Map<String, String> personTotals = new LinkedHashMap<>();
+         byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
+         audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString()
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index ec1cf4a6..5d60b36d 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -9,7 +9,12 @@ import java.util.HashMap;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.pool.CutHistoryResponse;
++import net.officefloor.hq.app.pool.PoolRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
++import tools.jackson.databind.json.JsonMapper;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ 
+@@ -135,6 +140,35 @@ public class PeriodRepository {
+         jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+                 sheetId, name);
+         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
++        jdbc.update("DELETE FROM period_cut_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, name);
++    }
++
++    private static final JsonMapper JSON = JsonMapper.builder().build();
++
++    /**
++     * Fix each pool member's cut for the period as it stands now: keep the pot, the pools with their
++     * members and the people (retirement and holds) now, the cuts worked out from them with the period's
++     * to-date as the day.
++     */
++    public void fixCuts(String sheetId, String name, String to) {
++        List<CutHistoryResponse.Person> people = new PersonRepository(jdbc).list(sheetId).stream()
++                .map(r -> new CutHistoryResponse.Person(r.id(), r.name(), r.retiredFrom(),
++                        r.holds() == null ? List.of() : r.holds()))
++                .toList();
++        CutHistoryResponse snapshot = new CutHistoryResponse(name, to, new SettingRepository(jdbc).potSet(sheetId),
++                new PoolRepository(jdbc).list(sheetId), people);
++        jdbc.update("DELETE FROM period_cut_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, name);
++        jdbc.update("INSERT INTO period_cut_snapshot (sheet_id, period_name, snapshot) VALUES (?, ?, ?)", sheetId,
++                name, JSON.writeValueAsString(snapshot));
++    }
++
++    /** The cuts fixed when each closed or soft-closed period of the sheet was closed, by period name. */
++    public Map<String, CutHistoryResponse> fixedCuts(String sheetId) {
++        Map<String, CutHistoryResponse> found = new HashMap<>();
++        jdbc.query("SELECT period_name, snapshot FROM period_cut_snapshot WHERE sheet_id = ?", rs -> {
++            found.put(rs.getString(1), JSON.readValue(rs.getString(2), CutHistoryResponse.class));
++        }, sheetId);
++        return found;
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java b/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java
+index 86018d41..df0c52f2 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ListCutHistory.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.pool;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
+ import net.officefloor.hq.app.history.AsOf;
+ import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.period.PeriodRepository;
+@@ -19,7 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /**
+  * The cut history: for every period (earliest first) whose to-date is on or before the sheet's today (the
+  * as-of date, when given), the pools, their members, the pot and the people's holds as they stood at the
+- * end of its to-date.
++ * end of its to-date. A closed or soft-closed period instead has them as they stood when it was closed
++ * (whether or not its to-date has come), fixed until it is reopened.
+  */
+ public class ListCutHistory {
+     public void list(@PathVariable("sheetId") String sheetId,
+@@ -36,7 +38,15 @@ public class ListCutHistory {
+         }
+         List<PeriodResponse> list = AsOf.read(history, id, asof, () -> periods.list(id),
+                 jdbc -> new PeriodRepository(jdbc).list(id));
++        Map<String, CutHistoryResponse> fixed = AsOf.read(history, id, asof, () -> periods.fixedCuts(id),
++                jdbc -> new PeriodRepository(jdbc).fixedCuts(id));
+         for (PeriodResponse p : list) {
++            CutHistoryResponse cut = (p.closed() || p.soft()) ? fixed.get(p.name()) : null;
++            if (cut != null) {
++                // Closed or soft-closed: the cuts as they stood when it was closed, whatever its to-date.
++                out.add(new CutHistoryResponse(p.name(), p.to(), cut.pot(), cut.pools(), cut.people()));
++                continue;
++            }
+             LocalDate to;
+             try {
+                 to = LocalDate.parse(p.to());
+diff --git a/src/main/resources/db/migration/V96__period_cut_snapshot.sql b/src/main/resources/db/migration/V96__period_cut_snapshot.sql
+new file mode 100644
+index 00000000..6d000a26
+--- /dev/null
++++ b/src/main/resources/db/migration/V96__period_cut_snapshot.sql
+@@ -0,0 +1,10 @@
++-- Each pool member's cut for a closed or soft-closed period, fixed when it was closed: what the cuts
++-- depend on (the pot, the pools and their members, the people with their retirement and holds) as
++-- they stood at that moment, as JSON. Removed on reopen, when the period's cuts are live again.
++CREATE TABLE period_cut_snapshot (
++    sheet_id    VARCHAR(200)     NOT NULL,
++    period_name VARCHAR(200)     NOT NULL,
++    snapshot    VARCHAR(1000000) NOT NULL,
++    PRIMARY KEY (sheet_id, period_name),
++    FOREIGN KEY (sheet_id, period_name) REFERENCES period (sheet_id, name) ON DELETE CASCADE
++);
