@@ -379,6 +379,14 @@ export function dueText(d: number | null): string {
           </ol>
           <button type="button" data-testid="claim-open" [attr.aria-label]="'Open claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>
+          <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
+          <input
+            [id]="'claim-settle-date-' + c.id"
+            type="date"
+            data-testid="claim-settle-date"
+            [value]="settleDates()[c.id] ?? ''"
+            (input)="setSettleDate(c.id, inputValue($event))"
+          />
           <button type="button" data-testid="claim-settle" [attr.aria-label]="'Settle claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'settle')">Settle</button>
           @if (voidReasons.reasons().length > 0) {
@@ -653,6 +661,14 @@ export class Claims {
 
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** The date typed to settle each claim as of (blank: the sheet's today), by claim id. */
+  protected readonly settleDates = signal<Record<number, string>>({});
+
+  protected setSettleDate(id: number, date: string): void {
+    this.settleDates.update((r) => ({ ...r, [id]: date }));
     if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
@@ -1300,9 +1316,12 @@ export class Claims {
           ? { by, action, reason: (this.rejectReasons()[c.id] ?? '').trim() }
           : action === 'void'
             ? { by, action, reason: this.chosenVoidReasons()[c.id] ?? '' }
-            : { by, action };
+            : action === 'settle' && (this.settleDates()[c.id] ?? '').trim() !== ''
+              ? { by, action, on: (this.settleDates()[c.id] ?? '').trim() }
+              : { by, action };
       const saved = await firstValueFrom(this.http.post<Claim>(url, body));
       if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+      if (action === 'settle') this.settleDates.update((r) => ({ ...r, [c.id]: '' }));
       if (action === 'void') this.chosenVoidReasons.update((r) => ({ ...r, [c.id]: '' }));
       this.saved.emit(saved);
     } catch (err) {
