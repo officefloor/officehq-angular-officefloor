@@ -36,6 +36,8 @@ interface Person {
   holds: Hold[];
   /** The person's own terms in days; null when they have none (their grade's, else the sheet's, apply). */
   terms?: number | null;
+  /** The person's contact, trimmed and lower-cased; null when they have none. */
+  contact?: string | null;
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -173,6 +175,13 @@ function csvField(v: string): string {
           data-testid="person-form-terms"
           [value]="terms()"
           (input)="terms.set(inputValue($event)); error.set(null)"
+        />
+        <label for="person-form-contact">Contact (blank for none)</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="contact.set(inputValue($event)); error.set(null)"
         />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
@@ -349,6 +358,7 @@ function csvField(v: string): string {
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+            — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -732,6 +742,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The form's own terms in days (blank: none). */
   protected readonly terms = signal('');
+  /** The form's contact (blank: none). */
+  protected readonly contact = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal<number | null>(null);
@@ -1524,6 +1536,7 @@ export class People {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms == null ? '' : String(p.terms));
+    this.contact.set(p.contact ?? '');
   }
 
   protected cancel(): void {
@@ -1537,6 +1550,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 
@@ -1590,6 +1604,7 @@ export class People {
       this.name.set(p.name);
       this.grade.set(this.gradeToday(p));
       this.terms.set(p.terms == null ? '' : String(p.terms));
+    this.contact.set(p.contact ?? '');
     } catch {
       // the form keeps what it has; opening the editor again re-reads the person
     }
@@ -1616,6 +1631,7 @@ export class People {
       version: id === null ? null : this.editingVersion(),
       gradeFrom: id === null ? null : this.gradeFrom(),
       terms: this.terms().trim(),
+      contact: this.contact().trim(),
     };
     this.busy.set(true);
     try {

@@ -20,12 +20,15 @@ public class AddPerson {
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
         Integer terms = PersonFields.terms(request);
+        String contact = PersonFields.contact(request);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
+        PersonFields.uniqueContact(people, id, contact, null);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        long personId = people.add(id, name, grade, terms);
+        long personId = people.add(id, name, grade, terms, contact);
         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade
-                + (terms == null ? "" : " terms=" + terms));
+                + (terms == null ? "" : " terms=" + terms)
+                + (contact == null ? "" : " contact=" + contact));
         rollup.report(id, by, figuresBefore);
         PersonResponse added = people.find(id, personId);
         response.send(added != null ? added : new PersonResponse(personId, name, grade, 1));

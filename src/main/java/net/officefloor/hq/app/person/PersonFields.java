@@ -40,6 +40,21 @@ public final class PersonFields {
         return Integer.parseInt(raw);
     }
 
+    /** The contact, trimmed and lower-cased, or null when left blank. */
+    public static String contact(PersonRequest request) throws InvalidSheetException {
+        String raw = request == null || request.contact() == null ? "" : request.contact().trim();
+        if (raw.isEmpty()) return null;
+        if (raw.length() > 200) throw new InvalidSheetException("The contact is too long.");
+        return raw.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Refuses a contact already used by another person on the sheet. */
+    public static void uniqueContact(PersonRepository people, String sheetId, String contact, Long exceptId)
+            throws InvalidSheetException {
+        if (contact != null && people.contactTaken(sheetId, contact, exceptId))
+            throw new InvalidSheetException("The contact " + contact + " is already in use.");
+    }
+
     /** The date the grade applies from, or null when left blank. */
     public static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
         String raw = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();

@@ -46,7 +46,7 @@ public class PersonRepository {
     private static final String SELECT =
             "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
                     + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + ", p.terms FROM person p";
+                    + ", p.terms, p.contact FROM person p";
 
     /** The people (each with only their first grade) with every grade they have. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
@@ -68,7 +68,7 @@ public class PersonRepository {
             grades.addAll(dated.getOrDefault(p.id(), List.of()));
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
-                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms()));
+                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact()));
         }
         return out;
     }
@@ -88,7 +88,7 @@ public class PersonRepository {
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
-            rs.getObject(11) == null ? null : rs.getInt(11));
+            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12));
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -166,6 +166,14 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
+    /** Whether another person on the sheet already has this contact (stored trimmed and lower-cased). */
+    public boolean contactTaken(String sheetId, String contact, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND (? IS NULL OR id <> ?)",
+                Integer.class, sheetId, contact, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
     /** The person on the sheet with this name, ignoring case and surrounding spaces, or null when none. */
     public PersonResponse findByName(String sheetId, String name) {
         List<PersonResponse> found = withGrades(sheetId, jdbc.query(SELECT
@@ -173,16 +181,17 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    public long add(String sheetId, String name, String grade, Integer terms) {
+    public long add(String sheetId, String name, String grade, Integer terms, String contact) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             if (terms == null) ps.setNull(4, java.sql.Types.INTEGER);
             else ps.setInt(4, terms);
+            ps.setString(5, contact);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -192,8 +201,8 @@ public class PersonRepository {
      * Change a person on the sheet if it is still at the given version, moving it to the next one;
      * returns whether it was changed (false: no such person there, or saved since).
      */
-    public boolean update(String sheetId, long id, long version, String name, Integer terms) {
-        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
-                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, id, sheetId, version) > 0;
+    public boolean update(String sheetId, long id, long version, String name, Integer terms, String contact) {
+        return jdbc.update("UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, contact, id, sheetId, version) > 0;
     }
 }

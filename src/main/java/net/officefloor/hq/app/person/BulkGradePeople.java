@@ -29,7 +29,7 @@ public class BulkGradePeople {
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseArchived(id);
         PersonRequest fields = new PersonRequest(by, null, request == null ? null : request.grade(), null,
-                request == null ? null : request.from(), null);
+                request == null ? null : request.from(), null, null);
         String grade = PersonFields.grade(fields);
         LocalDate gradeFrom = PersonFields.gradeFrom(fields);
         LocalDate today = sheets.today(id);
@@ -51,7 +51,7 @@ public class BulkGradePeople {
         int graded = 0;
         for (PersonResponse before : selected) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-            if (!people.update(id, before.id(), before.version(), before.name(), before.terms()))
+            if (!people.update(id, before.id(), before.version(), before.name(), before.terms(), before.contact()))
                 throw new InvalidSheetException("Someone else has changed " + before.name() + "; try again.");
             if (gradeFrom != null || !grade.equals(before.grade()))
                 people.recordGrade(id, before.id(), gradeFrom != null ? gradeFrom : today, grade);
