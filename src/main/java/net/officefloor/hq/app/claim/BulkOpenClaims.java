@@ -8,6 +8,7 @@ import java.util.Set;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class BulkOpenClaims {
     public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request,
             ClaimRepository claims, PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup,
-            ObjectResponse<BulkOpenResponse> response) throws InvalidSheetException {
+            WatchRepository watches, ObjectResponse<BulkOpenResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         List<Long> ids = request == null ? null : request.claimIds();
@@ -33,7 +34,7 @@ public class BulkOpenClaims {
         int refused = missing;
         for (ClaimResponse c : selected) {
             try {
-                ChangeClaimStatus.apply(id, by, c.id(), "open", claims, periods, settings, audit, rollup);
+                ChangeClaimStatus.apply(id, by, c.id(), "open", claims, periods, settings, audit, rollup, watches);
                 opened++;
             } catch (InvalidSheetException e) {
                 refused++;

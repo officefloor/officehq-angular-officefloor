@@ -312,6 +312,17 @@ function csvField(v: string): string {
             >
               Hold
             </button>
+            — watched <span data-testid="person-watched">{{ watched().has(p.id) ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="person-watch"
+              [attr.aria-label]="(watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name"
+              [attr.aria-pressed]="watched().has(p.id)"
+              [disabled]="watching() === p.id"
+              (click)="watch(p)"
+            >
+              {{ watched().has(p.id) ? 'Unwatch' : 'Watch' }}
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
             — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
@@ -381,6 +392,10 @@ export class People {
   protected readonly holdFroms = signal<Map<number, string>>(new Map());
   /** The hold to-date typed on each row (blank: open-ended). */
   protected readonly holdTos = signal<Map<number, string>>(new Map());
+  /** The ids of the people the signed-in user watches. */
+  protected readonly watched = signal<Set<number>>(new Set());
+  /** The person whose watch is being toggled. */
+  protected readonly watching = signal<number | null>(null);
   /** The people by id. */
   private readonly peopleById = computed(() => new Map(this.people().map((p) => [p.id, p])));
   /** The sheet's patron links, in the order they were added. */
@@ -564,6 +579,7 @@ export class People {
         this.rates.set([]);
         this.periods.set([]);
         this.patrons.set([]);
+        this.watched.set(new Set());
         this.patronChoices.set(new Map());
         this.patronError.set(null);
         this.rowError.set(null);
@@ -674,6 +690,44 @@ export class People {
       });
     } finally {
       this.holding.set(null);
+    }
+  }
+
+  /** Start or stop watching the person, for the signed-in user only. */
+  protected async watch(p: Person): Promise<void> {
+    if (this.watching() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.watching.set(p.id);
+    try {
+      const on = !this.watched().has(p.id);
+      const res = await firstValueFrom(
+        this.http.post<{ personId: number; watched: boolean }>(`${this.url(sheet)}/${p.id}/watch`, { by, on }),
+      );
+      if (this.session.sheet() === sheet) {
+        this.watched.update((s) => {
+          const next = new Set(s);
+          if (res.watched) next.add(p.id);
+          else next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The watch could not be changed.',
+      });
+    } finally {
+      this.watching.set(null);
     }
   }
 
@@ -1011,14 +1065,19 @@ export class People {
   private async fetch(sheet: string): Promise<void> {
     const n = ++this.fetches;
     try {
-      const [list, claims, rates, periods, patrons] = await Promise.all([
+      const by = this.session.user() ?? '';
+      const [list, claims, rates, periods, patrons, watched] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
         firstValueFrom(this.http.get<Period[]>(`/api/sheets/${encodeURIComponent(sheet)}/periods`)),
         firstValueFrom(this.http.get<Patron[]>(`/api/sheets/${encodeURIComponent(sheet)}/patrons`)),
+        firstValueFrom(
+          this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`, { params: { by } }),
+        ),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
+        this.watched.set(new Set(watched));
         this.claims.set(claims);
         this.rates.set(rates);
         this.periods.set(periods);

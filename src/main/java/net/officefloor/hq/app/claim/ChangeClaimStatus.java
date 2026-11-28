@@ -5,6 +5,7 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request, ClaimRepository claims, PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup,
-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+            WatchRepository watches, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         String action = request == null || request.action() == null ? "" : request.action().trim();
@@ -32,14 +33,14 @@ public class ChangeClaimStatus {
             throw new InvalidSheetException("No such claim.");
         }
         String reason = request == null ? null : request.reason();
-        response.send(apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup));
+        response.send(apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup, watches));
     }
 
     /** Apply one status change with no reason (open, settle or void). */
     static ClaimResponse apply(String id, String by, long cid, String action, ClaimRepository claims,
-            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
-        return apply(id, by, cid, action, null, claims, periods, settings, audit, rollup);
+        return apply(id, by, cid, action, null, claims, periods, settings, audit, rollup, watches);
     }
 
     /**
@@ -47,10 +48,10 @@ public class ChangeClaimStatus {
      * not allowed throws before anything is written (to the store or the audit file).
      */
     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
-            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
         settings.refuseViewer(id, by);
-        if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup);
+        if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup, watches);
         List<String> from;
         String to;
         String event;
@@ -160,6 +161,8 @@ public class ChangeClaimStatus {
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (settling ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : "")
                 + (action.equals("reject") ? " reason=" + why : ""));
+        // A watched person's claim settled (or approved): one NOTIFY per watcher, before the rollup lines.
+        if (settling) watches.notifyWatchers(id, by, claim.personId(), personName, auditNumber, audit);
         rollup.report(id, by, figuresBefore);
         claims.log(id, cid, to, by, claims.today(id), rollup.dueText(id, cid));
         ClaimResponse changed = claims.find(id, cid);
@@ -174,7 +177,7 @@ public class ChangeClaimStatus {
      * charge), logging a SETTLED line and auditing CLAIM_RESETTLED with the old and new figures.
      */
     private static ClaimResponse resettle(String id, String by, long cid, ClaimRepository claims,
-            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup, WatchRepository watches)
             throws InvalidSheetException {
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
@@ -199,6 +202,7 @@ public class ChangeClaimStatus {
                 + (claim.number() == null ? "" : " number=" + claim.number())
                 + " old=" + (old == null ? "n/a" : old)
                 + " new=" + (figure == null ? "n/a" : figure.setScale(2).toPlainString()));
+        watches.notifyWatchers(id, by, claim.personId(), personName, claim.number(), audit);
         rollup.report(id, by, figuresBefore);
         claims.log(id, cid, "SETTLED", by, claims.today(id), rollup.dueText(id, cid));
         ClaimResponse changed = claims.find(id, cid);
