@@ -343,6 +343,16 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="edit(c)">
             Edit
           </button>
+          <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+          <input
+            [id]="'claim-inline-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-inline-amount"
+            [value]="inlineAmounts()[c.id] ?? ''"
+            (input)="setInlineAmount(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-inline-save" [attr.aria-label]="'Save the amount of claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="saveInline(c)">Save amount</button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
           <select
             [id]="'claim-reassign-to-' + c.id"
@@ -719,6 +729,52 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be edited.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The amount typed in each claim's row, by claim id. */
+  protected readonly inlineAmounts = signal<Record<number, string>>({});
+
+  protected setInlineAmount(id: number, amount: string): void {
+    this.inlineAmounts.update((r) => ({ ...r, [id]: amount }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Change a DRAFT claim's amount in its row, keeping its date, note and corrected claim: the claim
+   *  form's rules apply (the server decides them); a refusal shows on its row. */
+  protected async saveInline(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.inlineAmounts()[c.id] ?? '').trim();
+    if (!/^-?\d+(\.\d{1,2})?$/.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Enter an amount with at most two decimals.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}`;
+      const body = { by, personId: c.personId, amount, date: c.date, note: c.note, corrects: c.corrects ?? '' };
+      const saved = await firstValueFrom(this.http.put<Claim>(url, body));
+      this.inlineAmounts.update((r) => ({ ...r, [c.id]: '' }));
+      // The save releases this user's lock, so an editor open on this claim closes.
+      if (this.editingId() === c.id) this.reset();
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be saved.',
       });
     } finally {
       this.acting.set(null);
