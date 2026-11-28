@@ -1,0 +1,194 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ab76de85..b2e06cf6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -9,6 +9,7 @@ import { Settings } from '../settings/settings';
+ import { Delegation } from '../delegation/delegation';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { Holidays } from '../holidays/holidays';
++import { TreeSearch } from '../search/tree-search';
+ import { Header } from '../header/header';
+ import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
+ import { VoidReasonsList } from '../void-reasons/void-reasons';
+@@ -159,7 +160,7 @@ function csvField(v: string): string {
+ // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
+ @Component({
+   selector: 'app-people',
+-  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans],
++  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -173,6 +174,7 @@ function csvField(v: string): string {
+     <app-settings />
+     <app-delegation />
+     <app-holidays />
++    <app-tree-search />
+     <app-audit-viewer />
+     <app-void-reasons />
+     <app-claim-templates />
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+new file mode 100644
+index 00000000..74408e8d
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -0,0 +1,92 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Component, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++function errorText(err: unknown, fallback: string): string {
++  return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
++}
++
++// Search this sheet and every other sheet of its tree for people whose name or an alias contains the text
++// (case ignored): one line per person as "<sheet id> <name> <due-total>", this sheet's people first.
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <section aria-labelledby="tree-search-heading">
++      <h2 id="tree-search-heading">Search the sheet tree</h2>
++      <form aria-label="Search the sheet tree" (submit)="submit($event)">
++        <label for="search-name">Name or alias contains</label>
++        <input id="search-name" data-testid="search-name" [value]="text()"
++          (input)="text.set(inputValue($event)); error.set(null)" />
++        <button type="submit" data-testid="search" [disabled]="busy()">Search</button>
++        <p>Found: <strong data-testid="search-count">{{ count() ?? '' }}</strong></p>
++        @if (error(); as err) {
++          <p role="alert" data-testid="search-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Search results">
++        @for (line of lines(); track $index) {
++          <li data-testid="search-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class TreeSearch {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly count = signal<number | null>(null);
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++  private searches = 0;
++
++  constructor() {
++    // A (re-)loaded sheet clears the last results.
++    effect(() => {
++      this.session.sheet();
++      this.session.loads();
++      untracked(() => {
++        this.searches++;
++        this.lines.set([]);
++        this.count.set(null);
++        this.error.set(null);
++      });
++    });
++  }
++
++  protected inputValue(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    const n = ++this.searches;
++    this.lines.set([]);
++    this.count.set(null);
++    this.error.set(null);
++    const sheet = this.session.sheet();
++    if (sheet === null) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const found = await firstValueFrom(
++        this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/search`, {
++          params: { text: this.text() },
++        }),
++      );
++      if (n === this.searches) {
++        this.lines.set(found);
++        this.count.set(found.length);
++      }
++    } catch (err) {
++      if (n === this.searches) this.error.set(errorText(err, 'The search could not be run.'));
++    } finally {
++      if (n === this.searches) this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/search/SearchTree.java b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+new file mode 100644
+index 00000000..b797f672
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app.search;
++
++import java.math.BigDecimal;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * The people of the sheet and of every other sheet of its tree whose name or an alias contains the
++ * text (case ignored), one line each as "&lt;sheet id&gt; &lt;name&gt; &lt;due-total&gt;": this sheet's
++ * people first in list order, then the other sheets' by sheet id.
++ */
++public class SearchTree {
++    public void search(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "text", required = false) String text, PersonRepository people, Rollup rollup,
++            ObjectResponse<List<String>> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String needle = text == null ? "" : text.toLowerCase(Locale.ROOT);
++        List<String> sheets = new ArrayList<>();
++        sheets.add(id);
++        List<String> others = new ArrayList<>(people.tree(id));
++        others.sort(null);
++        sheets.addAll(others);
++        List<String> lines = new ArrayList<>();
++        for (String s : sheets) {
++            Rollup.Snapshot snap = rollup.snapshot(s);
++            for (PersonResponse p : people.list(s)) {
++                if (!matches(p, needle)) continue;
++                Rollup.Figures f = snap.people().get(p.id());
++                BigDecimal due = f == null ? null : f.due();
++                lines.add(s + " " + p.name() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString()));
++            }
++        }
++        response.send(lines);
++    }
++
++    private static boolean matches(PersonResponse p, String needle) {
++        if (p.name().toLowerCase(Locale.ROOT).contains(needle)) return true;
++        if (p.aliases() != null)
++            for (String a : p.aliases())
++                if (a.toLowerCase(Locale.ROOT).contains(needle)) return true;
++        return false;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 00000000..32e29d9e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,3 @@
++search:
++  class: net.officefloor.hq.app.search.SearchTree
++  govern: [ readonly-transaction ]
