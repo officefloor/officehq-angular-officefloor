@@ -18,6 +18,8 @@ export interface Plan {
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+  nextDates: string;
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -41,6 +43,7 @@ function errorText(err: unknown, fallback: string): string {
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+            — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
           </li>
         }
       </ul>

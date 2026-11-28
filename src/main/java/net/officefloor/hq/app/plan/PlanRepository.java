@@ -16,15 +16,32 @@ public class PlanRepository {
         this.jdbc = jdbc;
     }
 
-    /** The sheet's plans in the order added, each with how many claims it has made. */
+    /** The sheet's plans in the order added, each with how many claims it has made and its next dates. */
     public List<PlanResponse> list(String sheetId) {
+        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, n) -> rs.getDate(1).toLocalDate(),
+                sheetId);
+        LocalDate today = todays.isEmpty() ? null : todays.get(0);
         return jdbc.query("SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.day_of_month,"
                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id)"
                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
-                (rs, n) -> new PlanResponse(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
-                        rs.getDate(4).toLocalDate().toString(), rs.getInt(5), (Integer) rs.getObject(7, Integer.class),
-                        rs.getDate(6).toLocalDate().toString(), rs.getInt(8)),
+                (rs, n) -> withNextDates(new PlanResponse(rs.getLong(1), rs.getLong(2),
+                        rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
+                        rs.getInt(5), (Integer) rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(),
+                        rs.getInt(8), ""), today),
                 sheetId);
+    }
+
+    /** How many next dates a plan shows. */
+    private static final int NEXT_DATES = 5;
+
+    /** The plan with its next dates: the first five plan dates after today and on or before the end. */
+    private static PlanResponse withNextDates(PlanResponse plan, LocalDate today) {
+        if (today == null) return plan;
+        String next = GeneratePlans.planDates(plan, LocalDate.parse(plan.end())).stream()
+                .filter(on -> on.isAfter(today)).limit(NEXT_DATES).map(LocalDate::toString)
+                .collect(java.util.stream.Collectors.joining(", "));
+        return new PlanResponse(plan.id(), plan.personId(), plan.amount(), plan.start(), plan.every(), plan.day(),
+                plan.end(), plan.generated(), next);
     }
 
     public long add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
