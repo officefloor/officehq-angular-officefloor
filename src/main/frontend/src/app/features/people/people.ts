@@ -2373,7 +2373,7 @@ export class People {
    * due-total as shown. Lines end with a line feed. While an as-of date is set it carries the as-of figures.
    */
   protected async exportCsv(): Promise<void> {
-    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
+    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set, else the preview figures while a preview date is set).
     await this.session.settled();
     const lines = [['name', 'grade', 'retired-from', 'due-total']];
     for (const p of this.people()) {

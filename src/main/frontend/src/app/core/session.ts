@@ -51,7 +51,7 @@ export class Session {
   /**
    * Resolves once no sheet read is in flight, including reads that the finished ones set off (a view
    * re-reading when another view's data arrives), so what is built next uses the figures now in force
-   * (the as-of figures while an as-of date is set).
+   * (the as-of figures while an as-of date is set, else the preview figures while a preview date is set).
    */
   async settled(): Promise<void> {
     for (let rounds = 0; rounds < 20; rounds++) {

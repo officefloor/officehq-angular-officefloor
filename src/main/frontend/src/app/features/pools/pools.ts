@@ -381,7 +381,7 @@ export class Pools {
    * each pool's members in the order added, a pool member as pool:<name>, the cut as shown (empty when none).
    */
   protected async exportCsv(): Promise<void> {
-    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
+    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set, else the preview figures while a preview date is set).
     await this.session.settled();
     const lines = [['pool', 'member', 'share', 'cut']];
     for (const v of this.views()) {
