@@ -1,0 +1,64 @@
+{
+  "checkpoint": 57,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp57_split-claim",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN claim can be split: an amount on the claim (more than 0.00 and less than the claim's\namount) and a button. The claim keeps the rest of its amount and loses any figure a statement\nbound it to; a new OPEN claim with the split-off amount, the same date and note, the next number,\nopened by the signed-in user and with a due-by fixed now from the terms in force on the date, is\nlisted under the person. Both show the original's number as split-from (the new claim; the\noriginal shows nothing). A PENDING, deferred or settled claim, or one in a closed period, cannot\nbe split, and a user whose role may not open a claim cannot split one (the new claim is theirs to\nopen). CLAIM_SPLIT is written naming the original with its remaining amount and ending\ninto=<new number>, then CLAIM_OPENED for the new claim, then the rollup lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN claim can be split: an amount on the claim (more than 0.00 and less than the claim's\namount) and a button. The claim keeps the rest of its amount and loses any figure a statement\nbound it to; a new OPEN claim with the split-off amount, the same date and note, the next number,\nopened by the signed-in user and with a due-by fixed now from the terms in force on the date, is\nlisted under the person. Both show the original's number as split-from (the new claim; the\noriginal shows nothing). A PENDING, deferred or settled claim, or one in a closed period, cannot\nbe split, and a user whose role may not open a claim cannot split one (the new claim is theirs to\nopen). CLAIM_SPLIT is written naming the original with its remaining amount and ending\ninto=<new number>, then CLAIM_OPENED for the new claim, then the rollup lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "210206aad387bbd2ba0fdb6df9cd1b9fd51eaf62",
+  "reset_sha": "",
+  "preagent_sha": "154a86949d7be971573e8896a3a170062137e54e",
+  "prev_sha": "154a86949d7be971573e8896a3a170062137e54e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1493153999999999,
+    "input_tokens": 8,
+    "output_tokens": 918,
+    "cache_read_tokens": 262731,
+    "cache_creation_tokens": 1796,
+    "num_turns": 3,
+    "duration_ms": 11216,
+    "duration_api_ms": 110931,
+    "model": "claude-opus-5-5",
+    "session_id": "a63c9671-736c-4234-95ff-6e1dcdbfe777",
+    "stop_reason": "success",
+    "result_text": "An OPEN claim can now be split, and all 4 tests in `bin/e2e` passed on the first run.\n\n**How it works:** each claim row has a \"Split off\" amount box (`claim-split-amount`), a Split button (`claim-split`) and a \"split from\" value (`claim-split-from`). When you split a claim:\n- The original keeps the rest of its amount and loses any figure a statement had bound it to.\n- A new OPEN claim is created with the split-off amount, the same date and note, and the next number. It is opened by the signed-in user, gets its due-by from the terms in force on its date, shows the original's number as split-from, and is listed first under the person.\n- The audit file gets `CLAIM_SPLIT \u2026 amount=<remaining> \u2026 number=<n> into=<new number>`, then `CLAIM_OPENED` for the new claim, then the rollup lines.\n\n**What gets refused:** a split is refused with the row's `claim-error` and writes nothing when:\n- the claim is not OPEN (so DRAFT, PENDING, settled or void), is deferred, or is in a closed period;\n- the amount isn't more than 0.00 and less than the claim's amount;\n- the user's role may not open a claim, or the user is a viewer.\n\n**Changes:**\n- **Data:** new migration `V34__claim_split_from.sql` adds a `split_from` column to claims.\n- **Server:** new endpoint `POST /api/sheets/{sheetId}/claims/{claimId}/split` (`SplitClaim.java` and `ClaimSplitRequest.java`). It sends back both the original and the new claim. `ClaimResponse` and `ClaimRepository` now carry the split-from value, and `ChangeClaimStatus.numberFor` is no longer private so the split can reuse it to number the new claim.\n- **Front end:** `claims.ts` has the new field, input, button and split action. It updates both the original and the new claim on screen.\n\nI didn't add a status-log line to the original claim for the split. The new claim's log starts with its OPEN line.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1493153999999999,
+        "num_turns": 3,
+        "duration_ms": 11216,
+        "duration_api_ms": 110931,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp57.agent.jsonl",
+  "agent_diff_file": "cp57.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

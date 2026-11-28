@@ -1,0 +1,319 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 68999529..fdcaa720 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -36,6 +36,8 @@ export interface Claim {
+   deferredUntil?: string | null;
+   /** How many proofs it carries; a claim whose due is above the proof threshold needs one to be settled or approved. */
+   proofs?: number;
++  /** For a claim split off another: the number of the claim it was split from; null otherwise. */
++  splitFrom?: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+@@ -263,6 +265,7 @@ export function dueText(d: number | null): string {
+           — deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span>
+           until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
+           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
++          — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
+           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
+             @for (line of c.log ?? []; track $index) {
+               <li data-testid="claim-log-line">{{ line }}</li>
+@@ -297,6 +300,16 @@ export function dueText(d: number | null): string {
+           />
+           <button type="button" data-testid="claim-defer" [attr.aria-label]="'Defer claim ' + c.id"
+             [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
++          <label [for]="'claim-split-amount-' + c.id">Split off</label>
++          <input
++            [id]="'claim-split-amount-' + c.id"
++            inputmode="decimal"
++            data-testid="claim-split-amount"
++            [value]="splitAmounts()[c.id] ?? ''"
++            (input)="setSplitAmount(c.id, inputValue($event))"
++          />
++          <button type="button" data-testid="claim-split" [attr.aria-label]="'Split claim ' + c.id"
++            [disabled]="acting() === c.id" (click)="split(c)">Split</button>
+           <button type="button" data-testid="claim-proof" [attr.aria-label]="'Add a proof to claim ' + c.id"
+             [disabled]="acting() === c.id" (click)="addProof(c)">Add proof</button>
+           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
+@@ -422,6 +435,49 @@ export class Claims {
+     }
+   }
+ 
++  /** The amount typed to split off each claim, by claim id. */
++  protected readonly splitAmounts = signal<Record<number, string>>({});
++
++  protected setSplitAmount(id: number, amount: string): void {
++    this.splitAmounts.update((r) => ({ ...r, [id]: amount }));
++    if (this.rowError()?.id === id) this.rowError.set(null);
++  }
++
++  /** Split the amount typed off an OPEN claim into a new OPEN claim; a split that is not allowed is refused on its row. */
++  protected async split(c: Claim): Promise<void> {
++    if (this.acting() !== null) return;
++    this.rowError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
++      return;
++    }
++    const amount = (this.splitAmounts()[c.id] ?? '').trim();
++    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
++      this.rowError.set({ id: c.id, message: 'Enter the amount to split off with at most two decimals.' });
++      return;
++    }
++    this.acting.set(c.id);
++    try {
++      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/split`;
++      const [original, created] = await firstValueFrom(this.http.post<[Claim, Claim]>(url, { by, amount }));
++      this.splitAmounts.update((r) => ({ ...r, [c.id]: '' }));
++      this.saved.emit(original);
++      this.saved.emit(created);
++    } catch (err) {
++      this.rowError.set({
++        id: c.id,
++        message:
++          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++            ? err.error
++            : 'The claim could not be split.',
++      });
++    } finally {
++      this.acting.set(null);
++    }
++  }
++
+   /** Raise a claim's proofs count by one; a proof that is not allowed is refused on its row. */
+   protected async addProof(c: Claim): Promise<void> {
+     if (this.acting() !== null) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index d22bb00a..8dce22f5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -210,7 +210,7 @@ public class ChangeClaimStatus {
+      * today on or after it) the next in its period's sequence (<period>-<n>, or X-<n> in no period),
+      * else the sheet's next number.
+      */
+-    private static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
++    static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
+             SettingRepository settings) {
+         java.time.LocalDate from = settings.periodNumberingFrom(id);
+         java.time.LocalDate today = claims.today(id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 9a3bdfe4..5678a9b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -23,7 +23,7 @@ public class ClaimRepository {
+ 
+     /** The sheet's claims, newest first. */
+     public List<ClaimResponse> list(String sheetId) {
+-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
++        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+                 ROW, sheetId));
+     }
+ 
+@@ -54,11 +54,12 @@ public class ClaimRepository {
+             rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getString(9),
+             rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
+             rs.getString(12), rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString(),
+-            java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15));
++            java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
++            rs.getString(16));
+ 
+     /** A person's claims on the sheet, newest first. */
+     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
+-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs"
++        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from"
+                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
+     }
+ 
+@@ -71,7 +72,7 @@ public class ClaimRepository {
+     /** A claim on the sheet, or null when there is no such claim there. */
+     public ClaimResponse find(String sheetId, long claimId) {
+         List<ClaimResponse> found = jdbc.query(
+-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE id = ? AND sheet_id = ?",
++                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE id = ? AND sheet_id = ?",
+                 ROW, claimId, sheetId);
+         return found.isEmpty() ? null : withLogs(sheetId, found).get(0);
+     }
+@@ -79,7 +80,7 @@ public class ClaimRepository {
+     /** The sheet's claim with a number, or null when no claim there has it. */
+     public ClaimResponse findByNumber(String sheetId, String number) {
+         List<ClaimResponse> found = jdbc.query(
+-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE number = ? AND sheet_id = ?",
++                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE number = ? AND sheet_id = ?",
+                 ROW, number, sheetId);
+         return found.isEmpty() ? null : found.get(0);
+     }
+@@ -246,6 +247,20 @@ public class ClaimRepository {
+         return moved;
+     }
+ 
++    /**
++     * Split an amount off an OPEN claim: it keeps the rest and loses any figure a statement bound it to.
++     * Returns whether it was still OPEN with that amount (and so was changed).
++     */
++    public boolean splitOff(String sheetId, long id, BigDecimal was, BigDecimal rest) {
++        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL"
++                + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount = ?", rest, id, sheetId, was) > 0;
++    }
++
++    /** Record the number of the claim a claim was split from. */
++    public void setSplitFrom(String sheetId, long id, String number) {
++        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
++    }
++
+     /** Defer a claim until a date while it is still OPEN; returns whether it was deferred. */
+     public boolean defer(String sheetId, long id, LocalDate until) {
+         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 52d815f8..b10e5da3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -11,11 +11,20 @@ package net.officefloor.hq.app.claim;
+  * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then, and its
+  * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>"), and
+  * the date (yyyy-mm-dd) it was deferred until (null when never deferred): while the sheet's today is
+- * before it, an OPEN claim is deferred, and its proofs count.
++ * before it, an OPEN claim is deferred, and its proofs count, and, for a claim split off another, the
++ * number of the claim it was split from (null otherwise).
+  */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+-        java.util.List<String> log, String deferredUntil, int proofs) {
++        java.util.List<String> log, String deferredUntil, int proofs, String splitFrom) {
++
++    /** A claim split off no other. */
++    public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
++            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
++            java.util.List<String> log, String deferredUntil, int proofs) {
++        this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
++                log, deferredUntil, proofs, null);
++    }
+ 
+     /** A claim with no proofs counted here. */
+     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+@@ -35,7 +44,7 @@ public record ClaimResponse(long id, long personId, String amount, String date,
+     /** The same claim with its status log. */
+     public ClaimResponse withLog(java.util.List<String> lines) {
+         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+-                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs);
++                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom);
+     }
+ 
+     /** A claim whose due-by is not known here. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimSplitRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimSplitRequest.java
+new file mode 100644
+index 00000000..9e54e02f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimSplitRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Who splits a claim, and the amount (more than 0.00 and less than the claim's) split off it. */
++public record ClaimSplitRequest(String by, String amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+new file mode 100644
+index 00000000..7a686ecb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -0,0 +1,80 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Split an amount off an OPEN claim: the claim keeps the rest and loses any figure a statement bound it
++ * to; a new OPEN claim with the amount split off, the same date and note, the next number, opened by the
++ * user, its due-by fixed now from the terms in force on the date and naming the original's number as
++ * split-from, is listed under the person. A claim that is not OPEN, deferred, or in a closed period, an
++ * amount not more than 0.00 and less than the claim's, or a user whose role may not open a claim is
++ * refused, writing nothing. Responds with the original, then the new claim.
++ */
++public class SplitClaim {
++    public void split(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody ClaimSplitRequest request, ClaimRepository claims, PeriodRepository periods,
++            SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<List<ClaimResponse>> response)
++            throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
++        long cid;
++        try {
++            cid = Long.parseLong(claimId);
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetException("No such claim.");
++        }
++        ClaimResponse claim = claims.find(id, cid);
++        if (claim == null) throw new InvalidSheetException("No such claim.");
++        LocalDate date = LocalDate.parse(claim.date());
++        periods.requireOpen(id, date);
++        if (!claim.status().equals("OPEN"))
++            throw new InvalidSheetException("A " + claim.status() + " claim cannot be split.");
++        LocalDate today = claims.today(id);
++        if (claim.deferredOn(today))
++            throw new InvalidSheetException("The claim is deferred until " + claim.deferredUntil() + ": it cannot be split.");
++        if (!settings.allowed(id, "open", by))
++            throw new InvalidSheetException("Your role may not open a claim, so it may not split one.");
++        String raw = request == null || request.amount() == null ? "" : request.amount().trim();
++        if (!raw.matches("\\d+(\\.\\d{1,2})?"))
++            throw new InvalidSheetException("Enter the amount to split off with at most two decimals.");
++        BigDecimal part = new BigDecimal(raw).setScale(2);
++        BigDecimal whole = new BigDecimal(claim.amount()).setScale(2);
++        if (part.signum() <= 0 || part.compareTo(whole) >= 0)
++            throw new InvalidSheetException("Split off more than 0.00 and less than the claim's amount (" + claim.amount() + ").");
++        String personName = claims.personName(id, claim.personId());
++        if (personName == null) throw new InvalidSheetException("No such person.");
++        BigDecimal rest = whole.subtract(part);
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++        if (!claims.splitOff(id, cid, whole, rest))
++            throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
++        long newId = claims.add(id, claim.personId(), part, date, claim.note());
++        if (!claims.changeStatus(id, newId, List.of("DRAFT"), "OPEN"))
++            throw new IllegalStateException("The new claim could not be opened.");
++        claims.setOpenedBy(id, newId, by);
++        ClaimResponse fresh = claims.find(id, newId);
++        String number = ChangeClaimStatus.numberFor(id, fresh, claims, periods, settings);
++        claims.setNumber(id, newId, number);
++        claims.setSplitFrom(id, newId, claim.number());
++        audit.record("CLAIM_SPLIT sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + rest.toPlainString() + " date=" + claim.date()
++                + (claim.number() == null ? "" : " number=" + claim.number())
++                + " into=" + number);
++        audit.record("CLAIM_OPENED sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + part.toPlainString() + " date=" + claim.date() + " number=" + number);
++        rollup.report(id, by, figuresBefore);
++        claims.log(id, newId, "OPEN", by, today, rollup.dueText(id, newId));
++        response.send(List.of(claims.find(id, cid), claims.find(id, newId)));
++    }
++}
+diff --git a/src/main/resources/db/migration/V34__claim_split_from.sql b/src/main/resources/db/migration/V34__claim_split_from.sql
+new file mode 100644
+index 00000000..eb0f5973
+--- /dev/null
++++ b/src/main/resources/db/migration/V34__claim_split_from.sql
+@@ -0,0 +1,3 @@
++-- A claim split off another: the number of the OPEN claim it was split from (null for any other claim,
++-- including the original of a split).
++ALTER TABLE claim ADD COLUMN split_from VARCHAR(220);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/split.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/split.POST.yml
+new file mode 100644
+index 00000000..0a2eb112
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/split.POST.yml
+@@ -0,0 +1,3 @@
++split:
++  class: net.officefloor.hq.app.claim.SplitClaim
++  govern: [ transaction ]
