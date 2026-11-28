@@ -216,7 +216,7 @@ public class ChangeClaimStatus {
         BigDecimal figure = Rollup.bound(claim) && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                 : Rollup.liveDue(claim.amount(),
                         claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
-                        Rollup.floorOf(claim, settings.floor(id)), mode);
+                        Rollup.floorOf(claim, settings.floors(id)), mode);
         return figure == null ? null : figure.add(Rollup.lateCharge(claim, figure, rollup.late(id), mode));
     }
 }

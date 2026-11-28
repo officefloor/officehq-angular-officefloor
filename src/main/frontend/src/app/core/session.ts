@@ -8,6 +8,24 @@ interface SheetResponse {
   today: string;
 }
 
+/** One recorded value of a dated setting: from a date (yyyy-mm-dd); null when blank. */
+export interface DatedValue {
+  from: string;
+  value: string | null;
+}
+
+/** A dated setting's value in force on a date: the latest from-date on or before it; null when none (or no date). */
+export function valueIn(dated: Record<string, DatedValue[]>, key: string, date: string | null): string | null {
+  if (date === null) return null;
+  let found: DatedValue | null = null;
+  for (const v of dated[key] ?? []) if (v.from <= date && (found === null || v.from > found.from)) found = v;
+  return found === null ? null : found.value;
+}
+
+function blankToNull(v: string | null): string | null {
+  return v === null || v === '' ? null : v;
+}
+
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
 @Injectable({ providedIn: 'root' })
 export class Session {
@@ -19,20 +37,44 @@ export class Session {
   readonly today = signal<string | null>(null);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
   readonly showRetired = signal(false);
-  /** The active sheet's floor (two decimals): a claim's live due is at least this. Kept by the settings. */
-  readonly floor = signal('1.00');
-  /** The active sheet's cap (two decimals), or null when blank (no cap): a person's due-total is at most this. Kept by the settings. */
-  readonly cap = signal<string | null>(null);
-  /** The active sheet's terms in days: a claim's due-by is its date plus these. Kept by the settings. */
-  readonly terms = signal(14);
-  /** The active sheet's late percent (two decimals): an overdue claim gains it for every full 30 days overdue. Kept by the settings. */
-  readonly latePct = signal('0.00');
+  /** The active sheet's dated settings: each key's recorded values by from-date, earliest first. Kept by the settings. */
+  readonly dated = signal<Record<string, DatedValue[]>>({});
+  /** The floor (two decimals) in force on a date: a claim's live due is at least the one in force on its date. */
+  readonly floorOn = computed(() => {
+    const d = this.dated();
+    return (date: string | null) => valueIn(d, 'floor', date) ?? '1.00';
+  });
+  /** The late percent (two decimals) in force on a date: an overdue claim's late charge is at the one in force on its date. */
+  readonly latePctOn = computed(() => {
+    const d = this.dated();
+    return (date: string | null) => valueIn(d, 'late-pct', date) ?? '0.00';
+  });
+  /** The active sheet's floor in force on its today. */
+  readonly floor = computed(() => this.floorOn()(this.today()));
+  /** The active sheet's cap (two decimals) in force on its today, or null when blank (no cap): a person's due-total is at most this. */
+  readonly cap = computed(() => blankToNull(valueIn(this.dated(), 'cap', this.today())));
+  /** The active sheet's clerk limit (two decimals) in force on its today, or null when blank (no limit). */
+  readonly clerkLimit = computed(() => blankToNull(valueIn(this.dated(), 'clerk-limit', this.today())));
+  /** The active sheet's terms in days in force on its today: a claim's due-by is its date plus the terms in force on its date. */
+  readonly terms = computed(() => Number(valueIn(this.dated(), 'terms', this.today()) ?? '14'));
+  /** Each grade's own terms in days in force on the sheet's today, by grade; a grade without its own is absent. */
+  readonly gradeTerms = computed(() => {
+    const out: Record<string, number> = {};
+    for (const key of Object.keys(this.dated())) {
+      if (!key.startsWith('terms-')) continue;
+      const v = blankToNull(valueIn(this.dated(), key, this.today()));
+      if (v !== null) out[key.slice('terms-'.length)] = Number(v);
+    }
+    return out;
+  });
+  /** The active sheet's late percent in force on its today. */
+  readonly latePct = computed(() => this.latePctOn()(this.today()));
   /** The active sheet's policy date as set (yyyy-mm-dd), or null when blank. Kept by the settings. */
   readonly policyDateSet = signal<string | null>(null);
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
   readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
-  /** What a claim's due depends on beyond its rate: the late percent, the terms, the sheet's today and the policy date. */
-  readonly late = computed(() => ({ pct: this.latePct(), terms: this.terms(), today: this.today(), policy: this.policyDate() }));
+  /** What a claim's due depends on beyond its rate: the late percents, the terms, the sheet's today and the policy date. */
+  readonly late = computed(() => ({ pct: this.latePctOn(), terms: this.terms(), today: this.today(), policy: this.policyDate() }));
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 

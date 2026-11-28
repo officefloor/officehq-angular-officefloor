@@ -61,28 +61,111 @@ public class SettingRepository {
                 sheetId, key, value);
     }
 
-    /** The clerk limit, or null for no limit. */
+    /** Whether a key is dated: its values are recorded from a from-date. */
+    public static boolean isDated(String key) {
+        return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
+                || CAP.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
+    }
+
+    /**
+     * A dated setting's recorded values by from-date (yyyy-mm-dd; a value may be null for blank) and
+     * its starting value (null when it has none), in force before every from-date.
+     */
+    public record Dated(java.util.NavigableMap<String, String> values, String start) {
+        /** The value in force on a date (yyyy-mm-dd): the latest from-date on or before it, else the starting value. */
+        public String on(String date) {
+            if (date == null) return start;
+            java.util.Map.Entry<String, String> e = values.floorEntry(date);
+            return e == null ? start : e.getValue();
+        }
+
+        /** The value in force on a date, or null when blank or none. */
+        public String on(java.time.LocalDate date) {
+            String v = on(date == null ? null : date.toString());
+            return v == null || v.isEmpty() ? null : v;
+        }
+    }
+
+    /** One recorded value of a dated setting. */
+    public record DatedValue(String from, String value) {
+    }
+
+    /** A dated setting's recorded values with its starting value. */
+    public Dated dated(String sheetId, String key) {
+        java.util.TreeMap<String, String> m = new java.util.TreeMap<>();
+        jdbc.query("SELECT from_date, setting_val FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ? ORDER BY from_date",
+                (java.sql.ResultSet rs) -> {
+                    m.put(rs.getDate(1).toLocalDate().toString(), rs.getString(2));
+                }, sheetId, key);
+        String start = FLOOR.equals(key) ? DEFAULT_FLOOR.toPlainString()
+                : LATE_PCT.equals(key) ? DEFAULT_LATE_PCT.toPlainString()
+                : TERMS.equals(key) ? String.valueOf(DEFAULT_TERMS) : null;
+        return new Dated(m, start);
+    }
+
+    /** Record a dated setting's value from a date; a value already recorded from that date is replaced. */
+    public void setDated(String sheetId, String key, java.time.LocalDate from, String value) {
+        jdbc.update("MERGE INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_val) KEY (sheet_id, setting_key, from_date) VALUES (?, ?, ?, ?)",
+                sheetId, key, java.sql.Date.valueOf(from), value);
+    }
+
+    /** Every dated setting's recorded values, by key, earliest first. */
+    public java.util.Map<String, List<DatedValue>> datedValues(String sheetId) {
+        java.util.Map<String, List<DatedValue>> m = new java.util.TreeMap<>();
+        jdbc.query("SELECT setting_key, from_date, setting_val FROM sheet_setting_dated WHERE sheet_id = ? ORDER BY setting_key, from_date",
+                (java.sql.ResultSet rs) -> {
+                    m.computeIfAbsent(rs.getString(1), k -> new java.util.ArrayList<>())
+                            .add(new DatedValue(rs.getDate(2).toLocalDate().toString(), rs.getString(3)));
+                }, sheetId);
+        return m;
+    }
+
+    /** The sheet's today, or null when it was never loaded. */
+    private java.time.LocalDate today(String sheetId) {
+        List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
+    /** A dated setting's value in force on the sheet's today, or null when blank or none. */
+    private String onToday(String sheetId, String key) {
+        return dated(sheetId, key).on(today(sheetId));
+    }
+
+    /** The clerk limit in force on the sheet's today, or null for no limit. */
     public BigDecimal clerkLimit(String sheetId) {
-        String v = get(sheetId, CLERK_LIMIT);
-        return v == null || v.isEmpty() ? null : new BigDecimal(v);
+        String v = onToday(sheetId, CLERK_LIMIT);
+        return v == null ? null : new BigDecimal(v);
     }
 
-    /** The floor (two decimals): a claim's live due is at least this. 1.00 until set. */
+    /** The clerk limit in force on the sheet's today as text, or null for no limit. */
+    public String clerkLimitText(String sheetId) {
+        return onToday(sheetId, CLERK_LIMIT);
+    }
+
+    /** The floor (two decimals) in force on the sheet's today. 1.00 before any is recorded. */
     public BigDecimal floor(String sheetId) {
-        String v = get(sheetId, FLOOR);
-        return v == null || v.isEmpty() ? DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
+        return new BigDecimal(onToday(sheetId, FLOOR)).setScale(2);
     }
 
-    /** The cap (two decimals): a person's due-total is at most this; null when blank (no cap). */
+    /** The floors by from-date: a claim's live due is at least the one in force on its date. */
+    public Dated floors(String sheetId) {
+        return dated(sheetId, FLOOR);
+    }
+
+    /** The cap (two decimals) in force on the sheet's today: a person's due-total is at most this; null when none. */
     public BigDecimal cap(String sheetId) {
-        String v = get(sheetId, CAP);
-        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+        String v = onToday(sheetId, CAP);
+        return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
-    /** The late percent (two decimals): an overdue claim gains it for every full 30 days overdue. 0.00 until set. */
+    /** The late percent (two decimals) in force on the sheet's today. 0.00 before any is recorded. */
     public BigDecimal latePct(String sheetId) {
-        String v = get(sheetId, LATE_PCT);
-        return v == null || v.isEmpty() ? DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+        return new BigDecimal(onToday(sheetId, LATE_PCT)).setScale(2);
+    }
+
+    /** The late percents by from-date: an overdue claim's late charge is at the one in force on its date. */
+    public Dated latePcts(String sheetId) {
+        return dated(sheetId, LATE_PCT);
     }
 
     /** The policy date as set (yyyy-mm-dd), or null when blank (then it is the sheet's today). */
@@ -112,19 +195,29 @@ public class SettingRepository {
         return v == null ? null : java.time.LocalDate.parse(v);
     }
 
-    /** The terms in days: a claim's due-by is its date plus these. 14 until set. */
+    /** The terms in days in force on the sheet's today. 14 before any are recorded. */
     public int terms(String sheetId) {
-        String v = get(sheetId, TERMS);
-        return v == null || v.isEmpty() ? DEFAULT_TERMS : Integer.parseInt(v);
+        return Integer.parseInt(onToday(sheetId, TERMS));
     }
 
-    /** Each grade's own terms in days, by grade; a grade without its own is absent (it uses the sheet's terms). */
+    /** Each grade's own terms in days in force on the sheet's today, by grade; a grade without its own is absent (it uses the sheet's terms). */
     public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.time.LocalDate today = today(sheetId);
         java.util.Map<String, Integer> m = new java.util.TreeMap<>();
         for (String g : GRADES) {
-            String v = get(sheetId, TERMS + "-" + g);
-            if (v != null && !v.isEmpty()) m.put(g, Integer.parseInt(v));
+            String v = dated(sheetId, TERMS + "-" + g).on(today);
+            if (v != null) m.put(g, Integer.parseInt(v));
         }
         return m;
+    }
+
+    /**
+     * The terms (days) in force on a date for a grade (null: none): the grade's own, else the sheet's,
+     * else the starting 14.
+     */
+    public int termsOn(String sheetId, String grade, java.time.LocalDate on) {
+        String own = grade == null ? null : dated(sheetId, TERMS + "-" + grade).on(on);
+        if (own != null) return Integer.parseInt(own);
+        return Integer.parseInt(dated(sheetId, TERMS).on(on.toString()));
     }
 }

@@ -63,9 +63,9 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         List<RateResponse> rateList = rates.list(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
-        BigDecimal floor = settings.floor(sheetId);
+        SettingRepository.Dated floor = settings.floors(sheetId);
         BigDecimal cap = settings.cap(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
+        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
         LocalDate policy = settings.policyDate(sheetId, today);
         Map<String, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
@@ -115,9 +115,9 @@ public class Rollup {
      */
     public Map<Long, BigDecimal> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
-        BigDecimal floor = settings.floor(sheetId);
+        SettingRepository.Dated floor = settings.floors(sheetId);
         LocalDate today = sheets.today(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
+        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
         LocalDate policy = settings.policyDate(sheetId, today);
         List<ClaimResponse> claimList = claims.list(sheetId);
         Map<String, String> dates = datesByNumber(claimList);
@@ -152,8 +152,8 @@ public class Rollup {
         for (PersonResponse x : people.list(sheetId)) if (x.id() == c.personId()) p = x;
         if (p == null) return null;
         LocalDate today = sheets.today(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
-        BigDecimal d = claimDue(c, rateAt(rates.list(sheetId), p.gradeOn(c.date()), c.date()), settings.floor(sheetId),
+        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
+        BigDecimal d = claimDue(c, rateAt(rates.list(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
                 late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today)));
         return d == null ? "n/a" : d.setScale(2).toPlainString();
     }
@@ -201,8 +201,16 @@ public class Rollup {
         return c.stated() && !c.status().equals("PENDING");
     }
 
-    /** What a claim's late charge depends on: the sheet's today, its terms (days) and its late percent. */
-    public record Late(LocalDate today, int terms, BigDecimal pct) {
+    /**
+     * What a claim's late charge depends on: the sheet's today, its terms (days) in force today, and the
+     * late percents by from-date (a claim's is the one in force on its date).
+     */
+    public record Late(LocalDate today, int terms, SettingRepository.Dated pcts) {
+        /** The late percent in force on a date (yyyy-mm-dd). */
+        public BigDecimal pctOn(String date) {
+            String v = pcts.on(date);
+            return v == null || v.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT : new BigDecimal(v).setScale(2);
+        }
     }
 
     /** The sheet's policy date now: as set, else the sheet's today (null when neither). */
@@ -254,14 +262,14 @@ public class Rollup {
 
     /** The sheet's late terms now. */
     public Late late(String sheetId) {
-        return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
+        return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePcts(sheetId));
     }
 
     /**
      * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
      * else live at its date's rate, at least the floor) plus its late charge; null when none.
      */
-    private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late, RoundingMode mode) {
+    private static BigDecimal claimDue(ClaimResponse c, String pct, SettingRepository.Dated floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         BigDecimal figure = bound(c) ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
                 : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor), mode);
@@ -279,14 +287,17 @@ public class Rollup {
         LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
-        if (periods <= 0 || late.pct().signum() == 0) return ZERO;
-        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+        BigDecimal pct = late.pctOn(c.date());
+        if (periods <= 0 || pct.signum() == 0) return ZERO;
+        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
                 .divide(HUNDRED, 2, mode);
     }
 
-    /** The floor a claim's live due is held to: none for a correction, else the sheet's floor. */
-    public static BigDecimal floorOf(ClaimResponse c, BigDecimal floor) {
-        return c.isCorrection() ? null : floor;
+    /** The floor a claim's live due is held to: none for a correction, else the sheet's floor in force on its date. */
+    public static BigDecimal floorOf(ClaimResponse c, SettingRepository.Dated floors) {
+        if (c.isCorrection()) return null;
+        String v = floors.on(c.date());
+        return v == null || v.isEmpty() ? SettingRepository.DEFAULT_FLOOR : new BigDecimal(v).setScale(2);
     }
 
     /**

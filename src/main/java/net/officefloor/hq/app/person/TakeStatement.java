@@ -37,7 +37,7 @@ public class TakeStatement {
         if (person == null) throw new InvalidSheetException("No such person.");
 
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        BigDecimal floor = settings.floor(id);
+        net.officefloor.hq.app.setting.SettingRepository.Dated floor = settings.floors(id);
         Rollup.Late late = rollup.late(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
         // grade in force today has no rate and no counting claim has a figure (a grade dated earlier
@@ -74,7 +74,7 @@ public class TakeStatement {
      * (at least the floor, so a statement binds the floored figure).
      */
     private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
-            BigDecimal floor, java.math.RoundingMode mode) {
+            net.officefloor.hq.app.setting.SettingRepository.Dated floor, java.math.RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), Rollup.floorOf(c, floor), mode);

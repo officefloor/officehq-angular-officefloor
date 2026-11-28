@@ -204,23 +204,26 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms (days) of the grade a person on the sheet has in force on a date: that grade's own terms
-     * (terms-&lt;grade&gt;), else the sheet's terms, else the default.
+     * The terms (days) in force on a date for the grade a person on the sheet has in force on it: that
+     * grade's own terms (terms-&lt;grade&gt;) in force on it, else the sheet's terms in force on it, else
+     * the starting 14.
      */
     public int termsOf(String sheetId, long personId, LocalDate on) {
         List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
                 + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
                 Date.valueOf(on), personId, sheetId);
         String own = grade.isEmpty() || grade.get(0) == null ? null
-                : setting(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS + "-" + grade.get(0));
+                : settingOn(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS + "-" + grade.get(0), on);
         if (own != null) return Integer.parseInt(own);
-        String sheet = setting(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS);
+        String sheet = settingOn(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS, on);
         return sheet != null ? Integer.parseInt(sheet) : net.officefloor.hq.app.setting.SettingRepository.DEFAULT_TERMS;
     }
 
-    private String setting(String sheetId, String key) {
+    /** A dated setting's value in force on a date (the latest from-date on or before it); null when blank or none. */
+    private String settingOn(String sheetId, String key, LocalDate on) {
         List<String> found = jdbc.queryForList(
-                "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class, sheetId, key);
+                "SELECT setting_val FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ? AND from_date <= ?"
+                        + " ORDER BY from_date DESC LIMIT 1", String.class, sheetId, key, Date.valueOf(on));
         return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
     }
 

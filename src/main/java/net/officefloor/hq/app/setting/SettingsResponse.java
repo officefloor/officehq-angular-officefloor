@@ -10,15 +10,18 @@ import java.util.List;
  * and its period numbering from-date (yyyy-mm-dd; null: blank, so claims take sheet-wide numbers);
  * and each grade's own terms in days, by grade (a grade without its own uses the sheet's terms);
  * and its cap (two decimals; null: blank, no cap): a person's due-total is at most it.
+ * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
+ * recorded for each dated key by from-date, earliest first.
  */
 public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
-        java.util.Map<String, Integer> gradeTerms, String cap) {
+        java.util.Map<String, Integer> gradeTerms, String cap,
+        java.util.Map<String, List<SettingRepository.DatedValue>> dated) {
 
     /** The sheet's settings now. */
     public static SettingsResponse of(String id, SettingRepository settings) {
-        return new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
+        return new SettingsResponse(settings.roles(id), settings.clerkLimitText(id),
                 settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(),
                 settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id),
-                settings.get(id, SettingRepository.CAP));
+                settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id));
     }
 }

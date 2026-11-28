@@ -19,6 +19,11 @@ import org.springframework.web.bind.annotation.RequestBody;
  * sheet's today (a claim dated before it rounds half up, on or after it half to even); cap takes an
  * amount with at most two decimals, or blank for none (a person's due-total is at most it). A change of the floor, the late percent, the policy date or the cap audits the
  * figures it moved. A refused change writes nothing.
+ * <p>
+ * Every setting that carries a figure (all but the policy date and the period numbering date) is
+ * dated: a save records its value from a from-date (blank: the sheet's today), keeping the values
+ * already recorded; a save from a from-date already recorded replaces that value. SETTING_CHANGED
+ * ends with from=&lt;date&gt; when a from-date was given.
  */
 public class ChangeSetting {
     public void change(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -70,10 +75,24 @@ public class ChangeSetting {
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");
             value = new BigDecimal(raw).setScale(2).toPlainString();
         }
-        if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+        boolean dated = SettingRepository.isDated(key);
+        String fromRaw = request.from() == null ? "" : request.from().trim();
+        java.time.LocalDate from = null;
+        if (dated && !fromRaw.isEmpty()) {
+            try {
+                if (!fromRaw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new java.time.DateTimeException(fromRaw);
+                from = java.time.LocalDate.parse(fromRaw);
+            } catch (java.time.DateTimeException e) {
+                throw new InvalidSheetException("Enter the from-date as yyyy-mm-dd, or leave it blank for the sheet's today.");
+            }
+        }
+        java.time.LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = floor || late || policy || cap ? rollup.snapshot(id) : null;
-        settings.set(id, key, value);
-        audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
+        if (dated) settings.setDated(id, key, from == null ? today : from, value);
+        else settings.set(id, key, value);
+        audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)
+                + (from == null ? "" : " from=" + from));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
         response.send(SettingsResponse.of(id, settings));
     }

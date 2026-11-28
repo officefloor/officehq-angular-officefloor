@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { Session } from '../../core/session';
+import { DatedValue, Session } from '../../core/session';
 
 export interface RoleAssignment {
   user: string;
@@ -27,10 +27,15 @@ interface SettingsResponse {
   gradeTerms: Record<string, number>;
   /** Two decimals; null when blank (no cap): a person's due-total is at most this. */
   cap: string | null;
+  /** Each dated setting's recorded values by from-date, earliest first, by key. */
+  dated: Record<string, DatedValue[]>;
 }
 
 /** The grades that may have their own terms. */
 const GRADES = ['A', 'B', 'C'] as const;
+
+/** The settings that carry a figure: each is saved from a from-date. */
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', ...GRADES.map((g) => `terms-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -96,6 +101,13 @@ function errorText(err: unknown, fallback: string): string {
           [value]="limitInput()"
           (input)="limitInput.set(inputValue($event)); limitTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          [value]="fromInputs()['clerk-limit'] ?? ''"
+          (input)="setFrom('clerk-limit', inputValue($event))"
+        />
         <label for="setting-floor">Floor (a claim's live due is at least this)</label>
         <input
           id="setting-floor"
@@ -104,6 +116,13 @@ function errorText(err: unknown, fallback: string): string {
           [value]="floorInput()"
           (input)="floorInput.set(inputValue($event)); floorTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          [value]="fromInputs()['floor'] ?? ''"
+          (input)="setFrom('floor', inputValue($event))"
+        />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
@@ -111,6 +130,13 @@ function errorText(err: unknown, fallback: string): string {
           inputmode="numeric"
           [value]="termsInput()"
           (input)="termsInput.set(inputValue($event)); termsTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          [value]="fromInputs()['terms'] ?? ''"
+          (input)="setFrom('terms', inputValue($event))"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
@@ -123,6 +149,13 @@ function errorText(err: unknown, fallback: string): string {
             (keydown.delete)="touchGradeTerms(g)"
             (keydown.backspace)="touchGradeTerms(g)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="fromInputs()['terms-' + g] ?? ''"
+            (input)="setFrom('terms-' + g, inputValue($event))"
+          />
         }
         <label for="setting-late-pct">Late percent (per full 30 days a claim is overdue)</label>
         <input
@@ -131,6 +164,13 @@ function errorText(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="lateInput()"
           (input)="lateInput.set(inputValue($event)); lateTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          [value]="fromInputs()['late-pct'] ?? ''"
+          (input)="setFrom('late-pct', inputValue($event))"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; blank: the sheet's today)</label>
         <input
@@ -160,17 +200,24 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="capTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="capTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          [value]="fromInputs()['cap'] ?? ''"
+          (input)="setFrom('cap', inputValue($event))"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
         }
       </form>
-      <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ clerkLimit() ?? '' }}</span></p>
+      <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{{ session.clerkLimit() ?? '' }}</span></p>
       <p>Floor in force: <span data-testid="setting-floor-current">{{ session.floor() }}</span></p>
       <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
       @for (g of grades; track g) {
         <p>Terms in force for grade {{ g }} (days):
-          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] ?? session.terms() }}</span></p>
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ session.gradeTerms()[g] ?? session.terms() }}</span></p>
       }
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
@@ -184,7 +231,6 @@ export class Settings {
   protected readonly session = inject(Session);
 
   protected readonly roles = signal<RoleAssignment[]>([]);
-  protected readonly clerkLimit = signal<string | null>(null);
   protected readonly roleUser = signal('');
   protected readonly roleName = signal('');
   protected readonly roleError = signal<string | null>(null);
@@ -197,8 +243,6 @@ export class Settings {
   protected readonly termsInput = signal('');
   protected readonly termsTouched = signal(false);
   protected readonly grades = GRADES;
-  /** Each grade's own terms as saved (absent: the sheet's terms). */
-  protected readonly gradeTerms = signal<Record<string, number>>({});
   /** The grade terms typed since the last save, by grade. */
   protected readonly gradeTermsInput = signal<Record<string, string>>({});
   protected readonly lateInput = signal('');
@@ -211,6 +255,8 @@ export class Settings {
   protected readonly numberingTouched = signal(false);
   /** The period numbering from-date as set; null when blank (off). */
   protected readonly numberingFrom = signal<string | null>(null);
+  /** The from-dates typed for the dated settings since the last save, by key (blank: the sheet's today). */
+  protected readonly fromInputs = signal<Record<string, string>>({});
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
@@ -222,14 +268,9 @@ export class Settings {
       this.session.loads();
       untracked(() => {
         this.roles.set([]);
-        this.clerkLimit.set(null);
-        this.session.floor.set('1.00');
-        this.session.terms.set(14);
-        this.gradeTerms.set({});
-        this.session.latePct.set('0.00');
+        this.session.dated.set({});
         this.session.policyDateSet.set(null);
         this.numberingFrom.set(null);
-        this.session.cap.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -243,6 +284,11 @@ export class Settings {
 
   protected setGradeTerms(grade: string, value: string): void {
     this.gradeTermsInput.update((m) => ({ ...m, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected setFrom(key: string, value: string): void {
+    this.fromInputs.update((m) => ({ ...m, [key]: value }));
     this.settingsError.set(null);
   }
 
@@ -267,14 +313,9 @@ export class Settings {
 
   private apply(s: SettingsResponse): void {
     this.roles.set(s.roles);
-    this.clerkLimit.set(s.clerkLimit);
-    this.session.floor.set(s.floor);
-    this.session.terms.set(s.terms);
-    this.gradeTerms.set(s.gradeTerms ?? {});
-    this.session.latePct.set(s.latePct);
+    this.session.dated.set(s.dated ?? {});
     this.session.policyDateSet.set(s.policyDate);
     this.numberingFrom.set(s.periodNumberingFrom);
-    this.session.cap.set(s.cap ?? null);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -398,12 +439,24 @@ export class Settings {
       }
       changes.push({ key: 'cap', value: cap });
     }
+    for (const { key } of changes) {
+      const from = (this.fromInputs()[key] ?? '').trim();
+      if (DATED.has(key) && from !== '' && !validDate(from)) {
+        this.settingsError.set("Enter the from-date as yyyy-mm-dd, or leave it blank for the sheet's today.");
+        return;
+      }
+    }
     this.settingsBusy.set(true);
     try {
       for (const { key, value } of changes) {
+        const from = DATED.has(key) ? (this.fromInputs()[key] ?? '').trim() : '';
         const s = await firstValueFrom(
-          this.http.post<SettingsResponse>(`${this.url(sheet)}/settings`, { by, key, value }),
+          this.http.post<SettingsResponse>(`${this.url(sheet)}/settings`, { by, key, value, from }),
         );
+        this.fromInputs.update((m) => {
+          const { [key]: _, ...rest } = m;
+          return rest;
+        });
         if (this.session.sheet() === sheet) this.apply(s);
         if (key === 'clerk-limit') {
           this.limitInput.set('');
