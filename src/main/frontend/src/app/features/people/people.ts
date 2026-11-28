@@ -214,6 +214,17 @@ const PERSON_COLUMNS = [
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
+    <section aria-labelledby="dups-heading">
+      <h2 id="dups-heading">Duplicate claims</h2>
+      <button type="button" data-testid="dups-show" (click)="dupsShown.set(true)">Show duplicates</button>
+      @if (dupsShown()) {
+        <ul>
+          @for (d of duplicates(); track d) {
+            <li data-testid="dup-line">{{ d }}</li>
+          }
+        </ul>
+      }
+    </section>
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -963,6 +974,29 @@ export class People {
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
   /** The people listed: retired people (anyone with a retirement date) only when "show retired" is on. */
+  /** Whether the duplicate claims are shown. */
+  protected readonly dupsShown = signal(false);
+  /** Per person, date and amount with two or more claims (VOID and DELETED left out): "<name> <date> <amount> x<count>",
+   *  people in list order, then by date, then by amount. */
+  protected readonly duplicates = computed(() => {
+    const byPerson = this.claimsByPerson();
+    const lines: string[] = [];
+    for (const p of this.sorted(this.people(), this.session.sortBy())) {
+      const counts = new Map<string, { date: string; amount: string; count: number }>();
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (c.status === 'VOID' || c.status === 'DELETED') continue;
+        const key = `${c.date} ${c.amount}`;
+        const e = counts.get(key);
+        if (e) e.count++;
+        else counts.set(key, { date: c.date, amount: c.amount, count: 1 });
+      }
+      [...counts.values()]
+        .filter((e) => e.count >= 2)
+        .sort((a, b) => a.date.localeCompare(b.date) || Number(a.amount) - Number(b.amount))
+        .forEach((e) => lines.push(`${p.name} ${e.date} ${e.amount} x${e.count}`));
+    }
+    return lines;
+  });
   protected readonly listed = computed(() => {
     const shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
     return this.sorted(shown, this.session.sortBy());
