@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "895334e937bc4670e8d5b208c847fb87456dd2b4",
+  "reset_sha": "",
+  "preagent_sha": "7beec4bf53df8cc91c2a5ae7c556bc6144b38a95",
+  "prev_sha": "7beec4bf53df8cc91c2a5ae7c556bc6144b38a95",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9514494,
+    "input_tokens": 48,
+    "output_tokens": 8716,
+    "cache_read_tokens": 1207567,
+    "cache_creation_tokens": 66928,
+    "num_turns": 24,
+    "duration_ms": 643159,
+    "duration_api_ms": 88442,
+    "model": "claude-opus-5-5",
+    "session_id": "e42d6a45-0146-4839-87c7-3ec116f14017",
+    "stop_reason": "success",
+    "result_text": "The max-open setting is in place and `bin/e2e` passes all 4 tests (the main \"max open claims\" test and its three scenarios).\n\n**What it does**\n- **Setting:** `max-open` is a new undated setting that takes a whole number, or blank for no limit. Saving it writes `SETTING_CHANGED key=max-open value=<n>` to the audit file, with an empty value when cleared.\n- **The rule:** opening a claim is refused when its person already has that many OPEN or PENDING claims. Single opens, the bulk open button and paste all go through the same server code path, so the check is in that one place (`ChangeClaimStatus.java`). It applies only to the open action. A refused open shows the usual error and writes nothing.\n  - In a bulk open, a claim over the limit counts as refused and the rest still open.\n  - A paste is all or nothing, so one refused open refuses the whole paste.\n- **Screen:** the Settings panel has a new input (`setting-max-open`) and shows the value in force in `setting-max-open-current`. It is checked the same way as the review-SLA setting.\n\n**Files changed**\n- **Server:** `SettingRepository.java`, `ChangeSetting.java` and `SettingsResponse.java` in `setting/` (the response now includes `maxOpen`). In `claim/`, `ClaimRepository.java` gains a count of a person's OPEN/PENDING claims, and `ChangeClaimStatus.java` has the check.\n- **Front end:** `features/settings/settings.ts`.\n- **No database migration:** settings are already stored as key/value pairs.\n\n**Things to know**\n- A claim in REVIEW doesn't count toward the limit, since the request names only OPEN and PENDING. Opening a claim is still refused at the limit even if it would have gone to REVIEW rather than OPEN.\n- Moving a claim back to OPEN by reviewing or rejecting it isn't checked against the limit, because that isn't opening a claim. If you'd rather those count, it's a one-line change.\n- My first e2e run started while I was still editing and never finished, so I stopped it and didn't use its result. The passing run is the one after all the changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9514494,
+        "num_turns": 24,
+        "duration_ms": 643159,
+        "duration_api_ms": 88442,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
