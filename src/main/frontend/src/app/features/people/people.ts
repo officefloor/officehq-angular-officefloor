@@ -941,10 +941,19 @@ export class People {
       };
     });
   });
-  /** Per period: its due-total, as the periods list shows it. */
+  /**
+   * Per period: its due-total, as the periods list shows it, and its change from the period before it by start
+   * date (this one's due-total minus that one's; empty for the earliest).
+   */
   protected readonly periodSummary = computed<PeriodSummary[]>(() => {
     const totals = this.periodDueTotals();
-    return this.periods().map((p) => ({ name: p.name, dueTotal: totals.get(p.name) ?? money(0) }));
+    const totalOf = (name: string) => totals.get(name) ?? money(0);
+    const byStart = [...this.periods()].sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
+    const change = new Map<string, string>();
+    byStart.forEach((p, i) => {
+      change.set(p.name, i === 0 ? '' : money(cents(totalOf(p.name)) - cents(totalOf(byStart[i - 1].name))));
+    });
+    return this.periods().map((p) => ({ name: p.name, dueTotal: totalOf(p.name), change: change.get(p.name) ?? '' }));
   });
   /** Per status: how many of the sheet's claims have it. */
   protected readonly statusSummary = computed<StatusSummary[]>(() => {

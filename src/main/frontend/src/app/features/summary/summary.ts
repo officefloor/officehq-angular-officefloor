@@ -9,10 +9,11 @@ export interface GradeSummary {
   active: number;
 }
 
-/** A period's line: its due-total. */
+/** A period's line: its due-total and its change from the period before it by start date ('' for the earliest). */
 export interface PeriodSummary {
   name: string;
   dueTotal: string;
+  change: string;
 }
 
 /** A status's line: how many claims have it. */
@@ -55,13 +56,14 @@ export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] 
       <table>
         <caption>By period</caption>
         <thead>
-          <tr><th scope="col">Period</th><th scope="col">Due total</th></tr>
+          <tr><th scope="col">Period</th><th scope="col">Due total</th><th scope="col">Change</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
             </tr>
           }
         </tbody>
