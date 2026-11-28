@@ -579,6 +579,9 @@ const PERSON_COLUMNS = [
               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
                 periodFigure(p.id, period.name)
               }}</span>
+              carried <span [attr.data-testid]="'person-period-' + period.name + '-carried'">{{
+                carriedFigure(p.id, period.name)
+              }}</span>
             }
             — aged 0–30 <span data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</span>
             — 31–60 <span data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</span>
@@ -1077,6 +1080,39 @@ export class People {
     }
     return by;
   });
+  /**
+   * Each person's carried figure per period (cents), by person id then period name: the figures (as shown
+   * now) of their claims that count which belong to a period ending before this one starts and were still
+   * OPEN or PENDING at the end of this one, by the status log.
+   */
+  private readonly carriedCents = computed(() => {
+    const terms = this.session.terms();
+    const today = this.session.today();
+    const periods = this.periods();
+    const by = new Map<number, Map<string, number>>();
+    for (const p of this.people()) {
+      const grades = this.gradesOf(p);
+      const sums = new Map<string, number>();
+      for (const period of periods) {
+        const earlier = periods.filter((q) => q.to < period.from);
+        let sum = 0;
+        for (const c of this.claimsByPerson().get(p.id) ?? []) {
+          const due = dueBy(c, terms);
+          if (!earlier.some((q) => due >= q.from && due <= q.to)) continue;
+          const status = statusAt(c, period.to);
+          if ((status !== 'OPEN' && status !== 'PENDING') || !countsAtEnd(c, p, today, period.to)) continue;
+          sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), gradeAt(grades, c.date)) ?? 0;
+        }
+        sums.set(period.name, sum);
+      }
+      by.set(p.id, sums);
+    }
+    return by;
+  });
+  /** A person's carried figure for a period (two decimals). */
+  protected carriedFigure(personId: number, period: string): string {
+    return money(this.carriedCents().get(personId)?.get(period) ?? 0);
+  }
   /** A person's due-total for a period (two decimals). */
   protected periodFigure(personId: number, period: string): string {
     return money(this.personPeriodCents().get(personId)?.get(period) ?? 0);
