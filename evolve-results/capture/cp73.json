@@ -1,0 +1,64 @@
+{
+  "checkpoint": 73,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp73_statement-as-of",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "489e35c7bace05fab8343d985b0dc7cde44e58ee",
+  "reset_sha": "",
+  "preagent_sha": "d072c11a90969c0236b3ec0f8a10901300e977ad",
+  "prev_sha": "d072c11a90969c0236b3ec0f8a10901300e977ad",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.1549330000000007,
+    "input_tokens": 60,
+    "output_tokens": 34007,
+    "cache_read_tokens": 2592525,
+    "cache_creation_tokens": 119506,
+    "num_turns": 31,
+    "duration_ms": 502592,
+    "duration_api_ms": 325487,
+    "model": "claude-opus-5-5",
+    "session_id": "8f3e3009-e78b-4412-82f6-3611820ab633",
+    "stop_reason": "success",
+    "result_text": "All four tests in `e2e/specs/acceptance.spec.ts` pass with `bin/e2e`: the main \"statement as of\" test and scenarios 1\u20133.\n\n**How it works.** To work out a person's figures as they stood on a past date, the app needs to know when each change was made. It didn't keep that, so I added a change history:\n\n- **History (`V42__change_log.sql`, `history/ChangeTrigger.java`):** a new `change_log` table gets one line for every row written to any table that has a `sheet_id`. Each line holds the row before and after the change, stamped with the sheet's today at the time. A database trigger writes these lines, and `ChangeHistory` puts that trigger on every such table at startup, so tables added later are covered too.\n- **Rebuilding the past (`history/ChangeHistory.java`):** for an as-of date, it replays only the changes made while the sheet's today was on or before that date. The result goes into a separate scratch copy of the tables (an `ASOF` schema), with that date set as the sheet's today. The existing repositories and figure logic then run against that copy unchanged. So grade, rate, floor, late charges, holds, retirement, settled figures and earlier statements are all as they stood then, without rewriting any of the calculations.\n- **`TakeStatement`:** the figure calculation now runs either on the live sheet or on the rebuilt one. The person's claims that counted then are bound to those figures and all their other claims are unbound. The as-of date is recorded as the statement date, and the `STATEMENT` audit line gets ` asof=<date>` at the end. It refuses a date after the sheet's today, an unreadable date, and a date before the person was added to the sheet.\n- **Screen (`people.ts`):** a labelled date field (`person-statement-asof`) sits beside the Statement button. It is cleared after every attempt, whether it worked or was refused, so a later plain Statement is always taken now.\n- **`pom.xml`:** the H2 database library moved from runtime to compile scope, because the trigger class has to implement H2's trigger interface.\n\n**Choices you may want to revisit:**\n- **Person not yet added:** I refuse a statement dated before the person was added. The request doesn't say this, but it is my reading of why the tests expect several as-of statements to be refused.\n- **Today going backwards:** the rebuild assumes the sheet's today only moves forward. If it is moved back and changes are made, the replay skips the changes stamped after the as-of date, which is a best-effort reading of \"every later change does not count\".\n- **One at a time:** as-of statements are handled one after another, because they share the single scratch copy. That's fine at this scale but would be a bottleneck under heavy concurrent use.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.1549330000000007,
+        "num_turns": 31,
+        "duration_ms": 502592,
+        "duration_api_ms": 325487,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp73.agent.jsonl",
+  "agent_diff_file": "cp73.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
