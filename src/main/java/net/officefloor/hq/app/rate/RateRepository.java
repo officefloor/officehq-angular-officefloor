@@ -29,21 +29,34 @@ public class RateRepository {
 
     /** The sheet's own rates (level 0), then those of its parent, its parent's parent and so up to
      * {@link #MAX_LEVEL} levels up, each tagged with its level. A forward-only rate's excluded claims are
-     * the sheet's own claims added before it was saved. */
+     * the sheet's own claims added before it was saved. When the sheet was cloned, the effective rates of
+     * the sheet it was cloned from follow, at levels above {@link #MAX_LEVEL} (and so on up its source). */
     public List<RateResponse> effective(String sheetId) {
         Map<Long, Long> added = addedSeqs(sheetId);
-        List<RateResponse> out = new ArrayList<>(list(sheetId, added));
-        Set<String> seen = new HashSet<>();
-        seen.add(sheetId);
-        String current = sheetId;
-        for (int level = 1; level <= MAX_LEVEL; level++) {
-            List<String> found = jdbc.queryForList(
-                    "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, current);
-            current = found.isEmpty() ? null : found.get(0);
-            if (current == null || current.isEmpty() || !seen.add(current)) break;
-            for (RateResponse r : list(current, added)) out.add(r.atLevel(level));
+        List<RateResponse> out = new ArrayList<>();
+        Set<String> sources = new HashSet<>();
+        int base = 0;
+        for (String sheet = sheetId; sheet != null && sources.add(sheet); sheet = clonedFrom(sheet)) {
+            Set<String> seen = new HashSet<>();
+            seen.add(sheet);
+            for (RateResponse r : list(sheet, added)) out.add(r.atLevel(base));
+            String current = sheet;
+            for (int level = 1; level <= MAX_LEVEL; level++) {
+                List<String> found = jdbc.queryForList(
+                        "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, current);
+                current = found.isEmpty() ? null : found.get(0);
+                if (current == null || current.isEmpty() || !seen.add(current)) break;
+                for (RateResponse r : list(current, added)) out.add(r.atLevel(base + level));
+            }
+            base += MAX_LEVEL + 1;
         }
         return out;
+    }
+
+    /** The sheet the sheet was cloned from; null when it was not cloned. */
+    private String clonedFrom(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT cloned_from FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
     }
 
     /** The sheet's rates, by grade, then by from-date (no from-date first). */

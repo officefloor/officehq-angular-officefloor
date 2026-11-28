@@ -5,7 +5,8 @@ import java.util.List;
 /**
  * A grade's rate as the screen reads it: the percent with two decimals, e.g. "12.50", and its
  * from-date (yyyy-mm-dd), or null when it applies from the beginning of time, and its to-date (inclusive), or null when open-ended.
- * {@code level} is 0 for the sheet's own rate, 1 for its parent's, 2 for the parent's parent, 3 above that.
+ * {@code level} is 0 for the sheet's own rate, 1 for its parent's, 2 for the parent's parent, 3 above that; above
+ * {@link RateRepository#MAX_LEVEL}, those of the sheet it was cloned from (and so on up its source).
  * {@code version} is how many versions the rate has; its pct is always the newest one's.
  * {@code excluded} are the ids of the sheet's claims the newest version does not apply to (it was saved
  * forward-only after they were added); {@code older} are the older versions, newest first, a claim the
@@ -48,7 +49,9 @@ public record RateResponse(String grade, String pct, String from, String to, int
      * A rate version saved forward-only after the claim was added does not apply to it.
      */
     public static String rateAt(List<RateResponse> list, String grade, String date, Long claimId) {
-        for (int level = 0; level <= RateRepository.MAX_LEVEL; level++) {
+        java.util.SortedSet<Integer> levels = new java.util.TreeSet<>();
+        for (RateResponse r : list) levels.add(r.level());
+        for (int level : levels) {
             RateResponse best = null;
             String[] bestValue = null;
             for (RateResponse r : list) {

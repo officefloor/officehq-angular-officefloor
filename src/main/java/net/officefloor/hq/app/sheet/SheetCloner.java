@@ -44,7 +44,7 @@ public class SheetCloner {
 
     /** Copy the sheet {@code from} onto the never-used id {@code to}, created by {@code by}. */
     public Cloned copy(String from, String to, String by) {
-        jdbc.update("INSERT INTO sheet (id, created_by, today) SELECT ?, ?, today FROM sheet WHERE id = ?", to, by, from);
+        jdbc.update("INSERT INTO sheet (id, created_by, today, cloned_from) SELECT ?, ?, today, id FROM sheet WHERE id = ?", to, by, from);
         jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_val)"
                 + " SELECT ?, setting_key, setting_val FROM sheet_setting WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_val)"

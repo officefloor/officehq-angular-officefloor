@@ -11,7 +11,7 @@ export interface Rate {
   from: string | null;
   /** yyyy-mm-dd it applies through (inclusive); null when open-ended. */
   to?: string | null;
-  /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that. */
+  /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that; above 3, the rates of the sheet it was cloned from (and so on up its source). */
   level?: number;
   /** How many versions the rate has; its pct is always the newest one's. */
   version?: number;
@@ -42,19 +42,18 @@ function money(c: number): string {
 
 export const GRADES = ['A', 'B', 'C'] as const;
 
-/** How many levels of parent sheets a rate is taken from. */
-const MAX_LEVEL = 3;
-
 /**
  * The percent of a grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the
  * latest on or before it (no from-date: from the beginning of time); none applies when there is no
  * such rate, or when that rate's to-date is before the date. The sheet's own rates are looked at
- * first; when none applies, its parent's, then the parent's parent, up to three levels up. Null
+ * first; when none applies, its parent's, then the parent's parent, up to three levels up; then, for a cloned sheet, those of the sheet it was cloned from (levels
+ * above three, and so on up its source). Null
  * when no level has one. Given a claim's id, a rate version saved forward-only after the claim was added
  * does not apply to it (the rate in force, without a claim, takes no account of that).
  */
 export function rateAt(rates: readonly Rate[], grade: string, date: string | null, claimId?: number): string | null {
-  for (let level = 0; level <= MAX_LEVEL; level++) {
+  const levels = [...new Set(rates.map((r) => r.level ?? 0))].sort((a, b) => a - b);
+  for (const level of levels) {
     let best: Rate | null = null;
     let bestValue: { pct: string; to: string | null } | null = null;
     for (const r of rates) {

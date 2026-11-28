@@ -166,28 +166,62 @@ public class ChangeHistory implements InitializingBean {
     /**
      * Bring in the rates of the sheet's ancestors (by its parent setting as of the date, then each
      * ancestor's live parent setting), as they stand now, so a rate the sheet takes from a parent is found
-     * as of a date as it is live. Their parent settings come too, so the chain can be followed up.
+     * as of a date as it is live. Their parent settings come too, so the chain can be followed up. When the
+     * sheet was cloned, the sheet it was cloned from (its row, rates and parent setting, live) and its
+     * ancestors come too, and so on up its source.
      */
     private void copyAncestorRates(Connection conn, List<String> tables, String sheetId) throws SQLException {
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        seen.add(sheetId);
-        String current = parentOf(conn, SCHEMA, sheetId);
-        for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
-            if (current == null || current.isEmpty() || !seen.add(current)) break;
-            for (String table : List.of("RATE", "RATE_VERSION")) {
-                if (!tables.contains(table)) continue;
-                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
-                        + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
-                    ps.setString(1, current);
-                    ps.executeUpdate();
-                }
+        java.util.Set<String> copied = new java.util.HashSet<>();
+        copied.add(sheetId);
+        java.util.Set<String> sources = new java.util.HashSet<>();
+        String sheet = sheetId;
+        String schema = SCHEMA;
+        while (sheet != null && sources.add(sheet)) {
+            if (copied.add(sheet)) copySheetRates(conn, tables, sheet, true);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            seen.add(sheet);
+            String current = parentOf(conn, schema, sheet);
+            for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
+                if (current == null || current.isEmpty() || !seen.add(current)) break;
+                if (copied.add(current)) copySheetRates(conn, tables, current, false);
+                current = parentOf(conn, "PUBLIC", current);
             }
-            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
-                    + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
-                ps.setString(1, current);
+            sheet = clonedFrom(conn, sheet);
+            schema = "PUBLIC";
+        }
+    }
+
+    /** Copy a sheet's live rates and parent setting (and, for a clone's source, its sheet row) into ASOF. */
+    private void copySheetRates(Connection conn, List<String> tables, String sheet, boolean row) throws SQLException {
+        if (row) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO " + SCHEMA + ".SHEET SELECT * FROM PUBLIC.SHEET WHERE ID = ?")) {
+                ps.setString(1, sheet);
                 ps.executeUpdate();
             }
-            current = parentOf(conn, "PUBLIC", current);
+        }
+        for (String table : List.of("RATE", "RATE_VERSION")) {
+            if (!tables.contains(table)) continue;
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
+                    + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
+                ps.setString(1, sheet);
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
+                + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The sheet a sheet was cloned from (live); null when it was not cloned. */
+    private static String clonedFrom(Connection conn, String sheetId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT CLONED_FROM FROM PUBLIC.SHEET WHERE ID = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
         }
     }
 
