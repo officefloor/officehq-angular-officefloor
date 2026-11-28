@@ -15,6 +15,7 @@ import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { Pools } from '../pools/pools';
 import { ClaimTemplatesList } from '../claim-templates/claim-templates';
 import { VoidReasons } from '../../core/void-reasons';
+import { PersonPlans, Plan } from '../plans/plans';
 
 interface Person {
   id: number;
@@ -150,7 +151,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools],
+  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -307,6 +308,15 @@ function csvField(v: string): string {
         }
         @if (pasteError(); as err) {
           <p role="alert" data-testid="paste-error">{{ err }}</p>
+        }
+      </form>
+      <form aria-label="Generate plan claims" (submit)="generatePlans($event)">
+        <button type="submit" data-testid="plan-generate" [disabled]="generatingPlans()">Generate plan claims</button>
+        @if (plansGenerated() !== null) {
+          <p role="status">Made <strong data-testid="plan-generated-count">{{ plansGenerated() }}</strong></p>
+        }
+        @if (plansGenerateError(); as err) {
+          <p role="alert" data-testid="plan-generate-error">{{ err }}</p>
         }
       </form>
       <p>
@@ -668,6 +678,12 @@ function csvField(v: string): string {
             @if (rowError()?.id === p.id) {
               <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
             }
+            <app-person-plans
+              [personId]="p.id"
+              [personName]="p.name"
+              [plans]="plansByPerson().get(p.id) ?? []"
+              (added)="plans.set($event)"
+            />
             <app-claims
               [personId]="p.id"
               [personName]="p.name"
@@ -1034,6 +1050,18 @@ export class People {
   protected readonly pasteAdded = signal<{ added: number } | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasting = signal(false);
+  /** The sheet's plans in the order added. */
+  protected readonly plans = signal<Plan[]>([]);
+  /** Each person's plans, in the order added. */
+  protected readonly plansByPerson = computed(() => {
+    const m = new Map<number, Plan[]>();
+    for (const pl of this.plans()) m.set(pl.personId, [...(m.get(pl.personId) ?? []), pl]);
+    return m;
+  });
+  /** How many claims the last plan generate made; cleared while the next one runs. */
+  protected readonly plansGenerated = signal<number | null>(null);
+  protected readonly plansGenerateError = signal<string | null>(null);
+  protected readonly generatingPlans = signal(false);
 
   constructor() {
     // Re-read the people whenever a sheet is (re-)loaded.
@@ -1056,6 +1084,9 @@ export class People {
         this.quickError.set(null);
         this.pasteAdded.set(null);
         this.pasteError.set(null);
+        this.plans.set([]);
+        this.plansGenerated.set(null);
+        this.plansGenerateError.set(null);
         this.importAdded.set(null);
         this.importError.set(null);
         this.retireDates.set(new Map());
@@ -2110,7 +2141,7 @@ export class People {
     const n = ++this.fetches;
     try {
       const by = this.session.user() ?? '';
-      const [list, claims, rates, periods, patrons, watched, batch, descendants] = await Promise.all([
+      const [list, claims, rates, periods, patrons, watched, batch, descendants, plans] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
@@ -2127,6 +2158,7 @@ export class People {
             `/api/sheets/${encodeURIComponent(sheet)}/consolidated`,
           ),
         ),
+        firstValueFrom(this.http.get<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans`)),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
@@ -2136,6 +2168,7 @@ export class People {
         this.rates.set(rates);
         this.periods.set(periods);
         this.patrons.set(patrons);
+        this.plans.set(plans);
         this.people.set(list);
       }
     } catch {
@@ -2282,6 +2315,41 @@ export class People {
       );
     } finally {
       this.importing.set(false);
+    }
+  }
+
+  /** Make the plans' DRAFT claims due so far; shows how many were made. */
+  protected async generatePlans(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generatingPlans()) return;
+    this.plansGenerated.set(null);
+    this.plansGenerateError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.plansGenerateError.set('Load a sheet first.');
+      return;
+    }
+    this.generatingPlans.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(this.http.post<{ made: number }>(`${base}/plans/generate`, { by }));
+      const [claims, plans] = await Promise.all([
+        firstValueFrom(this.http.get<Claim[]>(`${base}/claims`)),
+        firstValueFrom(this.http.get<Plan[]>(`${base}/plans`)),
+      ]);
+      if (this.session.sheet() !== sheet) return;
+      this.claims.set(claims);
+      this.plans.set(plans);
+      this.plansGenerated.set(r.made);
+    } catch (err) {
+      this.plansGenerateError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The plan claims could not be generated.',
+      );
+    } finally {
+      this.generatingPlans.set(false);
     }
   }
 

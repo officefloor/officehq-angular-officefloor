@@ -1,0 +1,3 @@
+add:
+  class: net.officefloor.hq.app.plan.AddPlan
+  govern: [ transaction ]

@@ -1,0 +1,67 @@
+package net.officefloor.hq.app.plan;
+
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.Rollup;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
+import net.officefloor.hq.app.sheet.InvalidSheetException;
+import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * For every plan on the sheet in the order added, make a DRAFT claim with the plan's amount for each plan
+ * date (the start, then every N days) up to the plan's end and the sheet's today that has none yet, dated
+ * that day with an empty note, by the claim form's rules: a date the form refuses is skipped (and tried
+ * again by the next generate).
+ */
+public class GeneratePlans {
+    public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GeneratePlansRequest request,
+            SheetRepository sheets, SettingRepository settings, PlanRepository plans, ClaimRepository claims,
+            PeriodRepository periods, PersonRepository people, Audit audit, Rollup rollup,
+            ObjectResponse<GeneratePlansResponse> response) throws InvalidSheetException {
+        String id = SheetIds.id(sheetId);
+        String by = SheetIds.user(request == null ? null : request.by());
+        settings.refuseViewer(id, by);
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        plans.lockSheet(id);
+        int made = 0;
+        for (PlanResponse plan : plans.list(id)) {
+            String personName = claims.personName(id, plan.personId());
+            if (personName == null) continue;
+            java.math.BigDecimal amount = new java.math.BigDecimal(plan.amount());
+            LocalDate end = LocalDate.parse(plan.end());
+            if (today.isBefore(end)) end = today;
+            for (LocalDate on = LocalDate.parse(plan.start()); !on.isAfter(end); on = on.plusDays(plan.every())) {
+                if (plans.made(plan.id(), on)) continue;
+                LocalDate dueBy = claims.dueByFor(id, plan.personId(), on);
+                try {
+                    periods.requireOpen(id, dueBy);
+                    people.requireNotRetiredOn(id, plan.personId(), on);
+                } catch (InvalidSheetException refused) {
+                    continue;
+                }
+                Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+                long claimId = claims.add(id, plan.personId(), amount, on, "", null, null);
+                audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName + " amount="
+                        + amount.toPlainString() + " date=" + on);
+                if (periods.softClosedOn(id, dueBy)) {
+                    claims.markLateEntry(id, claimId);
+                    audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + personName + " amount="
+                            + amount.toPlainString() + " date=" + on);
+                }
+                rollup.report(id, by, figuresBefore);
+                claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
+                plans.recordMade(id, plan.id(), on, claimId);
+                made++;
+            }
+        }
+        response.send(new GeneratePlansResponse(made));
+    }
+}
