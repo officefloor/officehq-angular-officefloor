@@ -13,6 +13,18 @@ export interface Rate {
   to?: string | null;
 }
 
+/** What a candidate rate would change: how many claims would show a different due, and the sum of the differences (cents). */
+export interface RatePreview {
+  count: number;
+  diff: number;
+}
+
+/** Cents shown with two decimals ("-0.30" when negative). */
+function money(c: number): string {
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
+}
+
 export const GRADES = ['A', 'B', 'C'] as const;
 
 /**
@@ -94,6 +106,37 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Rate preview" (submit)="runPreview($event)">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          [value]="previewGrade()"
+          (change)="previewGrade.set(inputValue($event)); clearPreview()"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="previewPct.set(inputValue($event)); clearPreview()"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+        @if (previewResult(); as r) {
+          <p aria-live="polite">
+            Claims changed: <span data-testid="rate-preview-count">{{ r.count }}</span>,
+            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+          </p>
+        }
+        @if (previewError(); as err) {
+          <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+        }
+      </form>
       <ul data-testid="rates-list">
         @for (g of grades; track g) {
           <li>
@@ -120,6 +163,8 @@ export class Rates {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   readonly rates = input.required<Rate[]>();
+  /** Works out what a candidate rate (percent, two decimals) for a grade would change. */
+  readonly previewer = input<((grade: string, pct: string) => RatePreview) | null>(null);
   /** A rate was set. */
   readonly saved = output<Rate>();
 
@@ -137,6 +182,34 @@ export class Rates {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly previewGrade = signal<string>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
+  protected readonly previewError = signal<string | null>(null);
+
+  protected clearPreview(): void {
+    this.previewResult.set(null);
+    this.previewError.set(null);
+  }
+
+  /** Show what the candidate rate would change; nothing is saved. */
+  protected runPreview(e: Event): void {
+    e.preventDefault();
+    this.clearPreview();
+    const pct = this.previewPct().trim();
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
+      this.previewError.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
+      return;
+    }
+    const previewer = this.previewer();
+    if (previewer === null || this.session.sheet() === null) {
+      this.previewError.set('Load a sheet first.');
+      return;
+    }
+    const r = previewer(this.previewGrade(), pct);
+    // Shown once the old count is gone, so two presses with the same result are told apart.
+    setTimeout(() => this.previewResult.set({ count: r.count, diff: money(r.diff) }), 0);
+  }
 
   /** The grade's rate in force on the sheet's today. */
   protected current(grade: string): string | null {

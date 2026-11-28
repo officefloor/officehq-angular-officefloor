@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
-import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
+import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Delegation } from '../delegation/delegation';
 import { Holidays } from '../holidays/holidays';
@@ -130,7 +130,7 @@ function csvField(v: string): string {
       [dueTotal]="dueTotal()"
       [overdueTotal]="overdueTotal()"
     />
-    <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
+    <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
     <app-delegation />
     <app-holidays />
@@ -1052,6 +1052,32 @@ export class People {
   protected claimedOf(personId: number): string {
     return money(this.claimedCents().get(personId) ?? 0);
   }
+
+  /**
+   * A preview of a candidate rate for a grade on every date: how many OPEN and PENDING claims of people on
+   * that grade (on the claim's date) would show a different due, and the sum of new minus current due (cents).
+   * A claim bound by a statement keeps its figure; a settled claim is not counted. Nothing is saved.
+   */
+  protected readonly previewRate = (grade: string, pct: string): RatePreview => {
+    const people = new Map(this.people().map((p) => [p.id, p]));
+    const floor = this.session.floorOn();
+    const late = this.session.late();
+    const all = this.claims();
+    let count = 0;
+    let diff = 0;
+    for (const c of all) {
+      const p = people.get(c.personId);
+      if (p === undefined || !isOpen(c) || c.settledDue !== null) continue;
+      const g = this.gradeOn(p, c.date);
+      if (g !== grade) continue;
+      const now = claimDueCents(c, rateAt(this.rates(), g, c.date), floor, late, all, g);
+      const next = claimDueCents(c, pct, floor, late, all, g);
+      if (now === next) continue;
+      count++;
+      diff += (next ?? 0) - (now ?? 0);
+    }
+    return { count, diff };
+  };
 
   /** A person's grades, each from its date. */
   protected gradesOf(p: Person): GradeFrom[] {
