@@ -1,0 +1,35 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 01f9b163..ab76de85 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -845,11 +845,14 @@ export class People {
+     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
+     return by;
+   });
+-  /** Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not while the person is held). */
++  /**
++   * Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not
++   * while the person is held), leaving out corrections (claims that correct another).
++   */
+   private readonly claimedCents = computed(() => {
+     const people = this.peopleById();
+     const by = new Map<number, number>();
+-    for (const c of this.claims()) if (countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
++    for (const c of this.claims()) if (c.corrects == null && countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+     return by;
+   });
+   /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 4db3e693..95bd728d 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -80,7 +80,8 @@ public class Rollup {
+             boolean anyFigure = false;
+             for (ClaimResponse c : claimList) {
+                 if (c.personId() != p.id() || !counts(c, p, today)) continue;
+-                claimed = claimed.add(new BigDecimal(c.amount()));
++                // a correction counts toward due but not toward claimed
++                if (!c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
+                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
+                         rounding(roundDate(c, dates), policy));
+                 if (d != null) {
