@@ -1,0 +1,64 @@
+{
+  "checkpoint": 226,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp226_preview-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "38fa32f52b55e0333a1efcf39af731a48391d0f0",
+  "reset_sha": "",
+  "preagent_sha": "bbd564da8e57d0e0722ac335389eeea037eeaed9",
+  "prev_sha": "bbd564da8e57d0e0722ac335389eeea037eeaed9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7867964000000003,
+    "input_tokens": 82,
+    "output_tokens": 19067,
+    "cache_read_tokens": 3080442,
+    "cache_creation_tokens": 98630,
+    "num_turns": 42,
+    "duration_ms": 807503,
+    "duration_api_ms": 193004,
+    "model": "claude-opus-5-5",
+    "session_id": "feabc03e-738c-4d1d-9239-a8817d371522",
+    "stop_reason": "success",
+    "result_text": "The preview date is in, and `bin/e2e` now passes all 4 tests.\n\n**How it works**\n- **Screen** (`features/home/home.ts`): there's now a date entry, a **Set preview** button and a **Clear preview** button. The current preview date is shown in `sheet-preview` (empty when none), and a bad date shows `preview-error`. The preview lives only in that user's browser session, like the as-of date. Setting or clearing it reloads the sheet. A second user on the same sheet sees no preview.\n- **Figures** (`core/session.ts`): `today` now uses the as-of date first, then the preview date, then the sheet's today. That moves every figure worked out in the browser: overdue, late charges, holds, deferrals, retirements, and the grade and rate in force.\n- **Changes** (`core/session.ts`): a new `changeToday` ignores the preview and is used for anything tied to a change: the `sheet-today` display, the default date for setting today, period from/to defaults, and the claim editor lock (so a preview doesn't close an open editor).\n- **Requests** (`core/as-of.interceptor.ts`): only GET (read) requests carry a `preview` parameter. Changes never send it, so they always use the sheet's real today. Snapshots, scores and auto-closing still happen only when the real today is changed.\n- **Server**:\n  - A new `PreviewFilter` stores the preview date for the duration of a GET request.\n  - The sheet's today is looked up in four places (`SheetRepository`, `SettingRepository`, `ClaimRepository`, `PlanRepository`); all now return the preview date while one is set.\n  - `PersonRepository`'s query for the grade and terms in force now uses the preview date too.\n  - If an as-of date is also set, as-of wins.\n\n**A fix outside the preview feature:** scenario 1 failed even though it never sets a preview. It failed because taking a statement (`TakeStatement.java`) left out claim shares. The person's own claims counted in full, and their share of other people's claims wasn't added, so the statement's total didn't match the due-total on screen (0.00 instead of 0.50). It now uses the same share rules as the on-screen totals.\n\n**One thing to know:** the preview date is applied on the server by storing it for the current request on the request's thread. That relies on OfficeFloor running each request on the thread that received it, which the passing tests confirm for these endpoints. If the app is ever set up to run requests on other threads, this would need to change to pass the date along explicitly.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7867964000000003,
+        "num_turns": 42,
+        "duration_ms": 807503,
+        "duration_api_ms": 193004,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp226.agent.jsonl",
+  "agent_diff_file": "cp226.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
