@@ -363,7 +363,8 @@ public class Rollup {
     /**
      * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (fixed when it was created) on the sheet's today, for every full 30 days it is
      * overdue (each boundary: the due-by plus 30, 60, 90 ... days) the late percent in force on that
-     * boundary date of the figure, rounded to two decimals by {@code mode}, the charges added up; 0.00 otherwise (and always for a correction).
+     * boundary date of the figure plus the charges of the boundaries before it (compounding), rounded to
+     * two decimals by {@code mode}, the charges added up; 0.00 otherwise (and always for a correction).
      * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
@@ -377,7 +378,8 @@ public class Rollup {
         for (long k = 1; k <= periods; k++) {
             BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k).toString());
             if (pct.signum() == 0) continue;
-            total = total.add(figure.multiply(pct).divide(HUNDRED, 2, mode));
+            // Compounds: each boundary is charged on the figure plus the charges of the boundaries before it.
+            total = total.add(figure.add(total).multiply(pct).divide(HUNDRED, 2, mode));
         }
         return total;
     }

@@ -167,7 +167,8 @@ export function daysBetween(from: string, to: string): number {
 /**
  * A claim's late charge in cents on its figure: for every full 30 days it is overdue (past its due-by on
  * the sheet's today), the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days)
- * of it, rounded half to even (or half up), the charges added up; 0 when it is not overdue.
+ * of it plus the charges of the boundaries before it (compounding), rounded half to even (or half up),
+ * the charges added up; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figure: number, late: Late, halfUp = false, grade: string | null = null): number {
   const grace = graceOf(c, late, grade);
@@ -179,7 +180,8 @@ export function lateCents(c: Claim, figure: number, late: Late, halfUp = false, 
   for (let k = 1; k <= periods; k++) {
     const pct = late.pct(addDays(by, 30 * k));
     if (Number(pct) === 0) continue;
-    total += dueCents(figure, pct, halfUp) ?? 0;
+    // Compounds: each boundary is charged on the figure plus the charges of the boundaries before it.
+    total += dueCents(figure + total, pct, halfUp) ?? 0;
   }
   return total;
 }
