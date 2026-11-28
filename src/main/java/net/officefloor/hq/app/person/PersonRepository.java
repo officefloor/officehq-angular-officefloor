@@ -5,9 +5,13 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -24,22 +28,64 @@ public class PersonRepository {
 
     /** The sheet's people in the order they were added. */
     public List<PersonResponse> list(String sheetId) {
-        return jdbc.query(SELECT + " WHERE sheet_id = ? ORDER BY id", ROW, sheetId);
+        return withGrades(sheetId, jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id", ROW, sheetId));
     }
 
+    /**
+     * SQL for the grade in force on a date (one {@code ?} parameter) of the person aliased {@code p}:
+     * the dated grade with the latest from-date on or before it, else the first grade.
+     */
+    public static final String GRADE_ON = gradeOn("?");
+
+    private static String gradeOn(String date) {
+        return "COALESCE((SELECT g.grade FROM person_grade g WHERE g.person_id = p.id"
+                + " AND g.from_date <= " + date + " ORDER BY g.from_date DESC LIMIT 1), p.grade)";
+    }
+
+    /** A person, with their first grade (column 3) and the grade in force on the sheet's today (column 10). */
     private static final String SELECT =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person";
+            "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
+                    + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
+                    + " FROM person p";
+
+    /** The people (each with only their first grade) with every grade they have. */
+    private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
+        if (found.isEmpty()) return found;
+        Map<Long, List<GradeFrom>> dated = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, grade FROM person_grade WHERE sheet_id = ? ORDER BY from_date",
+                (RowCallbackHandler) rs -> dated.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(new GradeFrom(rs.getDate(2).toLocalDate().toString(), rs.getString(3))),
+                sheetId);
+        List<PersonResponse> out = new ArrayList<>(found.size());
+        for (PersonResponse p : found) {
+            List<GradeFrom> grades = new ArrayList<>(p.grades());
+            grades.addAll(dated.getOrDefault(p.id(), List.of()));
+            out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
+                    p.statedTotal(), p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(grades)));
+        }
+        return out;
+    }
+
+    /** Record a grade for a person on the sheet from a date, replacing one already from that date. */
+    public void recordGrade(String sheetId, long id, LocalDate from, String grade) {
+        jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+                sheetId, id, Date.valueOf(from));
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade) VALUES (?, ?, ?, ?)",
+                sheetId, id, Date.valueOf(from), grade);
+    }
 
     private static final RowMapper<PersonResponse> ROW = (rs, n) -> new PersonResponse(rs.getLong(1),
-            rs.getString(2), rs.getString(3), rs.getLong(4), rs.getInt(5),
+            rs.getString(2), rs.getString(10), rs.getLong(4), rs.getInt(5),
             rs.getDate(7) == null ? null
                     : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
-            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), rs.getBoolean(9));
+            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), rs.getBoolean(9),
+            List.of(new GradeFrom(null, rs.getString(3))));
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
-        List<PersonResponse> found = jdbc.query(SELECT + " WHERE id = ? AND sheet_id = ?", ROW, id, sheetId);
+        List<PersonResponse> found = withGrades(sheetId,
+                jdbc.query(SELECT + " WHERE p.id = ? AND p.sheet_id = ?", ROW, id, sheetId));
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -93,8 +139,8 @@ public class PersonRepository {
 
     /** The person on the sheet with this name, ignoring case and surrounding spaces, or null when none. */
     public PersonResponse findByName(String sheetId, String name) {
-        List<PersonResponse> found = jdbc.query(SELECT + " WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
-                + " ORDER BY id", ROW, sheetId, name);
+        List<PersonResponse> found = withGrades(sheetId, jdbc.query(SELECT
+                + " WHERE p.sheet_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?)) ORDER BY p.id", ROW, sheetId, name));
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -115,8 +161,8 @@ public class PersonRepository {
      * Change a person on the sheet if it is still at the given version, moving it to the next one;
      * returns whether it was changed (false: no such person there, or saved since).
      */
-    public boolean update(String sheetId, long id, long version, String name, String grade) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
-                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, grade, id, sheetId, version) > 0;
+    public boolean update(String sheetId, long id, long version, String name) {
+        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, id, sheetId, version) > 0;
     }
 }

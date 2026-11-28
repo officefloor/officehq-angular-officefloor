@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 
@@ -28,5 +30,17 @@ public final class PersonFields {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
         return grade;
+    }
+
+    /** The date the grade applies from, or null when left blank. */
+    public static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
+        String raw = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        if (raw.isEmpty()) return null;
+        if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter the from-date as yyyy-mm-dd.");
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("Enter a real from-date.");
+        }
     }
 }

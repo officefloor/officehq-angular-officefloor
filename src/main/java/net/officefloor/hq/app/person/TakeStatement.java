@@ -40,9 +40,10 @@ public class TakeStatement {
         BigDecimal floor = settings.floor(id);
         Rollup.Late late = rollup.late(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
-        // grade has no rate today and no counting claim keeps a fixed (settled or stated) figure.
+        // grade in force today has no rate and no counting claim has a figure (a grade dated earlier
+        // may have given one).
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        boolean fixedFigure = false;
+        boolean anyFigure = false;
         int counted = 0;
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
             // Counts as in the totals: SETTLED, or OPEN while the person is not held.
@@ -55,10 +56,10 @@ public class TakeStatement {
             BigDecimal figure = figure(c, claims, id, pid, floor);
             // The total includes each overdue claim's late charge; the claim binds only its figure.
             if (figure != null) total = total.add(figure).add(Rollup.lateCharge(c, figure, late));
-            if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixedFigure = true;
+            if (figure != null) anyFigure = true;
             claims.setStated(id, c.id(), true, figure);
         }
-        BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !fixedFigure ? null : total;
+        BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null : total;
         people.recordStatement(id, pid, dueTotal, today);
         audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
                 + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);

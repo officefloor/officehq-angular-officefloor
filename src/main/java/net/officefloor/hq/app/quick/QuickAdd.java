@@ -35,7 +35,7 @@ public class QuickAdd {
         String by = SheetIds.user(request == null ? null : request.by());
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null));
+        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
         LocalDate date = ClaimFields.date(claim, today);

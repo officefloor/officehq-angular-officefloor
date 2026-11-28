@@ -27,6 +27,22 @@ export function rateAt(rates: readonly Rate[], grade: string, date: string | nul
   return best?.pct ?? null;
 }
 
+/** A grade a person has from a date (null: from the beginning of time). */
+export interface GradeFrom {
+  from: string | null;
+  grade: string;
+}
+
+/** The grade in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or before it. */
+export function gradeAt(grades: readonly GradeFrom[], date: string | null): string | null {
+  let best: GradeFrom | null = null;
+  for (const g of grades) {
+    if (g.from !== null && (date === null || g.from > date)) continue;
+    if (best === null || (best.from ?? '') < (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? null;
+}
+
 // The sheet's rate per grade: a form to set one, and the rate in force for each grade.
 @Component({
   selector: 'app-rates',

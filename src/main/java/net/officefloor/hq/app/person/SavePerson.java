@@ -1,9 +1,11 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -11,29 +13,38 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Save an edited person. A refused save writes nothing. */
 public class SavePerson {
     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody PersonRequest request, PersonRepository people, Audit audit, Rollup rollup,
+            @RequestBody PersonRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
+            Rollup rollup,
             ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
+        LocalDate gradeFrom = PersonFields.gradeFrom(request);
         long pid;
         try {
             pid = Long.parseLong(personId);
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such person.");
         }
-        Long current = people.version(id, pid);
-        if (current == null) throw new InvalidSheetException("No such person.");
+        LocalDate today = sheets.today(id);
+        if (today == null) throw new InvalidSheetException("Load the sheet first.");
+        PersonResponse before = people.find(id, pid);
+        if (before == null) throw new InvalidSheetException("No such person.");
+        Long current = before.version();
         Long from = request.version();
         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
         if (!from.equals(current)) throw conflict();
         PersonFields.unique(people, id, name, pid);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!people.update(id, pid, from, name, grade)) throw conflict();
-        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
-        rollup.report(id, by, figuresBefore);
+        if (!people.update(id, pid, from, name)) throw conflict();
+        // The grade the row showed, left as it was with no from-date, records nothing.
+        if (gradeFrom != null || !grade.equals(before.grade()))
+            people.recordGrade(id, pid, gradeFrom != null ? gradeFrom : today, grade);
         PersonResponse saved = people.find(id, pid);
+        String gradeToday = saved != null ? saved.grade() : grade;
+        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + gradeToday);
+        rollup.report(id, by, figuresBefore);
         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
     }
 

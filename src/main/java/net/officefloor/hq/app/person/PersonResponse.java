@@ -1,17 +1,27 @@
 package net.officefloor.hq.app.person;
 
+import java.util.List;
+
 /**
  * A person as the screen reads it, with the version an edit of it must name, and their statements:
  * how many were taken, and the last one's due-total (two decimals; "n/a" when it had none; null before
  * the first) and date (yyyy-mm-dd; null before the first), and the date they are retired from
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
- * whether they are on hold (their OPEN claims then count in no live total).
+ * whether they are on hold (their OPEN claims then count in no live total). {@code grade} is the
+ * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+ * (the first, from the beginning of time, with a null from-date).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
-        String statedTotal, String statementDate, String retiredFrom, boolean held) {
+        String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades) {
 
-    /** A person with no statement taken yet. */
+    /** A person with no statement taken yet, who has had only one grade. */
     public PersonResponse(long id, String name, String grade, long version) {
-        this(id, name, grade, version, 0, null, null, null, false);
+        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)));
+    }
+
+    /** The grade in force on a date (yyyy-mm-dd). */
+    public String gradeOn(String date) {
+        String g = GradeFrom.at(grades, date);
+        return g == null ? grade : g;
     }
 }

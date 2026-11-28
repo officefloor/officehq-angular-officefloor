@@ -66,16 +66,17 @@ public class ClaimRepository {
     }
 
     /**
-     * The rate (percent) of the grade a person on the sheet has now that applies on a date: the one
+     * The rate (percent) of the grade a person on the sheet has in force on a date that applies on it: the one
      * whose from-date is the latest on or before it (no from-date: from the beginning of time), or null
      * when there is none.
      */
     public BigDecimal rateOf(String sheetId, long personId, LocalDate on) {
         List<BigDecimal> found = jdbc.query(
-                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                "SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id"
+                        + " AND r.grade = " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
                         + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
-                (rs, n) -> rs.getBigDecimal(1), personId, sheetId, Date.valueOf(on));
+                (rs, n) -> rs.getBigDecimal(1), Date.valueOf(on), personId, sheetId, Date.valueOf(on));
         return found.isEmpty() ? null : found.get(0);
     }
 

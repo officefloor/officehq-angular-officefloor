@@ -2,15 +2,18 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, hasFixedFigure, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
-import { GRADES, Rate, Rates, rateAt } from '../rates/rates';
+import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
 interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when read. */
   grade: string;
+  /** Every grade the person has, each from its date (the first from the beginning of time: null). */
+  grades: GradeFrom[];
   /** The version an edit of this person must name; it goes up on every saved edit. */
   version: number;
   /** How many statements were taken for this person. */
@@ -65,6 +68,14 @@ function countsLive(c: Claim, held: boolean): boolean {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set(inputValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -114,7 +125,7 @@ function countsLive(c: Claim, held: boolean): boolean {
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
-            — grade <span data-testid="person-grade">{{ p.grade }}</span>
+            — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -200,7 +211,7 @@ function countsLive(c: Claim, held: boolean): boolean {
             <app-claims
               [personId]="p.id"
               [personName]="p.name"
-              [grade]="p.grade"
+              [grades]="gradesOf(p)"
               [rates]="rates()"
               [periods]="periods()"
               [claims]="claimsByPerson().get(p.id) ?? []"
@@ -279,7 +290,7 @@ export class People {
       const p = people.get(c.personId);
       if (p === undefined || !countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
       const o = by.get(p.id) ?? { count: 0, cents: 0 };
-      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor(), this.session.late());
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floor(), this.session.late());
       by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
     }
     return by;
@@ -298,16 +309,16 @@ export class People {
    * already rounded; a claim with no figure adds nothing).
    */
   protected readonly periodDueTotals = computed(() => {
-    const grades = new Map(this.people().map((p) => [p.id, p.grade]));
+    const grades = new Map(this.people().map((p) => [p.id, this.gradesOf(p)]));
     const held = this.heldIds();
     const totals = new Map<string, string>();
     for (const period of this.periods()) {
       let sum = 0;
       for (const c of this.claims()) {
         if (!countsLive(c, held.has(c.personId)) || c.date < period.from || c.date > period.to) continue;
-        const grade = grades.get(c.personId);
-        if (grade === undefined) continue;
-        sum += claimDueCents(c, rateAt(this.rates(), grade, c.date), this.session.floor(), this.session.late()) ?? 0;
+        const pg = grades.get(c.personId);
+        if (pg === undefined) continue;
+        sum += claimDueCents(c, rateAt(this.rates(), gradeAt(pg, c.date) ?? '', c.date), this.session.floor(), this.session.late()) ?? 0;
       }
       totals.set(period.name, money(sum));
     }
@@ -316,6 +327,8 @@ export class People {
   protected readonly dueText = dueText;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
+  /** The date the form's grade applies from (blank: the sheet's today). */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal<number | null>(null);
@@ -514,6 +527,21 @@ export class People {
     return money(this.claimedCents().get(personId) ?? 0);
   }
 
+  /** A person's grades, each from its date. */
+  protected gradesOf(p: Person): GradeFrom[] {
+    return p.grades ?? [{ from: null, grade: p.grade }];
+  }
+
+  /** The grade in force for a person on a date. */
+  private gradeOn(p: Person, date: string | null): string {
+    return gradeAt(this.gradesOf(p), date) ?? p.grade;
+  }
+
+  /** The grade in force for a person on the sheet's today. */
+  protected gradeToday(p: Person): string {
+    return this.gradeOn(p, this.session.today());
+  }
+
   /** The grade's rate in force on the sheet's today, or null when none applies. */
   protected rateOf(grade: string): string | null {
     return rateAt(this.rates(), grade, this.session.today());
@@ -521,19 +549,21 @@ export class People {
 
   /**
    * A person's due-total in cents: the sum of the figures of their claims that count (each already
-   * rounded; a claim with no figure adds nothing). Null ("n/a") when their grade has no rate today,
-   * unless a settled claim that counts keeps a figure.
+   * rounded; a claim with no figure adds nothing). Null ("n/a") when the grade in force today has no
+   * rate, unless a claim that counts has a figure (fixed, or live at the grade in force on its date).
    */
   protected dueOf(p: Person): number | null {
     let sum = 0;
-    let settledFigure = false;
+    let anyFigure = false;
     for (const c of this.claims()) {
       if (c.personId !== p.id || !countsLive(c, p.held)) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), p.grade, c.date), this.session.floor(), this.session.late());
-      if (d !== null) sum += d;
-      if (hasFixedFigure(c)) settledFigure = true;
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floor(), this.session.late());
+      if (d !== null) {
+        sum += d;
+        anyFigure = true;
+      }
     }
-    return this.rateOf(p.grade) === null && !settledFigure ? null : sum;
+    return this.rateOf(this.gradeToday(p)) === null && !anyFigure ? null : sum;
   }
 
   protected rateSaved(r: Rate): void {
@@ -591,7 +621,8 @@ export class People {
     this.editingId.set(p.id);
     this.editingVersion.set(p.version);
     this.name.set(p.name);
-    this.grade.set(p.grade);
+    this.grade.set(this.gradeToday(p));
+    this.gradeFrom.set('');
   }
 
   protected cancel(): void {
@@ -603,6 +634,7 @@ export class People {
     this.editingVersion.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -645,7 +677,7 @@ export class People {
       }
       this.editingVersion.set(p.version);
       this.name.set(p.name);
-      this.grade.set(p.grade);
+      this.grade.set(this.gradeToday(p));
     } catch {
       // the form keeps what it has; opening the editor again re-reads the person
     }
@@ -668,7 +700,10 @@ export class People {
       return;
     }
     const id = this.editingId();
-    const body = { by, name: name.trim(), grade: this.grade(), version: id === null ? null : this.editingVersion() };
+    const body = { by, name: name.trim(), grade: this.grade(),
+      version: id === null ? null : this.editingVersion(),
+      gradeFrom: id === null ? null : this.gradeFrom(),
+    };
     this.busy.set(true);
     try {
       if (id === null) {

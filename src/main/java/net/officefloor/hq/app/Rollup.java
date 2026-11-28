@@ -69,16 +69,19 @@ public class Rollup {
         for (PersonResponse p : people.list(sheetId)) {
             BigDecimal claimed = ZERO;
             BigDecimal due = ZERO;
-            boolean fixed = false;
+            boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
                 if (c.personId() != p.id() || !counts(c, p.held())) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
-                BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor, late);
-                if (d != null) due = due.add(d);
-                if (c.settledDue() != null || (c.stated() && c.statedDue() != null)) fixed = true;
+                BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late);
+                if (d != null) {
+                    due = due.add(d);
+                    // a claim with a figure (fixed, or live at the grade in force on its date) shows the total
+                    anyFigure = true;
+                }
             }
-            String rateToday = today == null ? null : rateAt(rateList, p.grade(), today.toString());
-            BigDecimal dueOrNa = rateToday == null && !fixed ? null : due;
+            String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
+            BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : due;
             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa));
             claimedTotal = claimedTotal.add(claimed);
             if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
@@ -103,7 +106,7 @@ public class Rollup {
             PersonResponse p = byId.get(c.personId());
             if (p == null || !counts(c, p.held())) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
-            BigDecimal d = claimDue(c, rateAt(rateList, p.grade(), c.date()), floor, late);
+            BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late);
             if (d != null) total = total.add(d);
         }
         return total.setScale(2);

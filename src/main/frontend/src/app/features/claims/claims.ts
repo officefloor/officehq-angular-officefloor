@@ -3,7 +3,7 @@ import { Component, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Period, periodOf } from '../periods/periods';
-import { Rate, rateAt } from '../rates/rates';
+import { GradeFrom, Rate, gradeAt, rateAt } from '../rates/rates';
 
 export interface Claim {
   id: number;
@@ -205,8 +205,8 @@ export class Claims {
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** This person's grade. */
-  readonly grade = input.required<string>();
+  /** This person's grades, each from its date; a claim uses the one in force on its date. */
+  readonly grades = input.required<GradeFrom[]>();
   /** The sheet's rates; a claim uses its grade's rate in force on the claim's date. */
   readonly rates = input<Rate[]>([]);
   /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
@@ -234,7 +234,7 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(claimDueCents(c, rateAt(this.rates(), this.grade(), c.date), this.session.floor(), this.session.late()));
+    return dueText(claimDueCents(c, rateAt(this.rates(), gradeAt(this.grades(), c.date) ?? '', c.date), this.session.floor(), this.session.late()));
   }
 
   protected dueByOf(c: Claim): string {
