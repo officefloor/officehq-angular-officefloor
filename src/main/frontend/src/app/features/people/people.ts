@@ -9,6 +9,7 @@ import { Settings } from '../settings/settings';
 import { Dashboard } from '../dashboard/dashboard';
 import { Delegation } from '../delegation/delegation';
 import { AuditViewer } from '../audit/audit-viewer';
+import { Activity } from '../activity/activity';
 import { Holidays } from '../holidays/holidays';
 import { TreeSearch } from '../search/tree-search';
 import { Header } from '../header/header';
@@ -181,7 +182,7 @@ const PERSON_COLUMNS = [
 
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
+  imports: [Activity, AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -204,6 +205,7 @@ const PERSON_COLUMNS = [
     <app-holidays />
     <app-tree-search />
     <app-audit-viewer />
+    <app-activity />
     <app-void-reasons />
     <app-claim-templates />
     <app-sheet-notes />

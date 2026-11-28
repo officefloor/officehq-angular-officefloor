@@ -1,0 +1,2 @@
+view:
+  class: net.officefloor.hq.app.audit.ViewActivity
