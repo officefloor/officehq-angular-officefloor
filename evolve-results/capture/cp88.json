@@ -1,0 +1,68 @@
+{
+  "checkpoint": 88,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp88_compound-late-charge",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    27
+  ],
+  "replaced_tests": [
+    "cp27_patrons-and-backing.spec.ts::patrons and backing scenario 2"
+  ],
+  "request": {
+    "spec": "The late charge now compounds: the charge for each 30-day boundary is the late percent in force\non that boundary date of the claim's figure plus the charges of the boundaries before it, each\nrounded like the claim as before, then added up. A claim settled with its charge keeps the frozen\nfigure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe late charge now compounds: the charge for each 30-day boundary is the late percent in force\non that boundary date of the claim's figure plus the charges of the boundaries before it, each\nrounded like the claim as before, then added up. A claim settled with its charge keeps the frozen\nfigure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ee56ed141606348ea2a594d81f2aebae5c17f822",
+  "reset_sha": "",
+  "preagent_sha": "8d867da13295ea234c7c40980d0d0d2c7ee97966",
+  "prev_sha": "8d867da13295ea234c7c40980d0d0d2c7ee97966",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6755856,
+    "input_tokens": 44,
+    "output_tokens": 6337,
+    "cache_read_tokens": 880228,
+    "cache_creation_tokens": 46578,
+    "num_turns": 22,
+    "duration_ms": 662142,
+    "duration_api_ms": 70066,
+    "model": "claude-opus-5-5",
+    "session_id": "fbae3783-6f11-489e-8d81-b3b6e4ab0121",
+    "stop_reason": "success",
+    "result_text": "The late charge now compounds, and all 4 tests in `bin/e2e` pass.\n\n**What it does now:** for each 30-day boundary, the charge is the late percent in force on that date, applied to the claim's figure plus all the charges from earlier boundaries. Each charge is rounded the same way the claim already was, then they're added up. In the test, a 20.00 figure that's three boundaries late at 10% now gets 2.00 + 2.20 + 2.42 = 6.62, where it used to get 6.00.\n\n**Where I changed it:** the same calculation lives in two places, and I updated both:\n- **Server:** `lateCharge` in `src/main/java/net/officefloor/hq/app/Rollup.java`. This drives the audit figures, statements and the due frozen when a claim is settled.\n- **Front end:** `lateCents` in `src/main/frontend/src/app/features/claims/claims.ts`. The screen works out the dues it shows itself rather than taking them from the server. My first test run failed for this reason: I'd only changed the server, so the page still showed the old uncompounded total.\n\nI also updated the two doc comments that describe the late charge, plus the one in `SettingsResponse.java`.\n\n**Settled claims:** nothing changed. A settled claim already shows the due stored when it was settled, so it keeps that frozen figure.\n\nThere's no schema or data change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6755856,
+        "num_turns": 22,
+        "duration_ms": 662142,
+        "duration_api_ms": 70066,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp88.agent.jsonl",
+  "agent_diff_file": "cp88.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
