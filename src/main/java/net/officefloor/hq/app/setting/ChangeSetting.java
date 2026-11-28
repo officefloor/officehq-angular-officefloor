@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * sheet's today (a claim dated before it rounds half up, on or after it half to even); cap takes an
  * amount with at most two decimals, or blank for none (a person's due-total is at most it); proof-threshold takes an
  * amount with at most two decimals, or blank for none (a claim whose due is above the one in force on its date
- * cannot be settled or approved without a proof). A change of the floor, the late percent, the policy date or the cap audits the
+ * cannot be settled or approved without a proof); note-threshold takes an amount with at most two decimals, or blank
+ * for none (a claim whose due is above the one in force on its date cannot be opened with an empty note). A change of the floor, the late percent, the policy date or the cap audits the
  * figures it moved. A refused change writes nothing.
  * <p>
  * Every setting that carries a figure (all but the policy date and the period numbering date) is
@@ -49,9 +50,10 @@ public class ChangeSetting {
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
         boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
+        boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !grace) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !cap && !proof && !note && !grace) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (perm) {
@@ -102,6 +104,8 @@ public class ChangeSetting {
                         ? "Enter the floor as an amount with at most two decimals."
                         : proof
                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
+                        : note
+                        ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
                         : cap
                         ? "Enter the cap as an amount with at most two decimals, or leave it blank."
                         : "Enter the clerk limit as an amount with at most two decimals, or leave it blank.");

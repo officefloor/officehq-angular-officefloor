@@ -47,7 +47,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', ...GRADES.map((g) => `terms-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -237,6 +237,23 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', inputValue($event))"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteInput()"
+          (input)="noteInput.set(inputValue($event)); noteTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="noteTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="noteTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          [value]="fromInputs()['note-threshold'] ?? ''"
+          (input)="setFrom('note-threshold', inputValue($event))"
+        />
         <label for="setting-grace-days">Grace days (a change of today closes a period this many days after its to-date; blank: off)</label>
         <input
           id="setting-grace-days"
@@ -277,6 +294,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
+      <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
       @for (a of permActions; track a) {
         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
@@ -316,6 +334,13 @@ export class Settings {
   /** The proof threshold in force on the sheet's today; null when blank (none). */
   protected readonly proofThreshold = computed(() => {
     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
+    return v === null || v === '' ? null : v;
+  });
+  protected readonly noteInput = signal('');
+  protected readonly noteTouched = signal(false);
+  /** The note threshold in force on the sheet's today; null when blank (none). */
+  protected readonly noteThreshold = computed(() => {
+    const v = valueIn(this.session.dated(), 'note-threshold', this.session.today());
     return v === null || v === '' ? null : v;
   });
   protected readonly graceInput = signal('');
@@ -468,7 +493,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.graceTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -538,6 +563,14 @@ export class Settings {
       }
       changes.push({ key: 'proof-threshold', value: proof });
     }
+    if (this.noteTouched()) {
+      const note = this.noteInput().trim();
+      if (note !== '' && !AMOUNT.test(note)) {
+        this.settingsError.set('Enter the note threshold as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'note-threshold', value: note });
+    }
     if (this.graceTouched()) {
       const grace = this.graceInput().trim();
       if (grace !== '' && !/^\d{1,4}$/.test(grace)) {
@@ -593,6 +626,9 @@ export class Settings {
         } else if (key === 'proof-threshold') {
           this.proofInput.set('');
           this.proofTouched.set(false);
+        } else if (key === 'note-threshold') {
+          this.noteInput.set('');
+          this.noteTouched.set(false);
         } else if (key === 'grace-days') {
           this.graceInput.set('');
           this.graceTouched.set(false);

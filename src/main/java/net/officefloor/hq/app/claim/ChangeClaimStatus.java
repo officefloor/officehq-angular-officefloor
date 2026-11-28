@@ -133,6 +133,14 @@ public class ChangeClaimStatus {
                 throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
                         + "): add a proof before it is " + (action.equals("settle") ? "settled" : "approved") + ".");
         }
+        // A claim whose due is above the note threshold in force on its date cannot be opened with an empty note.
+        if (action.equals("open") && (claim.note() == null || claim.note().trim().isEmpty())) {
+            BigDecimal threshold = settings.noteThresholdOn(id, java.time.LocalDate.parse(claim.date()));
+            BigDecimal due = threshold == null ? null : dueNow(id, claim, claims, settings, rollup);
+            if (due != null && due.compareTo(threshold) > 0)
+                throw new InvalidSheetException("The claim's due is above the note threshold (" + threshold.toPlainString()
+                        + "): enter a note before it is opened.");
+        }
         if (action.equals("settle") && !steward) {
             BigDecimal limit = settings.clerkLimit(id);
             if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {
