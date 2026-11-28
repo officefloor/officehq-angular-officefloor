@@ -1,0 +1,69 @@
+{
+  "checkpoint": 156,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp156_forward-only-rates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    118
+  ],
+  "replaced_tests": [
+    "cp118_import-rates.spec.ts::import rates",
+    "cp118_import-rates.spec.ts::import rates scenario 3"
+  ],
+  "request": {
+    "spec": "A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "240e3d3a7a4e99b9ffdb0696f616bd1dbe8ff798",
+  "reset_sha": "",
+  "preagent_sha": "e849357ef4ff1fb23f403f700f88fbc77613ab08",
+  "prev_sha": "e849357ef4ff1fb23f403f700f88fbc77613ab08",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.2136938000000006,
+    "input_tokens": 92,
+    "output_tokens": 28297,
+    "cache_read_tokens": 3754129,
+    "cache_creation_tokens": 112070,
+    "num_turns": 46,
+    "duration_ms": 1037586,
+    "duration_api_ms": 282320,
+    "model": "claude-opus-5-5",
+    "session_id": "21bf200a-3470-4dc6-9a3f-bd745f5e00f4",
+    "stop_reason": "success",
+    "result_text": "Forward-only rates now work, and `bin/e2e` passes all 4 tests (the new one plus the 3 scenario tests). Before my change, only the new test failed.\n\n**How it works**\n- When a rate is saved (from the rate form or a rate import), it's forward-only if its from-date is on or after the sheet's today. It then records the highest claim id that exists at that moment.\n- A claim with an id at or below that number skips that version of the rate. It uses the next older version of the same grade and from-date that does apply to it, or, if there is none, the rate as it stood before. Rates with no from-date, or a past from-date, still apply to every claim.\n- Each rate sent to the screen now lists the claims its newest version doesn't apply to and its older versions. Every place that works out a claim's due uses these, both on the server (totals, settling, statements, the due logged on each claim) and on the screen (claim dues, person and sheet totals, exports).\n- The rates panel and the rate calendar ignore all this and show the rate in force. The rate preview still applies the proposed rate to every claim. It compares against each claim's actual current due, which is what the test expects (count 4, diff 9.00).\n- **Cloning a sheet:** a new nullable `added_seq` column on claims lets a cloned claim keep the original's order, since clones get new ids. Moving a person to another sheet counts their claims as newly added there.\n\nThe database change is in `V72__rate_forward_only.sql`, and the main logic is in `RateRepository`, `RateResponse.rateAt` and `RateSetter`, with the matching `rateAt` in `rates.ts`.\n\n**Problem found on the way:** my first attempt numbered claims from a database sequence. That made adding a claim return an empty response, because H2 then reports two generated keys per insert. That's why the claim id is used instead.\n\nI also checked one case the tests don't cover by calling the API directly. Claim 1 was added, then a forward-only rate saved, then claim 2 added, then the same rate saved again with a new value, then claim 3 added. Claim 1 gets the base rate, claim 2 the first value and claim 3 the second, as intended.\n\n**Known gap:** if a claim is being added at the same moment a forward-only rate is saved, the claim could be put on the wrong side of the cut-off.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.2136938000000006,
+        "num_turns": 46,
+        "duration_ms": 1037586,
+        "duration_api_ms": 282320,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp156.agent.jsonl",
+  "agent_diff_file": "cp156.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
