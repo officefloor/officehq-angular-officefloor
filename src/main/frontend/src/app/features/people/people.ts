@@ -91,10 +91,10 @@ function retiredOn(p: Person | undefined, today: string | null): boolean {
 
 /**
  * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
- * one of its person's holds, or its person's retirement date is reached.
+ * one of its person's holds, or itself held, or its person's retirement date is reached.
  */
 function leftOut(c: Claim, p: Person | undefined, today: string | null): boolean {
-  return heldOn(p, c.date) || retiredOn(p, today);
+  return c.held === true || heldOn(p, c.date) || retiredOn(p, today);
 }
 
 /** A person's due (cents) of open claims by age: 0–30 days, 31–60, 61 or more. */

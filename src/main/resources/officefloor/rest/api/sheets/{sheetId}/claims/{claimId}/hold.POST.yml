@@ -1,0 +1,3 @@
+hold:
+  class: net.officefloor.hq.app.claim.HoldClaim
+  govern: [ transaction ]

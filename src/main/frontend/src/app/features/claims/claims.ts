@@ -65,6 +65,8 @@ export interface Claim {
   lines?: string[];
   /** Whether a steward waived its late charge: a waived claim bears none from then on. */
   waived?: boolean;
+  /** Whether it is held: while held, an OPEN or PENDING claim unbound by a statement counts in no live total. */
+  held?: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -369,6 +371,7 @@ export function dueText(d: number | null): string {
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
+          — held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span>
           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -426,6 +429,8 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="remind(c)">Remind</button>
           <button type="button" data-testid="claim-waive" [attr.aria-label]="'Waive the late charge of claim ' + c.id"
             [disabled]="acting() === c.id" (click)="waive(c)">Waive late charge</button>
+          <button type="button" data-testid="claim-hold" [attr.aria-label]="(c.held ? 'Release claim ' : 'Hold claim ') + c.id"
+            [attr.aria-pressed]="c.held === true" [disabled]="acting() === c.id" (click)="toggleHold(c)">{{ c.held ? 'Release' : 'Hold' }}</button>
           <button type="button" data-testid="claim-timeline" [attr.aria-label]="'Show the timeline of claim ' + c.id"
             (click)="showTimeline(c)">Timeline</button>
           <ol [attr.aria-label]="'Timeline of claim ' + c.id" data-testid="claim-timeline-lines">
@@ -742,6 +747,34 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The late charge could not be waived.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Hold an OPEN or PENDING claim, or release a held one; any other status is refused on its row. */
+  protected async toggleHold(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/hold`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be held or released.',
       });
     } finally {
       this.acting.set(null);

@@ -295,10 +295,10 @@ public class Rollup {
 
     /**
      * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
-     * one of its person's holds, or its person's retirement date is reached (the sheet's today on or after it).
+     * one of its person's holds, or itself held, or its person's retirement date is reached (the sheet's today on or after it).
      */
     public static boolean leftOut(ClaimResponse c, PersonResponse p, LocalDate today) {
-        return p.heldOn(c.date()) || p.retiredOn(today);
+        return c.held() || p.heldOn(c.date()) || p.retiredOn(today);
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

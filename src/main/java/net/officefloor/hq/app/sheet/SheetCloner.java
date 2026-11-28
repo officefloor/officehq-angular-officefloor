@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class SheetCloner {
 
     private static final String CLAIM_COPY_COLUMNS = "amount, claim_date, note, status, settled_due, opened_by,"
-            + " corrects, due_by, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, escalated, waived, ref, tags, tags_used,"
+            + " corrects, due_by, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, escalated, waived, held, ref, tags, tags_used,"
             + " void_reason, edited_by";
 
     /** The clone's new claim ids by the original's id, in the order they were added to the clone. */

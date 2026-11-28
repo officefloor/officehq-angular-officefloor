@@ -312,7 +312,7 @@ public class ChangeClaimStatus {
         String old = rollup.dueText(id, cid);
         ClaimResponse asOpen = new ClaimResponse(claim.id(), claim.personId(), claim.amount(), claim.date(),
                 claim.note(), "OPEN", claim.number(), null, claim.openedBy(), false, null, claim.corrects(),
-                claim.dueBy()).withWaived(claim.waived());
+                claim.dueBy()).withWaived(claim.waived()).withHeld(claim.held());
         BigDecimal figure = dueNow(id, asOpen, claims, settings, rollup);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, List.of("SETTLED"), "SETTLED"))
