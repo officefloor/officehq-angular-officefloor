@@ -70,20 +70,26 @@ function divHalfEven(a: bigint, b: bigint): bigint {
 /**
  * Each member's cut in cents. A member without a cut (retired, or held on the sheet's today) gets 0;
  * each member with a cut gets the pot times their share / the shares of the members with a cut, added
- * up, rounded half to even. The remainder (the pot minus the cuts) goes to the member with a cut with
- * the largest share, the earliest added on a tie, so the cuts total the pot (all 0 when none has a cut).
+ * up, rounded half to even. The remainder (the pot minus the cuts) goes to the member with the smallest
+ * non-zero cut, the latest added on a tie; when no member has a non-zero cut it goes to the last member
+ * with a share (and a cut), so the cuts total the pot (all 0 when none has a cut).
  */
 function cuts(potCents: number, members: { share: number; excluded: boolean }[]): number[] {
   const base = members.reduce((a, m) => (m.excluded ? a : a + m.share), 0);
   const out = members.map((m) =>
     m.excluded || base <= 0 ? 0 : Number(divHalfEven(BigInt(potCents) * BigInt(m.share), BigInt(base))),
   );
-  let top = -1;
-  members.forEach((m, i) => {
-    if (!m.excluded && (top < 0 || m.share > members[top].share)) top = i;
-  });
   if (base <= 0) return out;
-  if (top >= 0) out[top] += potCents - out.reduce((a, b) => a + b, 0);
+  let target = -1;
+  out.forEach((c, i) => {
+    if (!members[i].excluded && c > 0 && (target < 0 || c <= out[target])) target = i;
+  });
+  if (target < 0) {
+    members.forEach((m, i) => {
+      if (!m.excluded && m.share > 0) target = i;
+    });
+  }
+  if (target >= 0) out[target] += potCents - out.reduce((a, b) => a + b, 0);
   return out;
 }
 
