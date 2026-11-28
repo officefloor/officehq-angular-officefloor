@@ -1,0 +1,73 @@
+{
+  "checkpoint": 228,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp228_rollover-soft-closes",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    207,
+    215,
+    219
+  ],
+  "replaced_tests": [
+    "cp207_year-end-rollover.spec.ts::year end rollover",
+    "cp215_sheet-comparison.spec.ts::sheet comparison scenario 2",
+    "cp219_rollover-undo.spec.ts::rollover undo",
+    "cp219_rollover-undo.spec.ts::rollover undo scenario 1"
+  ],
+  "request": {
+    "spec": "The rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4f88bb86079448617fbd20069f0498a372fc522e",
+  "reset_sha": "",
+  "preagent_sha": "ae6f86d0fe1d5e3f3c3b73e0d936710c74b98bdb",
+  "prev_sha": "ae6f86d0fe1d5e3f3c3b73e0d936710c74b98bdb",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9852791999999997,
+    "input_tokens": 6,
+    "output_tokens": 698,
+    "cache_read_tokens": 132151,
+    "cache_creation_tokens": 921,
+    "num_turns": 2,
+    "duration_ms": 8001,
+    "duration_api_ms": 106371,
+    "model": "claude-opus-5-5",
+    "session_id": "31293f53-0969-40a9-aa9f-d77d8ab02d43",
+    "stop_reason": "success",
+    "result_text": "The rollover change is in, and `bin/e2e` now passes all 4 tests.\n\n**The change** (`src/main/java/net/officefloor/hq/app/period/Rollover.java`): after writing the `ROLLOVER` line, the rollover goes through the old fiscal year's periods in start-date order. It soft-closes each one that is still open, using the same code as a soft close by hand, so each gets a normal `PERIOD_SOFT_CLOSED \u2026 total=\u2026` line. Periods that are already closed or soft-closed are skipped; in the main test that's the closed 2026-11. The rollover's reply is sent after these soft-closes, so the screen shows the periods as soft-closed straight away.\n\n**A second fix the test needed:** \"scenario 1\" failed in two runs in a row, at a step before any rollover happens. A grade with no rate on the sheet should take its parent sheet's rate. The server did this (it audited Cam's due as `0.00`), but the screen showed `n/a`. The cause was that the screen only fetched rates when a sheet loaded, not after the `parent` setting changed. I added a small effect in `src/main/frontend/src/app/features/people/people.ts` that re-reads the rates whenever the parent sheet changes. The old `e2e.log` was from a different spec, so I couldn't use it to tell whether this ever passed before.\n\n**Not done:** undoing a rollover doesn't reopen the periods it soft-closed. It still only removes the periods the rollover added and the opening balances it set. The request didn't ask for this; say if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9852791999999997,
+        "num_turns": 2,
+        "duration_ms": 8001,
+        "duration_api_ms": 106371,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp228.agent.jsonl",
+  "agent_diff_file": "cp228.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
