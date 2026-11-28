@@ -253,9 +253,47 @@ function csvField(v: string): string {
           <p role="alert" data-testid="bulk-settle-error">{{ err }}</p>
         }
       </section>
+      <section aria-label="Selected people">
+        <label for="bulk-grade">Grade the selected people</label>
+        <select
+          id="bulk-grade"
+          data-testid="bulk-grade"
+          [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set(inputValue($event)); bulkGradeError.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">from</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set(inputValue($event)); bulkGradeError.set(null)"
+        />
+        <button type="button" data-testid="bulk-grade-apply" [disabled]="bulkGrading()" (click)="bulkGrade()">
+          Grade selected people
+        </button>
+        @if (bulkGradeResult(); as r) {
+          <p role="status">Changed <strong data-testid="bulk-graded">{{ r.graded }}</strong></p>
+        }
+        @if (bulkGradeError(); as err) {
+          <p role="alert" data-testid="person-error">{{ err }}</p>
+        }
+      </section>
       <ul data-testid="people-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
+            <input
+              type="checkbox"
+              [id]="'person-select-' + p.id"
+              data-testid="person-select"
+              [attr.aria-label]="'Select ' + p.name"
+              [checked]="selectedPeople().has(p.id)"
+              (change)="selectPerson(p.id, checkedValue($event))"
+            />
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
@@ -628,6 +666,15 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkSettleError = signal<string | null>(null);
   protected readonly bulkSettling = signal(false);
+  /** The people ticked for a bulk action. */
+  protected readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
+  /** The grade, and its from-date (blank: the sheet's today), to give the selected people. */
+  protected readonly bulkGradeValue = signal<string>('A');
+  protected readonly bulkGradeFrom = signal('');
+  /** What the last bulk grade reported; cleared while the next one runs. */
+  protected readonly bulkGradeResult = signal<{ graded: number } | null>(null);
+  protected readonly bulkGradeError = signal<string | null>(null);
+  protected readonly bulkGrading = signal(false);
   protected readonly quickName = signal('');
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
@@ -665,6 +712,9 @@ export class People {
         this.bulkOpenError.set(null);
         this.bulkSettleResult.set(null);
         this.bulkSettleError.set(null);
+        this.selectedPeople.set(new Set());
+        this.bulkGradeResult.set(null);
+        this.bulkGradeError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -979,6 +1029,63 @@ export class People {
     this.periods.update((list) =>
       [...list.filter((x) => x.name !== p.name), p].sort((a, b) => a.from.localeCompare(b.from)),
     );
+  }
+
+  protected selectPerson(id: number, selected: boolean): void {
+    this.selectedPeople.update((s) => {
+      const next = new Set(s);
+      if (selected) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    this.bulkGradeError.set(null);
+  }
+
+  /**
+   * Give the selected people the chosen grade from the chosen date (blank: the sheet's today): the
+   * server changes each in list order as the person form would. Shows how many were changed.
+   */
+  protected async bulkGrade(): Promise<void> {
+    if (this.bulkGrading()) return;
+    this.bulkGradeResult.set(null);
+    this.bulkGradeError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkGradeError.set('Load a sheet first.');
+      return;
+    }
+    const personIds = [...this.selectedPeople()];
+    if (personIds.length === 0) {
+      this.bulkGradeError.set('Select the people to grade first.');
+      return;
+    }
+    this.bulkGrading.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ graded: number }>(`${base}/bulk-grade`, {
+          by,
+          personIds,
+          grade: this.bulkGradeValue(),
+          from: this.bulkGradeFrom().trim(),
+        }),
+      );
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      if (this.session.sheet() === sheet) {
+        this.people.set(list);
+        this.selectedPeople.set(new Set());
+        this.bulkGradeResult.set(r);
+      }
+    } catch (err) {
+      this.bulkGradeError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected people could not be graded.',
+      );
+    } finally {
+      this.bulkGrading.set(false);
+    }
   }
 
   protected selectClaim(id: number, selected: boolean): void {
