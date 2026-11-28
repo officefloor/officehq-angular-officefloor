@@ -48,6 +48,7 @@ public class ListConsolidated {
         Map<String, BigDecimal> gradeDues = new LinkedHashMap<>();
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
         List<ConsolidatedResponse.Member> members = new java.util.ArrayList<>();
+        int overdueCount = 0;
         while (!todo.isEmpty()) {
             String s = todo.poll();
             if (!seen.add(s)) continue;
@@ -56,6 +57,7 @@ public class ListConsolidated {
             f.gradeDues().forEach((g, d) -> gradeDues.merge(g, d, BigDecimal::add));
             f.statusCounts().forEach((st, n) -> statusCounts.merge(st, n, Integer::sum));
             members.addAll(f.members());
+            overdueCount += overdueCount(f.snapshot());
             due = due.add(f.snapshot().dueTotal());
             overdue = overdue.add(f.snapshot().overdueTotal());
             todo.addAll(settings.children(s));
@@ -64,7 +66,13 @@ public class ListConsolidated {
         response.send(new ConsolidatedResponse(count, due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString(),
                 self.people(), self.snapshot().dueTotal().setScale(2).toPlainString(),
                 self.snapshot().overdueTotal().setScale(2).toPlainString(), text(gradeDues), statusCounts,
-                text(self.gradeDues()), self.statusCounts(), members, self.members()));
+                text(self.gradeDues()), self.statusCounts(), members, self.members(),
+                overdueCount, overdueCount(self.snapshot())));
+    }
+
+    /** How many of a sheet's claims that count are overdue, over its people. */
+    private static int overdueCount(Rollup.Snapshot snapshot) {
+        return snapshot.people().values().stream().mapToInt(Rollup.Figures::overdueCount).sum();
     }
 
     /** Amounts as two-decimal text. */

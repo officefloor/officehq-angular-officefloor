@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 
-// The steward's dashboard: over the sheet, how many claims are PENDING, how many are in REVIEW, and how many
+// The steward's dashboard: over the sheet and all its descendants, how many claims are PENDING, how many are in REVIEW, and how many
 // overdue claims count (as the totals count them). A user who is not a steward sees the three cells empty.
 @Component({
   selector: 'app-dashboard',

@@ -131,6 +131,10 @@ interface Consolidated {
   selfGradeDueTotals: Record<string, string>;
   /** Per status, this sheet's own (as of the as-of date). */
   selfStatusCounts: Record<string, number>;
+  /** How many of the descendants' counting claims are overdue, added up. */
+  overdueCount?: number;
+  /** This sheet's own overdue count (as of the as-of date). */
+  selfOverdueCount?: number;
 }
 
 interface Patron {
@@ -214,9 +218,9 @@ const PERSON_COLUMNS = [
     />
     <app-dashboard
       [steward]="steward()"
-      [pending]="statusCount('PENDING')"
-      [review]="statusCount('REVIEW')"
-      [overdue]="overdueCount()"
+      [pending]="treeStatusCount('PENDING')"
+      [review]="treeStatusCount('REVIEW')"
+      [overdue]="treeOverdueCount()"
     />
     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
     <app-settings />
@@ -1421,6 +1425,16 @@ export class People {
           cents(d.gradeDueTotals?.[grade] ?? '0.00'),
       ),
     }));
+  });
+  /** How many claims on this sheet and its descendants have a status (the steward's dashboard). */
+  protected treeStatusCount(status: string): number {
+    const d = this.descendants();
+    return (this.asOfSet() ? (d.selfStatusCounts?.[status] ?? 0) : this.statusCount(status)) + (d.statusCounts?.[status] ?? 0);
+  }
+  /** How many overdue claims count on this sheet and its descendants (the steward's dashboard). */
+  protected readonly treeOverdueCount = computed(() => {
+    const d = this.descendants();
+    return (this.asOfSet() ? (d.selfOverdueCount ?? 0) : this.overdueCount()) + (d.overdueCount ?? 0);
   });
   /** Per status: how many claims on this sheet and its descendants have it. */
   protected readonly consolidatedStatuses = computed(() => {
