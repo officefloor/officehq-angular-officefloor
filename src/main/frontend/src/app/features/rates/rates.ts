@@ -115,6 +115,23 @@ export function gradeAt(grades: readonly GradeFrom[], date: string | null): stri
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Import rates" (submit)="importRates($event)">
+        <label for="import-rates">Import rates, one per line: grade,rate,from,to</label>
+        <textarea
+          id="import-rates"
+          data-testid="import-rates"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(inputValue($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-rates-submit" [disabled]="importing()">Import rates</button>
+        @if (importSet() !== null) {
+          <p role="status">Set <strong data-testid="import-rates-set">{{ importSet() }}</strong></p>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+        }
+      </form>
       <form aria-label="Rate preview" (submit)="runPreview($event)">
         <label for="rate-preview-grade">Preview grade</label>
         <select
@@ -191,10 +208,49 @@ export class Rates {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly importText = signal('');
+  protected readonly importSet = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importing = signal(false);
   protected readonly previewGrade = signal<string>('A');
   protected readonly previewPct = signal('');
   protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
   protected readonly previewError = signal<string | null>(null);
+
+  /** Set a rate per pasted line; any failing line refuses the whole import. */
+  protected async importRates(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.importing()) return;
+    this.importSet.set(null);
+    this.importError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    this.importing.set(true);
+    try {
+      const r = await firstValueFrom(
+        this.http.post<{ set: number; rates: Rate[] }>(`/api/sheets/${encodeURIComponent(sheet)}/import-rates`, {
+          by,
+          text: this.importText(),
+        }),
+      );
+      if (this.session.sheet() !== sheet) return;
+      for (const rate of r.rates) this.saved.emit(rate);
+      this.importText.set('');
+      this.importSet.set(r.set);
+    } catch (err) {
+      this.importError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The rates could not be imported.',
+      );
+    } finally {
+      this.importing.set(false);
+    }
+  }
 
   protected clearPreview(): void {
     this.previewResult.set(null);
