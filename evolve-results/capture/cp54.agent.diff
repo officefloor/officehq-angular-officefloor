@@ -1,0 +1,402 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 40f2706e..407b1edf 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -5,7 +5,7 @@ import { DatedValue, Session, valueIn } from '../../core/session';
+ 
+ export interface RoleAssignment {
+   user: string;
+-  /** clerk or steward. */
++  /** clerk, steward or viewer. */
+   role: string;
+ }
+ 
+@@ -77,7 +77,7 @@ function errorText(err: unknown, fallback: string): string {
+           [value]="roleUser()"
+           (input)="roleUser.set(inputValue($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -88,6 +88,7 @@ function errorText(err: unknown, fallback: string): string {
+         <datalist id="role-options">
+           <option value="clerk"></option>
+           <option value="steward"></option>
++          <option value="viewer"></option>
+         </datalist>
+         <button type="submit" data-testid="role-form-submit" [disabled]="roleBusy()">Set role</button>
+         @if (roleError(); as err) {
+@@ -405,8 +406,8 @@ export class Settings {
+       this.roleError.set('Enter a user name (no spaces).');
+       return;
+     }
+-    if (role !== 'clerk' && role !== 'steward') {
+-      this.roleError.set('Choose a role: clerk or steward.');
++    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
++      this.roleError.set('Choose a role: clerk, steward or viewer.');
+       return;
+     }
+     this.roleBusy.set(true);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+index 7de066a4..b31bdb30 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class AddClaim {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
+             SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people, Audit audit, Rollup rollup,
+-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         Long personId = request == null ? null : request.personId();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java b/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
+index 5cc69255..53f58817 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaimProof.java
+@@ -19,9 +19,10 @@ public class AddClaimProof {
+ 
+     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimProofRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit,
+-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         long cid;
+         try {
+             cid = Long.parseLong(claimId);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 2f7269d5..d22bb00a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -49,6 +49,7 @@ public class ChangeClaimStatus {
+     static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
+             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+             throws InvalidSheetException {
++        settings.refuseViewer(id, by);
+         if (action.equals("resettle")) return resettle(id, by, cid, claims, periods, settings, audit, rollup);
+         List<String> from;
+         String to;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java b/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
+index 4ec1d3be..1ea8dbf2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
+@@ -19,9 +19,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class DeferClaim {
+     public void defer(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimDeferRequest request, ClaimRepository claims, PeriodRepository periods, Audit audit,
+-            Rollup rollup, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
++            Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         long cid;
+         try {
+             cid = Long.parseLong(claimId);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index a93ea4f7..d2433d76 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -28,9 +28,10 @@ public class PasteClaims {
+ 
+     public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
+             SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people,
+-            Audit audit, Rollup rollup, ObjectResponse<PasteResponse> response) throws InvalidSheetException {
++            Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PasteResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         String text = request == null || request.text() == null ? "" : request.text();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+index 24708560..7fcbebba 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+@@ -25,6 +25,7 @@ public class ReassignClaim {
+             ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         long cid;
+         try {
+             cid = Long.parseLong(claimId);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index 1f8ea5de..e09a448b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class SaveClaim {
+     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimRequest request, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people, Audit audit, Rollup rollup,
+-            ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<ClaimResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         long cid;
+diff --git a/src/main/java/net/officefloor/hq/app/patron/AddPatron.java b/src/main/java/net/officefloor/hq/app/patron/AddPatron.java
+index 0457d773..30bd6eb3 100644
+--- a/src/main/java/net/officefloor/hq/app/patron/AddPatron.java
++++ b/src/main/java/net/officefloor/hq/app/patron/AddPatron.java
+@@ -17,10 +17,11 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class AddPatron {
+     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody PatronRequest request, SheetRepository sheets, PersonRepository people,
+-            PatronRepository patrons, Audit audit, ObjectResponse<PatronResponse> response)
++            PatronRepository patrons, Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PatronResponse> response)
+             throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         long pid;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+index 79036ded..f5c6d740 100644
+--- a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+@@ -18,9 +18,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class AddPeriod {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request,
+             SheetRepository sheets, PeriodRepository periods, Audit audit,
+-            ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String name = request.name() == null ? "" : request.name().trim();
+         if (name.isEmpty()) throw new InvalidSheetException("Enter a period name.");
+         if (name.length() > 200) throw new InvalidSheetException("Enter a period name of at most 200 characters.");
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 99b525ab..1f2a2a3f 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -22,6 +22,7 @@ public class ClosePeriod {
+             ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String name = request == null || request.name() == null ? "" : request.name().trim();
+         periods.lockSheet(id);
+         PeriodResponse period = periods.find(id, name);
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+index cfb1e20f..33513021 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -19,6 +19,7 @@ public class ReopenPeriod {
+             ObjectResponse<PeriodResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String name = request == null || request.name() == null ? "" : request.name().trim();
+         periods.lockSheet(id);
+         PeriodResponse period = periods.find(id, name);
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index a83ad9eb..d9033314 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -13,9 +13,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class AddPerson {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
+             SheetRepository sheets, PersonRepository people, Audit audit, Rollup rollup,
+-            ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String name = PersonFields.name(request);
+         String grade = PersonFields.grade(request);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+diff --git a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+index 2d6d02b3..46e18b76 100644
+--- a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+@@ -19,9 +19,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class HoldPerson {
+     public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody HoldRequest request, SheetRepository sheets, PersonRepository people, Rollup rollup,
+-            Audit audit, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++            Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         long pid;
+diff --git a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+index 0b73e400..5a979dd4 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+@@ -17,9 +17,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class RetirePerson {
+     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody RetireRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
+-            ObjectResponse<PersonResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         long pid;
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index 37c7c21f..aac1af99 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -15,9 +15,10 @@ public class SavePerson {
+     public void save(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody PersonRequest request, SheetRepository sheets, PersonRepository people, Audit audit,
+             Rollup rollup,
+-            ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException, PersonConflictException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String name = PersonFields.name(request);
+         String grade = PersonFields.grade(request);
+         LocalDate gradeFrom = PersonFields.gradeFrom(request);
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 2adc0622..b57533eb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -25,6 +25,7 @@ public class TakeStatement {
+             ClaimRepository claims, SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         long pid;
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index 95a1d4a9..0fad1e48 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -30,9 +30,10 @@ public class QuickAdd {
+ 
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+             SheetRepository sheets, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+-            Audit audit, Rollup rollup, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
++            Audit audit, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<QuickAddResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null));
+diff --git a/src/main/java/net/officefloor/hq/app/rate/SetRate.java b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+index b5c85c95..1c316b89 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/SetRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+@@ -19,9 +19,10 @@ public class SetRate {
+ 
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
+             SheetRepository sheets, RateRepository rates, Audit audit, Rollup rollup,
+-            ObjectResponse<RateResponse> response) throws InvalidSheetException {
++            net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<RateResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
+         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
+         String raw = request.pct() == null ? "" : request.pct().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index d63f06ab..dea023a8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -36,6 +36,7 @@ public class ChangeSetting {
+             ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String key = request == null || request.key() == null ? "" : request.key().trim();
+         boolean floor = SettingRepository.FLOOR.equals(key);
+         boolean gradeTerms = SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.TERMS + "-" + g).equals(key));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SetRole.java b/src/main/java/net/officefloor/hq/app/setting/SetRole.java
+index f6aa19c9..9f84d501 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SetRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SetRole.java
+@@ -9,20 +9,21 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Assign a user name a role on the sheet: clerk or steward. A refused assignment writes nothing. */
++/** Assign a user name a role on the sheet: clerk, steward or viewer (sees everything, changes nothing). A refused assignment writes nothing. */
+ public class SetRole {
+-    private static final Set<String> ROLES = Set.of("clerk", "steward");
++    private static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
+ 
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
+             SheetRepository sheets, SettingRepository settings, Audit audit,
+             ObjectResponse<RoleResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String user = request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty() || user.length() > 200 || user.contains(" "))
+             throw new InvalidSheetException("Enter a user name (no spaces).");
+         String role = request.role() == null ? "" : request.role().trim();
+-        if (!ROLES.contains(role)) throw new InvalidSheetException("Choose a role: clerk or steward.");
++        if (!ROLES.contains(role)) throw new InvalidSheetException("Choose a role: clerk, steward or viewer.");
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         settings.setRole(id, user, role);
+         audit.record("ROLE_SET sheet=" + id + " by=" + by + " user=" + user + " role=" + role);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 91abab8f..f10fb4b3 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -249,6 +249,12 @@ public class SettingRepository {
+         return m;
+     }
+ 
++    /** A viewer sees everything and may change nothing: refuse any change the user would make. */
++    public void refuseViewer(String sheetId, String user) throws net.officefloor.hq.app.sheet.InvalidSheetException {
++        if ("viewer".equals(role(sheetId, user)))
++            throw new net.officefloor.hq.app.sheet.InvalidSheetException("A viewer may not change anything.");
++    }
++
+     /** Whether a user's role on the sheet may take an action of the permission matrix. */
+     public boolean allowed(String sheetId, String action, String user) {
+         String v = get(sheetId, "perm-" + action);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 168978b9..cd261fcc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -10,10 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Change a sheet's today. A refused change writes nothing. */
+ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
+-            SheetRepository repository, Rollup rollup, ObjectResponse<SheetResponse> response)
++            SheetRepository repository, Rollup rollup, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<SheetResponse> response)
+             throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
+         String raw = request == null || request.today() == null ? "" : request.today().trim();
+         if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new InvalidSheetException("Enter today as yyyy-mm-dd.");
+         LocalDate today;
+diff --git a/src/main/resources/db/migration/V33__role_viewer.sql b/src/main/resources/db/migration/V33__role_viewer.sql
+new file mode 100644
+index 00000000..1ee7be3c
+--- /dev/null
++++ b/src/main/resources/db/migration/V33__role_viewer.sql
+@@ -0,0 +1,11 @@
++-- A third role, viewer: sees everything and may change nothing. The role check is rebuilt to allow it.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id) ON DELETE CASCADE,
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL,
++    PRIMARY KEY (sheet_id, user_name),
++    CONSTRAINT sheet_role_known CHECK (role IN ('clerk', 'steward', 'viewer'))
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
