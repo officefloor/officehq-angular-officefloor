@@ -456,6 +456,31 @@ const PERSON_COLUMNS = [
         @if (bulkSettleError(); as err) {
           <p role="alert" data-testid="bulk-settle-error">{{ err }}</p>
         }
+        @if (voidReasons.reasons().length > 0) {
+          <label for="bulk-void-reason">Void reason for the selected claims</label>
+          <select
+            id="bulk-void-reason"
+            data-testid="bulk-void-reason"
+            (change)="setBulkVoidReason(inputValue($event))"
+          >
+            <option value="" [selected]="bulkVoidReason() === ''">Choose a reason</option>
+            @for (r of voidReasons.reasons(); track r) {
+              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" [disabled]="bulkVoiding()" (click)="bulkVoid()">
+          Void selected claims
+        </button>
+        @if (bulkVoidResult(); as r) {
+          <p role="status">
+            Voided <strong data-testid="bulk-voided">{{ r.voided }}</strong>,
+            refused <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkVoidError(); as err) {
+          <p role="alert" data-testid="bulk-void-error">{{ err }}</p>
+        }
         <label for="bulk-reassign-to">Move the selected claims to</label>
         <select
           id="bulk-reassign-to"
@@ -1320,7 +1345,7 @@ export class People {
     const today = this.session.today();
     return this.claims().filter((c) => isReviewLate(c, sla, today)).length;
   });
-  private readonly voidReasons = inject(VoidReasons);
+  protected readonly voidReasons = inject(VoidReasons);
   /** Per void reason on the list: how many of the sheet's VOID claims were voided with it. */
   protected readonly voidSummary = computed<VoidReasonSummary[]>(() => {
     const claims = this.claims();
@@ -1361,6 +1386,12 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkSettleError = signal<string | null>(null);
   protected readonly bulkSettling = signal(false);
+  /** What the last bulk void reported; cleared while the next one runs. */
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly bulkVoidError = signal<string | null>(null);
+  protected readonly bulkVoiding = signal(false);
+  /** The void reason chosen for the selected claims (blank: none). */
+  protected readonly bulkVoidReason = signal('');
   /** The number of the sheet's last settle batch; null when there has been none. */
   protected readonly lastBatch = signal<number | null>(null);
   /** The person (by id; blank: none chosen) to move the selected claims to. */
@@ -1464,6 +1495,9 @@ export class People {
         this.bulkSettleResult.set(null);
         this.bulkSettleError.set(null);
         this.lastBatch.set(null);
+        this.bulkVoidResult.set(null);
+        this.bulkVoidError.set(null);
+        this.bulkVoidReason.set('');
         this.bulkReassignTo.set('');
         this.bulkReassignResult.set(null);
         this.bulkReassignError.set(null);
@@ -2410,8 +2444,59 @@ export class People {
     });
     this.bulkOpenError.set(null);
     this.bulkSettleError.set(null);
+    this.bulkVoidError.set(null);
     this.bulkReassignError.set(null);
     this.bulkRedateError.set(null);
+  }
+
+  protected setBulkVoidReason(reason: string): void {
+    this.bulkVoidReason.set(reason);
+    this.bulkVoidError.set(null);
+  }
+
+  /**
+   * Void the selected claims together with the chosen reason: the server voids each that can be voided in
+   * list order, exactly as voiding it alone would, and leaves each that cannot as it is. Shows how many were
+   * voided and how many refused.
+   */
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoiding()) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkVoidError.set('Load a sheet first.');
+      return;
+    }
+    const claimIds = [...this.selectedClaims()];
+    const reason = this.bulkVoidReason();
+    this.bulkVoiding.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ voided: number; refused: number }>(`${base}/bulk-void`, {
+          by,
+          claimIds,
+          reason: reason === '' ? null : reason,
+        }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.selectedClaims.set(new Set());
+        this.bulkVoidReason.set('');
+        this.bulkVoidResult.set(r);
+      }
+    } catch (err) {
+      this.bulkVoidError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected claims could not be voided.',
+      );
+    } finally {
+      this.bulkVoiding.set(false);
+    }
   }
 
   /**
