@@ -511,6 +511,9 @@ public class PersonRepository {
             jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text)"
                     + " SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? AND claim_id = ? ORDER BY seq",
                     toSheet, newClaim, sheetId, claimId);
+            jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit)"
+                    + " SELECT ?, ?, label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY seq",
+                    toSheet, newClaim, sheetId, claimId);
         }
         return new Transferred(newId, claimIds);
     }
@@ -538,6 +541,7 @@ public class PersonRepository {
         String claimsOf = "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?";
         jdbc.update("DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
         jdbc.update("DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
+        jdbc.update("DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN (" + claimsOf + ")", sheetId, sheetId, id);
         jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)", sheetId, id, id);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheetId, id);

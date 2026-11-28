@@ -59,6 +59,8 @@ export interface Claim {
   comments?: string[];
   /** The number of the settle batch that settled it; null when it was not settled by one. */
   batch?: number | null;
+  /** Its lines, in the order added ("<label> <qty> x <unit>"); with lines, its amount is their total. */
+  lines?: string[];
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
@@ -433,6 +435,36 @@ export function dueText(d: number | null): string {
           </select>
           <button type="button" data-testid="claim-reassign" [attr.aria-label]="'Move claim ' + c.id"
             [disabled]="acting() === c.id" (click)="reassign(c)">Move</button>
+          <ol [attr.aria-label]="'Lines of claim ' + c.id" data-testid="claim-lines">
+            @for (line of c.lines ?? []; track $index) {
+              <li data-testid="claim-lines-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-line-label-' + c.id">Line label</label>
+          <input
+            [id]="'claim-line-label-' + c.id"
+            data-testid="claim-line-label"
+            [value]="lineDraft(c.id).label"
+            (input)="setLineField(c.id, 'label', inputValue($event))"
+          />
+          <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+          <input
+            [id]="'claim-line-qty-' + c.id"
+            inputmode="numeric"
+            data-testid="claim-line-qty"
+            [value]="lineDraft(c.id).qty"
+            (input)="setLineField(c.id, 'qty', inputValue($event))"
+          />
+          <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+          <input
+            [id]="'claim-line-unit-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-line-unit"
+            [value]="lineDraft(c.id).unit"
+            (input)="setLineField(c.id, 'unit', inputValue($event))"
+          />
+          <button type="button" data-testid="claim-line-add" [attr.aria-label]="'Add a line to claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="addLine(c)">Add line</button>
           <ol [attr.aria-label]="'Comments on claim ' + c.id" data-testid="claim-comments">
             @for (line of c.comments ?? []; track $index) {
               <li data-testid="claim-comments-line">{{ line }}</li>
@@ -709,6 +741,50 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be split.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The line typed for each claim, by claim id. */
+  protected readonly lineDrafts = signal<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  protected lineDraft(id: number): { label: string; qty: string; unit: string } {
+    return this.lineDrafts()[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  protected setLineField(id: number, field: 'label' | 'qty' | 'unit', value: string): void {
+    this.lineDrafts.update((r) => ({ ...r, [id]: { ...this.lineDraft(id), [field]: value } }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Add the line typed to a claim; a line that is not allowed is refused on its row (the server decides). */
+  protected async addLine(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const line = this.lineDraft(c.id);
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/line`;
+      const saved = await firstValueFrom(
+        this.http.post<Claim>(url, { by, label: line.label, qty: line.qty, unit: line.unit }),
+      );
+      this.lineDrafts.update((r) => ({ ...r, [c.id]: { label: '', qty: '', unit: '' } }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The line could not be added.',
       });
     } finally {
       this.acting.set(null);

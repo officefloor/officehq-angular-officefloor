@@ -39,6 +39,28 @@ public class ClaimRepository {
                 sheetId, claimId, by, Date.valueOf(on), text);
     }
 
+    /** Add a line to a claim: its label, quantity and unit amount. */
+    public void addLine(String sheetId, long claimId, String label, int qty, BigDecimal unit) {
+        jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
+                sheetId, claimId, label, qty, unit);
+    }
+
+    /** The sum of a claim's lines (quantity times unit amount), or null when it has no lines. */
+    public BigDecimal linesTotal(String sheetId, long claimId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                Integer.class, sheetId, claimId);
+        if (n == null || n == 0) return null;
+        BigDecimal total = jdbc.queryForObject("SELECT SUM(qty * unit) FROM claim_line WHERE sheet_id = ? AND claim_id = ?",
+                BigDecimal.class, sheetId, claimId);
+        return (total == null ? BigDecimal.ZERO : total).setScale(2);
+    }
+
+    /** Set a DRAFT claim's amount; returns whether it was set. */
+    public boolean setDraftAmount(String sheetId, long id, BigDecimal amount) {
+        return jdbc.update("UPDATE claim SET amount = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
+                amount, id, sheetId) > 0;
+    }
+
     /** The sheet's today on the claim's latest status log line of the given status; null when it has none. */
     public LocalDate lastLoggedOn(String sheetId, long claimId, String status) {
         List<LocalDate> on = jdbc.query("SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY seq DESC",
@@ -68,8 +90,15 @@ public class ClaimRepository {
                 rs -> {
                     batches.put(rs.getLong(1), rs.getInt(2));
                 }, sheetId);
+        java.util.Map<Long, List<String>> claimLines = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY seq",
+                rs -> {
+                    claimLines.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " " + rs.getInt(3) + " x " + rs.getBigDecimal(4).setScale(2).toPlainString());
+                }, sheetId);
         for (ClaimResponse c : found)
-            out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())));
+            out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id()))
+                    .withLines(claimLines.get(c.id())));
         return out;
     }
 

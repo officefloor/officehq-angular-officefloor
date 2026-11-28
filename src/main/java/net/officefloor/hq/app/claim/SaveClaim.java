@@ -31,7 +31,16 @@ public class SaveClaim {
         }
         Long personId = claims.personOf(id, cid);
         if (personId == null) throw new InvalidSheetException("No such claim.");
-        BigDecimal amount = ClaimFields.amount(request);
+        // A claim with lines has the sum of its lines as its amount: left blank it keeps it, another is refused.
+        BigDecimal linesTotal = claims.linesTotal(id, cid);
+        BigDecimal amount;
+        if (linesTotal != null && (request == null || request.amount() == null || request.amount().isBlank())) {
+            amount = linesTotal;
+        } else {
+            amount = ClaimFields.amount(request);
+            if (linesTotal != null && amount.compareTo(linesTotal) != 0)
+                throw new InvalidSheetException("The claim has lines: its amount is their total, " + linesTotal.toPlainString() + ".");
+        }
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
         String corrects = ClaimFields.corrects(request, amount, id, personId, claims);

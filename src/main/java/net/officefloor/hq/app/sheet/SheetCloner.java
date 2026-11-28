@@ -121,6 +121,9 @@ public class SheetCloner {
                 jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text)"
                         + " SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? AND claim_id = ? ORDER BY seq",
                         to, newClaim, from, claimId);
+                jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit)"
+                        + " SELECT ?, ?, label, qty, unit FROM claim_line WHERE sheet_id = ? AND claim_id = ? ORDER BY seq",
+                        to, newClaim, from, claimId);
             }
         }
         return new Cloned(claimIds);
