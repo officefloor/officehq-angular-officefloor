@@ -9,23 +9,25 @@ package net.officefloor.hq.app.claim;
  * bound figure (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
  * negative amount), the number of the SETTLED claim of the same person it corrects (null otherwise), and
  * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then, and its
- * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>").
+ * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>"), and
+ * the date (yyyy-mm-dd) it was deferred until (null when never deferred): while the sheet's today is
+ * before it, an OPEN claim is deferred.
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
-        java.util.List<String> log) {
+        java.util.List<String> log, String deferredUntil) {
 
     /** A claim whose status log is not read here. */
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy) {
         this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
-                java.util.List.of());
+                java.util.List.of(), null);
     }
 
     /** The same claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines));
+                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil);
     }
 
     /** A claim whose due-by is not known here. */
@@ -44,6 +46,12 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
             String settledDue, String openedBy, String corrects) {
         this(id, personId, amount, date, note, status, number, settledDue, openedBy, false, null, corrects);
+    }
+
+    /** Whether it is deferred on a date (the sheet's today): OPEN, and deferred until after that date. */
+    public boolean deferredOn(java.time.LocalDate today) {
+        return deferredUntil != null && today != null && status.equals("OPEN")
+                && today.isBefore(java.time.LocalDate.parse(deferredUntil));
     }
 
     /** Whether it is a correction: it names the settled claim it corrects (its amount is negative). */

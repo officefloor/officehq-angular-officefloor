@@ -32,13 +32,23 @@ export interface Claim {
   dueBy?: string | null;
   /** Its status log, oldest first: one line per status it has had ("<STATUS> by <user> on <date> due=<due>"). */
   log?: string[];
+  /** yyyy-mm-dd: the date it was deferred until; null when never deferred. */
+  deferredUntil?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
-/** Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do. */
-export function counts(c: Claim): boolean {
-  return isOpen(c) || c.status === 'SETTLED';
+/**
+ * Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do,
+ * and never one deferred on the sheet's today.
+ */
+export function counts(c: Claim, today: string | null = null): boolean {
+  return (isOpen(c) || c.status === 'SETTLED') && !isDeferred(c, today);
+}
+
+/** Whether a claim is deferred on the sheet's today: OPEN, and deferred until after it. */
+export function isDeferred(c: Claim, today: string | null): boolean {
+  return c.status === 'OPEN' && c.deferredUntil != null && today !== null && today < c.deferredUntil;
 }
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */
@@ -167,7 +177,7 @@ export function dueBy(c: Claim, terms: number): string {
 
 /** Whether a claim is overdue: OPEN (or PENDING) and its due-by is before the sheet's today. */
 export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
-  return isOpen(c) && today !== null && dueBy(c, terms) < today;
+  return isOpen(c) && today !== null && !isDeferred(c, today) && dueBy(c, terms) < today;
 }
 
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
@@ -240,6 +250,8 @@ export function dueText(d: number | null): string {
           — <span data-testid="claim-status">{{ c.status }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+          — deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span>
+          until <span data-testid="claim-deferred-until">{{ deferred(c) ? c.deferredUntil : '' }}</span>
           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -264,6 +276,16 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-reject" [attr.aria-label]="'Reject claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'reject')">Reject</button>
+          <label [for]="'claim-defer-date-' + c.id">Defer until</label>
+          <input
+            [id]="'claim-defer-date-' + c.id"
+            type="date"
+            data-testid="claim-defer-date"
+            [value]="deferDates()[c.id] ?? ''"
+            (input)="setDeferDate(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-defer" [attr.aria-label]="'Defer claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
             Edit
           </button>
@@ -339,6 +361,52 @@ export class Claims {
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** The date typed to defer each claim until, by claim id. */
+  protected readonly deferDates = signal<Record<number, string>>({});
+
+  protected setDeferDate(id: number, date: string): void {
+    this.deferDates.update((r) => ({ ...r, [id]: date }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected deferred(c: Claim): boolean {
+    return isDeferred(c, this.session.today());
+  }
+
+  /** Defer an OPEN claim until the date typed; a deferral that is not allowed is refused on its row. */
+  protected async defer(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const until = (this.deferDates()[c.id] ?? '').trim();
+    if (until === '') {
+      this.rowError.set({ id: c.id, message: 'Enter the date to defer the claim until.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/defer`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, until }));
+      this.deferDates.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be deferred.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
   }
 
   protected setReassignTo(id: number, personId: string): void {

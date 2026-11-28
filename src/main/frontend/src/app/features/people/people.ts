@@ -51,10 +51,10 @@ interface Patron {
 
 /**
  * Whether a claim counts in the live totals: as {@link counts}, but not an OPEN or PENDING one dated
- * within one of its person's holds, unless a statement binds it.
+ * within one of its person's holds, unless a statement binds it; never one deferred on the sheet's today.
  */
-function countsLive(c: Claim, p: Person | undefined): boolean {
-  return counts(c) && !(isOpen(c) && !isBound(c) && heldOn(p, c.date));
+function countsLive(c: Claim, p: Person | undefined, today: string | null): boolean {
+  return counts(c, today) && !(isOpen(c) && !isBound(c) && heldOn(p, c.date));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
@@ -378,7 +378,7 @@ export class People {
   private readonly claimedCents = computed(() => {
     const people = this.peopleById();
     const by = new Map<number, number>();
-    for (const c of this.claims()) if (countsLive(c, people.get(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   protected readonly claimedTotal = computed(() =>
@@ -401,7 +401,7 @@ export class People {
     const by = new Map<number, { count: number; cents: number }>();
     for (const c of this.claims()) {
       const p = people.get(c.personId);
-      if (p === undefined || !countsLive(c, p) || !isOverdue(c, terms, today)) continue;
+      if (p === undefined || !countsLive(c, p, this.session.today()) || !isOverdue(c, terms, today)) continue;
       const o = by.get(p.id) ?? { count: 0, cents: 0 };
       const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
       by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
@@ -429,7 +429,7 @@ export class People {
       for (const period of this.periods()) {
         let sum = 0;
         for (const c of this.claimsByPerson().get(p.id) ?? []) {
-          if (!countsLive(c, p) || c.date < period.from || c.date > period.to) continue;
+          if (!countsLive(c, p, this.session.today()) || c.date < period.from || c.date > period.to) continue;
           sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
         }
         sums.set(period.name, sum);
@@ -799,7 +799,7 @@ export class People {
     let sum = 0;
     let anyFigure = false;
     for (const c of this.claims()) {
-      if (c.personId !== p.id || !countsLive(c, p)) continue;
+      if (c.personId !== p.id || !countsLive(c, p, this.session.today())) continue;
       const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
       if (d !== null) {
         sum += d;

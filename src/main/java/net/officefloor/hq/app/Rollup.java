@@ -78,7 +78,7 @@ public class Rollup {
             BigDecimal overdue = ZERO;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
-                if (c.personId() != p.id() || !counts(c, p)) continue;
+                if (c.personId() != p.id() || !counts(c, p, today)) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                         rounding(roundDate(c, dates), policy));
@@ -129,7 +129,7 @@ public class Rollup {
         for (Long pid : byId.keySet()) totals.put(pid, ZERO);
         for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
-            if (p == null || !counts(c, p)) continue;
+            if (p == null || !counts(c, p, today)) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                     rounding(roundDate(c, dates), policy));
@@ -185,9 +185,11 @@ public class Rollup {
 
     /**
      * Whether a claim counts in the live totals: OPEN, PENDING or SETTLED, but not an OPEN or PENDING one
-     * dated within one of its person's holds, unless a statement binds it.
+     * dated within one of its person's holds, unless a statement binds it; never one deferred on the
+     * sheet's today.
      */
-    public static boolean counts(ClaimResponse c, PersonResponse p) {
+    public static boolean counts(ClaimResponse c, PersonResponse p, LocalDate today) {
+        if (c.deferredOn(today)) return false;
         return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.heldOn(c.date())));
     }
 
@@ -255,7 +257,7 @@ public class Rollup {
 
     /** Whether a claim is overdue: open, and its due-by (else its date plus the terms) is before the sheet's today. */
     public static boolean isOverdue(ClaimResponse c, Late late) {
-        if (!isOpen(c) || late == null || late.today() == null) return false;
+        if (!isOpen(c) || late == null || late.today() == null || c.deferredOn(late.today())) return false;
         LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
         return dueBy.isBefore(late.today());
     }
@@ -282,7 +284,7 @@ public class Rollup {
      * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
-        if (figure == null || late == null || late.today() == null || !isOpen(c)) return ZERO;
+        if (figure == null || late == null || late.today() == null || !isOpen(c) || c.deferredOn(late.today())) return ZERO;
         if (c.isCorrection()) return ZERO;
         LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;
