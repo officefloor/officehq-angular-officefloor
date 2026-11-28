@@ -47,6 +47,8 @@ interface Person {
   clashing?: boolean;
   /** The sheet the person was transferred from; null when they were not transferred here. */
   origin?: string | null;
+  /** The person's past retirements: each from its date to the day they were unretired. */
+  retirements?: { from: string; to: string }[];
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -517,6 +519,20 @@ function csvField(v: string): string {
             >
               Retire
             </button>
+            <button
+              type="button"
+              data-testid="person-unretire"
+              [attr.aria-label]="'Unretire ' + p.name"
+              [disabled]="retiring() === p.id"
+              (click)="unretire(p)"
+            >
+              Unretire
+            </button>
+            <ul [attr.aria-label]="'Past retirements of ' + p.name">
+              @for (r of p.retirements ?? []; track $index) {
+                <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+              }
+            </ul>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
             <ul [attr.aria-label]="'Holds of ' + p.name">
               @for (h of p.holds; track $index) {
@@ -1075,6 +1091,36 @@ export class People {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The person could not be retired.',
+      });
+    } finally {
+      this.retiring.set(null);
+    }
+  }
+
+  /** Unretire the person on the sheet's today; anyone not retired is refused. */
+  protected async unretire(p: Person): Promise<void> {
+    if (this.retiring() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.retiring.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/unretire`, { by }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The person could not be unretired.',
       });
     } finally {
       this.retiring.set(null);

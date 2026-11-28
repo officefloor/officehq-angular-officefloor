@@ -94,6 +94,11 @@ public class PersonRepository {
                 (RowCallbackHandler) rs -> aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                         .add(rs.getString(2)),
                 sheetId);
+        Map<Long, List<PastRetirement>> retirements = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY to_date, from_date, id",
+                (RowCallbackHandler) rs -> retirements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(new PastRetirement(rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString())),
+                sheetId);
         Set<String> treeNames = treeNames(sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
@@ -105,7 +110,7 @@ public class PersonRepository {
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
-                    List.copyOf(own), clashing, p.origin()));
+                    List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of()))));
         }
         return out;
     }
@@ -125,7 +130,7 @@ public class PersonRepository {
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
-            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false, rs.getString(13));
+            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false, rs.getString(13), List.of());
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -165,6 +170,13 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), id, sheetId);
     }
 
+    /** Unretire a person on the sheet on a date: no longer retired, the retirement kept from its date to that day. */
+    public void unretire(String sheetId, long id, LocalDate from, LocalDate on) {
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+                sheetId, id, Date.valueOf(from), Date.valueOf(on));
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
+    }
+
     /** Add a hold on a person on the sheet, from a date to an optional date (null: open-ended). */
     public void hold(String sheetId, long id, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
@@ -178,13 +190,20 @@ public class PersonRepository {
         return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
     }
 
-    /** Refuses a claim dated after the person's retirement date. */
+    /** Refuses a claim dated after the person's retirement date, or after the from and before the to of a past retirement. */
     public void requireNotRetiredOn(String sheetId, long id, LocalDate date)
             throws InvalidSheetException {
         LocalDate from = retiredFrom(sheetId, id);
         if (from != null && date.isAfter(from))
             throw new InvalidSheetException(
                     "This person is retired from " + from + "; a claim cannot be dated after that.");
+        List<Object[]> past = jdbc.query("SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date < ? AND to_date > ? ORDER BY from_date, id",
+                (rs, n) -> new Object[] { rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate() },
+                sheetId, id, Date.valueOf(date), Date.valueOf(date));
+        if (!past.isEmpty())
+            throw new InvalidSheetException("This person was retired from " + past.get(0)[0] + " to " + past.get(0)[1]
+                    + "; a claim cannot be dated within that.");
     }
 
     /** The version of a person on the sheet, or null when there is no such person there. */
@@ -374,6 +393,7 @@ public class PersonRepository {
         // The merged person leaves, with their statements, holds, watchers, grades and contact.
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
@@ -427,6 +447,9 @@ public class PersonRepository {
                 toSheet, newId, sheetId, id);
         jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date)"
                 + " SELECT ?, ?, from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                toSheet, newId, sheetId, id);
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date)"
+                + " SELECT ?, ?, from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 toSheet, newId, sheetId, id);
         Map<Long, Long> claimIds = new java.util.LinkedHashMap<>();
         for (Long claimId : jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?"
@@ -485,6 +508,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", id, sheetId);
