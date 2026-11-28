@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e91d5cdf..bf935446 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -720,6 +720,7 @@ const PERSON_COLUMNS = [
+             @if (shows('overdue-count')) {
+             — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
+             }
++            — score <span data-testid="person-score">{{ scoreOf(p) }}</span>
+             @if (shows('overdue-total')) {
+             totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
+             }
+@@ -1091,7 +1092,8 @@ export class People {
+   protected readonly listed = computed(() => {
+     let shown = this.session.showRetired() ? this.people() : this.people().filter((p) => p.retiredFrom === null);
+     const visible = this.restrictedTo();
+-    if (visible !== null) shown = shown.filter((p) => visible.has(p.id));
++    const own = this.addedHere();
++    if (visible !== null) shown = shown.filter((p) => visible.has(p.id) || own.has(p.id));
+     return this.sorted(shown, this.session.sortBy());
+   });
+   protected readonly sortKeys = SORT_KEYS;
+@@ -1287,6 +1289,8 @@ export class People {
+   });
+   /** Whether the signed-in user holds the restricted role on the sheet. */
+   private readonly restricted = signal(false);
++  /** The people added on this screen since the sheet was last read: listed here until the next read. */
++  private readonly addedHere = signal<ReadonlySet<number>>(new Set());
+   /** The sheet's crews (lead and members by person id), as read with the people list. */
+   private readonly crewLinks = signal<{ leadId: number; memberIds: number[] }[]>([]);
+   /**
+@@ -1670,6 +1674,7 @@ export class People {
+       this.session.loads();
+       untracked(() => {
+         this.people.set([]);
++        this.addedHere.set(new Set());
+         this.claims.set([]);
+         this.tagsLeft.set([]);
+         this.rates.set([]);
+@@ -2373,6 +2378,15 @@ export class People {
+     return this.overdueByPerson().get(personId) ?? { count: 0, cents: 0 };
+   }
+ 
++  /**
++   * A person's score: their settled figures (the due of their SETTLED claims that count) divided by 100,
++   * minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
++   */
++  protected scoreOf(p: Person): string {
++    const scaled = this.splitOf(p).settled - 5 * 10000 * this.overdueOf(p.id).count;
++    return String(divHalfEven(scaled, 10000) + 0);
++  }
++
+   protected claimedOf(personId: number): string {
+     return money(this.claimedCents().get(personId) ?? 0);
+   }
+@@ -3116,6 +3130,7 @@ export class People {
+         this.periods.set(periods);
+         this.patrons.set(patrons);
+         this.plans.set(plans);
++        this.addedHere.set(new Set());
+         this.people.set(list);
+       }
+     } catch {
+@@ -3175,6 +3190,7 @@ export class People {
+       if (id === null) {
+         const p = await firstValueFrom(this.http.post<Person>(this.url(sheet), body));
+         this.people.update((list) => [...list.filter((x) => x.id !== p.id), p]);
++        this.addedHere.update((ids) => new Set(ids).add(p.id));
+       } else {
+         const p = await firstValueFrom(this.http.put<Person>(`${this.url(sheet)}/${id}`, body));
+         this.people.update((list) => list.map((x) => (x.id === p.id ? p : x)));
+@@ -3220,6 +3236,7 @@ export class People {
+       );
+       if (this.session.sheet() !== sheet) return;
+       if (!this.people().some((x) => x.id === r.person.id)) this.people.update((list) => [...list, r.person]);
++      if (r.personAdded) this.addedHere.update((ids) => new Set(ids).add(r.person.id));
+       this.claimSaved(r.claim);
+       this.quickName.set('');
+       this.quickAmount.set('');
