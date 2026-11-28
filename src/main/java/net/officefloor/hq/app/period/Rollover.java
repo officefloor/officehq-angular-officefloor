@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * year's last period (the due of their claims that count, whose due-by falls in a period of the old year,
  * OPEN or PENDING at that period's end) to their opening balance for the new year's first period, writing
  * OPENING_SET for each, then ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt;. A year's open figures are carried
- * once: rolling it over again (until that rollover is undone) only generates missing periods. A year not of four digits, a year
+ * once: rolling it over again (until that rollover is undone) only generates missing periods. After ROLLOVER,
+ * every period of the old year still open is soft-closed in start-date order, writing PERIOD_SOFT_CLOSED for each. A year not of four digits, a year
  * with no periods, or anyone but a steward is refused and writes nothing.
  */
 public class Rollover {
@@ -83,6 +84,12 @@ public class Rollover {
         // Kept as the sheet's last rollover, so its maker can undo it on this sheet-today.
         log.record(id, year, by, sheets.today(id), carry, made.stream().map(PeriodResponse::name).toList(), added);
         audit.record("ROLLOVER sheet=" + id + " by=" + by + " fy=FY" + year + " periods=" + made.size());
+        // Then every period of the old year still open is soft-closed, in start-date order, as a soft close would.
+        for (PeriodResponse p : periods.list(id)) {
+            if (ClaimRepository.fiscalYearOf(LocalDate.parse(p.from()), startMonth) != year) continue;
+            if (p.closed() || p.soft()) continue;
+            PeriodCloser.softCloseNow(id, by, p, periods, rollup, audit);
+        }
         // The whole period list, so the screen shows the new openings too.
         response.send(new GeneratePeriodsResponse(made.size(), periods.list(id)));
     }

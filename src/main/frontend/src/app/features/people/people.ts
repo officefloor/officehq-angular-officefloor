@@ -1733,6 +1733,19 @@ export class People {
   protected readonly generatingPlans = signal(false);
 
   constructor() {
+    // A change of the parent sheet changes which ancestors' rates apply: re-read the rates then.
+    effect(() => {
+      this.session.parent();
+      const sheet = untracked(() => this.session.sheet());
+      if (!sheet) return;
+      firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`))
+        .then((rates) => {
+          if (this.session.sheet() === sheet) this.rates.set(rates);
+        })
+        .catch(() => {
+          // the rates stay as they are; the next load re-reads them
+        });
+    });
     // Re-read the people whenever a sheet is (re-)loaded.
     effect(() => {
       const sheet = this.session.sheet();
