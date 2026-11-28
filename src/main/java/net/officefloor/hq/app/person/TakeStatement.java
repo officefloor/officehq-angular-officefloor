@@ -46,8 +46,8 @@ public class TakeStatement {
         boolean anyFigure = false;
         int counted = 0;
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
-            // Counts as in the totals: SETTLED, or OPEN while the person is not held.
-            boolean counts = c.status().equals("SETTLED") || (c.status().equals("OPEN") && !person.held());
+            // Counts as in the totals: SETTLED, or OPEN (or PENDING) while the person is not held.
+            boolean counts = Rollup.counts(c, person.held());
             if (!counts) {
                 claims.setStated(id, c.id(), false, null);
                 continue;
@@ -75,7 +75,7 @@ public class TakeStatement {
     private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
             BigDecimal floor, java.math.RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
-        if (c.stated()) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+        if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
         return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date())), Rollup.floorOf(c, floor), mode);
     }
 }

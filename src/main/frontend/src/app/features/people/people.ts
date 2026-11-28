@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -35,9 +35,9 @@ interface Patron {
   patronId: number;
 }
 
-/** Whether a claim counts in the live totals: as {@link counts}, but not OPEN while its person is held. */
+/** Whether a claim counts in the live totals: as {@link counts}, but not OPEN or PENDING while its person is held. */
 function countsLive(c: Claim, held: boolean): boolean {
-  return counts(c) && !(held && c.status === 'OPEN');
+  return counts(c) && !(held && isOpen(c));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
@@ -288,7 +288,7 @@ export class People {
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
     return by;
   });
-  /** Each person's claimed cents: only OPEN and SETTLED claims count (OPEN ones not while the person is held). */
+  /** Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not while the person is held). */
   private readonly claimedCents = computed(() => {
     const held = this.heldIds();
     const by = new Map<number, number>();
@@ -305,7 +305,7 @@ export class People {
     money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
   );
   /**
-   * Each person's overdue claims that count (OPEN, person not held, due-by before the sheet's today):
+   * Each person's overdue claims that count (OPEN or PENDING, person not held, due-by before the sheet's today):
    * how many, and the sum of their figures (a claim with no figure adds nothing).
    */
   private readonly overdueByPerson = computed(() => {

@@ -13,7 +13,7 @@ export interface Claim {
   /** yyyy-mm-dd. */
   date: string;
   note: string;
-  /** DRAFT, OPEN, SETTLED or VOID. */
+  /** DRAFT, OPEN, PENDING (a clerk settled it above the clerk limit; awaiting a steward), SETTLED or VOID. */
   status: ClaimStatus;
   /** Given when opened; null for a draft or a voided claim. */
   /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
@@ -30,14 +30,24 @@ export interface Claim {
   corrects: string | null;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
-/** Whether a claim counts toward claimed, due-total and the totals: only OPEN and SETTLED do. */
+/** Whether a claim counts toward claimed, due-total and the totals: only OPEN, PENDING and SETTLED do. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return isOpen(c) || c.status === 'SETTLED';
 }
 
-type StatusAction = 'open' | 'settle' | 'void';
+/** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether the last statement binds a claim's figure: stated, and not PENDING (which shows its live figure). */
+export function isBound(c: Claim): boolean {
+  return c.stated && c.status !== 'PENDING';
+}
+
+type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
 /** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
@@ -105,7 +115,7 @@ export function claimDueCents(c: Claim, pct: string | null, floor: string, late:
   if (c.settledDue !== null) return cents(c.settledDue);
   const halfUp = roundsHalfUp(c, all, late.policy);
   let figure: number | null;
-  if (c.stated) figure = c.statedDue === null ? null : cents(c.statedDue);
+  if (isBound(c)) figure = c.statedDue === null ? null : cents(c.statedDue);
   else {
     const live = dueCents(cents(c.amount), pct, halfUp);
     figure = live === null || c.corrects != null ? live : Math.max(live, cents(floor));
@@ -134,7 +144,7 @@ export function lateCents(c: Claim, figure: number, late: Late, halfUp = false):
 
 /** Whether a claim keeps a figure whatever the rates: a settled or stated one. */
 export function hasFixedFigure(c: Claim): boolean {
-  return c.settledDue !== null || (c.stated && c.statedDue !== null);
+  return c.settledDue !== null || (isBound(c) && c.statedDue !== null);
 }
 
 /** A yyyy-mm-dd date plus a number of days, as yyyy-mm-dd (calendar arithmetic, no clock). */
@@ -150,9 +160,9 @@ export function dueBy(c: Claim, terms: number): string {
   return addDays(c.date, terms);
 }
 
-/** Whether a claim is overdue: OPEN and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: OPEN (or PENDING) and its due-by is before the sheet's today. */
 export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
-  return c.status === 'OPEN' && today !== null && dueBy(c, terms) < today;
+  return isOpen(c) && today !== null && dueBy(c, terms) < today;
 }
 
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
@@ -231,6 +241,17 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="act(c, 'settle')">Settle</button>
           <button type="button" data-testid="claim-void" [attr.aria-label]="'Void claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
+          <button type="button" data-testid="claim-approve" [attr.aria-label]="'Approve claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'approve')">Approve</button>
+          <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+          <input
+            [id]="'claim-reject-reason-' + c.id"
+            data-testid="claim-reject-reason"
+            [value]="rejectReasons()[c.id] ?? ''"
+            (input)="setRejectReason(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-reject" [attr.aria-label]="'Reject claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="act(c, 'reject')">Reject</button>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
             Edit
           </button>
@@ -274,11 +295,18 @@ export class Claims {
   protected readonly busy = signal(false);
   /** The refusal of the last status change, shown on its claim's row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  /** The reason typed for rejecting each pending claim, by claim id. */
+  protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The claim whose status change is under way. */
   protected readonly acting = signal<number | null>(null);
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected setRejectReason(id: number, reason: string): void {
+    this.rejectReasons.update((r) => ({ ...r, [id]: reason }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   protected checkedValue(e: Event): boolean {
@@ -325,7 +353,7 @@ export class Claims {
     this.error.set(null);
   }
 
-  /** Open, settle or void a claim; a change its status does not allow is refused on its row. */
+  /** Open, settle, void, approve or reject a claim; a change its status does not allow is refused on its row. */
   protected async act(c: Claim, action: StatusAction): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);
@@ -338,7 +366,9 @@ export class Claims {
     this.acting.set(c.id);
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/status`;
-      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, action }));
+      const body = action === 'reject' ? { by, action, reason: (this.rejectReasons()[c.id] ?? '').trim() } : { by, action };
+      const saved = await firstValueFrom(this.http.post<Claim>(url, body));
+      if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
       this.saved.emit(saved);
     } catch (err) {
       this.rowError.set({

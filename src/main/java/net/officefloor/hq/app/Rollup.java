@@ -137,9 +137,22 @@ public class Rollup {
                     + " due-total=" + after.dueTotal().toPlainString());
     }
 
-    /** Whether a claim counts in the live totals: OPEN or SETTLED, but not OPEN while its person is held. */
-    private static boolean counts(ClaimResponse c, boolean held) {
-        return c.status().equals("SETTLED") || (c.status().equals("OPEN") && !held);
+    /**
+     * Whether a claim counts in the live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING while
+     * its person is held.
+     */
+    public static boolean counts(ClaimResponse c, boolean held) {
+        return c.status().equals("SETTLED") || (isOpen(c) && !held);
+    }
+
+    /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */
+    public static boolean isOpen(ClaimResponse c) {
+        return c.status().equals("OPEN") || c.status().equals("PENDING");
+    }
+
+    /** Whether a claim's figure is bound by its person's last statement: stated, and not PENDING. */
+    public static boolean bound(ClaimResponse c) {
+        return c.stated() && !c.status().equals("PENDING");
     }
 
     /** What a claim's late charge depends on: the sheet's today, its terms (days) and its late percent. */
@@ -197,19 +210,19 @@ public class Rollup {
      */
     private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
-        BigDecimal figure = c.stated() ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
+        BigDecimal figure = bound(c) ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
                 : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor), mode);
         return figure == null ? null : figure.add(lateCharge(c, figure, late, mode));
     }
 
     /**
-     * A claim's late charge on its figure: while it is OPEN and past its due-by (its date plus the
+     * A claim's late charge on its figure: while it is OPEN (or PENDING) and past its due-by (its date plus the
      * terms) on the sheet's today, the late percent of the figure for every full 30 days it is
      * overdue, rounded to two decimals by {@code mode}; 0.00 otherwise (and always for a correction).
      * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
-        if (figure == null || late == null || late.today() == null || !"OPEN".equals(c.status())) return ZERO;
+        if (figure == null || late == null || late.today() == null || !isOpen(c)) return ZERO;
         if (c.isCorrection()) return ZERO;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;

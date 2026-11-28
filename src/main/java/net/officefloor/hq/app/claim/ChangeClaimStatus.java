@@ -13,8 +13,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Move a claim along its status: open (DRAFT to OPEN), settle (OPEN to SETTLED) or void (DRAFT or
- * OPEN to VOID; a voided claim keeps its number). A change that is not allowed is refused and writes nothing.
+ * Move a claim along its status: open (DRAFT to OPEN), settle (OPEN to SETTLED, or to PENDING when a
+ * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
+ * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
+ * VOID; a voided claim keeps its number). A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -29,14 +31,22 @@ public class ChangeClaimStatus {
         } catch (NumberFormatException e) {
             throw new InvalidSheetException("No such claim.");
         }
-        response.send(apply(id, by, cid, action, claims, periods, settings, audit, rollup));
+        String reason = request == null ? null : request.reason();
+        response.send(apply(id, by, cid, action, reason, claims, periods, settings, audit, rollup));
+    }
+
+    /** Apply one status change with no reason (open, settle or void). */
+    static ClaimResponse apply(String id, String by, long cid, String action, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            throws InvalidSheetException {
+        return apply(id, by, cid, action, null, claims, periods, settings, audit, rollup);
     }
 
     /**
      * Apply one status change to one claim of a sheet, returning the changed claim; a change that is
      * not allowed throws before anything is written (to the store or the audit file).
      */
-    static ClaimResponse apply(String id, String by, long cid, String action, ClaimRepository claims,
+    static ClaimResponse apply(String id, String by, long cid, String action, String reason, ClaimRepository claims,
             PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
             throws InvalidSheetException {
         List<String> from;
@@ -54,9 +64,19 @@ public class ChangeClaimStatus {
                 event = "CLAIM_SETTLED";
             }
             case "void" -> {
-                from = List.of("DRAFT", "OPEN");
+                from = List.of("DRAFT", "OPEN", "PENDING");
                 to = "VOID";
                 event = "CLAIM_VOIDED";
+            }
+            case "approve" -> {
+                from = List.of("PENDING");
+                to = "SETTLED";
+                event = "CLAIM_APPROVED";
+            }
+            case "reject" -> {
+                from = List.of("PENDING");
+                to = "OPEN";
+                event = "CLAIM_REJECTED";
             }
             default -> throw new InvalidSheetException("Unknown status change.");
         }
@@ -67,32 +87,45 @@ public class ChangeClaimStatus {
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be " + switch (action) {
                 case "open" -> "opened";
                 case "settle" -> "settled";
+                case "approve" -> "approved";
+                case "reject" -> "rejected";
                 default -> "voided";
             } + ".");
+        boolean steward = "steward".equals(settings.role(id, by));
+        String why = reason == null ? "" : reason.trim();
+        if (action.equals("approve") || action.equals("reject")) {
+            if (!steward) throw new InvalidSheetException("Only a steward can " + action + " a pending claim.");
+            // Four eyes: the one who opened a claim cannot approve it.
+            if (action.equals("approve") && by.equals(claim.openedBy()))
+                throw new InvalidSheetException("You opened this claim, so another steward must approve it.");
+            if (action.equals("reject") && why.isEmpty())
+                throw new InvalidSheetException("Enter a reason to reject the claim.");
+        }
         // Four eyes: the one who opened a claim cannot settle it.
         if (action.equals("settle") && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
-        // A clerk settles only a claim whose due is at or below the clerk limit (n/a is within any limit).
-        BigDecimal dueNow = action.equals("settle") ? dueNow(id, claim, claims, settings, rollup) : null;
-        if (action.equals("settle") && !"steward".equals(settings.role(id, by))) {
+        // A clerk settling a claim whose due is above the clerk limit sends it to PENDING for a steward
+        // (n/a is within any limit).
+        BigDecimal dueNow = action.equals("settle") || action.equals("approve")
+                ? dueNow(id, claim, claims, settings, rollup) : null;
+        if (action.equals("settle") && !steward) {
             BigDecimal limit = settings.clerkLimit(id);
-            if (limit != null && dueNow != null) {
-                BigDecimal due = dueNow;
-                if (due.compareTo(limit) > 0)
-                    throw new InvalidSheetException("This claim's due " + due.toPlainString()
-                            + " is above the clerk limit " + limit.toPlainString() + "; a steward must settle it.");
+            if (limit != null && dueNow != null && dueNow.compareTo(limit) > 0) {
+                to = "PENDING";
+                event = "CLAIM_PENDING";
             }
         }
+        boolean settling = to.equals("SETTLED");
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.changeStatus(id, cid, from, to))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
-        // Settling fixes the due as it stands: the bound figure (else live at the grade's rate in force on
-        // the claim's date, at least the floor) with its late charge frozen in; with no figure it stays
-        // live (n/a until a rate is set).
+        // Settling (or approving) fixes the due as it stands: the bound figure (else live at the grade's
+        // rate in force on the claim's date, at least the floor; a PENDING claim is never bound) with its
+        // late charge frozen in; with no figure it stays live (n/a until a rate is set).
         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
-        if (action.equals("settle")) {
+        if (settling) {
             settledDue = dueNow;
             claims.setSettledDue(id, cid, settledDue);
         }
@@ -111,7 +144,8 @@ public class ChangeClaimStatus {
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)
-                + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
+                + (settling ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : "")
+                + (action.equals("reject") ? " reason=" + why : ""));
         rollup.report(id, by, figuresBefore);
         return new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
@@ -133,13 +167,13 @@ public class ChangeClaimStatus {
     }
 
     /**
-     * An OPEN claim's due now: its figure (bound by the last statement, else live at its date's rate,
+     * An OPEN or PENDING claim's due now: its figure (bound by the last statement unless PENDING, else live at its date's rate,
      * at least the floor) plus its late charge on the sheet's today; null when it has no figure.
      */
     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
             SettingRepository settings, Rollup rollup) {
         java.math.RoundingMode mode = rollup.rounding(id, claim);
-        BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
+        BigDecimal figure = Rollup.bound(claim) && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                 : Rollup.liveDue(claim.amount(),
                         claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
                         Rollup.floorOf(claim, settings.floor(id)), mode);
