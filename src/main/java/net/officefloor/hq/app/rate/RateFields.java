@@ -21,11 +21,9 @@ public final class RateFields {
         String grade = rawGrade == null ? "" : rawGrade.trim();
         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
         String raw = rawPct == null ? "" : rawPct.trim();
-        if (!raw.matches("\\d{1,3}(\\.\\d{1,2})?"))
-            throw new InvalidSheetException("Enter a rate from 0.00 to 100.00, with at most two decimals.");
+        if (!raw.matches("\\d{1,5}(\\.\\d{1,2})?"))
+            throw new InvalidSheetException("Enter a rate from 0.00 to 99999.99, with at most two decimals.");
         BigDecimal pct = new BigDecimal(raw).setScale(2);
-        if (pct.compareTo(BigDecimal.valueOf(100)) > 0)
-            throw new InvalidSheetException("Enter a rate from 0.00 to 100.00, with at most two decimals.");
         String rawFrom = rawFromIn == null ? "" : rawFromIn.trim();
         LocalDate from = null;
         if (!rawFrom.isEmpty()) {

@@ -22,7 +22,7 @@ public class AsOfFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         String asof = request.getParameter(AsOf.PARAM);
         if (path.startsWith("/api/") && !"GET".equalsIgnoreCase(request.getMethod()) && asof != null
-                && !asof.isBlank() && !path.endsWith("/load")) {
+                && !asof.isBlank() && !path.endsWith("/load") && !path.startsWith("/api/users/")) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             response.setContentType("text/plain;charset=UTF-8");
             response.getOutputStream().write(AsOf.REFUSED.getBytes(StandardCharsets.UTF_8));

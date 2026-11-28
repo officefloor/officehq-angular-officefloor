@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * For every plan on the sheet in the order added, make a DRAFT claim with the plan's amount for each plan
  * date (the start, then every N days, or the plan's day in every month from the start's month) up to the plan's end and the sheet's today that has none yet, dated
  * that day with an empty note, by the claim form's rules: a date the form refuses is skipped (and tried
- * again by the next generate).
+ * again by the next generate). A viewer is refused once there is a claim to make; with none, 0 is made.
  */
 public class GeneratePlans {
     public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GeneratePlansRequest request,
@@ -27,7 +27,6 @@ public class GeneratePlans {
             ObjectResponse<GeneratePlansResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
-        settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
         plans.lockSheet(id);
@@ -47,6 +46,8 @@ public class GeneratePlans {
                 } catch (InvalidSheetException refused) {
                     continue;
                 }
+                // a viewer is refused only when the generate would make a claim; one with nothing to make reports 0
+                settings.refuseViewer(id, by);
                 Rollup.Snapshot figuresBefore = rollup.snapshot(id);
                 long claimId = claims.add(id, plan.personId(), amount, on, "", null, null);
                 audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName + " amount="

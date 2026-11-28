@@ -283,8 +283,8 @@ export class Rates {
     e.preventDefault();
     this.clearPreview();
     const pct = this.previewPct().trim();
-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
-      this.previewError.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
+    if (!/^\d{1,5}(\.\d{1,2})?$/.test(pct)) {
+      this.previewError.set('Enter a rate from 0.00 to 99999.99, with at most two decimals.');
       return;
     }
     const previewer = this.previewer();
@@ -318,8 +318,8 @@ export class Rates {
       return;
     }
     const pct = this.pct().trim();
-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
-      this.error.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
+    if (!/^\d{1,5}(\.\d{1,2})?$/.test(pct)) {
+      this.error.set('Enter a rate from 0.00 to 99999.99, with at most two decimals.');
       return;
     }
     const from = this.from().trim();

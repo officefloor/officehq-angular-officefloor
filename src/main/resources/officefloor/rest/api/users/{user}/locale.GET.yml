@@ -1,0 +1,3 @@
+get:
+  class: net.officefloor.hq.app.locale.GetLocale
+  govern: [ readonly-transaction ]

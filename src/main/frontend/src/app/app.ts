@@ -1,14 +1,15 @@
 import { Component, inject } from '@angular/core';
 import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { LocalizedFigures } from './core/localized-figures';
 
 // Minimal base shell. It renders the nav bar and the routed page. The nav comes from the ROUTER'S
 // OWN CONFIG — every route carrying `data.section` becomes a link — so the shell holds no list of
 // pages and is not edited when one is added. Every observable element carries a stable data-testid.
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink],
+  imports: [RouterOutlet, RouterLink, LocalizedFigures],
   template: `
-    <div data-testid="app-root">
+    <div data-testid="app-root" appLocalizedFigures>
       <nav data-testid="app-nav">
         @for (r of nav; track r.path) {
           <a
