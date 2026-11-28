@@ -18,16 +18,31 @@ public final class PeriodCloser {
      */
     public static PeriodResponse closeNow(String id, String by, PeriodResponse period, PeriodRepository periods,
             Rollup rollup, Audit audit, boolean auto) {
+        return fixNow(id, by, period, periods, rollup, audit, auto, false);
+    }
+
+    /**
+     * Soft-close an open period now: fix its due-total and each person's, and write PERIOD_SOFT_CLOSED;
+     * claims dated inside it can still change. Returns the soft-closed period.
+     */
+    public static PeriodResponse softCloseNow(String id, String by, PeriodResponse period, PeriodRepository periods,
+            Rollup rollup, Audit audit) {
+        return fixNow(id, by, period, periods, rollup, audit, false, true);
+    }
+
+    private static PeriodResponse fixNow(String id, String by, PeriodResponse period, PeriodRepository periods,
+            Rollup rollup, Audit audit, boolean auto, boolean soft) {
         String name = period.name();
         Map<Long, BigDecimal> byPerson = rollup.periodDueByPerson(id, LocalDate.parse(period.from()),
                 LocalDate.parse(period.to()));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (BigDecimal d : byPerson.values()) total = total.add(d);
-        periods.close(id, name, total, byPerson);
+        if (soft) periods.softClose(id, name, total, byPerson);
+        else periods.close(id, name, total, byPerson);
         Map<String, String> personTotals = new LinkedHashMap<>();
         byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
-        audit.record("PERIOD_CLOSED sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString()
+        audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString()
                 + (auto ? " auto=yes" : ""));
-        return new PeriodResponse(name, period.from(), period.to(), true, total.toPlainString(), personTotals);
+        return new PeriodResponse(name, period.from(), period.to(), !soft, total.toPlainString(), personTotals, soft);
     }
 }

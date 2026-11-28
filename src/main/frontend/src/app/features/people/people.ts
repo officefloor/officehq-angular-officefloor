@@ -515,7 +515,7 @@ export class People {
   });
   /**
    * Each person's due-total per period (cents), by person id then period name: live for an open period;
-   * for a closed one the figure fixed when it was closed (0 for a person added since).
+   * for a closed or soft-closed one the figure fixed when it was closed (0 for a person added since).
    */
   private readonly personPeriodCents = computed(() => {
     const live = this.livePeriodCents();
@@ -524,7 +524,7 @@ export class People {
       const sums = new Map<string, number>();
       for (const period of this.periods()) {
         const fixed = period.personTotals?.[String(p.id)];
-        sums.set(period.name, period.closed ? (fixed === undefined ? 0 : cents(fixed)) : (live.get(p.id)?.get(period.name) ?? 0));
+        sums.set(period.name, period.closed || period.soft ? (fixed === undefined ? 0 : cents(fixed)) : (live.get(p.id)?.get(period.name) ?? 0));
       }
       by.set(p.id, sums);
     }

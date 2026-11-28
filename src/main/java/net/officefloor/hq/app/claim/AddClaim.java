@@ -36,6 +36,11 @@ public class AddClaim {
         long claimId = claims.add(id, personId, amount, date, note, corrects);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
+        if (periods.softClosedOn(id, date)) {
+            claims.markLateEntry(id, claimId);
+            audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + personName
+                    + " amount=" + amount.toPlainString() + " date=" + date);
+        }
         rollup.report(id, by, figuresBefore);
         claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
         ClaimResponse added = claims.find(id, claimId);

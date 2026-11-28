@@ -37,16 +37,16 @@ public class PeriodRepository {
 
     private static PeriodResponse withTotals(PeriodResponse p, Map<String, String> totals) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                totals == null ? Map.of() : totals);
+                totals == null ? Map.of() : totals, p.soft());
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed";
 
     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
         BigDecimal total = rs.getBigDecimal(5);
         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                total == null ? null : total.setScale(2).toPlainString(), Map.of());
+                total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6));
     }
 
     /** The sheet's period of this name, or null. */
@@ -58,8 +58,21 @@ public class PeriodRepository {
 
     /** Mark the period closed, keeping its due-total then and each person's due-total then (by person id). */
     public void close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
-        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
-                total, sheetId, name);
+        fix(sheetId, name, true, false, total, personTotals);
+    }
+
+    /**
+     * Mark the period soft-closed, keeping its due-total then and each person's due-total then (by person
+     * id); claims dated inside it can still change.
+     */
+    public void softClose(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
+        fix(sheetId, name, false, true, total, personTotals);
+    }
+
+    private void fix(String sheetId, String name, boolean closed, boolean soft, BigDecimal total,
+            Map<Long, BigDecimal> personTotals) {
+        jdbc.update("UPDATE period SET closed = ?, soft_closed = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
+                closed, soft, total, sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet())
             jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
@@ -68,7 +81,7 @@ public class PeriodRepository {
 
     /** Mark the period open again: its due-total is live, no longer fixed. */
     public void reopen(String sheetId, String name) {
-        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+        jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }
@@ -101,6 +114,14 @@ public class PeriodRepository {
                 "SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1",
                 (rs, n) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Whether the period whose dates contain this date is soft-closed. */
+    public boolean softClosedOn(String sheetId, LocalDate date) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM period WHERE sheet_id = ? AND soft_closed AND from_date <= ? AND to_date >= ?",
+                Integer.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+        return n != null && n > 0;
     }
 
     /** Whether the sheet has a period of this name. */

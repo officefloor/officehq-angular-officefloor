@@ -40,6 +40,8 @@ export interface Claim {
   splitFrom?: string | null;
   /** Who holds its editor lock (the edit button takes it; a save, a cancel or a new today releases it); null: no one. */
   lockedBy?: string | null;
+  /** Added while the period containing its date was soft-closed. */
+  lateEntry?: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -257,6 +259,7 @@ export function dueText(d: number | null): string {
           — due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span>
           — overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periodName(c) }}</span>
+          — late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>

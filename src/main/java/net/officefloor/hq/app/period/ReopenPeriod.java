@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Reopen a closed period, by a steward only: its due-total is live again and claims dated inside it can
+ * Reopen a closed or soft-closed period, by a steward only: its due-total is live again and claims dated inside it can
  * change again. A refused reopen writes nothing.
  */
 public class ReopenPeriod {
@@ -26,7 +26,7 @@ public class ReopenPeriod {
         if (period == null) throw new InvalidSheetException("No such period.");
         if (!settings.allowed(id, "reopen", by))
             throw new InvalidSheetException("Your role may not reopen a period.");
-        if (!period.closed()) throw new InvalidSheetException("Period " + name + " is not closed.");
+        if (!period.closed() && !period.soft()) throw new InvalidSheetException("Period " + name + " is not closed.");
         periods.reopen(id, name);
         audit.record("PERIOD_REOPENED sheet=" + id + " by=" + by + " period=" + name);
         response.send(new PeriodResponse(name, period.from(), period.to(), false, null, Map.of()));

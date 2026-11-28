@@ -53,6 +53,11 @@ public class PasteClaims {
             long claimId = claims.add(id, line.person().id(), line.amount(), line.date(), line.note());
             audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + line.person().name()
                     + " amount=" + line.amount().toPlainString() + " date=" + line.date());
+            if (periods.softClosedOn(id, line.date())) {
+                claims.markLateEntry(id, claimId);
+                audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + line.person().name()
+                        + " amount=" + line.amount().toPlainString() + " date=" + line.date());
+            }
             rollup.report(id, by, figuresBefore);
             claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
         }

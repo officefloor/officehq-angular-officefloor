@@ -16,6 +16,8 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total fixed when it was closed (two decimals), by person id; empty while open. */
   personTotals: Record<string, string>;
+  /** Soft-closed: its due-total and each person's are fixed, but claims dated inside it can still change. */
+  soft: boolean;
 }
 
 /** The period whose dates (inclusive) contain a date (yyyy-mm-dd), or null when none does. */
@@ -91,7 +93,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             <span data-testid="period-to">{{ p.to }}</span>
             — due
             <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
-            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</span>
+            — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             @if (!p.closed) {
               <button
                 type="button"
@@ -103,6 +105,15 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
                 Close
               </button>
             }
+            <button
+              type="button"
+              data-testid="period-soft-close"
+              [disabled]="closing() !== null"
+              [attr.aria-label]="'Soft-close period ' + p.name"
+              (click)="softClose(p)"
+            >
+              Soft-close
+            </button>
             <button
               type="button"
               data-testid="period-reopen"
@@ -157,12 +168,17 @@ export class Periods {
     return this.act(p, 'close', 'The period could not be closed.');
   }
 
+  /** Soft-close the period: its figures now are fixed, but claims dated inside it can still change. */
+  protected softClose(p: Period): Promise<void> {
+    return this.act(p, 'soft-close', 'The period could not be soft-closed.');
+  }
+
   /** Reopen a closed period (a steward only): its due-total is live again. */
   protected reopen(p: Period): Promise<void> {
     return this.act(p, 'reopen', 'The period could not be reopened.');
   }
 
-  private async act(p: Period, action: 'close' | 'reopen', failure: string): Promise<void> {
+  private async act(p: Period, action: 'close' | 'soft-close' | 'reopen', failure: string): Promise<void> {
     if (this.closing() !== null) return;
     this.rowError.set(null);
     const sheet = this.session.sheet();

@@ -61,6 +61,11 @@ public class QuickAdd {
         long claimId = claims.add(id, person.id(), amount, date, note);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + person.name()
                 + " amount=" + amount.toPlainString() + " date=" + date);
+        if (periods.softClosedOn(id, date)) {
+            claims.markLateEntry(id, claimId);
+            audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + person.name()
+                    + " amount=" + amount.toPlainString() + " date=" + date);
+        }
         rollup.report(id, by, figuresBefore);
         claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
         ClaimResponse saved = claims.find(id, claimId);

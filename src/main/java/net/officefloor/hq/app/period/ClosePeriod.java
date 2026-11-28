@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Close a period: its due-total now is fixed from then on, and no claim dated inside it can be added,
- * edited, opened, settled or voided. A refused close writes nothing.
+ * edited, opened, settled or voided. A soft-closed period can be closed too, fixing its figures afresh.
+ * A refused close writes nothing.
  */
 public class ClosePeriod {
     public void close(@PathVariable("sheetId") String sheetId, @RequestBody ClosePeriodRequest request,
