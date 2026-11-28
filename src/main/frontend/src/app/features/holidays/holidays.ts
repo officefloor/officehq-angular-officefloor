@@ -9,7 +9,8 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== '' ? err.error : fallback;
 }
 
-// The sheet's holidays: a claim's due-by, fixed when it is created, that falls on one moves to the next day that is not one.
+// The sheet's holidays: a claim's due-by counts business days, skipping them. Adding one re-fixes the due-by of
+// every claim not SETTLED or VOID due on or after it, so the sheet is re-read afterwards.
 @Component({
   selector: 'app-holidays',
   template: `
@@ -94,6 +95,7 @@ export class Holidays {
       this.fetches++;
       if (this.session.sheet() === sheet) this.holidays.set(res.holidays ?? []);
       this.date.set('');
+      if (this.session.sheet() === sheet) await this.session.loadSheet(sheet);
     } catch (err) {
       this.error.set(errorText(err, 'The holiday could not be added.'));
     } finally {

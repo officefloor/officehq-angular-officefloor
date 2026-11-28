@@ -66,4 +66,20 @@ public class HolidayRepository {
         }
         return d;
     }
+
+    /** The sheet's holidays. */
+    public Set<LocalDate> all(String sheetId) {
+        return new HashSet<>(jdbc.query("SELECT holiday_date FROM holiday WHERE sheet_id = ?",
+                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId));
+    }
+
+    /** How many days after {@code date}, up to and including {@code dueBy}, are not a Saturday, Sunday or one of {@code holidays}. */
+    public static int businessDaysBetween(Set<LocalDate> holidays, LocalDate date, LocalDate dueBy) {
+        int n = 0;
+        for (LocalDate d = date.plusDays(1); !d.isAfter(dueBy); d = d.plusDays(1)) {
+            java.time.DayOfWeek w = d.getDayOfWeek();
+            if (w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d)) n++;
+        }
+        return n;
+    }
 }

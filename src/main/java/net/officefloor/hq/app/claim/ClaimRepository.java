@@ -309,6 +309,11 @@ public class ClaimRepository {
         return new net.officefloor.hq.app.holiday.HolidayRepository(jdbc).businessDaysAfter(sheetId, date, terms);
     }
 
+    /** Re-fix a claim's due-by. */
+    public void setDueBy(String sheetId, long id, LocalDate dueBy) {
+        jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), id, sheetId);
+    }
+
     /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */
     public static LocalDate dueByOf(ClaimResponse c) {
         return LocalDate.parse(c.dueBy() != null ? c.dueBy() : c.date());
