@@ -51,7 +51,7 @@ public class PeriodRepository {
             Map<String, String> openings) {
         return new PeriodResponse(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                 totals == null ? Map.of() : totals, p.soft(), p.cap(), carried == null ? Map.of() : carried,
-                openings == null ? Map.of() : openings);
+                openings == null ? Map.of() : openings, p.locked());
     }
 
     /** Each person's opening balance per period (two decimals): by period name, then person id. */
@@ -74,14 +74,14 @@ public class PeriodRepository {
                     sheetId, period, personId, amount);
     }
 
-    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap";
+    private static final String COLUMNS = "name, from_date, to_date, closed, closed_total, soft_closed, cap, locked";
 
     private static PeriodResponse row(ResultSet rs, int n) throws SQLException {
         BigDecimal total = rs.getBigDecimal(5);
         return new PeriodResponse(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
                 rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
                 total == null ? null : total.setScale(2).toPlainString(), Map.of(), rs.getBoolean(6),
-                rs.getObject(7) == null ? null : rs.getInt(7));
+                rs.getObject(7) == null ? null : rs.getInt(7), Map.of(), Map.of(), rs.getBoolean(8));
     }
 
     /** The sheet's period of this name, or null. */
@@ -118,6 +118,16 @@ public class PeriodRepository {
             jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total, carried)"
                     + " VALUES (?, ?, ?, ?, ?)", sheetId, name, e.getKey(), e.getValue(),
                     personCarried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)));
+    }
+
+    /** Mark the period locked (or unlocked): a locked period cannot be reopened. */
+    public void setLocked(String sheetId, String name, boolean locked) {
+        jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ?", locked, sheetId, name);
+    }
+
+    /** The sheet's period of this name with its fixed figures, or null. */
+    public PeriodResponse findFull(String sheetId, String name) {
+        return list(sheetId).stream().filter(p -> p.name().equals(name)).findFirst().orElse(null);
     }
 
     /** Mark the period open again: its due-total and each person's carried figure are live, no longer fixed. */

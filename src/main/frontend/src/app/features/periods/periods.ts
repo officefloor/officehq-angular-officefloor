@@ -24,6 +24,8 @@ export interface Period {
   soft: boolean;
   /** The most OPEN or PENDING claims one person may have in it; null for no cap. */
   cap?: number | null;
+  /** Locked by a steward: it cannot be reopened. */
+  locked?: boolean;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) a date (yyyy-mm-dd) falls in. */
@@ -157,6 +159,25 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             >
               Reopen
             </button>
+            — locked <span data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</span>
+            <button
+              type="button"
+              data-testid="period-lock"
+              [disabled]="closing() !== null"
+              [attr.aria-label]="'Lock period ' + p.name"
+              (click)="lock(p)"
+            >
+              Lock
+            </button>
+            <button
+              type="button"
+              data-testid="period-unlock"
+              [disabled]="closing() !== null"
+              [attr.aria-label]="'Unlock period ' + p.name"
+              (click)="unlock(p)"
+            >
+              Unlock
+            </button>
             @if (rowError()?.name === p.name) {
               <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
             }
@@ -215,7 +236,17 @@ export class Periods {
     return this.act(p, 'reopen', 'The period could not be reopened.');
   }
 
-  private async act(p: Period, action: 'close' | 'soft-close' | 'reopen', failure: string): Promise<void> {
+  /** Lock the period (a steward only): it cannot be reopened while locked. */
+  protected lock(p: Period): Promise<void> {
+    return this.act(p, 'lock', 'The period could not be locked.');
+  }
+
+  /** Unlock the period (a steward only). */
+  protected unlock(p: Period): Promise<void> {
+    return this.act(p, 'unlock', 'The period could not be unlocked.');
+  }
+
+  private async act(p: Period, action: 'close' | 'soft-close' | 'reopen' | 'lock' | 'unlock', failure: string): Promise<void> {
     if (this.closing() !== null) return;
     this.rowError.set(null);
     const sheet = this.session.sheet();

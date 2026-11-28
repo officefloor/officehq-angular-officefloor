@@ -26,6 +26,7 @@ public class ReopenPeriod {
         if (period == null) throw new InvalidSheetException("No such period.");
         if (!settings.allowed(id, "reopen", by))
             throw new InvalidSheetException("Your role may not reopen a period.");
+        if (period.locked()) throw new InvalidSheetException("Period " + name + " is locked: it cannot be reopened.");
         if (!period.closed() && !period.soft()) throw new InvalidSheetException("Period " + name + " is not closed.");
         periods.reopen(id, name);
         audit.record("PERIOD_REOPENED sheet=" + id + " by=" + by + " period=" + name);
