@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "87a18ab2552ee7e8e2aeb024d2fdc1eea239a711",
+  "reset_sha": "",
+  "preagent_sha": "08bc681d5a8eda1f67c2cf65095d5a9ee8160053",
+  "prev_sha": "08bc681d5a8eda1f67c2cf65095d5a9ee8160053",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8638634000000002,
+    "input_tokens": 6,
+    "output_tokens": 822,
+    "cache_read_tokens": 136010,
+    "cache_creation_tokens": 1960,
+    "num_turns": 2,
+    "duration_ms": 9262,
+    "duration_api_ms": 89852,
+    "model": "claude-opus-5-5",
+    "session_id": "f467b2c7-e576-4d7f-a713-b407864181c2",
+    "stop_reason": "success",
+    "result_text": "A pool membership can now have an optional from-date and to-date, and all 4 tests in `bin/e2e` pass on the first run.\n\n**How it behaves**\n- **Adding a member:** each pool row has two new optional fields, From and To (`pool-member-from` and `pool-member-to`). Leaving one blank means the membership has no limit on that side. I didn't default a blank from-date to the sheet's today, because the test's audit lines leave `from=` out when it isn't entered.\n- **Refusals:** a to-date earlier than the from-date, or a date not in yyyy-mm-dd form, is refused. The `pool-error` message shows and nothing is stored or written to the audit file.\n- **Audit:** `POOL_MEMBER_ADDED` adds ` from=<date>` and/or ` to=<date>` at the end of the line, only for the dates entered.\n- **Today outside the dates:** the member doesn't count toward the pool's total share or whether it balances, gets no cut (the cut shows blank), and adds nothing to the person's cut total. A pool added as a member of another pool follows the same rule: when it's outside its dates it gets no pot to split.\n\n**Where the changes are**\n- **Stored data:** a new migration, `V60__pool_member_dates.sql`, adds `from_date` and `to_date` columns to `pool_member`.\n- **Server:** `PoolMemberRequest` and `PoolResponse.Member` carry the two dates. `PoolRepository` saves and reads them. `AddPoolMember` checks them and writes them to the audit line, for both people and pools added as members.\n- **Front end:** `pools.ts` has the two new inputs; it decides who is outside their dates and works out the totals and cuts.\n\nTwo things are unchanged. A membership's dates can't be edited after it is added. When two people are merged, a membership moved onto the other person keeps its original dates; where the other person was already in the pool, the shares are added together and that person's existing membership dates are kept.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8638634000000002,
+        "num_turns": 2,
+        "duration_ms": 9262,
+        "duration_api_ms": 89852,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
