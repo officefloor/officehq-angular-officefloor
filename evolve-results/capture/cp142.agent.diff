@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/plans/plans.ts b/src/main/frontend/src/app/features/plans/plans.ts
+index d3d93d78..1e338333 100644
+--- a/src/main/frontend/src/app/features/plans/plans.ts
++++ b/src/main/frontend/src/app/features/plans/plans.ts
+@@ -18,6 +18,8 @@ export interface Plan {
+   end: string;
+   /** How many claims the plan has made so far. */
+   generated: number;
++  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
++  nextDates: string;
+ }
+ 
+ function errorText(err: unknown, fallback: string): string {
+@@ -41,6 +43,7 @@ function errorText(err: unknown, fallback: string): string {
+             }
+             to <span data-testid="plan-end">{{ pl.end }}</span>
+             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
++            — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+           </li>
+         }
+       </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index 8c61fdc9..55248590 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -16,17 +16,34 @@ public class PlanRepository {
+         this.jdbc = jdbc;
+     }
+ 
+-    /** The sheet's plans in the order added, each with how many claims it has made. */
++    /** The sheet's plans in the order added, each with how many claims it has made and its next dates. */
+     public List<PlanResponse> list(String sheetId) {
++        List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, n) -> rs.getDate(1).toLocalDate(),
++                sheetId);
++        LocalDate today = todays.isEmpty() ? null : todays.get(0);
+         return jdbc.query("SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.day_of_month,"
+                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id)"
+                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
+-                (rs, n) -> new PlanResponse(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                        rs.getDate(4).toLocalDate().toString(), rs.getInt(5), (Integer) rs.getObject(7, Integer.class),
+-                        rs.getDate(6).toLocalDate().toString(), rs.getInt(8)),
++                (rs, n) -> withNextDates(new PlanResponse(rs.getLong(1), rs.getLong(2),
++                        rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
++                        rs.getInt(5), (Integer) rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(),
++                        rs.getInt(8), ""), today),
+                 sheetId);
+     }
+ 
++    /** How many next dates a plan shows. */
++    private static final int NEXT_DATES = 5;
++
++    /** The plan with its next dates: the first five plan dates after today and on or before the end. */
++    private static PlanResponse withNextDates(PlanResponse plan, LocalDate today) {
++        if (today == null) return plan;
++        String next = GeneratePlans.planDates(plan, LocalDate.parse(plan.end())).stream()
++                .filter(on -> on.isAfter(today)).limit(NEXT_DATES).map(LocalDate::toString)
++                .collect(java.util.stream.Collectors.joining(", "));
++        return new PlanResponse(plan.id(), plan.personId(), plan.amount(), plan.start(), plan.every(), plan.day(),
++                plan.end(), plan.generated(), next);
++    }
++
+     public long add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
+         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+         jdbc.update(c -> {
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index b278d155..4c94e70f 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.plan;
+ 
+-/** A plan: its id, person, amount (two decimals), start, every N days or day of the month (null when every N days), end, and how many claims it has made. */
+-public record PlanResponse(long id, long personId, String amount, String start, int every, Integer day, String end, int generated) {
++/** A plan: its id, person, amount (two decimals), start, every N days or day of the month (null when every N days), end, how many claims it has made, and its next dates (the first five plan dates after the sheet's today, on or before the end, comma and space separated). */
++public record PlanResponse(long id, long personId, String amount, String start, int every, Integer day, String end, int generated, String nextDates) {
+ }
