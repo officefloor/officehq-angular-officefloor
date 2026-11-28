@@ -8,17 +8,17 @@ import java.util.List;
  * the first) and date (yyyy-mm-dd; null before the first), and the date they are retired from
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
- * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none). {@code grade} is the
+ * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case). {@code grade} is the
  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
  * (the first, from the beginning of time, with a null from-date).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
-        List<HoldInterval> holds, Integer terms, String contact) {
+        List<HoldInterval> holds, Integer terms, String contact, List<String> aliases) {
 
     /** A person with no statement taken yet, who has had only one grade. */
     public PersonResponse(long id, String name, String grade, long version) {
-        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null, null);
+        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null, null, List.of());
     }
 
     /** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */

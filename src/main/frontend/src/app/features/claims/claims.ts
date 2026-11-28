@@ -534,8 +534,13 @@ export class Claims {
     if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
+  /**
+   * Whether the row shows the claim as deferred: it carries a deferral the sheet's today has not reached,
+   * whatever its status since (only an OPEN one is left out of the totals, see isDeferred).
+   */
   protected deferred(c: Claim): boolean {
-    return isDeferred(c, this.session.today());
+    const today = this.session.today();
+    return c.deferredUntil != null && today !== null && today < c.deferredUntil;
   }
 
   /** Defer an OPEN claim until the date typed; a deferral that is not allowed is refused on its row. */

@@ -39,6 +39,8 @@ interface Person {
   terms?: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact?: string | null;
+  /** The person's aliases, sorted as names are compared (ignoring case). */
+  aliases?: string[];
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -475,6 +477,23 @@ function csvField(v: string): string {
             >
               {{ watched().has(p.id) ? 'Unwatch' : 'Watch' }}
             </button>
+            — aliases <span data-testid="person-aliases">{{ (p.aliases ?? []).join(', ') }}</span>
+            <label [attr.for]="'person-alias-input-' + p.id">Add alias</label>
+            <input
+              [id]="'person-alias-input-' + p.id"
+              data-testid="person-alias-input"
+              [value]="aliasInputs().get(p.id) ?? ''"
+              (input)="setAliasInput(p.id, inputValue($event))"
+            />
+            <button
+              type="button"
+              data-testid="person-alias-add"
+              [attr.aria-label]="'Add alias for ' + p.name"
+              [disabled]="aliasAdding() === p.id"
+              (click)="addAlias(p)"
+            >
+              Add alias
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
             — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
@@ -552,6 +571,10 @@ export class People {
   protected readonly watching = signal<number | null>(null);
   /** The people by id. */
   private readonly peopleById = computed(() => new Map(this.people().map((p) => [p.id, p])));
+  /** The alias typed on each row. */
+  protected readonly aliasInputs = signal<Map<number, string>>(new Map());
+  /** The person an alias is being added for. */
+  protected readonly aliasAdding = signal<number | null>(null);
   /** The sheet's patron links, in the order they were added. */
   protected readonly patrons = signal<Patron[]>([]);
   /** The patron chosen on each row, by id (blank: none chosen). */
@@ -806,6 +829,7 @@ export class People {
         this.patrons.set([]);
         this.watched.set(new Set());
         this.patronChoices.set(new Map());
+        this.aliasInputs.set(new Map());
         this.patronError.set(null);
         this.rowError.set(null);
         this.quickError.set(null);
@@ -1001,6 +1025,51 @@ export class People {
   protected setPatronChoice(id: number, value: string): void {
     this.patronChoices.update((m) => new Map(m).set(id, value));
     if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  protected setAliasInput(id: number, value: string): void {
+    this.aliasInputs.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Add the typed alias to the person. */
+  protected async addAlias(p: Person): Promise<void> {
+    if (this.aliasAdding() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const alias = (this.aliasInputs().get(p.id) ?? '').trim();
+    if (alias === '') {
+      this.rowError.set({ id: p.id, message: 'Enter an alias.' });
+      return;
+    }
+    this.aliasAdding.set(p.id);
+    try {
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/aliases`, { by, alias }));
+      if (this.session.sheet() === sheet) {
+        this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+        this.aliasInputs.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The alias could not be added.',
+      });
+    } finally {
+      this.aliasAdding.set(null);
+    }
   }
 
   /** Name the chosen person as a patron of this one. */

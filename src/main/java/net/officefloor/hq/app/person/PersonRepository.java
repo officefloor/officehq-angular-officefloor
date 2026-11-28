@@ -62,13 +62,19 @@ public class PersonRepository {
                         .add(new HoldInterval(rs.getDate(2).toLocalDate().toString(),
                                 rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate().toString())),
                 sheetId);
+        Map<Long, List<String>> aliases = new HashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY LOWER(alias), alias, id",
+                (RowCallbackHandler) rs -> aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(rs.getString(2)),
+                sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
             List<GradeFrom> grades = new ArrayList<>(p.grades());
             grades.addAll(dated.getOrDefault(p.id(), List.of()));
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
-                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact()));
+                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
+                    List.copyOf(aliases.getOrDefault(p.id(), List.of()))));
         }
         return out;
     }
@@ -88,7 +94,7 @@ public class PersonRepository {
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
-            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12));
+            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of());
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -157,13 +163,24 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Whether another person on the sheet already has this name, ignoring case and surrounding spaces. */
+    /**
+     * Whether another person on the sheet already has this name, or anyone there (the person too) has it
+     * as an alias, ignoring case and surrounding spaces.
+     */
     public boolean nameTaken(String sheetId, String name, Long exceptId) {
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
                         + " AND (? IS NULL OR id <> ?)",
                 Integer.class, sheetId, name, exceptId, exceptId);
-        return n != null && n > 0;
+        Integer a = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND LOWER(TRIM(alias)) = LOWER(TRIM(?))",
+                Integer.class, sheetId, name);
+        return (n != null && n > 0) || (a != null && a > 0);
+    }
+
+    /** Add an alias (stored as given; the caller trims and checks it) to a person on the sheet. */
+    public void addAlias(String sheetId, long personId, String alias) {
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId, alias);
     }
 
     /** Whether another person on the sheet already has this contact (stored trimmed and lower-cased). */
@@ -174,10 +191,16 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
-    /** The person on the sheet with this name, ignoring case and surrounding spaces, or null when none. */
+    /**
+     * The person on the sheet with this name or alias, ignoring case and surrounding spaces, or null when
+     * none (a name found first).
+     */
     public PersonResponse findByName(String sheetId, String name) {
         List<PersonResponse> found = withGrades(sheetId, jdbc.query(SELECT
-                + " WHERE p.sheet_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?)) ORDER BY p.id", ROW, sheetId, name));
+                + " WHERE p.sheet_id = ? AND (LOWER(TRIM(p.name)) = LOWER(TRIM(?)) OR EXISTS (SELECT 1 FROM person_alias a"
+                + " WHERE a.person_id = p.id AND LOWER(TRIM(a.alias)) = LOWER(TRIM(?))))"
+                + " ORDER BY CASE WHEN LOWER(TRIM(p.name)) = LOWER(TRIM(?)) THEN 0 ELSE 1 END, p.id",
+                ROW, sheetId, name, name, name));
         return found.isEmpty() ? null : found.get(0);
     }
 
