@@ -1,0 +1,151 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e3800eec..01f9b163 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -52,6 +52,8 @@ interface Person {
+   origin?: string | null;
+   /** The person's past retirements: each from its date to the day they were unretired. */
+   retirements?: { from: string; to: string }[];
++  /** The person's snapshot lines, oldest first: "<the day being left> <due-total>". */
++  snapshots?: string[];
+ }
+ 
+ /** The keys the people list can be sorted by on the screen. */
+@@ -615,6 +617,11 @@ function csvField(v: string): string {
+                 <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+               }
+             </ul>
++            <ul [attr.aria-label]="'Snapshots of ' + p.name">
++              @for (s of p.snapshots ?? []; track $index) {
++                <li data-testid="person-snapshot-line">{{ s }}</li>
++              }
++            </ul>
+             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+             <ul [attr.aria-label]="'Holds of ' + p.name">
+               @for (h of p.holds; track $index) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index fcfce393..38be062a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -99,6 +99,12 @@ public class PersonRepository {
+                 (RowCallbackHandler) rs -> retirements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                         .add(new PastRetirement(rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString())),
+                 sheetId);
++        Map<Long, List<String>> snapshots = new HashMap<>();
++        jdbc.query("SELECT person_id, snapshot_date, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id",
++                (RowCallbackHandler) rs -> snapshots.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                        .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
++                                : rs.getBigDecimal(3).setScale(2).toPlainString())),
++                sheetId);
+         Set<String> treeNames = treeNames(sheetId);
+         List<PersonResponse> out = new ArrayList<>(found.size());
+         for (PersonResponse p : found) {
+@@ -110,11 +116,18 @@ public class PersonRepository {
+             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
+                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
+                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
+-                    List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags()));
++                    List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
++                    List.copyOf(snapshots.getOrDefault(p.id(), List.of()))));
+         }
+         return out;
+     }
+ 
++    /** Record a snapshot line for a person: the day being left and their due-total then (null: n/a). */
++    public void recordSnapshot(String sheetId, long id, LocalDate day, BigDecimal dueTotal) {
++        jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, snapshot_date, due_total) VALUES (?, ?, ?, ?)",
++                sheetId, id, Date.valueOf(day), dueTotal);
++    }
++
+     /** Record a grade for a person on the sheet from a date, replacing one already from that date. */
+     public void recordGrade(String sheetId, long id, LocalDate from, String grade) {
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
+@@ -425,6 +438,7 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
+@@ -556,6 +570,7 @@ public class PersonRepository {
+         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, id);
++        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+         jdbc.update("DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheetId, id);
+         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", id, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index ac688fb1..41086ab7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -9,17 +9,27 @@ import java.util.List;
+  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
+  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+  * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
+- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none). {@code grade} is the
++ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"). {@code grade} is the
+  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+  * (the first, from the beginning of time, with a null from-date).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+         List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+-        List<PastRetirement> retirements, List<String> tags) {
++        List<PastRetirement> retirements, List<String> tags, List<String> snapshots) {
+ 
+     public PersonResponse {
+         tags = tags == null ? List.of() : List.copyOf(tags);
++        snapshots = snapshots == null ? List.of() : List.copyOf(snapshots);
++    }
++
++    /** A person with no snapshot lines. */
++    public PersonResponse(long id, String name, String grade, long version, int statementCount,
++            String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
++            List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
++            List<PastRetirement> retirements, List<String> tags) {
++        this(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, held, grades, holds,
++                terms, contact, aliases, clashing, origin, retirements, tags, List.of());
+     }
+ 
+     /** A person with no tags. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index 8bc82a67..9e910bdc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -12,7 +12,7 @@ public class SetSheetToday {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
+             SheetRepository repository, Rollup rollup, net.officefloor.hq.app.period.PeriodRepository periods,
+             net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.setting.SettingRepository settings,
+-            net.officefloor.hq.app.claim.ClaimRepository claims, ObjectResponse<SheetResponse> response)
++            net.officefloor.hq.app.claim.ClaimRepository claims, net.officefloor.hq.app.person.PersonRepository people, ObjectResponse<SheetResponse> response)
+             throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+@@ -35,6 +35,9 @@ public class SetSheetToday {
+         // Written while the day being left is still the sheet's today (so a delegation in force then
+         // marks them); the sheet exists, so the change below goes through.
+         for (String line : snapshotLines) audit.record(line);
++        LocalDate left = repository.today(id);
++        for (java.util.Map.Entry<Long, Rollup.Figures> e : figuresBefore.people().entrySet())
++            people.recordSnapshot(id, e.getKey(), left, e.getValue().due());
+         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
+         // A new today releases every claim's editor lock.
+         claims.unlockAll(id);
+diff --git a/src/main/resources/db/migration/V68__person_snapshot.sql b/src/main/resources/db/migration/V68__person_snapshot.sql
+new file mode 100644
+index 00000000..38b87911
+--- /dev/null
++++ b/src/main/resources/db/migration/V68__person_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A person's snapshot lines: one per SNAPSHOT written for them when the sheet's today was changed,
++-- with the day being left and their due-total then (NULL: n/a).
++CREATE TABLE person_snapshot (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200)   NOT NULL REFERENCES sheet (id) ON DELETE CASCADE,
++    person_id BIGINT         NOT NULL REFERENCES person (id) ON DELETE CASCADE,
++    snapshot_date DATE         NOT NULL,
++    due_total DECIMAL(19, 2) NULL
++);
++CREATE INDEX person_snapshot_sheet ON person_snapshot (sheet_id, person_id, id);
