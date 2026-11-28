@@ -37,6 +37,14 @@ public class TransferPerson {
             SettingRepository settings, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
+        response.send(run(id, by, personId, request == null ? null : request.to(), sheets, people, claims, periods,
+                audit, rollup, settings));
+    }
+
+    /** Transfer the person by exactly the rules above (refused: nothing written); the person as they arrived. */
+    static PersonResponse run(String id, String by, String personId, String toSheet, SheetRepository sheets,
+            PersonRepository people, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup,
+            SettingRepository settings) throws InvalidSheetException {
         settings.refuseViewer(id, by);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         if (!"steward".equals(settings.role(id, by)))
@@ -49,7 +57,7 @@ public class TransferPerson {
         }
         PersonResponse person = people.find(id, pid);
         if (person == null) throw new InvalidSheetException("No such person.");
-        String raw = request.to() == null ? "" : request.to().trim();
+        String raw = toSheet == null ? "" : toSheet.trim();
         if (raw.isEmpty()) throw new InvalidSheetException("Enter the sheet id to transfer to.");
         String to = SheetIds.id(raw);
         if (to.equals(id)) throw new InvalidSheetException("A person cannot be transferred to their own sheet.");
@@ -100,6 +108,7 @@ public class TransferPerson {
         List<ClaimResponse> moving = new ArrayList<>(claims.ofPerson(id, pid));
         java.util.Collections.reverse(moving);
         PersonRepository.Transferred moved = people.transfer(id, pid, to);
+        people.setArrivedOn(to, moved.personId(), sheets.today(to));
 
         // Numbered claims take the other sheet's next numbers in the order they were opened.
         Map<Long, java.time.LocalDate> openedOn = people.firstOpenedOn(id, pid);
@@ -130,6 +139,6 @@ public class TransferPerson {
         if (into != null)
             audit.record("PERSON_MERGED sheet=" + to + " by=" + by + " from=" + person.name() + " into=" + into.name());
         rollup.report(to, by, targetBefore);
-        response.send(people.find(to, into != null ? into.id() : moved.personId()));
+        return people.find(to, into != null ? into.id() : moved.personId());
     }
 }

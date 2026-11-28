@@ -580,6 +580,24 @@ public class PersonRepository {
         return new Transferred(newId, claimIds);
     }
 
+    /** Record the sheet's today the transferred person arrived on. */
+    public void setArrivedOn(String sheetId, long id, LocalDate on) {
+        jdbc.update("UPDATE person SET arrived_on = ? WHERE id = ? AND sheet_id = ?",
+                on == null ? null : java.sql.Date.valueOf(on), id, sheetId);
+    }
+
+    /** How a person arrived by transfer: the sheet they came from and the day (null: not transferred here). */
+    public record Arrival(String fromSheet, LocalDate on) {
+    }
+
+    /** How the person arrived on the sheet by transfer; null when they did not (or there is no such person). */
+    public Arrival arrival(String sheetId, long id) {
+        List<Arrival> found = jdbc.query("SELECT origin_sheet, arrived_on FROM person WHERE id = ? AND sheet_id = ?"
+                + " AND origin_sheet IS NOT NULL AND arrived_on IS NOT NULL",
+                (rs, n) -> new Arrival(rs.getString(1), rs.getDate(2).toLocalDate()), id, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** The sheet's today when each of a person's claims was first opened, by claim id (claims never opened: none). */
     public Map<Long, LocalDate> firstOpenedOn(String sheetId, long personId) {
         Map<Long, LocalDate> out = new HashMap<>();

@@ -803,6 +803,15 @@ const PERSON_COLUMNS = [
             >
               Transfer
             </button>
+            <button
+              type="button"
+              data-testid="person-transfer-undo"
+              [attr.aria-label]="'Undo the transfer of ' + p.name"
+              [disabled]="transferring() !== null"
+              (click)="undoTransfer(p)"
+            >
+              Undo transfer
+            </button>
             @if (shows('patrons')) {
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             }
@@ -1781,6 +1790,36 @@ export class People {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The person could not be transferred.',
+      });
+    } finally {
+      this.transferring.set(null);
+    }
+  }
+
+  /** Undo the transfer that brought the person here: they go back to the sheet they came from. */
+  protected async undoTransfer(p: Person): Promise<void> {
+    if (this.transferring() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.transferring.set(p.id);
+    try {
+      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/transfer-undo`, { by }));
+      if (this.session.sheet() === sheet) {
+        await this.fetch(sheet);
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The transfer could not be undone.',
       });
     } finally {
       this.transferring.set(null);
