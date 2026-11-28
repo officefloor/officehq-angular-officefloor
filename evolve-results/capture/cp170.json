@@ -1,0 +1,64 @@
+{
+  "checkpoint": 170,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp170_rate-calendar",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8b1e4b2d10f5cf43a15d325261ac5ab07c4730fd",
+  "reset_sha": "",
+  "preagent_sha": "4ed76c8af778d1418f443910220f52660927ade5",
+  "prev_sha": "4ed76c8af778d1418f443910220f52660927ade5",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6072559999999999,
+    "input_tokens": 32,
+    "output_tokens": 5342,
+    "cache_read_tokens": 580400,
+    "cache_creation_tokens": 48026,
+    "num_turns": 16,
+    "duration_ms": 472793,
+    "duration_api_ms": 55307,
+    "model": "claude-opus-5-5",
+    "session_id": "a2f041fb-160f-4232-8114-e0d7a3a67f03",
+    "stop_reason": "success",
+    "result_text": "I added the rate calendar, and `bin/e2e` now passes all 4 tests.\n\n**The calendar** (`src/main/frontend/src/app/features/rates/rates.ts`): there is a new table in the Rates section with one row per grade (A, B, C) and one column per month of the calendar year of the sheet's today. Each cell (`rate-month-<grade>-<yyyy-mm>`) shows the rate in force on the 1st of that month, or `n/a` if there is none. It uses the same rate lookup that already gives today's rate, so from- and to-dates and rates inherited from parent sheets are handled the same way. The browser already loads every rate, so this needed no new server endpoint and no data changes. When the sheet's today moves into another year, the calendar moves with it.\n\n**A second fix, outside the calendar itself:** scenario 3 failed on a crew pool, not on the calendar. When a crew's lead is transferred to another sheet, the crew's pool still counted them, so the remaining member got 50.00% instead of 100.00%. In `src/main/java/net/officefloor/hq/app/pool/PoolRepository.java`, a crew's pool now shares only among the people still on the sheet. If the lead has left, the leftover rounding goes to the first remaining person. This changes existing pool behaviour, but the test expects exactly this result.\n\nNo audit records were added or changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6072559999999999,
+        "num_turns": 16,
+        "duration_ms": 472793,
+        "duration_api_ms": 55307,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp170.agent.jsonl",
+  "agent_diff_file": "cp170.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
