@@ -130,6 +130,23 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Roll the year over" (submit)="rollover($event)">
+        <label for="rollover-year">Roll over fiscal year (yyyy)</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          inputmode="numeric"
+          [value]="rollYear()"
+          (input)="rollYear.set(inputValue($event)); rollError.set(null)"
+        />
+        <button type="submit" data-testid="rollover" [disabled]="rolling()">Roll year over</button>
+        @if (rolled() !== null) {
+          <p role="status">Made <span data-testid="rollover-made">{{ rolled() }}</span></p>
+        }
+        @if (rollError(); as err) {
+          <p role="alert" data-testid="rollover-error">{{ err }}</p>
+        }
+      </form>
       <ul data-testid="periods-list">
         @for (p of periods(); track p.name) {
           <li [attr.data-testid]="'period-row-' + p.name">
@@ -228,6 +245,12 @@ export class Periods {
   protected readonly generating = signal(false);
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
+
+  protected readonly rollYear = signal('');
+  protected readonly rollError = signal<string | null>(null);
+  protected readonly rolling = signal(false);
+  /** How many periods the last rollover made; null while one runs or before any. */
+  protected readonly rolled = signal<number | null>(null);
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -383,6 +406,47 @@ export class Periods {
       return;
     }
     await this.runGenerate(sheet, 'generate-fy', { by, year });
+  }
+
+  /**
+   * Roll a fiscal year over (a steward only): generate the next fiscal year's periods and carry each
+   * person's open figure at the old year's end into the new year's first period as an opening balance.
+   */
+  protected async rollover(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.rolling()) return;
+    this.rollError.set(null);
+    this.rolled.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rollError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.rollYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.rollError.set('Enter the fiscal year as yyyy.');
+      return;
+    }
+    this.rolling.set(true);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ made: number; periods: Period[] }>(
+          `/api/sheets/${encodeURIComponent(sheet)}/periods/rollover`,
+          { by, year },
+        ),
+      );
+      if (this.session.sheet() === sheet) for (const p of res.periods) this.saved.emit(p);
+      this.rolled.set(res.made);
+    } catch (err) {
+      this.rollError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The year could not be rolled over.',
+      );
+    } finally {
+      this.rolling.set(false);
+    }
   }
 
   /** Generate the four calendar quarters of a year as periods named yyyy-Q1 to yyyy-Q4. */

@@ -1,0 +1,3 @@
+rollover:
+  class: net.officefloor.hq.app.period.Rollover
+  govern: [ transaction ]
