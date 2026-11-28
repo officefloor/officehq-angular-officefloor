@@ -442,6 +442,15 @@ public class PersonRepository {
             else
                 jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, memberId);
         }
+        // Crews: a crew they lead is led by the other; their memberships move to the other (dropped where the
+        // other already is in the crew or leads it).
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND crew_id IN"
+                + " (SELECT id FROM crew WHERE sheet_id = ? AND lead_id = ?)", sheetId, intoId, sheetId, intoId);
+        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ? AND (crew_id IN"
+                + " (SELECT crew_id FROM crew_member WHERE sheet_id = ? AND person_id = ?) OR crew_id IN"
+                + " (SELECT id FROM crew WHERE sheet_id = ? AND lead_id = ?))", sheetId, fromId, sheetId, intoId, sheetId, intoId);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         // The merged person leaves, with their statements, holds, watchers, grades and contact.
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);

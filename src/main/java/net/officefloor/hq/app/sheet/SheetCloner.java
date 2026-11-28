@@ -109,6 +109,22 @@ public class SheetCloner {
                             rs.getDate(5), rs.getDate(6));
                 }, from);
 
+        // Crews with their leads, then their members, in the order added.
+        Map<Long, Long> crewIds = new HashMap<>();
+        for (Map<String, Object> c : jdbc.queryForList("SELECT id, lead_id FROM crew WHERE sheet_id = ? ORDER BY id", from)) {
+            long crewId = ((Number) c.get("ID")).longValue();
+            Long lead = personIds.get(((Number) c.get("LEAD_ID")).longValue());
+            if (lead == null) continue;
+            crewIds.put(crewId, insert("INSERT INTO crew (sheet_id, name, lead_id) SELECT ?, name, ? FROM crew WHERE id = ? AND sheet_id = ?",
+                    to, lead, crewId, from));
+        }
+        jdbc.query("SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id", (RowCallbackHandler) rs -> {
+            Long crew = crewIds.get(rs.getLong(1));
+            Long person = personIds.get(rs.getLong(2));
+            if (crew != null && person != null)
+                jdbc.update("INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)", to, crew, person);
+        }, from);
+
         // Claims person by person in list order, each person's in the order they were added.
         Map<Long, Long> claimIds = new LinkedHashMap<>();
         for (Map.Entry<Long, Long> person : personIds.entrySet()) {

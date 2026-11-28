@@ -1,0 +1,3 @@
+list:
+  class: net.officefloor.hq.app.crew.ListCrews
+  govern: [ readonly-transaction ]

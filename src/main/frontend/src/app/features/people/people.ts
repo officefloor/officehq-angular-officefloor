@@ -14,6 +14,7 @@ import { Header } from '../header/header';
 import { ClassicSummary, GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
 import { Pools } from '../pools/pools';
+import { Crews } from '../crews/crews';
 import { ClaimTemplatesList } from '../claim-templates/claim-templates';
 import { VoidReasons } from '../../core/void-reasons';
 import { PersonPlans, Plan } from '../plans/plans';
@@ -168,7 +169,7 @@ const PERSON_COLUMNS = [
 
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
+  imports: [AuditViewer, Claims, ClassicSummary, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -187,6 +188,7 @@ const PERSON_COLUMNS = [
     <app-void-reasons />
     <app-claim-templates />
     <app-pools [people]="people()" />
+    <app-crews [people]="people()" [dues]="duesByPerson()" />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
@@ -1968,6 +1970,9 @@ export class People {
     const cap = this.capCents();
     return raw === null || cap === null || raw <= cap ? raw : cap;
   }
+
+  /** Each person's due-total in cents (null: n/a), by person id, for the crews. */
+  protected readonly duesByPerson = computed(() => new Map(this.people().map((p) => [p.id, this.dueOf(p)] as const)));
 
   /** A person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise (and for n/a). */
   protected excessOf(p: Person): number {
