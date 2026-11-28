@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3d7535c9..09808a3f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -141,6 +141,23 @@ function csvField(v: string): string {
+           <p role="alert" data-testid="quick-error">{{ err }}</p>
+         }
+       </form>
++      <form aria-label="Paste claims" (submit)="pasteClaims($event)">
++        <label for="paste-claims">Paste claims, one per line: name,amount,date,note</label>
++        <textarea
++          id="paste-claims"
++          data-testid="paste-claims"
++          rows="4"
++          [value]="pasteText()"
++          (input)="pasteText.set(inputValue($event)); pasteError.set(null)"
++        ></textarea>
++        <button type="submit" data-testid="paste-submit" [disabled]="pasting()">Add pasted claims</button>
++        @if (pasteAdded(); as n) {
++          <p role="status">Added <strong data-testid="paste-added">{{ n.added }}</strong></p>
++        }
++        @if (pasteError(); as err) {
++          <p role="alert" data-testid="paste-error">{{ err }}</p>
++        }
++      </form>
+       <p>
+         <input
+           id="show-retired"
+@@ -500,6 +517,11 @@ export class People {
+   protected readonly quickAmount = signal('');
+   protected readonly quickError = signal<string | null>(null);
+   protected readonly quickBusy = signal(false);
++  protected readonly pasteText = signal('');
++  /** What the last paste added; cleared while the next one runs. */
++  protected readonly pasteAdded = signal<{ added: number } | null>(null);
++  protected readonly pasteError = signal<string | null>(null);
++  protected readonly pasting = signal(false);
+ 
+   constructor() {
+     // Re-read the people whenever a sheet is (re-)loaded.
+@@ -516,6 +538,8 @@ export class People {
+         this.patronError.set(null);
+         this.rowError.set(null);
+         this.quickError.set(null);
++        this.pasteAdded.set(null);
++        this.pasteError.set(null);
+         this.retireDates.set(new Map());
+         this.holdFroms.set(new Map());
+         this.holdTos.set(new Map());
+@@ -1077,4 +1101,38 @@ export class People {
+       this.quickBusy.set(false);
+     }
+   }
++
++  /** Add a DRAFT claim per pasted line; any failing line refuses the whole paste. */
++  protected async pasteClaims(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.pasting()) return;
++    this.pasteAdded.set(null);
++    this.pasteError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.pasteError.set('Load a sheet first.');
++      return;
++    }
++    this.pasting.set(true);
++    try {
++      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
++      const r = await firstValueFrom(
++        this.http.post<{ added: number }>(`${base}/paste-claims`, { by, text: this.pasteText() }),
++      );
++      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
++      if (this.session.sheet() !== sheet) return;
++      this.claims.set(claims);
++      this.pasteText.set('');
++      this.pasteAdded.set(r);
++    } catch (err) {
++      this.pasteError.set(
++        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++          ? err.error
++          : 'The claims could not be added.',
++      );
++    } finally {
++      this.pasting.set(false);
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+new file mode 100644
+index 00000000..a93ea4f7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -0,0 +1,79 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Paste DRAFT claims, one per line as name,amount,date,note (the note may hold commas; a blank date is
++ * the sheet's today; the note may be absent). Every line is checked with the claim form's rules before
++ * anything is written: one failing line refuses the whole paste and writes nothing.
++ */
++public class PasteClaims {
++
++    private record Line(PersonResponse person, BigDecimal amount, LocalDate date, String note) {
++    }
++
++    public void paste(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
++            SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, PersonRepository people,
++            Audit audit, Rollup rollup, ObjectResponse<PasteResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        String text = request == null || request.text() == null ? "" : request.text();
++
++        List<Line> lines = new ArrayList<>();
++        String[] raw = text.split("\\r?\\n|\\r", -1);
++        for (int i = 0; i < raw.length; i++) {
++            if (raw[i].isBlank()) continue;
++            try {
++                lines.add(check(id, raw[i], today, claims, periods, people));
++            } catch (InvalidSheetException e) {
++                throw new InvalidSheetException("Line " + (i + 1) + ": " + e.getMessage());
++            }
++        }
++        if (lines.isEmpty()) throw new InvalidSheetException("Paste at least one line of name,amount,date,note.");
++
++        for (Line line : lines) {
++            Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++            long claimId = claims.add(id, line.person().id(), line.amount(), line.date(), line.note());
++            audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + line.person().name()
++                    + " amount=" + line.amount().toPlainString() + " date=" + line.date());
++            rollup.report(id, by, figuresBefore);
++            claims.log(id, claimId, "DRAFT", by, today, rollup.dueText(id, claimId));
++        }
++        response.send(new PasteResponse(lines.size()));
++    }
++
++    private static Line check(String sheetId, String line, LocalDate today, ClaimRepository claims,
++            PeriodRepository periods, PersonRepository people) throws InvalidSheetException {
++        String[] f = line.split(",", 4);
++        if (f.length < 2) throw new InvalidSheetException("Write the line as name,amount,date,note.");
++        String name = f[0].trim();
++        if (name.isEmpty()) throw new InvalidSheetException("Enter a name.");
++        PersonResponse person = people.findByName(sheetId, name);
++        if (person == null) throw new InvalidSheetException(name + " is not on the sheet.");
++        ClaimRequest request = new ClaimRequest(null, person.id(), f[1], f.length > 2 ? f[2] : "",
++                f.length > 3 ? f[3] : "", null);
++        BigDecimal amount = ClaimFields.amount(request);
++        LocalDate date = ClaimFields.date(request, today);
++        String note = ClaimFields.note(request);
++        ClaimFields.corrects(request, amount, sheetId, person.id(), claims);
++        periods.requireOpen(sheetId, date);
++        people.requireNotRetiredOn(sheetId, person.id(), date);
++        return new Line(person, amount, date, note);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteRequest.java b/src/main/java/net/officefloor/hq/app/claim/PasteRequest.java
+new file mode 100644
+index 00000000..7221819b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Who pastes, and the pasted text: one claim per line as name,amount,date,note. */
++public record PasteRequest(String by, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteResponse.java b/src/main/java/net/officefloor/hq/app/claim/PasteResponse.java
+new file mode 100644
+index 00000000..09aa2234
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** How many DRAFT claims the paste added. */
++public record PasteResponse(int added) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml
+new file mode 100644
+index 00000000..ce2dbb08
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/paste-claims.POST.yml
+@@ -0,0 +1,3 @@
++paste:
++  class: net.officefloor.hq.app.claim.PasteClaims
++  govern: [ transaction ]
