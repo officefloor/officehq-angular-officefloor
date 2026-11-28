@@ -40,11 +40,44 @@ public class SettingRepository {
                 (rs, n) -> new RoleResponse(rs.getString(1), rs.getString(2)), sheetId);
     }
 
-    /** A user's role on the sheet: clerk unless assigned otherwise. */
+    /**
+     * A user's role on the sheet in every rule: steward while the sheet's today is inside a delegation
+     * of the steward role to them, else their own role.
+     */
     public String role(String sheetId, String user) {
+        return delegator(sheetId, user) != null ? "steward" : ownRole(sheetId, user);
+    }
+
+    /** A user's own role on the sheet, ignoring delegations: clerk unless assigned otherwise. */
+    public String ownRole(String sheetId, String user) {
         List<String> found = jdbc.queryForList(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?", String.class, sheetId, user);
         return found.isEmpty() ? "clerk" : found.get(0);
+    }
+
+    /** Record a delegation of the steward role to a user, by a steward, from a date to a date, inclusive. */
+    public void addDelegation(String sheetId, String user, String by, java.time.LocalDate from, java.time.LocalDate to) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, delegated_by, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                sheetId, user, by, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+    }
+
+    /** The sheet's delegations of the steward role, in the order they were made. */
+    public List<DelegationResponse> delegations(String sheetId) {
+        return jdbc.query("SELECT id, user_name, delegated_by, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new DelegationResponse(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getDate(4).toLocalDate().toString(), rs.getDate(5).toLocalDate().toString()), sheetId);
+    }
+
+    /**
+     * The steward who delegated the steward role to a user for a range holding the sheet's today (the
+     * latest such delegation), or null when none is in force.
+     */
+    public String delegator(String sheetId, String user) {
+        List<String> found = jdbc.queryForList(
+                "SELECT d.delegated_by FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
+                        + " WHERE d.sheet_id = ? AND d.user_name = ? AND s.today BETWEEN d.from_date AND d.to_date ORDER BY d.id DESC",
+                String.class, sheetId, user);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     public void setRole(String sheetId, String user, String role) {

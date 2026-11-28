@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import org.springframework.beans.factory.annotation.Value;
+import net.officefloor.hq.app.setting.SettingRepository;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,14 +22,40 @@ import org.springframework.stereotype.Service;
 @Service
 public class Audit {
 
-    private final Path file;
+    /** Lines that only report figures: never marked as made for a delegating steward. */
+    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final Path file;
+    private final SettingRepository settings;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, SettingRepository settings) {
         this.file = Path.of(path);
+        this.settings = settings;
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A change made by a user
+     * while a delegation of the steward role to them is in force ends with {@code for=<the steward who
+     * delegated>} (not a line that only reports figures).
+     */
     public synchronized void record(String entry) {
+        write(entry + forSuffix(entry));
+    }
+
+    private String forSuffix(String entry) {
+        String[] parts = entry.split(" ");
+        if (parts.length < 3 || REPORTS.contains(parts[0])) return "";
+        String sheet = null, by = null;
+        for (String p : parts) {
+            if (sheet == null && p.startsWith("sheet=")) sheet = p.substring(6);
+            else if (by == null && p.startsWith("by=")) by = p.substring(3);
+        }
+        if (sheet == null || by == null) return "";
+        String delegator = settings.delegator(sheet, by);
+        return delegator == null ? "" : " for=" + delegator;
+    }
+
+    private void write(String entry) {
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {

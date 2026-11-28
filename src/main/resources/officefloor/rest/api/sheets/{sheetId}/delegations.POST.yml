@@ -1,0 +1,3 @@
+delegate:
+  class: net.officefloor.hq.app.setting.Delegate
+  govern: [ transaction ]
