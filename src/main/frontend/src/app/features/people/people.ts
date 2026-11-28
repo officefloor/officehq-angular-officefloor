@@ -141,6 +141,23 @@ function csvField(v: string): string {
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Paste claims" (submit)="pasteClaims($event)">
+        <label for="paste-claims">Paste claims, one per line: name,amount,date,note</label>
+        <textarea
+          id="paste-claims"
+          data-testid="paste-claims"
+          rows="4"
+          [value]="pasteText()"
+          (input)="pasteText.set(inputValue($event)); pasteError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="paste-submit" [disabled]="pasting()">Add pasted claims</button>
+        @if (pasteAdded(); as n) {
+          <p role="status">Added <strong data-testid="paste-added">{{ n.added }}</strong></p>
+        }
+        @if (pasteError(); as err) {
+          <p role="alert" data-testid="paste-error">{{ err }}</p>
+        }
+      </form>
       <p>
         <input
           id="show-retired"
@@ -500,6 +517,11 @@ export class People {
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
   protected readonly quickBusy = signal(false);
+  protected readonly pasteText = signal('');
+  /** What the last paste added; cleared while the next one runs. */
+  protected readonly pasteAdded = signal<{ added: number } | null>(null);
+  protected readonly pasteError = signal<string | null>(null);
+  protected readonly pasting = signal(false);
 
   constructor() {
     // Re-read the people whenever a sheet is (re-)loaded.
@@ -516,6 +538,8 @@ export class People {
         this.patronError.set(null);
         this.rowError.set(null);
         this.quickError.set(null);
+        this.pasteAdded.set(null);
+        this.pasteError.set(null);
         this.retireDates.set(new Map());
         this.holdFroms.set(new Map());
         this.holdTos.set(new Map());
@@ -1075,6 +1099,40 @@ export class People {
       );
     } finally {
       this.quickBusy.set(false);
+    }
+  }
+
+  /** Add a DRAFT claim per pasted line; any failing line refuses the whole paste. */
+  protected async pasteClaims(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.pasting()) return;
+    this.pasteAdded.set(null);
+    this.pasteError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.pasteError.set('Load a sheet first.');
+      return;
+    }
+    this.pasting.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ added: number }>(`${base}/paste-claims`, { by, text: this.pasteText() }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() !== sheet) return;
+      this.claims.set(claims);
+      this.pasteText.set('');
+      this.pasteAdded.set(r);
+    } catch (err) {
+      this.pasteError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The claims could not be added.',
+      );
+    } finally {
+      this.pasting.set(false);
     }
   }
 }
