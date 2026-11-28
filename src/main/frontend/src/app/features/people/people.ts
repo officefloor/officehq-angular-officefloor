@@ -260,6 +260,23 @@ function csvField(v: string): string {
           <p role="alert" data-testid="quick-error">{{ err }}</p>
         }
       </form>
+      <form aria-label="Import people" (submit)="importPeople($event)">
+        <label for="import-people">Import people, one per line: name,grade,terms,contact</label>
+        <textarea
+          id="import-people"
+          data-testid="import-people"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(inputValue($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-submit" [disabled]="importing()">Import people</button>
+        @if (importAdded(); as n) {
+          <p role="status">Added <strong data-testid="import-added">{{ n.added }}</strong></p>
+        }
+        @if (importError(); as err) {
+          <p role="alert" data-testid="import-error">{{ err }}</p>
+        }
+      </form>
       <form aria-label="Paste claims" (submit)="pasteClaims($event)">
         <label for="paste-claims">Paste claims, one per line: name,amount,date,note</label>
         <textarea
@@ -906,6 +923,11 @@ export class People {
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
   protected readonly quickBusy = signal(false);
+  protected readonly importText = signal('');
+  /** What the last import added; cleared while the next one runs. */
+  protected readonly importAdded = signal<{ added: number } | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importing = signal(false);
   protected readonly pasteText = signal('');
   /** What the last paste added; cleared while the next one runs. */
   protected readonly pasteAdded = signal<{ added: number } | null>(null);
@@ -933,6 +955,8 @@ export class People {
         this.quickError.set(null);
         this.pasteAdded.set(null);
         this.pasteError.set(null);
+        this.importAdded.set(null);
+        this.importError.set(null);
         this.retireDates.set(new Map());
         this.holdFroms.set(new Map());
         this.holdTos.set(new Map());
@@ -1967,6 +1991,40 @@ export class People {
       );
     } finally {
       this.quickBusy.set(false);
+    }
+  }
+
+  /** Add a person per pasted line; any failing line refuses the whole import. */
+  protected async importPeople(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.importing()) return;
+    this.importAdded.set(null);
+    this.importError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    this.importing.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ added: number }>(`${base}/import-people`, { by, text: this.importText() }),
+      );
+      const list = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+      if (this.session.sheet() !== sheet) return;
+      this.people.set(list);
+      this.importText.set('');
+      this.importAdded.set(r);
+    } catch (err) {
+      this.importError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The people could not be imported.',
+      );
+    } finally {
+      this.importing.set(false);
     }
   }
 

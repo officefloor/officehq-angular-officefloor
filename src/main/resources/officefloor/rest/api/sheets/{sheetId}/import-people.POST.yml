@@ -1,0 +1,3 @@
+importPeople:
+  class: net.officefloor.hq.app.person.ImportPeople
+  govern: [ transaction ]
