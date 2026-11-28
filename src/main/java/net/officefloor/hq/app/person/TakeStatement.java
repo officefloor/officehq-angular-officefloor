@@ -121,10 +121,23 @@ public class TakeStatement {
             BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
             // The claim binds its due as shown (floor, then late charge), and the total adds it up.
             if (due != null) {
-                total = total.add(due);
+                // the person keeps the claim's due less the parts of its share holders
+                total = total.add(Rollup.ownPart(c, due));
                 anyFigure = true;
             }
             bound.put(c.id(), due);
+        }
+        // a share the person holds of another's claim adds their part of its due, as the screen shows it
+        for (ClaimResponse c : claims.list(id)) {
+            if (c.personId() == pid) continue;
+            String share = Rollup.shareOf(c, pid);
+            if (share == null) continue;
+            PersonResponse owner = people.find(id, c.personId());
+            if (owner == null || !Rollup.counts(c, owner, today)) continue;
+            BigDecimal due = dueShown(c, claims, id, c.personId(), rollup.rounding(id, c), floor, late);
+            if (due == null) continue;
+            total = total.add(Rollup.part(due, share));
+            anyFigure = true;
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
                 : Rollup.capped(total, settings.cap(id), rollup.cutTotal(id, pid, today));

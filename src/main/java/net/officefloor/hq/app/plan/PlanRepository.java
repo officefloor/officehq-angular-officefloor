@@ -20,7 +20,7 @@ public class PlanRepository {
     public List<PlanResponse> list(String sheetId) {
         List<LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, n) -> rs.getDate(1).toLocalDate(),
                 sheetId);
-        LocalDate today = todays.isEmpty() ? null : todays.get(0);
+        LocalDate today = net.officefloor.hq.app.preview.Preview.apply(todays.isEmpty() ? null : todays.get(0));
         return jdbc.query("SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, p.day_of_month,"
                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id), p.target_sheet"
                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",

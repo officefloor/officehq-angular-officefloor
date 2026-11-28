@@ -196,7 +196,7 @@ public class SettingRepository {
     /** The sheet's today, or null when it was never loaded. */
     public java.time.LocalDate today(String sheetId) {
         List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
-        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+        return net.officefloor.hq.app.preview.Preview.apply(found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate());
     }
 
     /** A dated setting's value in force on the sheet's today, or null when blank or none. */

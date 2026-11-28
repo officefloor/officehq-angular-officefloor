@@ -695,7 +695,7 @@ export class Claims {
     });
     // A new today releases every lock: the open editor closes.
     effect(() => {
-      const today = this.session.today();
+      const today = this.session.changeToday();
       untracked(() => {
         if (this.editingId() !== null && today !== this.lockedToday) this.reset();
       });
@@ -1425,7 +1425,7 @@ export class Claims {
 
   private openEditor(c: Claim): void {
     this.error.set(null);
-    this.lockedToday = this.session.today();
+    this.lockedToday = this.session.changeToday();
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

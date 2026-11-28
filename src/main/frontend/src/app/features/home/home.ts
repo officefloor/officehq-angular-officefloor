@@ -44,7 +44,7 @@ import { People } from '../people/people';
         </form>
         @if (session.sheet(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ shownSheet() }}</strong></p>
-          <p>Today: <strong data-testid="sheet-today">{{ session.today() }}</strong></p>
+          <p>Today: <strong data-testid="sheet-today">{{ session.changeToday() }}</strong></p>
           <form aria-label="Sheet today" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -70,6 +70,22 @@ import { People } from '../people/people';
             <p>As of: <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
             @if (asOfError(); as err) {
               <p role="alert" data-testid="asof-error">{{ err }}</p>
+            }
+          </form>
+          <form aria-label="Preview date" (submit)="setPreview($event)">
+            <label for="preview-date">Preview as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="previewInput.set(inputValue($event)); previewError.set(null)"
+            />
+            <button type="submit" data-testid="preview-set" [disabled]="loading()">Set preview</button>
+            <button type="button" data-testid="preview-clear" [disabled]="loading()" (click)="clearPreview()">Clear preview</button>
+            <p>Preview: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
+            @if (previewError(); as err) {
+              <p role="alert" data-testid="preview-error">{{ err }}</p>
             }
           </form>
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ session.parent() ?? '' }}</strong></p>
@@ -121,6 +137,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -175,7 +193,7 @@ export class Home {
     this.sheetError.set(null);
     this.loading.set(true);
     try {
-      this.sheetError.set(await this.session.setToday(this.todayInput() || (this.session.today() ?? '')));
+      this.sheetError.set(await this.session.setToday(this.todayInput() || (this.session.changeToday() ?? '')));
     } finally {
       this.loading.set(false);
     }
@@ -196,6 +214,26 @@ export class Home {
     this.loading.set(true);
     try {
       this.asOfError.set(await this.session.setAsOf(date));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async setPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    await this.changePreview(this.previewInput());
+  }
+
+  protected async clearPreview(): Promise<void> {
+    await this.changePreview(null);
+  }
+
+  private async changePreview(date: string | null): Promise<void> {
+    if (this.loading()) return;
+    this.previewError.set(null);
+    this.loading.set(true);
+    try {
+      this.previewError.set(await this.session.setPreview(date));
     } finally {
       this.loading.set(false);
     }

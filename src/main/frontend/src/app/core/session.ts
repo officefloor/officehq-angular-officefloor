@@ -76,7 +76,15 @@ export class Session {
    * The today every figure on screen uses (yyyy-mm-dd): the as-of date while set, else the sheet's today.
    * Every date decision and default date uses this, never the real clock.
    */
-  readonly today = computed(() => this.asOf() ?? this.sheetToday());
+  readonly today = computed(() => this.asOf() ?? this.preview() ?? this.sheetToday());
+  /**
+   * This user's preview date (yyyy-mm-dd), or null when not set. While set (and no as-of date), every figure on
+   * screen is shown as if the sheet's today were that date, over the sheet's current records; every change still
+   * uses the sheet's real today. It belongs to this screen only; loading a sheet leaves it as it is.
+   */
+  readonly preview = signal<string | null>(null);
+  /** The today a change uses (yyyy-mm-dd): the as-of date while set, else the sheet's real today (never the preview). */
+  readonly changeToday = computed(() => this.asOf() ?? this.sheetToday());
   /** Whether the active sheet is archived. */
   readonly archived = signal(false);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
@@ -202,6 +210,17 @@ export class Session {
     const asOf = date === null ? null : date.trim();
     if (asOf !== null && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return 'Enter the as-of date as yyyy-mm-dd.';
     this.asOf.set(asOf);
+    return this.track(this.loadSheet(sheetId));
+  }
+
+  /** Preview the sheet as if its today were a date (yyyy-mm-dd), or stop (null), and re-read it. Returns an error message, or null. */
+  async setPreview(date: string | null): Promise<string | null> {
+    const sheetId = this.sheet();
+    if (this.user() === null) return 'Sign in first.';
+    if (sheetId === null) return 'Load a sheet first.';
+    const preview = date === null ? null : date.trim();
+    if (preview !== null && !/^\d{4}-\d{2}-\d{2}$/.test(preview)) return 'Enter the preview date as yyyy-mm-dd.';
+    this.preview.set(preview);
     return this.track(this.loadSheet(sheetId));
   }
 

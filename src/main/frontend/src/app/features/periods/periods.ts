@@ -330,7 +330,7 @@ export class Periods {
       this.error.set('Enter a period name.');
       return;
     }
-    const today = this.session.today() ?? '';
+    const today = this.session.changeToday() ?? '';
     const from = this.from().trim() || today;
     const to = this.to().trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
@@ -379,7 +379,7 @@ export class Periods {
       this.genError.set('Load a sheet first.');
       return;
     }
-    const today = this.session.today() ?? '';
+    const today = this.session.changeToday() ?? '';
     const from = this.genFrom().trim() || today;
     const to = this.genTo().trim() || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {

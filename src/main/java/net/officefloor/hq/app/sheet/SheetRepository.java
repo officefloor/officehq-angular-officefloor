@@ -30,7 +30,7 @@ public class SheetRepository {
     public LocalDate today(String id) {
         List<LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, n) -> rs.getDate(1).toLocalDate(), id);
-        return found.isEmpty() ? null : found.get(0);
+        return net.officefloor.hq.app.preview.Preview.apply(found.isEmpty() ? null : found.get(0));
     }
 
     /** Change the sheet's today; returns whether the sheet exists. */

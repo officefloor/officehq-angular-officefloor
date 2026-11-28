@@ -353,7 +353,7 @@ public class ClaimRepository {
     public LocalDate today(String sheetId) {
         List<LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, n) -> rs.getDate(1).toLocalDate(), sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        return net.officefloor.hq.app.preview.Preview.apply(found.isEmpty() ? null : found.get(0));
     }
 
     /** Record who opened a claim. */

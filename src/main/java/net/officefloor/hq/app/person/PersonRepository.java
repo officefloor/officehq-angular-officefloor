@@ -32,7 +32,7 @@ public class PersonRepository {
 
     /** The sheet's people in list order (by position, then id). */
     public List<PersonResponse> list(String sheetId) {
-        return withGrades(sheetId, jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.position, p.id", ROW, sheetId));
+        return withGrades(sheetId, jdbc.query(selectPeople() + " WHERE p.sheet_id = ? ORDER BY p.position, p.id", ROW, sheetId));
     }
 
     /** SQL for the sheet's next position (one {@code ?} parameter: the sheet id): the end of its list. */
@@ -82,10 +82,19 @@ public class PersonRepository {
     }
 
     /** A person, with their first grade (column 3), the grade in force on the sheet's today (column 10) and their terms in force then (column 11). */
-    private static final String SELECT =
-            "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
-                    + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + ", " + termsOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)") + ", p.contact, p.origin_sheet, p.tags FROM person p";
+    private static String select(String today) {
+        return "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
+                + " p.retired_from, p.held, " + gradeOn(today)
+                + ", " + termsOn(today) + ", p.contact, p.origin_sheet, p.tags FROM person p";
+    }
+
+    private static final String SELECT_STORED = select("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)");
+
+    /** The person select over the sheet's today: the preview date while a read is previewed, else the stored today. */
+    private static String selectPeople() {
+        java.time.LocalDate preview = net.officefloor.hq.app.preview.Preview.current();
+        return preview == null ? SELECT_STORED : select("DATE '" + preview + "'");
+    }
 
     /** The people (each with only their first grade) with every grade they have. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
@@ -192,7 +201,7 @@ public class PersonRepository {
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
         List<PersonResponse> found = withGrades(sheetId,
-                jdbc.query(SELECT + " WHERE p.id = ? AND p.sheet_id = ?", ROW, id, sheetId));
+                jdbc.query(selectPeople() + " WHERE p.id = ? AND p.sheet_id = ?", ROW, id, sheetId));
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -379,7 +388,7 @@ public class PersonRepository {
      * none (a name found first).
      */
     public PersonResponse findByName(String sheetId, String name) {
-        List<PersonResponse> found = withGrades(sheetId, jdbc.query(SELECT
+        List<PersonResponse> found = withGrades(sheetId, jdbc.query(selectPeople()
                 + " WHERE p.sheet_id = ? AND (LOWER(TRIM(p.name)) = LOWER(TRIM(?)) OR EXISTS (SELECT 1 FROM person_alias a"
                 + " WHERE a.person_id = p.id AND LOWER(TRIM(a.alias)) = LOWER(TRIM(?))))"
                 + " ORDER BY CASE WHEN LOWER(TRIM(p.name)) = LOWER(TRIM(?)) THEN 0 ELSE 1 END, p.id",
