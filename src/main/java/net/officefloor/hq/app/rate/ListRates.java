@@ -9,12 +9,12 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** The sheet's rates, by grade. */
+/** The sheet's rates, by grade, then its ancestors' (tagged by level). */
 public class ListRates {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, RateRepository rates,
             ObjectResponse<List<RateResponse>> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
-        response.send(AsOf.read(history, id, asof, () -> rates.list(id), jdbc -> new RateRepository(jdbc).list(id)));
+        response.send(AsOf.read(history, id, asof, () -> rates.effective(id), jdbc -> new RateRepository(jdbc).effective(id)));
     }
 }

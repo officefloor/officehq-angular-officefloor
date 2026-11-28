@@ -29,6 +29,8 @@ public class SettingRepository {
     public static final String ENTRY_DATE = "entry-date";
     /** The pot (two decimals) split among a balanced pool's members as their cuts; blank: none. Not dated. */
     public static final String POT = "pot";
+    /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
+    public static final String PARENT = "parent";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -263,6 +265,12 @@ public class SettingRepository {
     }
 
     /** The pot as set (two decimals), or null when blank (none). */
+    public String parentSet(String sheetId) {
+        String v = get(sheetId, PARENT);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The pot as set, or null when blank (none). */
     public String potSet(String sheetId) {
         String v = get(sheetId, POT);
         return v == null || v.isEmpty() ? null : v;

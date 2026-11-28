@@ -61,7 +61,7 @@ public class Rollup {
     /** The sheet's figures now. */
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.today(sheetId);
-        List<RateResponse> rateList = rates.list(sheetId);
+        List<RateResponse> rateList = rates.effective(sheetId);
         List<ClaimResponse> claimList = claims.list(sheetId);
         SettingRepository.Dated floor = settings.floors(sheetId);
         BigDecimal cap = settings.cap(sheetId);
@@ -115,7 +115,7 @@ public class Rollup {
      * {@link #countsAtEnd}), each as shown now (a claim with no figure adds nothing); 0.00 when none.
      */
     public Map<Long, BigDecimal> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
-        List<RateResponse> rateList = rates.list(sheetId);
+        List<RateResponse> rateList = rates.effective(sheetId);
         SettingRepository.Dated floor = settings.floors(sheetId);
         LocalDate today = sheets.today(sheetId);
         Late late = late(sheetId);
@@ -155,7 +155,7 @@ public class Rollup {
         if (p == null) return null;
         LocalDate today = sheets.today(sheetId);
         Late late = late(sheetId);
-        BigDecimal d = claimDue(c, rateAt(rates.list(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
+        BigDecimal d = claimDue(c, rateAt(rates.effective(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
                 late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today)));
         return d == null ? "n/a" : d.setScale(2).toPlainString();
     }
@@ -400,17 +400,8 @@ public class Rollup {
         return new BigDecimal(amount).multiply(pct).divide(HUNDRED, 2, mode);
     }
 
-    /** The grade's rate in force on a date (yyyy-mm-dd): the latest from-date on or before it,
-     * or null when there is none or its to-date is before the date. */
+    /** The grade's rate in force on a date (yyyy-mm-dd), the sheet's own else its nearest ancestor's. */
     private static String rateAt(List<RateResponse> list, String grade, String date) {
-        RateResponse best = null;
-        for (RateResponse r : list) {
-            if (!r.grade().equals(grade)) continue;
-            if (r.from() != null && (date == null || r.from().compareTo(date) > 0)) continue;
-            if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
-                best = r;
-        }
-        if (best == null || (best.to() != null && date != null && best.to().compareTo(date) < 0)) return null;
-        return best.pct();
+        return RateResponse.rateAt(list, grade, date);
     }
 }

@@ -11,6 +11,8 @@ export interface Rate {
   from: string | null;
   /** yyyy-mm-dd it applies through (inclusive); null when open-ended. */
   to?: string | null;
+  /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that. */
+  level?: number;
 }
 
 /** What a candidate rate would change: how many claims would show a different due, and the sum of the differences (cents). */
@@ -27,20 +29,27 @@ function money(c: number): string {
 
 export const GRADES = ['A', 'B', 'C'] as const;
 
+/** How many levels of parent sheets a rate is taken from. */
+const MAX_LEVEL = 3;
+
 /**
  * The percent of a grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the
- * latest on or before it (no from-date: from the beginning of time); null when none applies, or
- * when that rate's to-date is before the date.
+ * latest on or before it (no from-date: from the beginning of time); none applies when there is no
+ * such rate, or when that rate's to-date is before the date. The sheet's own rates are looked at
+ * first; when none applies, its parent's, then the parent's parent, up to three levels up. Null
+ * when no level has one.
  */
 export function rateAt(rates: readonly Rate[], grade: string, date: string | null): string | null {
-  let best: Rate | null = null;
-  for (const r of rates) {
-    if (r.grade !== grade) continue;
-    if (r.from !== null && (date === null || r.from > date)) continue;
-    if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+  for (let level = 0; level <= MAX_LEVEL; level++) {
+    let best: Rate | null = null;
+    for (const r of rates) {
+      if ((r.level ?? 0) !== level || r.grade !== grade) continue;
+      if (r.from !== null && (date === null || r.from > date)) continue;
+      if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+    }
+    if (best !== null && !(best.to != null && date !== null && best.to < date)) return best.pct;
   }
-  if (best === null || (best.to != null && date !== null && best.to < date)) return null;
-  return best.pct;
+  return null;
 }
 
 /** A grade a person has from a date (null: from the beginning of time). */
@@ -169,10 +178,10 @@ export class Rates {
   readonly saved = output<Rate>();
 
   protected readonly grades = GRADES;
-  /** Each grade's rates, oldest from-date first (no from-date first of all). */
+  /** Each grade's own rates (not its ancestors'), oldest from-date first (no from-date first of all). */
   protected readonly byGrade = computed(() => {
     const by = new Map<string, Rate[]>();
-    for (const r of this.rates()) by.set(r.grade, [...(by.get(r.grade) ?? []), r]);
+    for (const r of this.rates()) if ((r.level ?? 0) === 0) by.set(r.grade, [...(by.get(r.grade) ?? []), r]);
     for (const list of by.values()) list.sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
     return by;
   });

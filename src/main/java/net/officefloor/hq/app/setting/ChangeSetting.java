@@ -45,6 +45,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * pot (not dated) takes an amount with at most two decimals, or blank for none: a balanced pool's
  * members each take a cut of it.
  * <p>
+ * parent (not dated) takes the id of a sheet that exists, or blank for none; not this sheet nor one that
+ * has this sheet as an ancestor: a grade with no rate in force on a date takes the parent's, then its
+ * parent's, up to three levels up. Its change audits the figures it moved.
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -70,11 +74,23 @@ public class ChangeSetting {
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
+        boolean parent = SettingRepository.PARENT.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !parent) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (perm) {
+        if (parent) {
+            value = raw.isEmpty() ? null : raw;
+            if (value != null) {
+                if (value.equals(id)) throw new InvalidSheetException("A sheet cannot be its own parent.");
+                if (sheets.today(value) == null)
+                    throw new InvalidSheetException("The parent sheet " + value + " does not exist; load it first.");
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (String a = settings.parentSet(value); a != null && seen.add(a); a = settings.parentSet(a))
+                    if (a.equals(id))
+                        throw new InvalidSheetException("The sheet " + value + " has this sheet as an ancestor.");
+            }
+        } else if (perm) {
             if (raw.isEmpty()) value = null;
             else {
                 java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
@@ -151,7 +167,7 @@ public class ChangeSetting {
         }
         java.time.LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late || policy || cap || gradeGrace ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy || cap || gradeGrace || parent ? rollup.snapshot(id) : null;
         if (dated) settings.setDated(id, key, from == null ? today : from, value);
         else settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)

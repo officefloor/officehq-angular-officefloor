@@ -13,12 +13,18 @@ import java.util.List;
  * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
  * recorded for each dated key by from-date, earliest first. {@code perms} holds each action's
  * permission entry (comma separated roles; "" when blank: the standing rule). {@code graceDays} is the
- * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code delegations} holds the delegations of the steward role, in the order made.
+ * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code parent} is the parent sheet id (null: none). {@code delegations} holds the delegations of the steward role, in the order made.
  */
 public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, Integer> gradeTerms, String cap,
         java.util.Map<String, List<SettingRepository.DatedValue>> dated,
-        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot) {
+        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot, String parent) {
+
+    /** These settings naming another parent sheet. */
+    public SettingsResponse withParent(String parent) {
+        return new SettingsResponse(roles, clerkLimit, floor, terms, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+                dated, perms, graceDays, delegations, entryDate, pot, parent);
+    }
 
     /** The sheet's settings now. */
     public static SettingsResponse of(String id, SettingRepository settings) {
@@ -26,6 +32,6 @@ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, Stri
                 settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(),
                 settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id),
                 settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id),
-                settings.graceDays(id), settings.delegations(id), settings.entryDateSet(id), settings.potSet(id));
+                settings.graceDays(id), settings.delegations(id), settings.entryDateSet(id), settings.potSet(id), settings.parentSet(id));
     }
 }

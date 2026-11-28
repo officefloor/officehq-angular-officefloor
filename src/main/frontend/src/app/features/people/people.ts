@@ -1394,7 +1394,7 @@ export class People {
   }
 
   protected rateSaved(r: Rate): void {
-    this.rates.update((list) => [...list.filter((x) => x.grade !== r.grade || x.from !== r.from), r]);
+    this.rates.update((list) => [...list.filter((x) => (x.level ?? 0) !== 0 || x.grade !== r.grade || x.from !== r.from), r]);
   }
 
   protected periodSaved(p: Period): void {

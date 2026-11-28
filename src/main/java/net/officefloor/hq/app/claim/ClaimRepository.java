@@ -147,16 +147,16 @@ public class ClaimRepository {
     /**
      * The rate (percent) of the grade a person on the sheet has in force on a date that applies on it: the one
      * whose from-date is the latest on or before it (no from-date: from the beginning of time), or null
-     * when there is none or its to-date is before the date.
+     * when there is none or its to-date is before the date; with none on the sheet, its parent's, up to three levels up.
      */
     public BigDecimal rateOf(String sheetId, long personId, LocalDate on) {
-        List<BigDecimal> found = jdbc.query(
-                "SELECT CASE WHEN r.to_date IS NOT NULL AND r.to_date < ? THEN NULL ELSE r.pct END FROM person p JOIN rate r ON r.sheet_id = p.sheet_id"
-                        + " AND r.grade = " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
-                        + " WHERE p.id = ? AND p.sheet_id = ? AND (r.from_date IS NULL OR r.from_date <= ?)"
-                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1",
-                (rs, n) -> rs.getBigDecimal(1), Date.valueOf(on), Date.valueOf(on), personId, sheetId, Date.valueOf(on));
-        return found.isEmpty() ? null : found.get(0);
+        List<String> grade = jdbc.query(
+                "SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON + " FROM person p WHERE p.id = ? AND p.sheet_id = ?",
+                (rs, n) -> rs.getString(1), Date.valueOf(on), personId, sheetId);
+        if (grade.isEmpty() || grade.get(0) == null) return null;
+        String pct = net.officefloor.hq.app.rate.RateResponse.rateAt(
+                new net.officefloor.hq.app.rate.RateRepository(jdbc).effective(sheetId), grade.get(0), on.toString());
+        return pct == null ? null : new BigDecimal(pct);
     }
 
     /** Fix (or, with null, leave live) a settled claim's due. */

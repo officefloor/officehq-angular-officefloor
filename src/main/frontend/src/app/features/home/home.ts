@@ -53,6 +53,7 @@ import { People } from '../people/people';
               <p role="alert" data-testid="asof-error">{{ err }}</p>
             }
           </form>
+          <p>Parent sheet: <strong data-testid="sheet-parent">{{ session.parent() ?? '' }}</strong></p>
           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
           <app-people />

@@ -17,6 +17,27 @@ public class RateRepository {
         this.jdbc = jdbc;
     }
 
+    /** How many levels of parent sheets a rate is taken from. */
+    public static final int MAX_LEVEL = 3;
+
+    /** The sheet's own rates (level 0), then those of its parent, its parent's parent and so up to
+     * {@link #MAX_LEVEL} levels up, each tagged with its level. */
+    public List<RateResponse> effective(String sheetId) {
+        List<RateResponse> out = new java.util.ArrayList<>(list(sheetId));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String current = sheetId;
+        for (int level = 1; level <= MAX_LEVEL; level++) {
+            List<String> found = jdbc.queryForList(
+                    "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, current);
+            current = found.isEmpty() ? null : found.get(0);
+            if (current == null || current.isEmpty() || !seen.add(current)) break;
+            for (RateResponse r : list(current))
+                out.add(new RateResponse(r.grade(), r.pct(), r.from(), r.to(), level));
+        }
+        return out;
+    }
+
     /** The sheet's rates, by grade, then by from-date (no from-date first). */
     public List<RateResponse> list(String sheetId) {
         return jdbc.query(

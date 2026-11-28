@@ -37,6 +37,8 @@ interface SettingsResponse {
   graceDays: number | null;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
+  /** The parent sheet's id; null when none: a grade with no rate in force takes its ancestors'. */
+  parent?: string | null;
 }
 
 /** The actions of the permission matrix (setting perm-<action>). */
@@ -315,6 +317,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="potTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="potTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-parent">Parent sheet id (a grade with no rate in force takes its rate; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parentInput()"
+          (input)="parentInput.set(inputValue($event)); parentTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="parentTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="parentTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-grace-days">Grace days (a change of today closes a period this many days after its to-date; blank: off)</label>
         <input
           id="setting-grace-days"
@@ -369,6 +380,7 @@ function errorText(err: unknown, fallback: string): string {
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
+      <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
@@ -429,6 +441,8 @@ export class Settings {
   });
   protected readonly potInput = signal('');
   protected readonly potTouched = signal(false);
+  protected readonly parentInput = signal('');
+  protected readonly parentTouched = signal(false);
   protected readonly graceInput = signal('');
   protected readonly graceTouched = signal(false);
   /** The grace days as set; null when blank (off). */
@@ -467,6 +481,9 @@ export class Settings {
         this.perms.set({});
         this.graceDays.set(null);
         this.session.pot.set(null);
+        this.session.parent.set(null);
+        this.parentInput.set('');
+        this.parentTouched.set(false);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -546,6 +563,7 @@ export class Settings {
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
     this.session.pot.set(s.pot ?? null);
+    this.session.parent.set(s.parent ?? null);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -607,7 +625,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -721,6 +739,14 @@ export class Settings {
       }
       changes.push({ key: 'pot', value: pot });
     }
+    if (this.parentTouched()) {
+      const parent = this.parentInput().trim();
+      if (parent !== '' && parent === sheet) {
+        this.settingsError.set('A sheet cannot be its own parent.');
+        return;
+      }
+      changes.push({ key: 'parent', value: parent });
+    }
     if (this.graceTouched()) {
       const grace = this.graceInput().trim();
       if (grace !== '' && !/^\d{1,4}$/.test(grace)) {
@@ -785,6 +811,9 @@ export class Settings {
         } else if (key === 'pot') {
           this.potInput.set('');
           this.potTouched.set(false);
+        } else if (key === 'parent') {
+          this.parentInput.set('');
+          this.parentTouched.set(false);
         } else if (key === 'grace-days') {
           this.graceInput.set('');
           this.graceTouched.set(false);
