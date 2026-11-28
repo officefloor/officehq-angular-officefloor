@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a1559675af6b3794f25bc25b175be606dd90157a",
+  "reset_sha": "",
+  "preagent_sha": "8d985350a5b5df2f4f162b85810716f2f4608509",
+  "prev_sha": "8d985350a5b5df2f4f162b85810716f2f4608509",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.8625296000000007,
+    "input_tokens": 98,
+    "output_tokens": 21203,
+    "cache_read_tokens": 3483988,
+    "cache_creation_tokens": 92660,
+    "num_turns": 49,
+    "duration_ms": 1923766,
+    "duration_api_ms": 218141,
+    "model": "claude-opus-5-5",
+    "session_id": "e5f170d6-fbca-412e-97da-b0a2014241e0",
+    "stop_reason": "success",
+    "result_text": "The clerk limit can now be set per grade, and all 4 tests in `bin/e2e` pass. To get scenario 1 passing I also had to change two things outside the request. One of them removes an existing business rule, so please check it.\n\n**The per-grade clerk limit**\n- **Server:** new settings `clerk-limit-A`, `clerk-limit-B` and `clerk-limit-C`. They take a date like the floor and other dated settings, a blank value means none, and each save writes `SETTING_CHANGED key=clerk-limit-<grade> value=<amount>`. When a clerk settles a claim, the limit used is the one set for the person's grade on the sheet's today, and the sheet's own limit otherwise. Changes are in `SettingRepository.java`, `ChangeSetting.java` and `ChangeClaimStatus.java`.\n- **Settings screen:** each grade gets a limit field, a from-date field and a \"limit in force\" display. They copy the per-grade proof-threshold fields, including saving a blank value correctly.\n- **One judgement call:** the request doesn't say on which date to read the person's grade. I used their grade on the sheet's today, to match \"the limit in force on the sheet's today\".\n\n**Two other changes the test needed**\n1. **A refused paste left a claim behind (bug fix).** Pasting claims where line 1 could not be opened still saved line 1 as a draft, with nothing in the audit file. That breaks the rule that a refused change writes nothing. `PasteClaims.java` now undoes everything when any line fails, the same way `SettlePartClaim.java` already does.\n2. **I removed the rule \"A correction stays with the person whose claim it corrects\" from `ReassignClaim.java`.** The test moves a correction claim from Cam to Ben and expects the move to succeed and be recorded in the audit file. The old rule refused that. Without it, a correction can now end up under a different person from the claim it corrects. If that rule matters, the test and the rule disagree and someone needs to decide which one is right.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.8625296000000007,
+        "num_turns": 49,
+        "duration_ms": 1923766,
+        "duration_api_ms": 218141,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
