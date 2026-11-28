@@ -197,6 +197,13 @@ function csvField(v: string): string {
           }
         </ul>
       }
+      @if (monthDueTotals().length > 0) {
+        <ul aria-label="Due total per month">
+          @for (m of monthDueTotals(); track m.month) {
+            <li>Month {{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.dueTotal }}</strong></li>
+          }
+        </ul>
+      }
       <form aria-label="Quick add a claim" (submit)="quickAdd($event)">
         <label for="quick-name">Quick add: name</label>
         <input
@@ -1165,6 +1172,25 @@ export class People {
       for (const t of c.tags ?? []) totals.set(t, (totals.get(t) ?? 0) + d);
     }
     return [...totals.keys()].sort().map((tag) => ({ tag, dueTotal: money(totals.get(tag) ?? 0) }));
+  });
+
+  /**
+   * For every calendar month (yyyy-mm, sorted) that any claim on the sheet is dated in, the due of the
+   * claims dated in it that count, added up (not capped nor trimmed).
+   */
+  protected readonly monthDueTotals = computed(() => {
+    const today = this.session.today();
+    const people = this.peopleById();
+    const totals = new Map<string, number>();
+    for (const c of this.claims()) {
+      const month = c.date.slice(0, 7);
+      if (!totals.has(month)) totals.set(month, 0);
+      const p = people.get(c.personId);
+      if (p === undefined || !countsLive(c, p, today)) continue;
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
+      if (d !== null) totals.set(month, (totals.get(month) ?? 0) + d);
+    }
+    return [...totals.keys()].sort().map((month) => ({ month, dueTotal: money(totals.get(month) ?? 0) }));
   });
 
   /** Everyone's settled-total added up (not trimmed). */
