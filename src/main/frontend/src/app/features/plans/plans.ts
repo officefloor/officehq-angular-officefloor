@@ -20,6 +20,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
   nextDates: string;
+  /** Whether the plan is paused (no next dates while paused). */
+  paused: boolean;
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -44,6 +46,14 @@ function errorText(err: unknown, fallback: string): string {
             to <span data-testid="plan-end">{{ pl.end }}</span>
             — made <span data-testid="plan-generated">{{ pl.generated }}</span>
             — next <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+            — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+            <button type="button" data-testid="plan-pause" [disabled]="busy() === pl.id"
+              (click)="setPaused(pl, true)">Pause plan</button>
+            <button type="button" data-testid="plan-resume" [disabled]="busy() === pl.id"
+              (click)="setPaused(pl, false)">Resume plan</button>
+            @if (rowError()?.planId === pl.id) {
+              <p role="alert" data-testid="plan-error">{{ rowError()?.message }}</p>
+            }
           </li>
         }
       </ul>
@@ -87,12 +97,19 @@ export class PersonPlans {
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
+  /** The last refused pause or resume, on its plan's row. */
+  protected readonly rowError = signal<{ planId: number; message: string } | null>(null);
+  /** The plan whose pause or resume is running. */
+  protected readonly busy = signal<number | null>(null);
 
   constructor() {
     effect(() => {
       this.session.sheet();
       this.session.loads();
-      untracked(() => this.error.set(null));
+      untracked(() => {
+        this.error.set(null);
+        this.rowError.set(null);
+      });
     });
   }
 
@@ -100,10 +117,39 @@ export class PersonPlans {
     return (e.target as HTMLInputElement).value;
   }
 
+  /** Pause (true) or resume (false) a plan on the sheet's today. */
+  protected async setPaused(plan: Plan, paused: boolean): Promise<void> {
+    if (this.busy() !== null) return;
+    this.rowError.set(null);
+    this.error.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ planId: plan.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busy.set(plan.id);
+    try {
+      const plans = await firstValueFrom(
+        this.http.post<Plan[]>(`/api/sheets/${encodeURIComponent(sheet)}/plans/${plan.id}/pause`, { by, paused }),
+      );
+      if (this.session.sheet() !== sheet) return;
+      this.added.emit(plans);
+    } catch (err) {
+      this.rowError.set({
+        planId: plan.id,
+        message: errorText(err, paused ? 'The plan could not be paused.' : 'The plan could not be resumed.'),
+      });
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.saving()) return;
     this.error.set(null);
+    this.rowError.set(null);
     const sheet = this.session.sheet();
     const by = this.session.user();
     if (sheet === null || by === null) {

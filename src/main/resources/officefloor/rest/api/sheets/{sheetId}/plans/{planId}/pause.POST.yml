@@ -1,0 +1,3 @@
+pause:
+  class: net.officefloor.hq.app.plan.PausePlan
+  govern: [ transaction ]

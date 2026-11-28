@@ -27,7 +27,7 @@ public class PlanRepository {
                 (rs, n) -> withNextDates(new PlanResponse(rs.getLong(1), rs.getLong(2),
                         rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
                         rs.getInt(5), (Integer) rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(),
-                        rs.getInt(8), ""), today),
+                        rs.getInt(8), "", false), today),
                 sheetId);
     }
 
@@ -35,13 +35,41 @@ public class PlanRepository {
     private static final int NEXT_DATES = 5;
 
     /** The plan with its next dates: the first five plan dates after today and on or before the end. */
-    private static PlanResponse withNextDates(PlanResponse plan, LocalDate today) {
-        if (today == null) return plan;
-        String next = GeneratePlans.planDates(plan, LocalDate.parse(plan.end())).stream()
-                .filter(on -> on.isAfter(today)).limit(NEXT_DATES).map(LocalDate::toString)
+    private PlanResponse withNextDates(PlanResponse plan, LocalDate today) {
+        List<Pause> pauses = pauses(plan.id());
+        boolean paused = pauses.stream().anyMatch(p -> p.resumed() == null);
+        String next = today == null || paused ? "" : GeneratePlans.planDates(plan, LocalDate.parse(plan.end())).stream()
+                .filter(on -> on.isAfter(today) && !skipped(pauses, on)).limit(NEXT_DATES).map(LocalDate::toString)
                 .collect(java.util.stream.Collectors.joining(", "));
         return new PlanResponse(plan.id(), plan.personId(), plan.amount(), plan.start(), plan.every(), plan.day(),
-                plan.end(), plan.generated(), next);
+                plan.end(), plan.generated(), next, paused);
+    }
+
+    /** A pause of a plan: from the day paused to the day resumed (null while still paused). */
+    public record Pause(LocalDate paused, LocalDate resumed) {
+    }
+
+    /** The plan's pauses in the order made. */
+    public List<Pause> pauses(long planId) {
+        return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
+                (rs, n) -> new Pause(rs.getDate(1).toLocalDate(),
+                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate()),
+                planId);
+    }
+
+    /** Whether a plan date falls on or after a pause's day and before its resume day, so is skipped. */
+    public static boolean skipped(List<Pause> pauses, LocalDate on) {
+        for (Pause p : pauses)
+            if (!on.isBefore(p.paused()) && (p.resumed() == null || on.isBefore(p.resumed()))) return true;
+        return false;
+    }
+
+    public void pause(String sheetId, long planId, LocalDate on) {
+        jdbc.update("INSERT INTO plan_pause (sheet_id, plan_id, paused_on) VALUES (?, ?, ?)", sheetId, planId, on);
+    }
+
+    public void resume(long planId, LocalDate on) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = ? WHERE plan_id = ? AND resumed_on IS NULL", on, planId);
     }
 
     public long add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
