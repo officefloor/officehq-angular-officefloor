@@ -506,6 +506,7 @@ const PERSON_COLUMNS = [
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
         <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+        <button type="button" data-testid="export-tree" (click)="exportTree()">Export people of the tree (CSV)</button>
       </p>
       <section aria-label="Selected claims">
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
@@ -2473,6 +2474,19 @@ export class People {
       lines.push([c.number ?? '', c.date, c.amount, figure, c.status]);
     }
     this.download(lines, `statement-${p.id}-${this.session.sheet() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Download the people of the whole sheet tree as CSV: a header line, then one line per person, this
+   * sheet's people first in list order, then the other sheets' of the tree by sheet id, as the store holds
+   * them. Quoting and line ends as the people export.
+   */
+  protected async exportTree(): Promise<void> {
+    await this.session.settled();
+    const sheet = this.session.sheet();
+    if (sheet === null) return;
+    const rows = await firstValueFrom(this.http.get<string[][]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`));
+    this.download([['sheet', 'name', 'grade', 'due-total'], ...rows], `tree-${sheet}.csv`);
   }
 
   private download(lines: string[][], name: string): void {

@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › grade merge retroactive › grade merge retroactive (19.6s)
-  ✓  2 [chromium] › acceptance.spec.ts:114:7 › grade merge retroactive › grade merge retroactive scenario 1 (26.6s)
-  ✓  3 [chromium] › acceptance.spec.ts:636:7 › grade merge retroactive › grade merge retroactive scenario 2 (46.5s)
-  ✓  4 [chromium] › acceptance.spec.ts:1029:7 › grade merge retroactive › grade merge retroactive scenario 3 (33.1s)
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › tree export › tree export (15.1s)
+  ✓  2 [chromium] › acceptance.spec.ts:43:7 › tree export › tree export scenario 1 (31.3s)
+  ✓  3 [chromium] › acceptance.spec.ts:666:7 › tree export › tree export scenario 2 (42.9s)
+  ✓  4 [chromium] › acceptance.spec.ts:1467:7 › tree export › tree export scenario 3 (31.5s)
 
-  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
+  Slow test file: [chromium] › acceptance.spec.ts (2.0m)
   Consider splitting slow test files to speed up parallel execution
-  4 passed (2.2m)
+  4 passed (2.1m)
