@@ -243,6 +243,38 @@ public class ClaimRepository {
         return n;
     }
 
+    /**
+     * Take the next number in a fiscal year's sequence, shared across the sheet's tree: one past the
+     * highest that fiscal year has reached on any sheet of the tree. Returns the label FY&lt;yyyy&gt;-&lt;n&gt;.
+     */
+    public String nextFiscalNumber(String sheetId, int fiscalYear) {
+        java.util.List<String> tree = new java.util.ArrayList<>(treeOf(sheetId));
+        java.util.Collections.sort(tree);
+        String key = "FY:" + fiscalYear;
+        long last = 0;
+        boolean found = false;
+        for (String s : tree) {
+            List<Long> seq = jdbc.queryForList("SELECT claim_seq FROM sheet WHERE id = ? FOR UPDATE", Long.class, s);
+            if (seq.isEmpty()) continue;
+            if (s.equals(sheetId)) found = true;
+            List<Long> fy = jdbc.queryForList("SELECT last_n FROM claim_period_seq WHERE sheet_id = ? AND seq_key = ?",
+                    Long.class, s, key);
+            if (!fy.isEmpty() && fy.get(0) != null) last = Math.max(last, fy.get(0));
+        }
+        if (!found) throw new IllegalStateException("No such sheet.");
+        long n = last + 1;
+        jdbc.update("MERGE INTO claim_period_seq t USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(220)), CAST(? AS BIGINT))) s(sid, k, n)"
+                + " ON t.sheet_id = s.sid AND t.seq_key = s.k"
+                + " WHEN MATCHED THEN UPDATE SET t.last_n = s.n"
+                + " WHEN NOT MATCHED THEN INSERT (sheet_id, seq_key, last_n) VALUES (s.sid, s.k, s.n)", sheetId, key, n);
+        return "FY" + fiscalYear + "-" + n;
+    }
+
+    /** The fiscal year (named by the calendar year its first day falls in) a date falls in. */
+    public static int fiscalYearOf(LocalDate date, int startMonth) {
+        return date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1;
+    }
+
     /** The ids of every sheet in a sheet's tree: its topmost ancestor and all that ancestor's descendants. */
     private java.util.Set<String> treeOf(String sheetId) {
         java.util.Set<String> up = new java.util.HashSet<>();
