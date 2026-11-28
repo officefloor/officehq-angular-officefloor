@@ -1,0 +1,150 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index d7e89b51..c139d4f6 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -1161,6 +1161,8 @@ export class Claims {
+     this.acting.set(c.id);
+     // The editor fills at once, so what is typed while the lock is taken is not overwritten by it.
+     this.openEditor(c);
++    let release = (): void => undefined;
++    this.lockPending = new Promise<void>((resolve) => (release = resolve));
+     try {
+       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/lock`;
+       const locked = await firstValueFrom(this.http.post<Claim>(url, { by }));
+@@ -1176,9 +1178,14 @@ export class Claims {
+       });
+     } finally {
+       this.acting.set(null);
++      this.lockPending = null;
++      release();
+     }
+   }
+ 
++  /** Settles once the claim lock being taken for the open editor is answered (null: none pending). */
++  private lockPending: Promise<void> | null = null;
++
+   /** The amount typed in each claim's row, by claim id. */
+   protected readonly inlineAmounts = signal<Record<number, string>>({});
+ 
+@@ -1347,6 +1354,20 @@ export class Claims {
+     // A second submit while the first is unanswered is dropped, so it never stores a second record.
+     if (this.busy()) return;
+     this.error.set(null);
++    // Saving the form is the next action: an earlier refusal on a claim's row no longer stands.
++    this.rowError.set(null);
++    // A save typed while the editor's lock is still being taken waits for it: a refused lock closes the
++    // editor and shows its refusal on the claim's row, and then there is nothing to save.
++    const editing = this.editingId();
++    if (editing !== null && this.lockPending !== null) {
++      this.busy.set(true);
++      try {
++        await this.lockPending;
++      } finally {
++        this.busy.set(false);
++      }
++      if (this.editingId() !== editing) return;
++    }
+     const sheet = this.session.sheet();
+     const by = this.session.user();
+     if (sheet === null || by === null) {
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index 055796c9..acdf0c1a 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -98,6 +98,8 @@ export class Crews {
+   readonly people = input<CrewPerson[]>([]);
+   /** Each person's due-total in cents (null: n/a), by person id. */
+   readonly dues = input<Map<number, number | null>>(new Map());
++  /** Each person's name as the screen shows it ("<name> (<grade today>)"), by person id. */
++  readonly labels = input<Map<number, string>>(new Map());
+ 
+   protected readonly crews = signal<Crew[]>([]);
+   protected readonly name = signal('');
+@@ -126,7 +128,7 @@ export class Crews {
+       for (const id of [crew.leadId, ...crew.memberIds]) total += dues.get(id) ?? 0;
+       return {
+         crew,
+-        lead: names.get(crew.leadId) ?? '',
++        lead: this.labels().get(crew.leadId) ?? names.get(crew.leadId) ?? '',
+         members: crew.memberIds.map((id) => ({ id, name: names.get(id) ?? '' })),
+         dueTotal: dueText(total),
+         cents: total,
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1c39c16b..e5cfaae4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -208,7 +208,7 @@ const PERSON_COLUMNS = [
+     <app-claim-templates />
+     <app-sheet-notes />
+     <app-pools #poolList [people]="people()" />
+-    <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
++    <app-crews [people]="people()" [labels]="namesWithGrade()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
+     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" />
+     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
+@@ -583,7 +583,7 @@ const PERSON_COLUMNS = [
+               [checked]="selectedPeople().has(p.id)"
+               (change)="selectPerson(p.id, checkedValue($event))"
+             />
+-            <span data-testid="person-name">{{ p.name }}</span>
++            <span data-testid="person-name">{{ nameWithGrade(p) }}</span>
+             <button
+               type="button"
+               data-testid="person-move-up"
+@@ -1804,14 +1804,14 @@ export class People {
+     return shares;
+   }
+ 
+-  /** A person's patrons as "<name> <share>", sorted by name, comma and space separated. */
++  /** A person's patrons as "<name> (<grade today>) <share>", sorted by name, comma and space separated. */
+   protected patronNamesOf(personId: number): string {
+-    const names = new Map(this.people().map((p) => [p.id, p.name]));
++    const people = new Map(this.people().map((p) => [p.id, p]));
+     return this.patronSharesOf(personId)
+-      .filter((s) => names.has(s.id))
+-      .map((s) => ({ name: names.get(s.id)!, share: s.share }))
++      .filter((s) => people.has(s.id))
++      .map((s) => ({ name: people.get(s.id)!.name, label: this.nameWithGrade(people.get(s.id)!), share: s.share }))
+       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+-      .map((s) => `${s.name} ${money(s.share)}`)
++      .map((s) => `${s.label} ${money(s.share)}`)
+       .join(', ');
+   }
+ 
+@@ -2177,6 +2177,14 @@ export class People {
+     return this.gradeOn(p, this.session.today());
+   }
+ 
++  /** A person's name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
++  protected nameWithGrade(p: Person): string {
++    return `${p.name} (${this.gradeToday(p)})`;
++  }
++
++  /** Each person's name as the screen shows it, by person id. */
++  protected readonly namesWithGrade = computed(() => new Map(this.people().map((p) => [p.id, this.nameWithGrade(p)])));
++
+   /** The grade's rate in force on the sheet's today, or null when none applies. */
+   protected rateOf(grade: string): string | null {
+     return rateAt(this.rates(), grade, this.session.today());
+diff --git a/src/main/java/net/officefloor/hq/app/search/SearchTree.java b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+index b797f672..d7fe739c 100644
+--- a/src/main/java/net/officefloor/hq/app/search/SearchTree.java
++++ b/src/main/java/net/officefloor/hq/app/search/SearchTree.java
+@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /**
+  * The people of the sheet and of every other sheet of its tree whose name or an alias contains the
+- * text (case ignored), one line each as "&lt;sheet id&gt; &lt;name&gt; &lt;due-total&gt;": this sheet's
++ * text (case ignored), one line each as "&lt;sheet id&gt; &lt;name&gt; (&lt;grade in force today&gt;) &lt;due-total&gt;": this sheet's
+  * people first in list order, then the other sheets' by sheet id.
+  */
+ public class SearchTree {
+@@ -36,7 +36,7 @@ public class SearchTree {
+                 if (!matches(p, needle)) continue;
+                 Rollup.Figures f = snap.people().get(p.id());
+                 BigDecimal due = f == null ? null : f.due();
+-                lines.add(s + " " + p.name() + " " + (due == null ? "n/a" : due.setScale(2).toPlainString()));
++                lines.add(s + " " + p.name() + " (" + p.grade() + ") " + (due == null ? "n/a" : due.setScale(2).toPlainString()));
+             }
+         }
+         response.send(lines);
