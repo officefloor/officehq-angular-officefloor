@@ -196,7 +196,7 @@ public class ClaimRepository {
         return add(sheetId, personId, amount, date, note, null);
     }
 
-    /** Mark a claim as added while the period containing its date was soft-closed. */
+    /** Mark a claim as added while the period containing its due-by was soft-closed. */
     public void markLateEntry(String sheetId, long id) {
         jdbc.update("UPDATE claim SET late_entry = TRUE WHERE id = ? AND sheet_id = ?", id, sheetId);
     }
@@ -218,9 +218,24 @@ public class ClaimRepository {
         }, keys);
         long id = keys.getKey().longValue();
         jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?",
-                Date.valueOf(date.plusDays(termsOf(sheetId, personId, date))), id, sheetId);
+                Date.valueOf(dueByFor(sheetId, personId, date)), id, sheetId);
         takeNextPlace(sheetId, id);
         return id;
+    }
+
+    /** The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now. */
+    public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+        return date.plusDays(termsOf(sheetId, personId, date));
+    }
+
+    /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with. */
+    public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
+        return date.plusDays(termsOfGrade(sheetId, grade, date));
+    }
+
+    /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */
+    public static LocalDate dueByOf(ClaimResponse c) {
+        return LocalDate.parse(c.dueBy() != null ? c.dueBy() : c.date());
     }
 
     /**
@@ -235,8 +250,13 @@ public class ClaimRepository {
         List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
                 + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
                 Date.valueOf(on), personId, sheetId);
-        String own = grade.isEmpty() || grade.get(0) == null ? null
-                : settingOn(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS + "-" + grade.get(0), on);
+        return termsOfGrade(sheetId, grade.isEmpty() ? null : grade.get(0), on);
+    }
+
+    /** The terms in force on a date for a grade: its own terms (terms-&lt;grade&gt;), else the sheet's, else the starting 14. */
+    private int termsOfGrade(String sheetId, String grade, LocalDate on) {
+        String own = grade == null ? null
+                : settingOn(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS + "-" + grade, on);
         if (own != null) return Integer.parseInt(own);
         String sheet = settingOn(sheetId, net.officefloor.hq.app.setting.SettingRepository.TERMS, on);
         return sheet != null ? Integer.parseInt(sheet) : net.officefloor.hq.app.setting.SettingRepository.DEFAULT_TERMS;

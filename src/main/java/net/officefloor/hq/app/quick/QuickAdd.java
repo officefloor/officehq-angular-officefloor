@@ -45,9 +45,10 @@ public class QuickAdd {
             throw new InvalidSheetException("A negative amount is a correction: add it on the person's claim form.");
         LocalDate date = ClaimFields.date(claim, entryDate);
         String note = ClaimFields.note(claim);
-        periods.requireOpen(id, date);
-
         PersonResponse person = people.findByName(id, name);
+        LocalDate dueBy = person == null ? claims.dueByForGrade(id, NEW_GRADE, date) : claims.dueByFor(id, person.id(), date);
+        periods.requireOpen(id, dueBy);
+
         boolean added = person == null;
         if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
@@ -62,7 +63,7 @@ public class QuickAdd {
         long claimId = claims.add(id, person.id(), amount, date, note);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + person.name()
                 + " amount=" + amount.toPlainString() + " date=" + date);
-        if (periods.softClosedOn(id, date)) {
+        if (periods.softClosedOn(id, dueBy)) {
             claims.markLateEntry(id, claimId);
             audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + person.name()
                     + " amount=" + amount.toPlainString() + " date=" + date);

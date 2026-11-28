@@ -31,7 +31,7 @@ public class DeferClaim {
         }
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
-        periods.requireOpen(id, LocalDate.parse(claim.date()));
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         if (!claim.status().equals("OPEN"))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be deferred.");
         String raw = request == null || request.until() == null ? "" : request.until().trim();

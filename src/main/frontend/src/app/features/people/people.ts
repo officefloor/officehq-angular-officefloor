@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, addDays, cents, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -605,7 +605,7 @@ export class People {
       for (const period of this.periods()) {
         let sum = 0;
         for (const c of this.claimsByPerson().get(p.id) ?? []) {
-          if (c.date < period.from || c.date > period.to || !countsAtEnd(c, p, this.session.today(), period.to)) continue;
+          if (dueBy(c, this.session.terms()) < period.from || dueBy(c, this.session.terms()) > period.to || !countsAtEnd(c, p, this.session.today(), period.to)) continue;
           sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
         }
         sums.set(period.name, sum);

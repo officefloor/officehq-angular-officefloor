@@ -1,6 +1,5 @@
 package net.officefloor.hq.app.claim;
 
-import java.time.LocalDate;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -33,7 +32,7 @@ public class AddClaimProof {
         if (claim == null) throw new InvalidSheetException("No such claim.");
         if (!ALLOWED.contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot take a proof.");
-        periods.requireOpen(id, LocalDate.parse(claim.date()));
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
         if (!claims.addProof(id, cid, ALLOWED))

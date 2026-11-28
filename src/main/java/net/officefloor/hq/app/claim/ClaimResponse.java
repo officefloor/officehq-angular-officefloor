@@ -13,7 +13,7 @@ package net.officefloor.hq.app.claim;
  * the date (yyyy-mm-dd) it was deferred until (null when never deferred): while the sheet's today is
  * before it, an OPEN claim is deferred, and its proofs count, and, for a claim split off another, the
  * number of the claim it was split from (null otherwise), and who holds its editor lock (null: no one),
- * and whether it is a late entry: added while the period containing its date was soft-closed.
+ * and whether it is a late entry: added while the period containing its due-by was soft-closed.
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,

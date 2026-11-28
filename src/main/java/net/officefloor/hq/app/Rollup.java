@@ -100,7 +100,7 @@ public class Rollup {
     }
 
     /**
-     * The due-total of the claims that count (SETTLED, or OPEN unless held on its date and unbound) dated from..to (inclusive): each claim's
+     * The due-total of the claims that count (SETTLED, or OPEN unless held on its date and unbound) whose due-by falls in from..to (inclusive): each claim's
      * figure as the screen shows it; a claim with no figure adds nothing.
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
@@ -111,7 +111,7 @@ public class Rollup {
 
     /**
      * Each person's due-total for from..to (inclusive), by person id in the order added: the figures of
-     * their claims dated in it that counted by their status at the end of its last day (see
+     * their claims whose due-by falls in it that counted by their status at the end of its last day (see
      * {@link #countsAtEnd}), each as shown now (a claim with no figure adds nothing); 0.00 when none.
      */
     public Map<Long, BigDecimal> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
@@ -130,7 +130,8 @@ public class Rollup {
         for (Long pid : byId.keySet()) totals.put(pid, ZERO);
         for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
-            if (p == null || c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
+            String in = ClaimRepository.dueByOf(c).toString();
+            if (p == null || in.compareTo(f) < 0 || in.compareTo(t) > 0) continue;
             if (!countsAtEnd(c, p, today, t)) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                     rounding(roundDate(c, dates), policy));

@@ -54,7 +54,7 @@ public class PasteClaims {
             long claimId = claims.add(id, line.person().id(), line.amount(), line.date(), line.note());
             audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + line.person().name()
                     + " amount=" + line.amount().toPlainString() + " date=" + line.date());
-            if (periods.softClosedOn(id, line.date())) {
+            if (periods.softClosedOn(id, ClaimRepository.dueByOf(claims.find(id, claimId)))) {
                 claims.markLateEntry(id, claimId);
                 audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + line.person().name()
                         + " amount=" + line.amount().toPlainString() + " date=" + line.date());
@@ -79,7 +79,7 @@ public class PasteClaims {
         LocalDate date = ClaimFields.date(request, entryDate);
         String note = ClaimFields.note(request);
         ClaimFields.corrects(request, amount, sheetId, person.id(), claims);
-        periods.requireOpen(sheetId, date);
+        periods.requireOpen(sheetId, claims.dueByFor(sheetId, person.id(), date));
         people.requireNotRetiredOn(sheetId, person.id(), date);
         return new Line(person, amount, date, note);
     }

@@ -87,7 +87,7 @@ public class PeriodRepository {
     }
 
     /**
-     * Refuse a change to a claim dated inside a closed period of the sheet. Holds the sheet's row first,
+     * Refuse a change to a claim whose due-by falls inside a closed period of the sheet. Holds the sheet's row first,
      * so a close and a claim change on the sheet never interleave.
      */
     public void requireOpen(String sheetId, LocalDate... dates) throws InvalidSheetException {
@@ -99,7 +99,7 @@ public class PeriodRepository {
                     (rs, n) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
             if (!found.isEmpty())
                 throw new InvalidSheetException(
-                        "Period " + found.get(0) + " is closed: claims dated " + date + " cannot be changed.");
+                        "Period " + found.get(0) + " is closed: claims due by " + date + " cannot be changed.");
         }
     }
 

@@ -1,6 +1,5 @@
 package net.officefloor.hq.app.claim;
 
-import java.time.LocalDate;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
@@ -30,7 +29,7 @@ public class LockClaim {
         // Only a draft can be edited; to change an open claim, void it and add a new one.
         if (!"DRAFT".equals(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be edited; void it and add a new one.");
-        periods.requireOpen(id, LocalDate.parse(claim.date()));
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         String holder = claim.lockedBy();
         if (holder != null && !holder.equals(by))
             throw new InvalidSheetException("The claim is being edited by " + holder + ".");

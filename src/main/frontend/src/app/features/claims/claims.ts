@@ -40,7 +40,7 @@ export interface Claim {
   splitFrom?: string | null;
   /** Who holds its editor lock (the edit button takes it; a save, a cancel or a new today releases it); null: no one. */
   lockedBy?: string | null;
-  /** Added while the period containing its date was soft-closed. */
+  /** Added while the period containing its due-by was soft-closed. */
   lateEntry?: boolean;
 }
 
@@ -364,7 +364,7 @@ export class Claims {
   readonly grades = input.required<GradeFrom[]>();
   /** The sheet's rates; a claim uses its grade's rate in force on the claim's date. */
   readonly rates = input<Rate[]>([]);
-  /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
+  /** The sheet's periods; a claim belongs to the one whose dates contain its due-by. */
   readonly periods = input<Period[]>([]);
   /** The ids of the claims selected for a bulk action (across all people). */
   readonly selected = input<ReadonlySet<number>>(new Set());
@@ -631,7 +631,7 @@ export class Claims {
   }
 
   protected periodName(c: Claim): string {
-    return periodOf(this.periods(), c.date)?.name ?? '';
+    return periodOf(this.periods(), this.dueByOf(c))?.name ?? '';
   }
 
   protected due(c: Claim): string {
@@ -686,8 +686,9 @@ export class Claims {
   private editRefusal(c: Claim, by: string): string | null {
     // Only a draft can be edited; to change an open claim, void it and add a new one.
     if (c.status !== 'DRAFT') return `A ${c.status} claim cannot be edited; void it and add a new one.`;
-    const closed = this.periods().find((p) => p.closed && p.from <= c.date && c.date <= p.to);
-    if (closed !== undefined) return `Period ${closed.name} is closed: claims dated ${c.date} cannot be changed.`;
+    const due = this.dueByOf(c);
+    const closed = this.periods().find((p) => p.closed && p.from <= due && due <= p.to);
+    if (closed !== undefined) return `Period ${closed.name} is closed: claims due by ${due} cannot be changed.`;
     if (c.lockedBy != null && c.lockedBy !== by) return `The claim is being edited by ${c.lockedBy}.`;
     return null;
   }

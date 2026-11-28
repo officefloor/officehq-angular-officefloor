@@ -31,13 +31,14 @@ public class AddClaim {
         LocalDate date = ClaimFields.date(request, entryDate);
         String note = ClaimFields.note(request);
         String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
-        periods.requireOpen(id, date);
+        LocalDate dueBy = claims.dueByFor(id, personId, date);
+        periods.requireOpen(id, dueBy);
         people.requireNotRetiredOn(id, personId, date);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         long claimId = claims.add(id, personId, amount, date, note, corrects);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
-        if (periods.softClosedOn(id, date)) {
+        if (periods.softClosedOn(id, dueBy)) {
             claims.markLateEntry(id, claimId);
             audit.record("LATE_ENTRY sheet=" + id + " by=" + by + " person=" + personName
                     + " amount=" + amount.toPlainString() + " date=" + date);

@@ -47,7 +47,7 @@ public class ReassignClaim {
         String fromName = claims.personName(id, claim.personId());
         if (fromName == null) throw new InvalidSheetException("No such person.");
         LocalDate date = LocalDate.parse(claim.date());
-        periods.requireOpen(id, date);
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         people.requireNotRetiredOn(id, toId, date);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.reassign(id, cid, claim.personId(), toId))

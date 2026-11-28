@@ -2,7 +2,6 @@ package net.officefloor.hq.app.claim;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Objects;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -16,9 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * A steward re-dates an OPEN or PENDING claim. Its due-by stays as it was fixed and a figure bound by a
- * statement stays bound; its period follows the new date, and with per-period numbering on, a claim
- * whose period changes takes the next number of its new period's sequence (its old one is never used
- * again). A date after its person's retirement, a claim in a closed period or a new date inside one, or
+ * statement stays bound; its period (the one containing its due-by) and number stay too. A date after
+ * its person's retirement, a claim whose due-by falls in a closed period, or
  * anyone but a steward, is refused, writing nothing.
  */
 public class RedateClaim {
@@ -49,21 +47,15 @@ public class RedateClaim {
             throw new InvalidSheetException("Enter the claim's new date as yyyy-mm-dd.");
         }
         LocalDate old = LocalDate.parse(claim.date());
-        periods.requireOpen(id, old, date);
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         people.requireNotRetiredOn(id, claim.personId(), date);
         String personName = claims.personName(id, claim.personId());
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.redate(id, cid, old, date))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        // Its due-by, and so its period and number, stay as they were.
         String number = claim.number();
-        LocalDate numberingFrom = settings.periodNumberingFrom(id);
-        LocalDate today = claims.today(id);
-        boolean periodNumbering = numberingFrom != null && today != null && !today.isBefore(numberingFrom);
-        if (periodNumbering && !Objects.equals(periods.containing(id, old), periods.containing(id, date))) {
-            number = claims.nextPeriodNumber(id, periods.containing(id, date));
-            claims.setNumber(id, cid, number);
-        }
         audit.record("CLAIM_REDATED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + date
                 + (number == null ? "" : " number=" + number)

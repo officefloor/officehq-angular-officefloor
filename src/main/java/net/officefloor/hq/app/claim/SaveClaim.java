@@ -43,7 +43,7 @@ public class SaveClaim {
         // Another user's open editor locks the claim.
         if (current.lockedBy() != null && !current.lockedBy().equals(by))
             throw new InvalidSheetException("The claim is being edited by " + current.lockedBy() + ".");
-        periods.requireOpen(id, LocalDate.parse(current.date()), date);
+        periods.requireOpen(id, ClaimRepository.dueByOf(current));
         people.requireNotRetiredOn(id, personId, date);
         String personName = claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");

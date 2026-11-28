@@ -87,7 +87,7 @@ public class ChangeClaimStatus {
         }
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
-        periods.requireOpen(id, java.time.LocalDate.parse(claim.date()));
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         if (!from.contains(claim.status()))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be " + switch (action) {
                 case "open" -> "opened";
@@ -200,7 +200,7 @@ public class ChangeClaimStatus {
             throws InvalidSheetException {
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
-        periods.requireOpen(id, java.time.LocalDate.parse(claim.date()));
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         if (!claim.status().equals("SETTLED"))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be re-settled.");
         if (!"steward".equals(settings.role(id, by)))
@@ -230,7 +230,7 @@ public class ChangeClaimStatus {
 
     /**
      * The number a claim opened now receives: with period numbering on (a from-date set and the sheet's
-     * today on or after it) the next in its period's sequence (<period>-<n>, or X-<n> in no period),
+     * today on or after it) the next in its period's sequence (the period containing its due-by: <period>-<n>, or X-<n> in no period),
      * else the sheet's next number.
      */
     static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
@@ -238,7 +238,7 @@ public class ChangeClaimStatus {
         java.time.LocalDate from = settings.periodNumberingFrom(id);
         java.time.LocalDate today = claims.today(id);
         if (from != null && today != null && !today.isBefore(from))
-            return claims.nextPeriodNumber(id, periods.containing(id, java.time.LocalDate.parse(claim.date())));
+            return claims.nextPeriodNumber(id, periods.containing(id, ClaimRepository.dueByOf(claim)));
         return String.valueOf(claims.nextNumber(id));
     }
 

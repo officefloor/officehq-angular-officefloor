@@ -38,7 +38,7 @@ public class SplitClaim {
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
         LocalDate date = LocalDate.parse(claim.date());
-        periods.requireOpen(id, date);
+        periods.requireOpen(id, ClaimRepository.dueByOf(claim));
         if (!claim.status().equals("OPEN"))
             throw new InvalidSheetException("A " + claim.status() + " claim cannot be split.");
         LocalDate today = claims.today(id);
@@ -67,6 +67,8 @@ public class SplitClaim {
         String number = ChangeClaimStatus.numberFor(id, fresh, claims, periods, settings);
         claims.setNumber(id, newId, number);
         claims.setSplitFrom(id, newId, claim.number());
+        // A split is judged by the original claim alone: the part split off is a late entry when it is.
+        if (claim.lateEntry()) claims.markLateEntry(id, newId);
         audit.record("CLAIM_SPLIT sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + rest.toPlainString() + " date=" + claim.date()
                 + (claim.number() == null ? "" : " number=" + claim.number())
