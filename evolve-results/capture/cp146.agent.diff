@@ -1,0 +1,234 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index e8e6a658..296345d6 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -37,6 +37,8 @@ interface SettingsResponse {
+   graceDays: number | null;
+   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
+   pot?: string | null;
++  /** Two decimals; null when blank (off): a person whose due-total crosses above it is audited as ALERT. */
++  alertThreshold?: string | null;
+   fiscalStartMonth?: number;
+   /** The parent sheet's id; null when none: a grade with no rate in force takes its ancestors'. */
+   parent?: string | null;
+@@ -318,6 +320,16 @@ function errorText(err: unknown, fallback: string): string {
+           (keydown.delete)="potTouched.set(true); settingsError.set(null)"
+           (keydown.backspace)="potTouched.set(true); settingsError.set(null)"
+         />
++        <label for="setting-alert-threshold">Alert threshold (a due-total crossing above it is alerted; blank: off)</label>
++        <input
++          id="setting-alert-threshold"
++          data-testid="setting-alert-threshold"
++          inputmode="decimal"
++          [value]="alertInput()"
++          (input)="alertInput.set(inputValue($event)); alertTouched.set(true); settingsError.set(null)"
++          (keydown.delete)="alertTouched.set(true); settingsError.set(null)"
++          (keydown.backspace)="alertTouched.set(true); settingsError.set(null)"
++        />
+         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+         <input
+           id="setting-fiscal-start-month"
+@@ -391,6 +403,7 @@ function errorText(err: unknown, fallback: string): string {
+           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
+       }
+       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
++      <p>Alert threshold (blank: off): <span data-testid="setting-alert-threshold-current">{{ alertThreshold() ?? '' }}</span></p>
+       <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{{ session.fiscalStartMonth() }}</span></p>
+       <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
+       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
+@@ -453,6 +466,9 @@ export class Settings {
+   });
+   protected readonly potInput = signal('');
+   protected readonly potTouched = signal(false);
++  protected readonly alertInput = signal('');
++  protected readonly alertTouched = signal(false);
++  protected readonly alertThreshold = signal<string | null>(null);
+   protected readonly fiscalInput = signal('');
+   protected readonly fiscalTouched = signal(false);
+   protected readonly parentInput = signal('');
+@@ -495,6 +511,7 @@ export class Settings {
+         this.perms.set({});
+         this.graceDays.set(null);
+         this.session.pot.set(null);
++        this.alertThreshold.set(null);
+         this.session.fiscalStartMonth.set(1);
+         this.session.parent.set(null);
+         this.parentInput.set('');
+@@ -578,6 +595,7 @@ export class Settings {
+     this.perms.set(s.perms ?? {});
+     this.graceDays.set(s.graceDays ?? null);
+     this.session.pot.set(s.pot ?? null);
++    this.alertThreshold.set(s.alertThreshold ?? null);
+     this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
+     this.session.parent.set(s.parent ?? null);
+   }
+@@ -641,7 +659,7 @@ export class Settings {
+     const cap = this.capInput().trim();
+     if (
+       this.limitTouched() ||
+-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.fiscalTouched() && !this.parentTouched() &&
++      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+     ) {
+       const value = this.limitInput().trim();
+@@ -755,6 +773,14 @@ export class Settings {
+       }
+       changes.push({ key: 'pot', value: pot });
+     }
++    if (this.alertTouched()) {
++      const alert = this.alertInput().trim();
++      if (alert !== '' && !AMOUNT.test(alert)) {
++        this.settingsError.set('Enter the alert threshold as an amount with at most two decimals, or leave it blank.');
++        return;
++      }
++      changes.push({ key: 'alert-threshold', value: alert });
++    }
+     if (this.fiscalTouched()) {
+       const month = this.fiscalInput().trim();
+       if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) {
+@@ -835,6 +861,9 @@ export class Settings {
+         } else if (key === 'pot') {
+           this.potInput.set('');
+           this.potTouched.set(false);
++        } else if (key === 'alert-threshold') {
++          this.alertInput.set('');
++          this.alertTouched.set(false);
+         } else if (key === 'fiscal-start-month') {
+           this.fiscalInput.set('');
+           this.fiscalTouched.set(false);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index ff650e9d..4db3e693 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -21,7 +21,8 @@ import org.springframework.stereotype.Service;
+ /**
+  * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
+  * claimed-total and due-total. A change takes a {@link #snapshot} before it writes, and after its own
+- * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS).
++ * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS, then an ALERT per person whose
++ * due-total crossed above the alert threshold).
+  */
+ @Service
+ public class Rollup {
+@@ -178,6 +179,19 @@ public class Rollup {
+                     + " claimed-total=" + after.claimedTotal().toPlainString()
+                     + " due-total=" + after.dueTotal().toPlainString()
+                     + " overdue-total=" + after.overdueTotal().toPlainString());
++        BigDecimal threshold = settings.alertThreshold(sheetId);
++        if (threshold == null) return;
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            if (!above(now, threshold) || above(before.people().get(e.getKey()), threshold)) continue;
++            audit.record("ALERT sheet=" + sheetId + " by=" + by + " name=" + now.name()
++                    + " due-total=" + now.due().toPlainString());
++        }
++    }
++
++    /** Whether a person's due-total is above the threshold (n/a, or no figures, is not). */
++    private static boolean above(Figures f, BigDecimal threshold) {
++        return f != null && f.due() != null && f.due().compareTo(threshold) > 0;
+     }
+ 
+     /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+index daf67593..bf0c57dd 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ChangeSetting.java
+@@ -42,6 +42,10 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * claim whose person's grade in force on its date has one in force on that date uses it in place of the
+  * sheet's proof threshold.
+  * <p>
++ * alert-threshold (not dated) takes an amount with at most two decimals, or blank for off: after a
++ * change's ROLLUP and TOTALS lines, each person whose due-total went from at or below it (or n/a) to
++ * above it is audited as ALERT, in list order.
++ * <p>
+  * pot (not dated) takes an amount with at most two decimals, or blank for none: a balanced pool's
+  * members each take a cut of it.
+  * <p>
+@@ -77,10 +81,11 @@ public class ChangeSetting {
+         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
+         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
+         boolean pot = SettingRepository.POT.equals(key);
++        boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
+         boolean parent = SettingRepository.PARENT.equals(key);
+         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
+         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
+-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
++        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+         String raw = request.value() == null ? "" : request.value().trim();
+         String value;
+         if (fiscal) {
+@@ -155,6 +160,8 @@ public class ChangeSetting {
+                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
+                         : note
+                         ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
++                        : alert
++                        ? "Enter the alert threshold as an amount with at most two decimals, or leave it blank."
+                         : pot
+                         ? "Enter the pot as an amount with at most two decimals, or leave it blank."
+                         : cap
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index 52117d93..9f8d0fd8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -29,6 +29,8 @@ public class SettingRepository {
+     public static final String ENTRY_DATE = "entry-date";
+     /** The pot (two decimals) split among a balanced pool's members as their cuts; blank: none. Not dated. */
+     public static final String POT = "pot";
++    /** The alert threshold (two decimals): a person whose due-total crosses above it is audited as ALERT; blank: off. Not dated. */
++    public static final String ALERT_THRESHOLD = "alert-threshold";
+     /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
+     public static final String PARENT = "parent";
+     /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
+@@ -278,6 +280,18 @@ public class SettingRepository {
+                 String.class, PARENT, sheetId);
+     }
+ 
++    /** The alert threshold as set (two decimals), or null when blank (off). */
++    public String alertThresholdSet(String sheetId) {
++        String v = get(sheetId, ALERT_THRESHOLD);
++        return v == null || v.isEmpty() ? null : v;
++    }
++
++    /** The alert threshold (two decimals), or null when blank (off). */
++    public BigDecimal alertThreshold(String sheetId) {
++        String v = alertThresholdSet(sheetId);
++        return v == null ? null : new BigDecimal(v).setScale(2);
++    }
++
+     /** The pot as set, or null when blank (none). */
+     public String potSet(String sheetId) {
+         String v = get(sheetId, POT);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 492b3623..002d7d8f 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -13,17 +13,17 @@ import java.util.List;
+  * The dated settings show the value in force on the sheet's today; {@code dated} holds every value
+  * recorded for each dated key by from-date, earliest first. {@code perms} holds each action's
+  * permission entry (comma separated roles; "" when blank: the standing rule). {@code graceDays} is the
+- * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code parent} is the parent sheet id (null: none). {@code fiscalStartMonth} is the month (1 to 12) the fiscal year starts in. {@code delegations} holds the delegations of the steward role, in the order made.
++ * grace days (null: blank, off). {@code entryDate} is the entry date (yyyy-mm-dd; null: blank, off), a new claim's default date. {@code pot} is the pot (two decimals; null: blank, none). {@code parent} is the parent sheet id (null: none). {@code fiscalStartMonth} is the month (1 to 12) the fiscal year starts in. {@code alertThreshold} is the alert threshold (two decimals; null: blank, off). {@code delegations} holds the delegations of the steward role, in the order made.
+  */
+ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, Integer> gradeTerms, String cap,
+         java.util.Map<String, List<SettingRepository.DatedValue>> dated,
+-        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot, String parent, int fiscalStartMonth) {
++        java.util.Map<String, String> perms, Integer graceDays, List<DelegationResponse> delegations, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
+ 
+     /** These settings naming another parent sheet. */
+     public SettingsResponse withParent(String parent) {
+         return new SettingsResponse(roles, clerkLimit, floor, terms, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                dated, perms, graceDays, delegations, entryDate, pot, parent, fiscalStartMonth);
++                dated, perms, graceDays, delegations, entryDate, pot, parent, fiscalStartMonth, alertThreshold);
+     }
+ 
+     /** The sheet's settings now. */
+@@ -33,6 +33,6 @@ public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, Stri
+                 settings.policyDateSet(id), settings.periodNumberingFromSet(id), settings.gradeTerms(id),
+                 settings.cap(id) == null ? null : settings.cap(id).toPlainString(), settings.datedValues(id), settings.perms(id),
+                 settings.graceDays(id), settings.delegations(id), settings.entryDateSet(id), settings.potSet(id), settings.parentSet(id),
+-                settings.fiscalStartMonth(id));
++                settings.fiscalStartMonth(id), settings.alertThresholdSet(id));
+     }
+ }
