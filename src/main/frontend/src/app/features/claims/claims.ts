@@ -27,7 +27,7 @@ export interface Claim {
   openedBy: string | null;
   /** Whether its person's last statement bound its figure. */
   stated: boolean;
-  /** The figure the last statement bound it to (two decimals); null when it was n/a then or it is not bound. */
+  /** The due the last statement bound it to, late charge included (two decimals); null when it was n/a then or it is not bound. */
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
   corrects: string | null;
@@ -166,16 +166,18 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
 }
 
 /**
- * A claim's due in cents: fixed once settled (the late charge frozen in); else its figure (the one its
- * person's last statement bound, otherwise its amount at the rate in force on its date) plus, while it is
+ * A claim's due in cents: fixed once settled (the late charge frozen in); else the due its person's last
+ * statement bound (late charge included); otherwise its amount at the rate in force on its date plus, while it is
  * overdue, its late charge on that figure, and then at least the floor in force on its date; null when no
  * figure. A correction has no floor and no late charge. Live figures round by the policy date (`all` holds
  * the claim a correction corrects).
  */
 export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[], grade: string | null = null): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
+  // Bound by a statement: its due as shown then, late charge and floor included.
+  if (isBound(c)) return c.statedDue === null ? null : cents(c.statedDue);
   const halfUp = roundsHalfUp(c, all, late.policy, late.rounding);
-  const figure = isBound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp);
+  const figure = dueCents(cents(c.amount), pct, halfUp);
   if (figure === null) return null;
   const due = figure + lateCents(c, figure, late, halfUp, grade);
   return c.corrects != null ? due : Math.max(due, cents(floor(c.date)));

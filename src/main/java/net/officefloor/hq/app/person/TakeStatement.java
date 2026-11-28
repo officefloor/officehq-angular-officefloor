@@ -21,8 +21,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Take a person's statement: record their due-total now (on the sheet's today), bind each of their
- * claims that counts to its figure now (its late charge is not bound: it keeps following the sheet's
- * today), and unbind the rest. The recorded due-total includes the late charges. A refused statement writes nothing.
+ * claims that counts to its due as shown now (late charge and floor included: while bound it no longer
+ * follows the sheet's today; a claim already bound keeps its bound due), and unbind the rest. The
+ * recorded due-total includes the late charges. A refused statement writes nothing.
  * <p>
  * Taken as of a date on or before the sheet's today, the figures are those of the sheet as it stood at
  * the end of that date (every change made while the sheet's today was on or before it, none made later,
@@ -116,13 +117,13 @@ public class TakeStatement {
             // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
             if (!Rollup.counts(c, person, today)) continue;
             counted++;
-            java.math.RoundingMode mode = rollup.rounding(id, c);
-            BigDecimal figure = figure(c, claims, id, pid, mode);
-            // The total includes each claim's due as shown (late charge, then floor); the claim binds only its figure.
-            BigDecimal due = c.settledDue() != null ? figure : Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
-            if (due != null) total = total.add(due);
-            if (figure != null) anyFigure = true;
-            bound.put(c.id(), figure);
+            BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
+            // The claim binds its due as shown (late charge, then floor), and the total adds it up.
+            if (due != null) {
+                total = total.add(due);
+                anyFigure = true;
+            }
+            bound.put(c.id(), due);
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
                 : Rollup.capped(total, settings.cap(id));
@@ -130,13 +131,15 @@ public class TakeStatement {
     }
 
     /**
-     * A claim's figure now: settled, else bound by the last statement, else live at its date's rate
-     * (the rate figure alone: a statement binds it unfloored).
+     * A claim's due as shown now: settled, else bound by the last statement (as it was bound), else live
+     * at its date's rate plus its late charge on {@code late}'s today, then at least the floor; null when n/a.
      */
-    private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
-            java.math.RoundingMode mode) {
+    private static BigDecimal dueShown(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
+            java.math.RoundingMode mode, SettingRepository.Dated floor, Rollup.Late late) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
-        if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
-        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date()), c.id()), mode);
+        if (Rollup.bound(c)) return Rollup.boundDue(c);
+        BigDecimal figure = Rollup.liveDue(c.amount(),
+                claims.rateOf(sheetId, personId, LocalDate.parse(c.date()), c.id()), mode);
+        return Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
     }
 }

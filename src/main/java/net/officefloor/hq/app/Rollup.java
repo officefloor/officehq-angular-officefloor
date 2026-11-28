@@ -306,7 +306,7 @@ public class Rollup {
         return c.status().equals("OPEN") || c.status().equals("PENDING");
     }
 
-    /** Whether a claim's figure is bound by its person's last statement: stated (PENDING included). */
+    /** Whether a claim's due is bound by its person's last statement: stated (PENDING included). */
     public static boolean bound(ClaimResponse c) {
         return c.stated();
     }
@@ -409,14 +409,19 @@ public class Rollup {
     }
 
     /**
-     * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
-     * else live at its date's rate) plus its late charge, at least the floor; null when none.
+     * A claim's due: settled (its late charge frozen in), else bound by the last statement (its due as
+     * shown then, late charge included: it no longer follows the sheet's today), else live at its date's
+     * rate plus its late charge, at least the floor; null when none.
      */
     private static BigDecimal claimDue(ClaimResponse c, String pct, SettingRepository.Dated floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
-        BigDecimal figure = bound(c) ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
-                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), mode);
-        return dueOn(c, figure, floorOf(c, floor), late, mode);
+        if (bound(c)) return boundDue(c);
+        return dueOn(c, liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), mode), floorOf(c, floor), late, mode);
+    }
+
+    /** A bound claim's due: the figure its statement bound, late charge and floor included; null when n/a. */
+    public static BigDecimal boundDue(ClaimResponse c) {
+        return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
     }
 
     /**
@@ -434,7 +439,7 @@ public class Rollup {
      * overdue (each boundary: the due-by plus 30, 60, 90 ... days) the late percent in force on that
      * boundary date of the figure plus the charges of the boundaries before it (compounding), rounded to
      * two decimals by {@code mode}, the charges added up; 0.00 otherwise (and always for a correction or a waived claim).
-     * Never bound by a statement.
+     * A statement binds it into the claim's bound due (see {@link #boundDue}).
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
         if (figure == null || late == null || late.today() == null || !isOpen(c) || c.deferredOn(late.today())) return ZERO;

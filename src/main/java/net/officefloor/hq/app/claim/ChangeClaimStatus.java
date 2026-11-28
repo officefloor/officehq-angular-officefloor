@@ -330,14 +330,15 @@ public class ChangeClaimStatus {
     }
 
     /**
-     * An OPEN or PENDING claim's due now: its figure (bound by the last statement, else live at its date's rate)
-     * plus its late charge on the sheet's today, and then at least the floor; null when it has no figure.
+     * An OPEN or PENDING claim's due now: as bound by the last statement (late charge included), else its
+     * live figure at its date's rate plus its late charge on the sheet's today, and then at least the floor;
+     * null when it has no figure.
      */
     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
             SettingRepository settings, Rollup rollup) {
+        if (Rollup.bound(claim)) return Rollup.boundDue(claim);
         java.math.RoundingMode mode = rollup.rounding(id, claim);
-        BigDecimal figure = Rollup.bound(claim) && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
-                : Rollup.liveDue(claim.amount(),
+        BigDecimal figure = Rollup.liveDue(claim.amount(),
                         claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()), claim.id()), mode);
         return Rollup.dueOn(claim, figure, Rollup.floorOf(claim, settings.floors(id)), rollup.late(id), mode);
     }
