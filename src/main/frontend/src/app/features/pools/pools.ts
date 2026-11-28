@@ -10,8 +10,10 @@ export interface PoolPerson {
   retiredFrom: string | null;
 }
 
+/** A member: a person (personId) or another pool (poolId). */
 interface PoolMember {
-  personId: number;
+  personId: number | null;
+  poolId: number | null;
   share: string;
 }
 
@@ -23,8 +25,8 @@ interface Pool {
 
 interface PoolView {
   pool: Pool;
-  /** Each member's cut is '' when the pool is unbalanced or the sheet has no pot. */
-  members: { personId: number; name: string; share: string; retired: boolean; cut: string }[];
+  /** Each member's cut is '' when the pool is unbalanced or it has no pot. */
+  members: { key: string; name: string; share: string; retired: boolean; cut: string }[];
   total: string;
   balanced: boolean;
 }
@@ -90,8 +92,8 @@ function errorText(err: unknown, fallback: string): string {
             — total share <span data-testid="pool-total-share">{{ v.total }}</span>
             — balanced <span data-testid="pool-balanced">{{ v.balanced ? 'yes' : 'no' }}</span>
             <ul [attr.aria-label]="'Members of ' + v.pool.name">
-              @for (m of v.members; track m.personId) {
-                <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.personId">
+              @for (m of v.members; track m.key) {
+                <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.key">
                   {{ m.name }}: <span data-testid="pool-share">{{ m.share }}</span>%
                   — cut <span data-testid="pool-cut">{{ m.cut }}</span>
                   @if (m.retired) { (retired) }
@@ -101,9 +103,12 @@ function errorText(err: unknown, fallback: string): string {
             <label [attr.for]="'pool-member-select-' + v.pool.id">Member</label>
             <select [id]="'pool-member-select-' + v.pool.id" data-testid="pool-member-select"
               (change)="setChoice(v.pool.id, inputValue($event))">
-              <option value="" [selected]="(choices().get(v.pool.id) ?? '') === ''">Choose a person</option>
+              <option value="" [selected]="(choices().get(v.pool.id) ?? '') === ''">Choose a person or pool</option>
               @for (p of people(); track p.id) {
                 <option [value]="p.id" [selected]="choices().get(v.pool.id) === '' + p.id">{{ p.name }}</option>
+              }
+              @for (o of pools(); track o.id) {
+                <option [value]="'pool:' + o.id" [selected]="choices().get(v.pool.id) === 'pool:' + o.id">pool:{{ o.name }}</option>
               }
             </select>
             <label [attr.for]="'pool-member-share-' + v.pool.id">Share %</label>
@@ -142,24 +147,52 @@ export class Pools {
   protected readonly memberError = signal<{ id: number; message: string } | null>(null);
   private fetches = 0;
 
+  /**
+   * Each pool's view. A pool that is a member of none has the sheet's pot; a pool that is a member of
+   * another has its cut there as its pot (none when the pool above is unbalanced or has no pot).
+   */
   protected readonly views = computed<PoolView[]>(() => {
     const people = new Map(this.people().map((p) => [p.id, p]));
-    const pot = this.session.pot();
-    return this.pools().map((pool) => {
+    const pools = this.pools();
+    const byId = new Map(pools.map((p) => [p.id, p]));
+    const sheetPot = this.session.pot();
+    const views = new Map<number, PoolView>();
+    const build = (pool: Pool, pot: number | null): void => {
       let total = 0;
       const members = pool.members.map((m) => {
-        const p = people.get(m.personId);
+        if (m.poolId !== null) {
+          const sub = byId.get(m.poolId);
+          total += cents(m.share);
+          return { key: 'pool-' + (sub?.name ?? ''), poolId: m.poolId, name: 'pool:' + (sub?.name ?? ''), share: m.share, retired: false, cut: '' };
+        }
+        const p = m.personId === null ? undefined : people.get(m.personId);
         const retired = p !== undefined && p.retiredFrom !== null;
         if (!retired) total += cents(m.share);
-        return { personId: m.personId, name: p?.name ?? '', share: m.share, retired, cut: '' };
+        return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, cut: '' };
       });
       const balanced = total === 10000;
-      if (balanced && pot !== null && pot !== '') {
-        const c = cuts(cents(pot), members.map((m) => ({ share: cents(m.share), retired: m.retired })));
-        members.forEach((m, i) => (m.cut = moneyText(c[i])));
+      let c: number[] | null = null;
+      if (balanced && pot !== null) {
+        c = cuts(pot, members.map((m) => ({ share: cents(m.share), retired: m.retired })));
+        members.forEach((m, i) => (m.cut = moneyText(c![i])));
       }
-      return { pool, members, total: centsText(total), balanced };
-    });
+      views.set(pool.id, {
+        pool,
+        members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
+        total: centsText(total),
+        balanced,
+      });
+      members.forEach((m, i) => {
+        const sub = m.poolId === null ? undefined : byId.get(m.poolId);
+        if (sub !== undefined && !views.has(sub.id)) build(sub, c === null ? null : c[i]);
+      });
+    };
+    const inner = new Set(pools.flatMap((p) => p.members.map((m) => m.poolId).filter((id) => id !== null)));
+    const top = sheetPot !== null && sheetPot !== '' ? cents(sheetPot) : null;
+    for (const pool of pools) if (!inner.has(pool.id)) build(pool, top);
+    // Anything not reached (never expected: the store refuses cycles) shows without cuts.
+    for (const pool of pools) if (!views.has(pool.id)) build(pool, null);
+    return pools.map((p) => views.get(p.id)!);
   });
 
   constructor() {
@@ -249,14 +282,16 @@ export class Pools {
     }
     const choice = this.choices().get(pool.id) ?? '';
     if (choice === '') {
-      this.memberError.set({ id: pool.id, message: 'Choose a person.' });
+      this.memberError.set({ id: pool.id, message: 'Choose a person or pool.' });
       return;
     }
     const share = (this.shares().get(pool.id) ?? '').trim();
     this.adding.set(pool.id);
     try {
       const res = await firstValueFrom(
-        this.http.post<Pool[]>(`${this.url(sheet)}/${pool.id}/members`, { by, personId: Number(choice), share }),
+        this.http.post<Pool[]>(`${this.url(sheet)}/${pool.id}/members`, choice.startsWith('pool:')
+          ? { by, poolId: Number(choice.slice(5)), share }
+          : { by, personId: Number(choice), share }),
       );
       this.fetches++;
       if (this.session.sheet() === sheet) this.pools.set(res ?? []);
