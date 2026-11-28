@@ -37,6 +37,8 @@ interface SettingsResponse {
   graceDays: number | null;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
+  /** Two decimals; null when blank (off): a person whose due-total crosses above it is audited as ALERT. */
+  alertThreshold?: string | null;
   fiscalStartMonth?: number;
   /** The parent sheet's id; null when none: a grade with no rate in force takes its ancestors'. */
   parent?: string | null;
@@ -318,6 +320,16 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="potTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="potTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-alert-threshold">Alert threshold (a due-total crossing above it is alerted; blank: off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          [value]="alertInput()"
+          (input)="alertInput.set(inputValue($event)); alertTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="alertTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="alertTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -391,6 +403,7 @@ function errorText(err: unknown, fallback: string): string {
           <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] ?? '' }}</span></p>
       }
       <p>Pot (blank: none): <span data-testid="setting-pot-current">{{ session.pot() ?? '' }}</span></p>
+      <p>Alert threshold (blank: off): <span data-testid="setting-alert-threshold-current">{{ alertThreshold() ?? '' }}</span></p>
       <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{{ session.fiscalStartMonth() }}</span></p>
       <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{{ session.parent() ?? '' }}</span></p>
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
@@ -453,6 +466,9 @@ export class Settings {
   });
   protected readonly potInput = signal('');
   protected readonly potTouched = signal(false);
+  protected readonly alertInput = signal('');
+  protected readonly alertTouched = signal(false);
+  protected readonly alertThreshold = signal<string | null>(null);
   protected readonly fiscalInput = signal('');
   protected readonly fiscalTouched = signal(false);
   protected readonly parentInput = signal('');
@@ -495,6 +511,7 @@ export class Settings {
         this.perms.set({});
         this.graceDays.set(null);
         this.session.pot.set(null);
+        this.alertThreshold.set(null);
         this.session.fiscalStartMonth.set(1);
         this.session.parent.set(null);
         this.parentInput.set('');
@@ -578,6 +595,7 @@ export class Settings {
     this.perms.set(s.perms ?? {});
     this.graceDays.set(s.graceDays ?? null);
     this.session.pot.set(s.pot ?? null);
+    this.alertThreshold.set(s.alertThreshold ?? null);
     this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
     this.session.parent.set(s.parent ?? null);
   }
@@ -641,7 +659,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -755,6 +773,14 @@ export class Settings {
       }
       changes.push({ key: 'pot', value: pot });
     }
+    if (this.alertTouched()) {
+      const alert = this.alertInput().trim();
+      if (alert !== '' && !AMOUNT.test(alert)) {
+        this.settingsError.set('Enter the alert threshold as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'alert-threshold', value: alert });
+    }
     if (this.fiscalTouched()) {
       const month = this.fiscalInput().trim();
       if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) {
@@ -835,6 +861,9 @@ export class Settings {
         } else if (key === 'pot') {
           this.potInput.set('');
           this.potTouched.set(false);
+        } else if (key === 'alert-threshold') {
+          this.alertInput.set('');
+          this.alertTouched.set(false);
         } else if (key === 'fiscal-start-month') {
           this.fiscalInput.set('');
           this.fiscalTouched.set(false);

@@ -42,6 +42,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * claim whose person's grade in force on its date has one in force on that date uses it in place of the
  * sheet's proof threshold.
  * <p>
+ * alert-threshold (not dated) takes an amount with at most two decimals, or blank for off: after a
+ * change's ROLLUP and TOTALS lines, each person whose due-total went from at or below it (or n/a) to
+ * above it is audited as ALERT, in list order.
+ * <p>
  * pot (not dated) takes an amount with at most two decimals, or blank for none: a balanced pool's
  * members each take a cut of it.
  * <p>
@@ -77,10 +81,11 @@ public class ChangeSetting {
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean pot = SettingRepository.POT.equals(key);
+        boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (fiscal) {
@@ -155,6 +160,8 @@ public class ChangeSetting {
                         ? "Enter the proof threshold as an amount with at most two decimals, or leave it blank."
                         : note
                         ? "Enter the note threshold as an amount with at most two decimals, or leave it blank."
+                        : alert
+                        ? "Enter the alert threshold as an amount with at most two decimals, or leave it blank."
                         : pot
                         ? "Enter the pot as an amount with at most two decimals, or leave it blank."
                         : cap

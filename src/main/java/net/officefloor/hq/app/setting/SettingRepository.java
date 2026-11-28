@@ -29,6 +29,8 @@ public class SettingRepository {
     public static final String ENTRY_DATE = "entry-date";
     /** The pot (two decimals) split among a balanced pool's members as their cuts; blank: none. Not dated. */
     public static final String POT = "pot";
+    /** The alert threshold (two decimals): a person whose due-total crosses above it is audited as ALERT; blank: off. Not dated. */
+    public static final String ALERT_THRESHOLD = "alert-threshold";
     /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
     public static final String PARENT = "parent";
     /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
@@ -276,6 +278,18 @@ public class SettingRepository {
     public java.util.List<String> children(String sheetId) {
         return jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = ? AND setting_val = ? ORDER BY sheet_id",
                 String.class, PARENT, sheetId);
+    }
+
+    /** The alert threshold as set (two decimals), or null when blank (off). */
+    public String alertThresholdSet(String sheetId) {
+        String v = get(sheetId, ALERT_THRESHOLD);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The alert threshold (two decimals), or null when blank (off). */
+    public BigDecimal alertThreshold(String sheetId) {
+        String v = alertThresholdSet(sheetId);
+        return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
     /** The pot as set, or null when blank (none). */

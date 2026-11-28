@@ -21,7 +21,8 @@ import org.springframework.stereotype.Service;
 /**
  * The sheet's figures as the screen shows them: each person's claimed and due-total, and the sheet's
  * claimed-total and due-total. A change takes a {@link #snapshot} before it writes, and after its own
- * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS).
+ * audit lines calls {@link #report} to audit the figures it moved (ROLLUP per person, then TOTALS, then an ALERT per person whose
+ * due-total crossed above the alert threshold).
  */
 @Service
 public class Rollup {
@@ -178,6 +179,19 @@ public class Rollup {
                     + " claimed-total=" + after.claimedTotal().toPlainString()
                     + " due-total=" + after.dueTotal().toPlainString()
                     + " overdue-total=" + after.overdueTotal().toPlainString());
+        BigDecimal threshold = settings.alertThreshold(sheetId);
+        if (threshold == null) return;
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            if (!above(now, threshold) || above(before.people().get(e.getKey()), threshold)) continue;
+            audit.record("ALERT sheet=" + sheetId + " by=" + by + " name=" + now.name()
+                    + " due-total=" + now.due().toPlainString());
+        }
+    }
+
+    /** Whether a person's due-total is above the threshold (n/a, or no figures, is not). */
+    private static boolean above(Figures f, BigDecimal threshold) {
+        return f != null && f.due() != null && f.due().compareTo(threshold) > 0;
     }
 
     /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
