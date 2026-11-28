@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -25,8 +25,21 @@ interface Person {
   statementDate: string | null;
   /** The date the person is retired from; null when not retired. A date set means retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** On hold: their OPEN claims count in no live total; their SETTLED claims still count. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, earliest first: their OPEN claims dated within one, unless bound by a statement, count in no live total. */
+  holds: Hold[];
+}
+
+/** A hold from a date to an optional date (inclusive; null: open-ended). */
+interface Hold {
+  from: string;
+  to: string | null;
+}
+
+/** Whether a date falls within one of the person's holds. */
+function heldOn(p: Person | undefined, date: string): boolean {
+  return (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
 }
 
 /** One person named as another's patron. */
@@ -35,9 +48,12 @@ interface Patron {
   patronId: number;
 }
 
-/** Whether a claim counts in the live totals: as {@link counts}, but not OPEN or PENDING while its person is held. */
-function countsLive(c: Claim, held: boolean): boolean {
-  return counts(c) && !(held && isOpen(c));
+/**
+ * Whether a claim counts in the live totals: as {@link counts}, but not an OPEN or PENDING one dated
+ * within one of its person's holds, unless a statement binds it.
+ */
+function countsLive(c: Claim, p: Person | undefined): boolean {
+  return counts(c) && !(isOpen(c) && !isBound(c) && heldOn(p, c.date));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
@@ -194,14 +210,35 @@ function csvField(v: string): string {
               Retire
             </button>
             — on hold <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+            <ul [attr.aria-label]="'Holds of ' + p.name">
+              @for (h of p.holds; track $index) {
+                <li data-testid="person-hold-line">{{ h.from }} – {{ h.to ?? 'open' }}</li>
+              }
+            </ul>
+            <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
+            <input
+              [id]="'person-hold-from-' + p.id"
+              type="date"
+              data-testid="person-hold-from"
+              [value]="holdFroms().get(p.id) ?? ''"
+              (input)="setHoldDate(holdFroms, p.id, inputValue($event))"
+            />
+            <label [attr.for]="'person-hold-to-' + p.id">to</label>
+            <input
+              [id]="'person-hold-to-' + p.id"
+              type="date"
+              data-testid="person-hold-to"
+              [value]="holdTos().get(p.id) ?? ''"
+              (input)="setHoldDate(holdTos, p.id, inputValue($event))"
+            />
             <button
               type="button"
               data-testid="person-hold-toggle"
-              [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+              [attr.aria-label]="'Hold ' + p.name"
               [disabled]="holding() === p.id"
-              (click)="toggleHold(p)"
+              (click)="hold(p)"
             >
-              {{ p.held ? 'Release' : 'Hold' }}
+              Hold
             </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
@@ -265,10 +302,14 @@ export class People {
   protected readonly retireDates = signal<Map<number, string>>(new Map());
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
-  /** The person being put on hold or taken off it. */
+  /** The person a hold is being added for. */
   protected readonly holding = signal<number | null>(null);
-  /** The ids of the people on hold. */
-  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
+  /** The hold from-date typed on each row (blank: the sheet's today). */
+  protected readonly holdFroms = signal<Map<number, string>>(new Map());
+  /** The hold to-date typed on each row (blank: open-ended). */
+  protected readonly holdTos = signal<Map<number, string>>(new Map());
+  /** The people by id. */
+  private readonly peopleById = computed(() => new Map(this.people().map((p) => [p.id, p])));
   /** The sheet's patron links, in the order they were added. */
   protected readonly patrons = signal<Patron[]>([]);
   /** The patron chosen on each row, by id (blank: none chosen). */
@@ -292,9 +333,9 @@ export class People {
   });
   /** Each person's claimed cents: only OPEN, PENDING and SETTLED claims count (OPEN or PENDING ones not while the person is held). */
   private readonly claimedCents = computed(() => {
-    const held = this.heldIds();
+    const people = this.peopleById();
     const by = new Map<number, number>();
-    for (const c of this.claims()) if (countsLive(c, held.has(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, people.get(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
   protected readonly claimedTotal = computed(() =>
@@ -317,7 +358,7 @@ export class People {
     const by = new Map<number, { count: number; cents: number }>();
     for (const c of this.claims()) {
       const p = people.get(c.personId);
-      if (p === undefined || !countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
+      if (p === undefined || !countsLive(c, p) || !isOverdue(c, terms, today)) continue;
       const o = by.get(p.id) ?? { count: 0, cents: 0 };
       const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floor(), this.session.late(), this.claims());
       by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
@@ -339,12 +380,12 @@ export class People {
    */
   protected readonly periodDueTotals = computed(() => {
     const grades = new Map(this.people().map((p) => [p.id, this.gradesOf(p)]));
-    const held = this.heldIds();
+    const people = this.peopleById();
     const totals = new Map<string, string>();
     for (const period of this.periods()) {
       let sum = 0;
       for (const c of this.claims()) {
-        if (!countsLive(c, held.has(c.personId)) || c.date < period.from || c.date > period.to) continue;
+        if (!countsLive(c, people.get(c.personId)) || c.date < period.from || c.date > period.to) continue;
         const pg = grades.get(c.personId);
         if (pg === undefined) continue;
         sum += claimDueCents(c, rateAt(this.rates(), gradeAt(pg, c.date) ?? '', c.date), this.session.floor(), this.session.late(), this.claims()) ?? 0;
@@ -417,6 +458,8 @@ export class People {
         this.rowError.set(null);
         this.quickError.set(null);
         this.retireDates.set(new Map());
+        this.holdFroms.set(new Map());
+        this.holdTos.set(new Map());
         this.selectedClaims.set(new Set());
         this.bulkOpenResult.set(null);
         this.bulkOpenError.set(null);
@@ -475,8 +518,13 @@ export class People {
     }
   }
 
-  /** Put the person on hold, or take them off it when already held. */
-  protected async toggleHold(p: Person): Promise<void> {
+  protected setHoldDate(field: typeof this.holdFroms, id: number, value: string): void {
+    field.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Add a hold on the person from the typed date (the sheet's today when blank) to the typed to-date (open-ended when blank). */
+  protected async hold(p: Person): Promise<void> {
     if (this.holding() !== null) return;
     this.rowError.set(null);
     this.patronError.set(null);
@@ -488,9 +536,18 @@ export class People {
     }
     this.holding.set(p.id);
     try {
-      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/hold`, { by }));
+      const from = (this.holdFroms().get(p.id) ?? '').trim();
+      const to = (this.holdTos().get(p.id) ?? '').trim();
+      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/hold`, { by, from, to }));
       if (this.session.sheet() === sheet) {
         this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+        for (const field of [this.holdFroms, this.holdTos]) {
+          field.update((m) => {
+            const next = new Map(m);
+            next.delete(p.id);
+            return next;
+          });
+        }
       }
     } catch (err) {
       this.rowError.set({
@@ -498,7 +555,7 @@ export class People {
         message:
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
-            : 'The hold could not be changed.',
+            : 'The hold could not be added.',
       });
     } finally {
       this.holding.set(null);
@@ -637,7 +694,7 @@ export class People {
     let sum = 0;
     let anyFigure = false;
     for (const c of this.claims()) {
-      if (c.personId !== p.id || !countsLive(c, p.held)) continue;
+      if (c.personId !== p.id || !countsLive(c, p)) continue;
       const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floor(), this.session.late(), this.claims());
       if (d !== null) {
         sum += d;

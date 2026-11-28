@@ -46,8 +46,8 @@ public class TakeStatement {
         boolean anyFigure = false;
         int counted = 0;
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
-            // Counts as in the totals: SETTLED, or OPEN (or PENDING) while the person is not held.
-            boolean counts = Rollup.counts(c, person.held());
+            // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
+            boolean counts = Rollup.counts(c, person);
             if (!counts) {
                 claims.setStated(id, c.id(), false, null);
                 continue;

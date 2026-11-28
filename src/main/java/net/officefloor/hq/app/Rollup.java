@@ -73,7 +73,7 @@ public class Rollup {
             BigDecimal due = ZERO;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
-                if (c.personId() != p.id() || !counts(c, p.held())) continue;
+                if (c.personId() != p.id() || !counts(c, p)) continue;
                 claimed = claimed.add(new BigDecimal(c.amount()));
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                         rounding(roundDate(c, dates), policy));
@@ -93,7 +93,7 @@ public class Rollup {
     }
 
     /**
-     * The due-total of the claims that count (SETTLED, or OPEN when their person is not held) dated from..to (inclusive): each claim's
+     * The due-total of the claims that count (SETTLED, or OPEN unless held on its date and unbound) dated from..to (inclusive): each claim's
      * figure as the screen shows it; a claim with no figure adds nothing.
      */
     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
@@ -111,7 +111,7 @@ public class Rollup {
         BigDecimal total = ZERO;
         for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
-            if (p == null || !counts(c, p.held())) continue;
+            if (p == null || !counts(c, p)) continue;
             if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                     rounding(roundDate(c, dates), policy));
@@ -157,11 +157,11 @@ public class Rollup {
     }
 
     /**
-     * Whether a claim counts in the live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING while
-     * its person is held.
+     * Whether a claim counts in the live totals: OPEN, PENDING or SETTLED, but not an OPEN or PENDING one
+     * dated within one of its person's holds, unless a statement binds it.
      */
-    public static boolean counts(ClaimResponse c, boolean held) {
-        return c.status().equals("SETTLED") || (isOpen(c) && !held);
+    public static boolean counts(ClaimResponse c, PersonResponse p) {
+        return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.heldOn(c.date())));
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

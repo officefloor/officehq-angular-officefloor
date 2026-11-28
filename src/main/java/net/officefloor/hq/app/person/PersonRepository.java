@@ -56,12 +56,19 @@ public class PersonRepository {
                 (RowCallbackHandler) rs -> dated.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                         .add(new GradeFrom(rs.getDate(2).toLocalDate().toString(), rs.getString(3))),
                 sheetId);
+        Map<Long, List<HoldInterval>> holds = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY from_date, id",
+                (RowCallbackHandler) rs -> holds.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                        .add(new HoldInterval(rs.getDate(2).toLocalDate().toString(),
+                                rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate().toString())),
+                sheetId);
         List<PersonResponse> out = new ArrayList<>(found.size());
         for (PersonResponse p : found) {
             List<GradeFrom> grades = new ArrayList<>(p.grades());
             grades.addAll(dated.getOrDefault(p.id(), List.of()));
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
-                    p.statedTotal(), p.statementDate(), p.retiredFrom(), p.held(), List.copyOf(grades)));
+                    p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
+                    List.copyOf(holds.getOrDefault(p.id(), List.of()))));
         }
         return out;
     }
@@ -79,8 +86,8 @@ public class PersonRepository {
             rs.getDate(7) == null ? null
                     : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
-            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), rs.getBoolean(9),
-            List.of(new GradeFrom(null, rs.getString(3))));
+            rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
+            List.of(new GradeFrom(null, rs.getString(3))), List.of());
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -100,9 +107,10 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), id, sheetId);
     }
 
-    /** Put a person on the sheet on hold, or take them off it. */
-    public void hold(String sheetId, long id, boolean held) {
-        jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, id, sheetId);
+    /** Add a hold on a person on the sheet, from a date to an optional date (null: open-ended). */
+    public void hold(String sheetId, long id, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)",
+                sheetId, id, Date.valueOf(from), to == null ? null : Date.valueOf(to));
     }
 
     /** The date a person on the sheet is retired from, or null when not retired (or no such person). */

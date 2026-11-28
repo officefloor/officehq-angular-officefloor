@@ -7,16 +7,23 @@ import java.util.List;
  * how many were taken, and the last one's due-total (two decimals; "n/a" when it had none; null before
  * the first) and date (yyyy-mm-dd; null before the first), and the date they are retired from
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
- * whether they are on hold (their OPEN claims then count in no live total). {@code grade} is the
+ * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+ * statement, count in no live total). {@code grade} is the
  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
  * (the first, from the beginning of time, with a null from-date).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
-        String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades) {
+        String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+        List<HoldInterval> holds) {
 
     /** A person with no statement taken yet, who has had only one grade. */
     public PersonResponse(long id, String name, String grade, long version) {
-        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)));
+        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of());
+    }
+
+    /** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */
+    public boolean heldOn(String date) {
+        return HoldInterval.any(holds, date);
     }
 
     /** The grade in force on a date (yyyy-mm-dd). */
