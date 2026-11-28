@@ -36,6 +36,8 @@ export interface Claim {
   deferredUntil?: string | null;
   /** How many proofs it carries; a claim whose due is above the proof threshold needs one to be settled or approved. */
   proofs?: number;
+  /** For a claim split off another: the number of the claim it was split from; null otherwise. */
+  splitFrom?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -263,6 +265,7 @@ export function dueText(d: number | null): string {
           — deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span>
           until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
+          — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -297,6 +300,16 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-defer" [attr.aria-label]="'Defer claim ' + c.id"
             [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
+          <label [for]="'claim-split-amount-' + c.id">Split off</label>
+          <input
+            [id]="'claim-split-amount-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-split-amount"
+            [value]="splitAmounts()[c.id] ?? ''"
+            (input)="setSplitAmount(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-split" [attr.aria-label]="'Split claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="split(c)">Split</button>
           <button type="button" data-testid="claim-proof" [attr.aria-label]="'Add a proof to claim ' + c.id"
             [disabled]="acting() === c.id" (click)="addProof(c)">Add proof</button>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
@@ -416,6 +429,49 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be deferred.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<Record<number, string>>({});
+
+  protected setSplitAmount(id: number, amount: string): void {
+    this.splitAmounts.update((r) => ({ ...r, [id]: amount }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Split the amount typed off an OPEN claim into a new OPEN claim; a split that is not allowed is refused on its row. */
+  protected async split(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.splitAmounts()[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Enter the amount to split off with at most two decimals.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/split`;
+      const [original, created] = await firstValueFrom(this.http.post<[Claim, Claim]>(url, { by, amount }));
+      this.splitAmounts.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(original);
+      this.saved.emit(created);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be split.',
       });
     } finally {
       this.acting.set(null);

@@ -11,11 +11,20 @@ package net.officefloor.hq.app.claim;
  * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then, and its
  * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>"), and
  * the date (yyyy-mm-dd) it was deferred until (null when never deferred): while the sheet's today is
- * before it, an OPEN claim is deferred, and its proofs count.
+ * before it, an OPEN claim is deferred, and its proofs count, and, for a claim split off another, the
+ * number of the claim it was split from (null otherwise).
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
-        java.util.List<String> log, String deferredUntil, int proofs) {
+        java.util.List<String> log, String deferredUntil, int proofs, String splitFrom) {
+
+    /** A claim split off no other. */
+    public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+            java.util.List<String> log, String deferredUntil, int proofs) {
+        this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
+                log, deferredUntil, proofs, null);
+    }
 
     /** A claim with no proofs counted here. */
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
@@ -35,7 +44,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
     /** The same claim with its status log. */
     public ClaimResponse withLog(java.util.List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
-                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs);
+                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines), deferredUntil, proofs, splitFrom);
     }
 
     /** A claim whose due-by is not known here. */

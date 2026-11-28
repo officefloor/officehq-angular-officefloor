@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
                 ROW, sheetId));
     }
 
@@ -54,11 +54,12 @@ public class ClaimRepository {
             rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getString(9),
             rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
             rs.getString(12), rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString(),
-            java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15));
+            java.util.List.of(), rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getInt(15),
+            rs.getString(16));
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs"
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from"
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
     }
 
@@ -71,7 +72,7 @@ public class ClaimRepository {
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
         return found.isEmpty() ? null : withLogs(sheetId, found).get(0);
     }
@@ -79,7 +80,7 @@ public class ClaimRepository {
     /** The sheet's claim with a number, or null when no claim there has it. */
     public ClaimResponse findByNumber(String sheetId, String number) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE number = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim WHERE number = ? AND sheet_id = ?",
                 ROW, number, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -244,6 +245,20 @@ public class ClaimRepository {
                 toPersonId, id, sheetId, fromPersonId) > 0;
         if (moved) takeNextPlace(sheetId, id);
         return moved;
+    }
+
+    /**
+     * Split an amount off an OPEN claim: it keeps the rest and loses any figure a statement bound it to.
+     * Returns whether it was still OPEN with that amount (and so was changed).
+     */
+    public boolean splitOff(String sheetId, long id, BigDecimal was, BigDecimal rest) {
+        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL"
+                + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount = ?", rest, id, sheetId, was) > 0;
+    }
+
+    /** Record the number of the claim a claim was split from. */
+    public void setSplitFrom(String sheetId, long id, String number) {
+        jdbc.update("UPDATE claim SET split_from = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
     }
 
     /** Defer a claim until a date while it is still OPEN; returns whether it was deferred. */

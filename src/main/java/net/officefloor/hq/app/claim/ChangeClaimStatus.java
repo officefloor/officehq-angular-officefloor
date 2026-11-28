@@ -210,7 +210,7 @@ public class ChangeClaimStatus {
      * today on or after it) the next in its period's sequence (<period>-<n>, or X-<n> in no period),
      * else the sheet's next number.
      */
-    private static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
+    static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
             SettingRepository settings) {
         java.time.LocalDate from = settings.periodNumberingFrom(id);
         java.time.LocalDate today = claims.today(id);

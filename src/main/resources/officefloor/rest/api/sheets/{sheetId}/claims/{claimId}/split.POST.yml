@@ -1,0 +1,3 @@
+split:
+  class: net.officefloor.hq.app.claim.SplitClaim
+  govern: [ transaction ]
