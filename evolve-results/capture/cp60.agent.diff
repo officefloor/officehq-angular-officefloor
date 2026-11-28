@@ -1,0 +1,80 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bf967636..73abbd58 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -431,9 +431,9 @@ export class People {
+   );
+   /** The sheet's rates, per grade and from-date; a grade missing here has no rate. */
+   protected readonly rates = signal<Rate[]>([]);
+-  /** Everyone's due-total added up, skipping those whose grade has no rate. */
++  /** Everyone's due-total added up, skipping those with n/a; trimmed of the highest and lowest when three or more. */
+   protected readonly dueTotal = computed(() =>
+-    money(this.people().reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
++    money(trimmedSum(this.people().map((p) => this.dueOf(p)).filter((d): d is number => d !== null && d !== undefined))),
+   );
+   /**
+    * Each person's overdue claims that count (OPEN or PENDING, person not held, due-by before the sheet's today):
+@@ -457,7 +457,7 @@ export class People {
+     this.people().reduce((sum, p) => sum + this.overdueOf(p.id).count, 0),
+   );
+   protected readonly overdueTotal = computed(() =>
+-    money(this.people().reduce((sum, p) => sum + this.overdueOf(p.id).cents, 0)),
++    money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
+   );
+   protected readonly money = money;
+   /** The sheet's periods, earliest first. */
+@@ -1225,3 +1225,9 @@ export class People {
+     }
+   }
+ }
++
++/** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
++function trimmedSum(figures: number[]): number {
++  const sum = figures.reduce((a, b) => a + b, 0);
++  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d4a5e694..554e3fac 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -70,8 +70,8 @@ public class Rollup {
+         Map<String, String> dates = datesByNumber(claimList);
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         BigDecimal claimedTotal = ZERO;
+-        BigDecimal dueTotal = ZERO;
+-        BigDecimal overdueTotal = ZERO;
++        List<BigDecimal> dues = new java.util.ArrayList<>();
++        List<BigDecimal> overdues = new java.util.ArrayList<>();
+         for (PersonResponse p : people.list(sheetId)) {
+             BigDecimal claimed = ZERO;
+             BigDecimal due = ZERO;
+@@ -92,11 +92,11 @@ public class Rollup {
+             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
+             BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : capped(due, cap);
+             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue));
+-            overdueTotal = overdueTotal.add(overdue);
++            overdues.add(overdue);
+             claimedTotal = claimedTotal.add(claimed);
+-            if (dueOrNa != null) dueTotal = dueTotal.add(dueOrNa);
++            if (dueOrNa != null) dues.add(dueOrNa);
+         }
+-        return new Snapshot(figures, claimedTotal, dueTotal, overdueTotal);
++        return new Snapshot(figures, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+     }
+ 
+     /**
+@@ -179,6 +179,14 @@ public class Rollup {
+                     + " overdue-total=" + after.overdueTotal().toPlainString());
+     }
+ 
++    /** The sum of the figures, leaving out the single highest and the single lowest when there are three or more. */
++    public static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = ZERO;
++        for (BigDecimal f : figures) sum = sum.add(f);
++        if (figures.size() < 3) return sum;
++        return sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
++    }
++
+     /** A due-total held to the cap: the cap when it is above it, else as it is; n/a (null) is not capped. */
+     public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
+         return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap.setScale(2);
