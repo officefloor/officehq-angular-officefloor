@@ -1,0 +1,501 @@
+diff --git a/src/main/frontend/src/app/app.ts b/src/main/frontend/src/app/app.ts
+index cdda2575..45c11b05 100644
+--- a/src/main/frontend/src/app/app.ts
++++ b/src/main/frontend/src/app/app.ts
+@@ -1,14 +1,15 @@
+ import { Component, inject } from '@angular/core';
+ import { Route, Router, RouterLink, RouterOutlet } from '@angular/router';
++import { LocalizedFigures } from './core/localized-figures';
+ 
+ // Minimal base shell. It renders the nav bar and the routed page. The nav comes from the ROUTER'S
+ // OWN CONFIG — every route carrying `data.section` becomes a link — so the shell holds no list of
+ // pages and is not edited when one is added. Every observable element carries a stable data-testid.
+ @Component({
+   selector: 'app-root',
+-  imports: [RouterOutlet, RouterLink],
++  imports: [RouterOutlet, RouterLink, LocalizedFigures],
+   template: `
+-    <div data-testid="app-root">
++    <div data-testid="app-root" appLocalizedFigures>
+       <nav data-testid="app-nav">
+         @for (r of nav; track r.path) {
+           <a
+diff --git a/src/main/frontend/src/app/core/locale.ts b/src/main/frontend/src/app/core/locale.ts
+new file mode 100644
+index 00000000..80d42390
+--- /dev/null
++++ b/src/main/frontend/src/app/core/locale.ts
+@@ -0,0 +1,81 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Injectable, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from './session';
++
++export type LocaleId = 'en' | 'de';
++export const LOCALES: LocaleId[] = ['en', 'de'];
++
++interface LocaleResponse {
++  user: string;
++  locale: LocaleId;
++}
++
++/** A figure as the screen shows it: a whole text that is a number with two decimals. */
++const FIGURE = /^(\s*)(-?)(\d+)\.(\d{2})(\s*)$/;
++
++/**
++ * A text shown under a locale: under 'de' a text that is wholly a two-decimal number is shown as
++ * 1.234,56; anything else (and everything under 'en') is shown as it is.
++ */
++export function localized(text: string, locale: LocaleId): string {
++  if (locale !== 'de') return text;
++  const m = FIGURE.exec(text);
++  if (m === null) return text;
++  const whole = m[3].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
++  return `${m[1]}${m[2]}${whole},${m[4]}${m[5]}`;
++}
++
++/**
++ * The signed-in user's locale ('en' unless chosen), saved per user on the server and re-read on
++ * sign-in and on every sheet load. It changes only how figures are shown: entries, exports and audit
++ * lines keep the dot.
++ */
++@Injectable({ providedIn: 'root' })
++export class Locale {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  readonly locale = signal<LocaleId>('en');
++  private fetches = 0;
++
++  constructor() {
++    effect(() => {
++      const user = this.session.user();
++      this.session.loads();
++      untracked(() => {
++        if (user !== null) void this.fetch(user);
++      });
++    });
++  }
++
++  private url(user: string): string {
++    return `/api/users/${encodeURIComponent(user)}/locale`;
++  }
++
++  private async fetch(user: string): Promise<void> {
++    const n = ++this.fetches;
++    try {
++      const res = await firstValueFrom(this.http.get<LocaleResponse>(this.url(user)));
++      if (n === this.fetches && this.session.user() === user) this.locale.set(res.locale);
++    } catch {
++      // stays as it is; the next load re-reads it
++    }
++  }
++
++  /** Save this user's locale. Returns an error message, or null once saved. */
++  async save(locale: string): Promise<string | null> {
++    const user = this.session.user();
++    if (user === null) return 'Sign in first.';
++    try {
++      const res = await firstValueFrom(this.http.post<LocaleResponse>(this.url(user), { locale }));
++      this.fetches++;
++      if (this.session.user() === user) this.locale.set(res.locale);
++      return null;
++    } catch (e) {
++      return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
++        ? e.error
++        : 'The locale could not be saved.';
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/core/localized-figures.ts b/src/main/frontend/src/app/core/localized-figures.ts
+new file mode 100644
+index 00000000..45953568
+--- /dev/null
++++ b/src/main/frontend/src/app/core/localized-figures.ts
+@@ -0,0 +1,63 @@
++import { DestroyRef, Directive, ElementRef, afterNextRender, effect, inject } from '@angular/core';
++import { Locale, localized } from './locale';
++
++/** Text the screen rendered, and what this directive shows in its place. */
++interface Shown {
++  rendered: string;
++  shown: string;
++}
++
++const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION']);
++
++/**
++ * Shows every figure under its host in the user's locale: any text node whose whole text is a number
++ * with two decimals is re-written as the locale shows it, as it is rendered and whenever the locale
++ * changes. The components keep rendering figures with a dot; only what is displayed changes.
++ */
++@Directive({ selector: '[appLocalizedFigures]' })
++export class LocalizedFigures {
++  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
++  private readonly locale = inject(Locale);
++  private readonly shown = new WeakMap<Text, Shown>();
++  private observer: MutationObserver | null = null;
++
++  constructor() {
++    afterNextRender(() => {
++      this.observer = new MutationObserver((records) => {
++        for (const r of records) {
++          if (r.type === 'characterData') this.apply(r.target);
++          else r.addedNodes.forEach((n) => this.walk(n));
++        }
++      });
++      this.observer.observe(this.host.nativeElement, { subtree: true, childList: true, characterData: true });
++      this.walk(this.host.nativeElement);
++    });
++    effect(() => {
++      this.locale.locale();
++      if (this.observer !== null) this.walk(this.host.nativeElement);
++    });
++    inject(DestroyRef).onDestroy(() => this.observer?.disconnect());
++  }
++
++  private walk(node: Node): void {
++    if (node.nodeType === Node.TEXT_NODE) {
++      this.apply(node);
++      return;
++    }
++    if (node.nodeType !== Node.ELEMENT_NODE) return;
++    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
++    for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) this.apply(t);
++  }
++
++  private apply(node: Node): void {
++    if (!(node instanceof Text)) return;
++    const parent = node.parentElement;
++    if (parent === null || SKIP.has(parent.tagName)) return;
++    const current = node.data;
++    const before = this.shown.get(node);
++    const rendered = before !== undefined && before.shown === current ? before.rendered : current;
++    const shown = localized(rendered, this.locale.locale());
++    this.shown.set(node, { rendered, shown });
++    if (shown !== current) node.data = shown;
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 19f6fa96..0b05ba96 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,5 +1,6 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
++import { LOCALES, Locale } from '../../core/locale';
+ import { People } from '../people/people';
+ 
+ // The one screen at /: sign in by name, then load a sheet by id.
+@@ -10,6 +11,24 @@ import { People } from '../people/people';
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
++        <form aria-label="Locale" (submit)="saveLocale($event)">
++          <label for="user-locale">Locale</label>
++          <select
++            id="user-locale"
++            data-testid="user-locale"
++            [value]="localeInput() ?? locale.locale()"
++            (change)="localeInput.set(inputValue($event)); localeError.set(null)"
++          >
++            @for (l of locales; track l) {
++              <option [value]="l" [selected]="l === (localeInput() ?? locale.locale())">{{ l }}</option>
++            }
++          </select>
++          <button type="submit" data-testid="user-locale-save" [disabled]="savingLocale()">Save locale</button>
++          <p>Locale: <strong data-testid="user-locale-current">{{ locale.locale() }}</strong></p>
++          @if (localeError(); as err) {
++            <p role="alert" data-testid="user-locale-error">{{ err }}</p>
++          }
++        </form>
+         <form (submit)="load($event)">
+           <label for="sheet-id-input">Sheet id</label>
+           <input
+@@ -91,6 +110,12 @@ import { People } from '../people/people';
+ })
+ export class Home {
+   protected readonly session = inject(Session);
++  protected readonly locale = inject(Locale);
++  protected readonly locales = LOCALES;
++  /** The locale chosen in the select and not yet saved; null when it shows the saved one. */
++  protected readonly localeInput = signal<string | null>(null);
++  protected readonly localeError = signal<string | null>(null);
++  protected readonly savingLocale = signal(false);
+   protected readonly nameInput = signal('');
+   protected readonly sheetInput = signal('');
+   protected readonly todayInput = signal('');
+@@ -107,6 +132,17 @@ export class Home {
+     return (e.target as HTMLInputElement).value;
+   }
+ 
++  protected async saveLocale(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.savingLocale()) return;
++    this.localeError.set(null);
++    this.savingLocale.set(true);
++    const err = await this.locale.save(this.localeInput() ?? this.locale.locale());
++    this.savingLocale.set(false);
++    this.localeError.set(err);
++    if (err === null) this.localeInput.set(null);
++  }
++
+   protected signIn(e: Event): void {
+     e.preventDefault();
+     this.signinError.set(this.session.signIn(this.nameInput()));
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 38d03dca..4b0b15f1 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -283,8 +283,8 @@ export class Rates {
+     e.preventDefault();
+     this.clearPreview();
+     const pct = this.previewPct().trim();
+-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
+-      this.previewError.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
++    if (!/^\d{1,5}(\.\d{1,2})?$/.test(pct)) {
++      this.previewError.set('Enter a rate from 0.00 to 99999.99, with at most two decimals.');
+       return;
+     }
+     const previewer = this.previewer();
+@@ -318,8 +318,8 @@ export class Rates {
+       return;
+     }
+     const pct = this.pct().trim();
+-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
+-      this.error.set('Enter a rate from 0.00 to 100.00, with at most two decimals.');
++    if (!/^\d{1,5}(\.\d{1,2})?$/.test(pct)) {
++      this.error.set('Enter a rate from 0.00 to 99999.99, with at most two decimals.');
+       return;
+     }
+     const from = this.from().trim();
+diff --git a/src/main/java/db/migration/V74__rate_above_hundred.java b/src/main/java/db/migration/V74__rate_above_hundred.java
+new file mode 100644
+index 00000000..5e8a4cc9
+--- /dev/null
++++ b/src/main/java/db/migration/V74__rate_above_hundred.java
+@@ -0,0 +1,32 @@
++package db.migration;
++
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * A rate may be above 100 percent: a percent from 0.00 to 99999.99 with two decimals. The rate's
++ * check of at most 100 goes (its name was generated, so it is looked up), and the rate and its older
++ * versions hold up to five whole digits.
++ */
++public class V74__rate_above_hundred extends BaseJavaMigration {
++    @Override
++    public void migrate(Context context) throws Exception {
++        var con = context.getConnection();
++        List<String> checks = new ArrayList<>();
++        try (Statement st = con.createStatement();
++                ResultSet rs = st.executeQuery("SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS"
++                        + " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'RATE' AND CONSTRAINT_TYPE = 'CHECK'")) {
++            while (rs.next()) checks.add(rs.getString(1));
++        }
++        try (Statement st = con.createStatement()) {
++            for (String c : checks) st.execute("ALTER TABLE rate DROP CONSTRAINT \"" + c.replace("\"", "\"\"") + "\"");
++            st.execute("ALTER TABLE rate ALTER COLUMN pct DECIMAL(7, 2) NOT NULL");
++            st.execute("ALTER TABLE rate_version ALTER COLUMN pct DECIMAL(7, 2) NOT NULL");
++            st.execute("ALTER TABLE rate ADD CONSTRAINT rate_pct_known CHECK (pct >= 0)");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+index 7ec39169..38fdfdc2 100644
+--- a/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+@@ -22,7 +22,7 @@ public class AsOfFilter extends OncePerRequestFilter {
+         String path = request.getRequestURI();
+         String asof = request.getParameter(AsOf.PARAM);
+         if (path.startsWith("/api/") && !"GET".equalsIgnoreCase(request.getMethod()) && asof != null
+-                && !asof.isBlank() && !path.endsWith("/load")) {
++                && !asof.isBlank() && !path.endsWith("/load") && !path.startsWith("/api/users/")) {
+             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+             response.setContentType("text/plain;charset=UTF-8");
+             response.getOutputStream().write(AsOf.REFUSED.getBytes(StandardCharsets.UTF_8));
+diff --git a/src/main/java/net/officefloor/hq/app/locale/GetLocale.java b/src/main/java/net/officefloor/hq/app/locale/GetLocale.java
+new file mode 100644
+index 00000000..17e6b77e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/GetLocale.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** A user's locale ("en" unless chosen). */
++public class GetLocale {
++    public void get(@PathVariable("user") String user, LocaleRepository locales,
++            ObjectResponse<LocaleResponse> response) throws InvalidSheetException {
++        String by = SheetIds.user(user);
++        response.send(new LocaleResponse(by, locales.of(by)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java b/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java
+new file mode 100644
+index 00000000..ae3d0948
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/LocaleRepository.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.locale;
++
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each user's locale; a user without one is "en". */
++@Repository
++public class LocaleRepository {
++    public static final List<String> KNOWN = List.of("en", "de");
++
++    private final JdbcTemplate jdbc;
++
++    public LocaleRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    public String of(String user) {
++        List<String> found = jdbc.queryForList("SELECT locale FROM user_locale WHERE user_name = ?", String.class, user);
++        return found.isEmpty() ? "en" : found.get(0);
++    }
++
++    public void set(String user, String locale) {
++        jdbc.update("MERGE INTO user_locale (user_name, locale) KEY (user_name) VALUES (?, ?)", user, locale);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java b/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java
+new file mode 100644
+index 00000000..d42ca3d5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/LocaleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.locale;
++
++/** The locale a user chooses. */
++public record LocaleRequest(String locale) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/LocaleResponse.java b/src/main/java/net/officefloor/hq/app/locale/LocaleResponse.java
+new file mode 100644
+index 00000000..e031f1bc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/LocaleResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.locale;
++
++/** A user's locale. */
++public record LocaleResponse(String user, String locale) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/locale/SetLocale.java b/src/main/java/net/officefloor/hq/app/locale/SetLocale.java
+new file mode 100644
+index 00000000..6abde19b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/locale/SetLocale.java
+@@ -0,0 +1,19 @@
++package net.officefloor.hq.app.locale;
++
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Save a user's locale (one of the known ones). Not audited: it changes only how that user's screen shows figures. */
++public class SetLocale {
++    public void set(@PathVariable("user") String user, @RequestBody LocaleRequest request, LocaleRepository locales,
++            ObjectResponse<LocaleResponse> response) throws InvalidSheetException {
++        String by = SheetIds.user(user);
++        String locale = request == null || request.locale() == null ? "" : request.locale().trim();
++        if (!LocaleRepository.KNOWN.contains(locale)) throw new InvalidSheetException("Choose a known locale.");
++        locales.set(by, locale);
++        response.send(new LocaleResponse(by, locale));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java b/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java
+index f552e9f8..49d00647 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java
++++ b/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java
+@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * For every plan on the sheet in the order added, make a DRAFT claim with the plan's amount for each plan
+  * date (the start, then every N days, or the plan's day in every month from the start's month) up to the plan's end and the sheet's today that has none yet, dated
+  * that day with an empty note, by the claim form's rules: a date the form refuses is skipped (and tried
+- * again by the next generate).
++ * again by the next generate). A viewer is refused once there is a claim to make; with none, 0 is made.
+  */
+ public class GeneratePlans {
+     public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GeneratePlansRequest request,
+@@ -27,7 +27,6 @@ public class GeneratePlans {
+             ObjectResponse<GeneratePlansResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+         String by = SheetIds.user(request == null ? null : request.by());
+-        settings.refuseViewer(id, by);
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         plans.lockSheet(id);
+@@ -47,6 +46,8 @@ public class GeneratePlans {
+                 } catch (InvalidSheetException refused) {
+                     continue;
+                 }
++                // a viewer is refused only when the generate would make a claim; one with nothing to make reports 0
++                settings.refuseViewer(id, by);
+                 Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+                 long claimId = claims.add(id, plan.personId(), amount, on, "", null, null);
+                 audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName + " amount="
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateFields.java b/src/main/java/net/officefloor/hq/app/rate/RateFields.java
+index d6008943..22cb1a7b 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateFields.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateFields.java
+@@ -21,11 +21,9 @@ public final class RateFields {
+         String grade = rawGrade == null ? "" : rawGrade.trim();
+         if (!GRADES.contains(grade)) throw new InvalidSheetException("Choose a grade: A, B or C.");
+         String raw = rawPct == null ? "" : rawPct.trim();
+-        if (!raw.matches("\\d{1,3}(\\.\\d{1,2})?"))
+-            throw new InvalidSheetException("Enter a rate from 0.00 to 100.00, with at most two decimals.");
++        if (!raw.matches("\\d{1,5}(\\.\\d{1,2})?"))
++            throw new InvalidSheetException("Enter a rate from 0.00 to 99999.99, with at most two decimals.");
+         BigDecimal pct = new BigDecimal(raw).setScale(2);
+-        if (pct.compareTo(BigDecimal.valueOf(100)) > 0)
+-            throw new InvalidSheetException("Enter a rate from 0.00 to 100.00, with at most two decimals.");
+         String rawFrom = rawFromIn == null ? "" : rawFromIn.trim();
+         LocalDate from = null;
+         if (!rawFrom.isEmpty()) {
+diff --git a/src/main/resources/db/migration/V73__user_locale.sql b/src/main/resources/db/migration/V73__user_locale.sql
+new file mode 100644
+index 00000000..29eaee99
+--- /dev/null
++++ b/src/main/resources/db/migration/V73__user_locale.sql
+@@ -0,0 +1,7 @@
++-- Each user's locale ('en' or 'de'): how figures are shown on that user's screen. Kept per user
++-- (not per sheet); a user without a row is 'en'.
++CREATE TABLE user_locale (
++    user_name VARCHAR(200) PRIMARY KEY,
++    locale    VARCHAR(10) NOT NULL,
++    CONSTRAINT user_locale_known CHECK (locale IN ('en', 'de'))
++);
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml b/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml
+new file mode 100644
+index 00000000..6526d6c3
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/locale.GET.yml
+@@ -0,0 +1,3 @@
++get:
++  class: net.officefloor.hq.app.locale.GetLocale
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/users/{user}/locale.POST.yml b/src/main/resources/officefloor/rest/api/users/{user}/locale.POST.yml
+new file mode 100644
+index 00000000..2ea7ec33
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/{user}/locale.POST.yml
+@@ -0,0 +1,3 @@
++set:
++  class: net.officefloor.hq.app.locale.SetLocale
++  govern: [ transaction ]
