@@ -49,7 +49,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -267,6 +267,25 @@ function errorText(err: unknown, fallback: string): string {
           [value]="fromInputs()['proof-threshold'] ?? ''"
           (input)="setFrom('proof-threshold', inputValue($event))"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (in place of the sheet's for this grade; blank: none)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProofInput()[g] ?? ''"
+            (input)="setGradeProof(g, inputValue($event))"
+            (keydown.delete)="touchGradeProof(g)"
+            (keydown.backspace)="touchGradeProof(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="fromInputs()['proof-threshold-' + g] ?? ''"
+            (input)="setFrom('proof-threshold-' + g, inputValue($event))"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above this needs a note to be opened; blank: none)</label>
         <input
           id="setting-note-threshold"
@@ -328,6 +347,10 @@ function errorText(err: unknown, fallback: string): string {
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
       <p>Proof threshold in force (blank: none): <span data-testid="setting-proof-threshold-current">{{ proofThreshold() ?? '' }}</span></p>
+      @for (g of grades; track g) {
+        <p>Proof threshold in force for grade {{ g }} (blank: none, the sheet's applies):
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProofThreshold()[g] ?? '' }}</span></p>
+      }
       <p>Note threshold in force (blank: none): <span data-testid="setting-note-threshold-current">{{ noteThreshold() ?? '' }}</span></p>
       @for (a of permActions; track a) {
         <p>Roles that may {{ a }} (blank: {{ defaultPerm(a) }}):
@@ -372,6 +395,17 @@ export class Settings {
   protected readonly proofThreshold = computed(() => {
     const v = valueIn(this.session.dated(), 'proof-threshold', this.session.today());
     return v === null || v === '' ? null : v;
+  });
+  /** The proof threshold typed per grade since the last save, by grade (absent: untouched). */
+  protected readonly gradeProofInput = signal<Record<string, string>>({});
+  /** Each grade's own proof threshold in force on the sheet's today, by grade; absent when blank (none). */
+  protected readonly gradeProofThreshold = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) {
+      const v = valueIn(this.session.dated(), `proof-threshold-${g}`, this.session.today());
+      if (v !== null && v !== '') out[g] = v;
+    }
+    return out;
   });
   protected readonly noteInput = signal('');
   protected readonly noteTouched = signal(false);
@@ -455,6 +489,16 @@ export class Settings {
 
   protected touchGradeGrace(grade: string): void {
     this.gradeGraceInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
+    this.settingsError.set(null);
+  }
+
+  protected setGradeProof(grade: string, value: string): void {
+    this.gradeProofInput.update((m) => ({ ...m, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected touchGradeProof(grade: string): void {
+    this.gradeProofInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
     this.settingsError.set(null);
   }
 
@@ -547,7 +591,7 @@ export class Settings {
     if (
       this.limitTouched() ||
       (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
-        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -634,6 +678,16 @@ export class Settings {
       }
       changes.push({ key: 'proof-threshold', value: proof });
     }
+    for (const g of GRADES) {
+      const raw = this.gradeProofInput()[g];
+      if (raw === undefined) continue;
+      const value = raw.trim();
+      if (value !== '' && !AMOUNT.test(value)) {
+        this.settingsError.set('Enter the proof threshold as an amount with at most two decimals, or leave it blank.');
+        return;
+      }
+      changes.push({ key: `proof-threshold-${g}`, value });
+    }
     if (this.noteTouched()) {
       const note = this.noteInput().trim();
       if (note !== '' && !AMOUNT.test(note)) {
@@ -713,6 +767,12 @@ export class Settings {
           const a = key.slice('perm-'.length);
           this.permInputs.update((m) => {
             const { [a]: _, ...rest } = m;
+            return rest;
+          });
+        } else if (key.startsWith('proof-threshold-')) {
+          const g = key.slice('proof-threshold-'.length);
+          this.gradeProofInput.update((m) => {
+            const { [g]: _, ...rest } = m;
             return rest;
           });
         } else if (key.startsWith('grace-')) {

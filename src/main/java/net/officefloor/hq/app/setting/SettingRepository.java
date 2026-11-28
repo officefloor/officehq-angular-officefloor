@@ -107,7 +107,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key) || (PROOF_THRESHOLD + "-" + g).equals(key));
     }
 
     /**
@@ -205,6 +205,16 @@ public class SettingRepository {
     public BigDecimal proofThresholdOn(String sheetId, java.time.LocalDate on) {
         String v = dated(sheetId, PROOF_THRESHOLD).on(on);
         return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
+     * The proof threshold (two decimals) in force on a date for a grade: the grade's own
+     * (proof-threshold-&lt;grade&gt;) in force on it when one is set, else the sheet's; null when none.
+     */
+    public BigDecimal proofThresholdOn(String sheetId, String grade, java.time.LocalDate on) {
+        String own = grade == null || !GRADES.contains(grade) ? null : dated(sheetId, PROOF_THRESHOLD + "-" + grade).on(on);
+        if (own != null) return new BigDecimal(own).setScale(2);
+        return proofThresholdOn(sheetId, on);
     }
 
     /** The note threshold (two decimals) in force on a date, or null when blank or none. */

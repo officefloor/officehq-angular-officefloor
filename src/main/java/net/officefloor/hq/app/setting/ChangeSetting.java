@@ -38,6 +38,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * in force on its date has grace in force on that date is overdue only once its due-by plus them is
  * before the sheet's today, and its late charge's 30-day boundaries count from that day.
  * <p>
+ * proof-threshold-&lt;grade&gt; (dated) takes an amount with at most two decimals, or blank for none: a
+ * claim whose person's grade in force on its date has one in force on that date uses it in place of the
+ * sheet's proof threshold.
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -58,7 +62,8 @@ public class ChangeSetting {
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
         boolean entry = SettingRepository.ENTRY_DATE.equals(key);
         boolean cap = SettingRepository.CAP.equals(key);
-        boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key);
+        boolean proof = SettingRepository.PROOF_THRESHOLD.equals(key)
+                || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.PROOF_THRESHOLD + "-" + g).equals(key));
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));

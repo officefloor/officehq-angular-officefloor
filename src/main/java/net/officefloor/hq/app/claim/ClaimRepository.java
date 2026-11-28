@@ -329,6 +329,14 @@ public class ClaimRepository {
         return termsOfGrade(sheetId, grade.isEmpty() ? null : grade.get(0), on);
     }
 
+    /** The grade a person on the sheet has in force on a date, or null when there is no such person. */
+    public String gradeOf(String sheetId, long personId, LocalDate on) {
+        List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
+                + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
+                Date.valueOf(on), personId, sheetId);
+        return grade.isEmpty() ? null : grade.get(0);
+    }
+
     /** The terms in force on a date for a grade: its own terms (terms-&lt;grade&gt;), else the sheet's, else the starting 14. */
     private int termsOfGrade(String sheetId, String grade, LocalDate on) {
         String own = grade == null ? null
