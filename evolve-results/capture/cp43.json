@@ -1,0 +1,64 @@
+{
+  "checkpoint": 43,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp43_cap",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2cf60b227b9891204b9530d0f1461730eec4e5ce",
+  "reset_sha": "",
+  "preagent_sha": "7d423ec992f782beac63b3c573b803cbb44229cd",
+  "prev_sha": "7d423ec992f782beac63b3c573b803cbb44229cd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0255764,
+    "input_tokens": 38,
+    "output_tokens": 8642,
+    "cache_read_tokens": 1079842,
+    "cache_creation_tokens": 79577,
+    "num_turns": 20,
+    "duration_ms": 219640,
+    "duration_api_ms": 82920,
+    "model": "claude-opus-5-5",
+    "session_id": "fe04f9c1-081b-48aa-b7f8-4f2f78a02f52",
+    "stop_reason": "success",
+    "result_text": "The cap is in, and all 4 Playwright tests in `bin/e2e` pass.\n\n**What it does**\n- The sheet has a new **cap** setting: an amount with up to two decimals, or blank for no cap. Setting it writes `SETTING_CHANGED \u2026 key=cap value=<cap>` to the audit file. The settings screen has a cap input and shows the current value under `setting-cap-current`. A malformed value is refused with `settings-error`.\n- When the sum of a person's figures is above the cap, their due-total shows the cap and `person-excess` shows the difference. Otherwise the excess is 0.00. A due-total of n/a is never capped.\n- Everything that adds up due-totals uses the capped figure: the sheet's due-total, the header, each grade's total, backing, the CSV export, the ROLLUP and TOTALS audit lines, and the recorded statement total.\n- Period due-totals are added up claim by claim, not from people's due-totals, so they aren't capped. The tests expect this (scenario 2 shows a period at 2.20 with a cap of 2.00).\n\n**Where the changes are**\n- **Backend:**\n  - `SettingRepository` reads the cap.\n  - `ChangeSetting` accepts and checks it. Changing the cap also writes ROLLUP/TOTALS lines for any figures it moves, as the floor already does.\n  - `SettingsResponse` returns the cap.\n  - `Rollup.capped(...)` applies the cap in `Rollup.snapshot` and in `TakeStatement`.\n- **Frontend:**\n  - `Session` holds the cap.\n  - `settings.ts` has the input and its current value. Clearing it works even when the box is already empty, the same way the policy-date input does.\n  - In `people.ts`, `dueOf` now returns the capped figure, and a new `excessOf` drives the `person-excess` display.\n\nNo database change was needed, because settings are already stored as key/value pairs.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0255764,
+        "num_turns": 20,
+        "duration_ms": 219640,
+        "duration_api_ms": 82920,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp43.agent.jsonl",
+  "agent_diff_file": "cp43.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
