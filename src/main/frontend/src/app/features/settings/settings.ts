@@ -21,6 +21,8 @@ interface SettingsResponse {
   latePct: string;
   /** yyyy-mm-dd; null when blank (the policy date is then the sheet's today). */
   policyDate: string | null;
+  /** yyyy-mm-dd; null when blank (period numbering off: claims take sheet-wide numbers). */
+  periodNumberingFrom: string | null;
 }
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
@@ -38,7 +40,8 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 // The sheet's settings: each user's role (clerk unless assigned), the clerk limit, the floor, the terms, the late percent
-// and the policy date (a claim dated before it rounds half up, on or after it half to even).
+// and the policy date (a claim dated before it rounds half up, on or after it half to even), and the period
+// numbering from-date (from it on, a claim opened is numbered within its period).
 @Component({
   selector: 'app-settings',
   template: `
@@ -119,6 +122,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="policyTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="policyTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; blank: off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          [value]="numberingInput()"
+          (input)="numberingInput.set(inputValue($event)); numberingTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="numberingTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="numberingTouched.set(true); settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="settingsBusy()">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -129,6 +141,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Terms in force (days): <span data-testid="setting-terms-current">{{ session.terms() }}</span></p>
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
+      <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
     </section>
   `,
 })
@@ -153,6 +166,10 @@ export class Settings {
   protected readonly lateTouched = signal(false);
   protected readonly policyInput = signal('');
   protected readonly policyTouched = signal(false);
+  protected readonly numberingInput = signal('');
+  protected readonly numberingTouched = signal(false);
+  /** The period numbering from-date as set; null when blank (off). */
+  protected readonly numberingFrom = signal<string | null>(null);
   protected readonly settingsError = signal<string | null>(null);
   protected readonly settingsBusy = signal(false);
   private fetches = 0;
@@ -169,6 +186,7 @@ export class Settings {
         this.session.terms.set(14);
         this.session.latePct.set('0.00');
         this.session.policyDateSet.set(null);
+        this.numberingFrom.set(null);
         this.roleError.set(null);
         this.settingsError.set(null);
         if (sheet !== null) void this.fetch(sheet);
@@ -201,6 +219,7 @@ export class Settings {
     this.session.terms.set(s.terms);
     this.session.latePct.set(s.latePct);
     this.session.policyDateSet.set(s.policyDate);
+    this.numberingFrom.set(s.periodNumberingFrom);
   }
 
   protected async saveRole(e: Event): Promise<void> {
@@ -258,9 +277,10 @@ export class Settings {
     const terms = this.termsInput().trim();
     const latePct = this.lateInput().trim();
     const policyDate = this.policyInput().trim();
+    const numberingFrom = this.numberingInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched())
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched())
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -297,6 +317,13 @@ export class Settings {
       }
       changes.push({ key: 'policy-date', value: policyDate });
     }
+    if (this.numberingTouched()) {
+      if (numberingFrom !== '' && !validDate(numberingFrom)) {
+        this.settingsError.set('Enter the period numbering from-date as yyyy-mm-dd, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'period-numbering-from', value: numberingFrom });
+    }
     this.settingsBusy.set(true);
     try {
       for (const { key, value } of changes) {
@@ -313,6 +340,9 @@ export class Settings {
         } else if (key === 'policy-date') {
           this.policyInput.set('');
           this.policyTouched.set(false);
+        } else if (key === 'period-numbering-from') {
+          this.numberingInput.set('');
+          this.numberingTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

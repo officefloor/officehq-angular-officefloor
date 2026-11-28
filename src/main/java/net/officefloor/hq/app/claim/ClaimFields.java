@@ -23,7 +23,7 @@ public final class ClaimFields {
      * The number of the claim a correction corrects: a negative amount must name, by number, a SETTLED
      * claim of the same person; any other amount must name none. Null for a claim that is not a correction.
      */
-    public static Long corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
+    public static String corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
             ClaimRepository claims) throws InvalidSheetException {
         String raw = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (amount.signum() >= 0) {
@@ -33,8 +33,8 @@ public final class ClaimFields {
         }
         if (raw.isEmpty())
             throw new InvalidSheetException("A negative amount is a correction: name the settled claim it corrects.");
-        if (!raw.matches("\\d{1,18}")) throw new InvalidSheetException("Name the corrected claim by its number.");
-        long number = Long.parseLong(raw);
+        if (!raw.matches("\\S{1,220}")) throw new InvalidSheetException("Name the corrected claim by its number.");
+        String number = raw;
         ClaimResponse corrected = claims.findByNumber(sheetId, number);
         if (corrected == null || corrected.personId() != personId)
             throw new InvalidSheetException("This person has no claim numbered " + number + ".");

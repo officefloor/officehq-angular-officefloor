@@ -16,7 +16,8 @@ export interface Claim {
   /** DRAFT, OPEN, SETTLED or VOID. */
   status: ClaimStatus;
   /** Given when opened; null for a draft or a voided claim. */
-  number: number | null;
+  /** Sheet-wide (1, 2, ...) or within its period (<period>-<n>, X-<n> in no period); null for a draft. */
+  number: string | null;
   /** The due fixed when it was settled (two decimals); null while live (not settled, or settled with no rate). */
   settledDue: string | null;
   /** Who opened it; null until opened. */
@@ -26,7 +27,7 @@ export interface Claim {
   /** The figure the last statement bound it to (two decimals); null when it was n/a then or it is not bound. */
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -312,7 +313,7 @@ export class Claims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
-    this.corrects.set(c.corrects == null ? '' : String(c.corrects));
+    this.corrects.set(c.corrects ?? '');
   }
 
   protected reset(): void {

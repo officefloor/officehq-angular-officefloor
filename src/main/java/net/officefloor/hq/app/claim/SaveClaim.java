@@ -33,7 +33,7 @@ public class SaveClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
-        Long corrects = ClaimFields.corrects(request, amount, id, personId, claims);
+        String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         ClaimResponse current = claims.find(id, cid);
         if (current == null) throw new InvalidSheetException("No such claim.");
         // Only a draft can be edited; to change an open claim, void it and add a new one.

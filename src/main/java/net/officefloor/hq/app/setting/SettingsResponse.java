@@ -6,7 +6,8 @@ import java.util.List;
  * The sheet's assigned roles, its clerk limit (two decimals; null: no limit) and its floor (two
  * decimals): a claim's live due is at least the floor; and its terms in days (a claim's due-by is its
  * date plus these); and its late percent (two decimals): an overdue claim gains it of its figure for
- * every full 30 days it is overdue; and its policy date (yyyy-mm-dd; null: blank, so the sheet's today).
+ * every full 30 days it is overdue; and its policy date (yyyy-mm-dd; null: blank, so the sheet's today);
+ * and its period numbering from-date (yyyy-mm-dd; null: blank, so claims take sheet-wide numbers).
  */
-public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate) {
+public record SettingsResponse(List<RoleResponse> roles, String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom) {
 }

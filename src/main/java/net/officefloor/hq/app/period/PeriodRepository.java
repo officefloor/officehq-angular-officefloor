@@ -76,6 +76,14 @@ public class PeriodRepository {
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
     }
 
+    /** The name of the sheet's period whose dates contain this date, or null when none does. */
+    public String containing(String sheetId, LocalDate date) {
+        List<String> found = jdbc.query(
+                "SELECT name FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ? ORDER BY from_date LIMIT 1",
+                (rs, n) -> rs.getString(1), sheetId, Date.valueOf(date), Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Whether the sheet has a period of this name. */
     public boolean nameTaken(String sheetId, String name) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND name = ?",

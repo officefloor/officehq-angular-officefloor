@@ -29,10 +29,10 @@ public class ClaimRepository {
 
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
             rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
-            rs.getString(5), rs.getString(6), (Long) rs.getObject(7, Long.class),
+            rs.getString(5), rs.getString(6), rs.getString(7),
             rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getString(9),
             rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
-            (Long) rs.getObject(12, Long.class));
+            rs.getString(12));
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
@@ -55,7 +55,7 @@ public class ClaimRepository {
     }
 
     /** The sheet's claim with a number, or null when no claim there has it. */
-    public ClaimResponse findByNumber(String sheetId, long number) {
+    public ClaimResponse findByNumber(String sheetId, String number) {
         List<ClaimResponse> found = jdbc.query(
                 "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE number = ? AND sheet_id = ?",
                 ROW, number, sheetId);
@@ -103,13 +103,35 @@ public class ClaimRepository {
         return n;
     }
 
+    /**
+     * Take the next number in a period's own sequence (null period: claims in no period, numbered X-n);
+     * the sheet's row is held by the caller, so two openings never share one. Returns the label.
+     */
+    public String nextPeriodNumber(String sheetId, String period) {
+        String key = period == null ? "X" : "P:" + period;
+        jdbc.update("MERGE INTO claim_period_seq t USING (VALUES (CAST(? AS VARCHAR(200)), CAST(? AS VARCHAR(220)))) s(sid, k)"
+                + " ON t.sheet_id = s.sid AND t.seq_key = s.k"
+                + " WHEN MATCHED THEN UPDATE SET t.last_n = t.last_n + 1"
+                + " WHEN NOT MATCHED THEN INSERT (sheet_id, seq_key, last_n) VALUES (s.sid, s.k, 1)", sheetId, key);
+        Long n = jdbc.queryForObject("SELECT last_n FROM claim_period_seq WHERE sheet_id = ? AND seq_key = ?",
+                Long.class, sheetId, key);
+        return (period == null ? "X" : period) + "-" + n;
+    }
+
+    /** The sheet's today, or null when there is no such sheet. */
+    public LocalDate today(String sheetId) {
+        List<LocalDate> found = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Record who opened a claim. */
     public void setOpenedBy(String sheetId, long id, String by) {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", by, id, sheetId);
     }
 
     /** Set (or, with null, clear) a claim's number. */
-    public void setNumber(String sheetId, long id, Long number) {
+    public void setNumber(String sheetId, long id, String number) {
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
     }
 
@@ -139,7 +161,7 @@ public class ClaimRepository {
     }
 
     /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects (null: none). */
-    public long add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Long corrects) {
+    public long add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -150,14 +172,14 @@ public class ClaimRepository {
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
-            ps.setObject(6, corrects, java.sql.Types.BIGINT);
+            ps.setString(6, corrects);
             return ps;
         }, keys);
         return keys.getKey().longValue();
     }
 
     /** Change a claim on the sheet while it is still a draft; returns whether it was changed. */
-    public boolean updateDraft(String sheetId, long id, BigDecimal amount, LocalDate date, String note, Long corrects) {
+    public boolean updateDraft(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, id, sheetId) > 0;
     }

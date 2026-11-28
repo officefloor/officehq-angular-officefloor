@@ -97,13 +97,13 @@ public class ChangeClaimStatus {
             claims.setSettledDue(id, cid, settledDue);
         }
         // Numbered only once the status change went through, so a refused open uses no number.
-        Long number = claim.number();
-        Long auditNumber = number;
+        String number = claim.number();
+        String auditNumber = number;
         String openedBy = claim.openedBy();
         if (action.equals("open")) {
             openedBy = by;
             claims.setOpenedBy(id, cid, by);
-            number = claims.nextNumber(id);
+            number = numberFor(id, claim, claims, periods, settings);
             auditNumber = number;
             claims.setNumber(id, cid, number);
         }
@@ -116,6 +116,20 @@ public class ChangeClaimStatus {
         return new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
                 claim.corrects());
+    }
+
+    /**
+     * The number a claim opened now receives: with period numbering on (a from-date set and the sheet's
+     * today on or after it) the next in its period's sequence (<period>-<n>, or X-<n> in no period),
+     * else the sheet's next number.
+     */
+    private static String numberFor(String id, ClaimResponse claim, ClaimRepository claims, PeriodRepository periods,
+            SettingRepository settings) {
+        java.time.LocalDate from = settings.periodNumberingFrom(id);
+        java.time.LocalDate today = claims.today(id);
+        if (from != null && today != null && !today.isBefore(from))
+            return claims.nextPeriodNumber(id, periods.containing(id, java.time.LocalDate.parse(claim.date())));
+        return String.valueOf(claims.nextNumber(id));
     }
 
     /**

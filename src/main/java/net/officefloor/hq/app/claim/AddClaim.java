@@ -28,7 +28,7 @@ public class AddClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
-        Long corrects = ClaimFields.corrects(request, amount, id, personId, claims);
+        String corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         periods.requireOpen(id, date);
         people.requireNotRetiredOn(id, personId, date);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);

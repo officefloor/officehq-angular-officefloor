@@ -29,17 +29,20 @@ public class ChangeSetting {
         boolean terms = SettingRepository.TERMS.equals(key);
         boolean late = SettingRepository.LATE_PCT.equals(key);
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
-        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy) throw new InvalidSheetException("Unknown setting.");
+        boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
+        if (!SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (policy) {
+        if (policy || numbering) {
             if (raw.isEmpty()) value = null;
             else {
                 try {
                     if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new java.time.DateTimeException(raw);
                     value = java.time.LocalDate.parse(raw).toString();
                 } catch (java.time.DateTimeException e) {
-                    throw new InvalidSheetException("Enter the policy date as yyyy-mm-dd, or leave it blank.");
+                    throw new InvalidSheetException(numbering
+                            ? "Enter the period numbering from-date as yyyy-mm-dd, or leave it blank."
+                            : "Enter the policy date as yyyy-mm-dd, or leave it blank.");
                 }
             }
         } else if (terms) {
@@ -63,6 +66,6 @@ public class ChangeSetting {
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value));
         if (figuresBefore != null) rollup.report(id, by, figuresBefore);
         response.send(new SettingsResponse(settings.roles(id), settings.get(id, SettingRepository.CLERK_LIMIT),
-                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(), settings.policyDateSet(id)));
+                settings.floor(id).toPlainString(), settings.terms(id), settings.latePct(id).toPlainString(), settings.policyDateSet(id), settings.periodNumberingFromSet(id)));
     }
 }

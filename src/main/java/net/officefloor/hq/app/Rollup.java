@@ -64,7 +64,7 @@ public class Rollup {
         BigDecimal floor = settings.floor(sheetId);
         Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
         LocalDate policy = settings.policyDate(sheetId, today);
-        Map<Long, String> dates = datesByNumber(claimList);
+        Map<String, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = ZERO;
         BigDecimal dueTotal = ZERO;
@@ -103,7 +103,7 @@ public class Rollup {
         Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
         LocalDate policy = settings.policyDate(sheetId, today);
         List<ClaimResponse> claimList = claims.list(sheetId);
-        Map<Long, String> dates = datesByNumber(claimList);
+        Map<String, String> dates = datesByNumber(claimList);
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
         for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
         String f = from.toString();
@@ -171,7 +171,7 @@ public class Rollup {
     }
 
     /** The date a claim rounds by: a correction's is the date of the claim it corrects, else its own. */
-    private static String roundDate(ClaimResponse c, Map<Long, String> datesByNumber) {
+    private static String roundDate(ClaimResponse c, Map<String, String> datesByNumber) {
         if (c.isCorrection()) {
             String d = datesByNumber.get(c.corrects());
             if (d != null) return d;
@@ -180,8 +180,8 @@ public class Rollup {
     }
 
     /** Each numbered claim's date, by its number. */
-    private static Map<Long, String> datesByNumber(List<ClaimResponse> list) {
-        Map<Long, String> m = new java.util.HashMap<>();
+    private static Map<String, String> datesByNumber(List<ClaimResponse> list) {
+        Map<String, String> m = new java.util.HashMap<>();
         for (ClaimResponse c : list) if (c.number() != null) m.put(c.number(), c.date());
         return m;
     }

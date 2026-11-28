@@ -62,6 +62,6 @@ public class QuickAdd {
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
         response.send(new QuickAddResponse(person, added,
-                new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, (Long) null)));
+                new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, (String) null)));
     }
 }

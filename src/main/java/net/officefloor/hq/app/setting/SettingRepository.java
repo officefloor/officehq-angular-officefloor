@@ -13,6 +13,7 @@ public class SettingRepository {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -88,6 +89,18 @@ public class SettingRepository {
     public java.time.LocalDate policyDate(String sheetId, java.time.LocalDate today) {
         String v = policyDateSet(sheetId);
         return v == null ? today : java.time.LocalDate.parse(v);
+    }
+
+    /** The period numbering from-date as set (yyyy-mm-dd), or null when blank (period numbering off). */
+    public String periodNumberingFromSet(String sheetId) {
+        String v = get(sheetId, PERIOD_NUMBERING_FROM);
+        return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The period numbering from-date, or null when off. */
+    public java.time.LocalDate periodNumberingFrom(String sheetId) {
+        String v = periodNumberingFromSet(sheetId);
+        return v == null ? null : java.time.LocalDate.parse(v);
     }
 
     /** The terms in days: a claim's due-by is its date plus these. 14 until set. */
