@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 1be74d30..5dc84b54 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -11,7 +11,7 @@ export interface Rate {
+   from: string | null;
+   /** yyyy-mm-dd it applies through (inclusive); null when open-ended. */
+   to?: string | null;
+-  /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that. */
++  /** 0 (or absent) for the sheet's own rate; 1 for its parent's, 2 for the parent's parent, 3 above that; above 3, the rates of the sheet it was cloned from (and so on up its source). */
+   level?: number;
+   /** How many versions the rate has; its pct is always the newest one's. */
+   version?: number;
+@@ -42,19 +42,18 @@ function money(c: number): string {
+ 
+ export const GRADES = ['A', 'B', 'C'] as const;
+ 
+-/** How many levels of parent sheets a rate is taken from. */
+-const MAX_LEVEL = 3;
+-
+ /**
+  * The percent of a grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the
+  * latest on or before it (no from-date: from the beginning of time); none applies when there is no
+  * such rate, or when that rate's to-date is before the date. The sheet's own rates are looked at
+- * first; when none applies, its parent's, then the parent's parent, up to three levels up. Null
++ * first; when none applies, its parent's, then the parent's parent, up to three levels up; then, for a cloned sheet, those of the sheet it was cloned from (levels
++ * above three, and so on up its source). Null
+  * when no level has one. Given a claim's id, a rate version saved forward-only after the claim was added
+  * does not apply to it (the rate in force, without a claim, takes no account of that).
+  */
+ export function rateAt(rates: readonly Rate[], grade: string, date: string | null, claimId?: number): string | null {
+-  for (let level = 0; level <= MAX_LEVEL; level++) {
++  const levels = [...new Set(rates.map((r) => r.level ?? 0))].sort((a, b) => a - b);
++  for (const level of levels) {
+     let best: Rate | null = null;
+     let bestValue: { pct: string; to: string | null } | null = null;
+     for (const r of rates) {
+diff --git a/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java b/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
+index 38ff6251..8f8e9250 100644
+--- a/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
+@@ -166,28 +166,62 @@ public class ChangeHistory implements InitializingBean {
+     /**
+      * Bring in the rates of the sheet's ancestors (by its parent setting as of the date, then each
+      * ancestor's live parent setting), as they stand now, so a rate the sheet takes from a parent is found
+-     * as of a date as it is live. Their parent settings come too, so the chain can be followed up.
++     * as of a date as it is live. Their parent settings come too, so the chain can be followed up. When the
++     * sheet was cloned, the sheet it was cloned from (its row, rates and parent setting, live) and its
++     * ancestors come too, and so on up its source.
+      */
+     private void copyAncestorRates(Connection conn, List<String> tables, String sheetId) throws SQLException {
+-        java.util.Set<String> seen = new java.util.HashSet<>();
+-        seen.add(sheetId);
+-        String current = parentOf(conn, SCHEMA, sheetId);
+-        for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
+-            if (current == null || current.isEmpty() || !seen.add(current)) break;
+-            for (String table : List.of("RATE", "RATE_VERSION")) {
+-                if (!tables.contains(table)) continue;
+-                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
+-                        + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
+-                    ps.setString(1, current);
+-                    ps.executeUpdate();
+-                }
++        java.util.Set<String> copied = new java.util.HashSet<>();
++        copied.add(sheetId);
++        java.util.Set<String> sources = new java.util.HashSet<>();
++        String sheet = sheetId;
++        String schema = SCHEMA;
++        while (sheet != null && sources.add(sheet)) {
++            if (copied.add(sheet)) copySheetRates(conn, tables, sheet, true);
++            java.util.Set<String> seen = new java.util.HashSet<>();
++            seen.add(sheet);
++            String current = parentOf(conn, schema, sheet);
++            for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
++                if (current == null || current.isEmpty() || !seen.add(current)) break;
++                if (copied.add(current)) copySheetRates(conn, tables, current, false);
++                current = parentOf(conn, "PUBLIC", current);
++            }
++            sheet = clonedFrom(conn, sheet);
++            schema = "PUBLIC";
++        }
++    }
++
++    /** Copy a sheet's live rates and parent setting (and, for a clone's source, its sheet row) into ASOF. */
++    private void copySheetRates(Connection conn, List<String> tables, String sheet, boolean row) throws SQLException {
++        if (row) {
++            try (PreparedStatement ps = conn.prepareStatement(
++                    "INSERT INTO " + SCHEMA + ".SHEET SELECT * FROM PUBLIC.SHEET WHERE ID = ?")) {
++                ps.setString(1, sheet);
++                ps.executeUpdate();
+             }
+-            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
+-                    + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
+-                ps.setString(1, current);
++        }
++        for (String table : List.of("RATE", "RATE_VERSION")) {
++            if (!tables.contains(table)) continue;
++            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
++                    + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
++                ps.setString(1, sheet);
+                 ps.executeUpdate();
+             }
+-            current = parentOf(conn, "PUBLIC", current);
++        }
++        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
++                + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /** The sheet a sheet was cloned from (live); null when it was not cloned. */
++    private static String clonedFrom(Connection conn, String sheetId) throws SQLException {
++        try (PreparedStatement ps = conn.prepareStatement("SELECT CLONED_FROM FROM PUBLIC.SHEET WHERE ID = ?")) {
++            ps.setString(1, sheetId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index 469a30df..b4139400 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -29,23 +29,36 @@ public class RateRepository {
+ 
+     /** The sheet's own rates (level 0), then those of its parent, its parent's parent and so up to
+      * {@link #MAX_LEVEL} levels up, each tagged with its level. A forward-only rate's excluded claims are
+-     * the sheet's own claims added before it was saved. */
++     * the sheet's own claims added before it was saved. When the sheet was cloned, the effective rates of
++     * the sheet it was cloned from follow, at levels above {@link #MAX_LEVEL} (and so on up its source). */
+     public List<RateResponse> effective(String sheetId) {
+         Map<Long, Long> added = addedSeqs(sheetId);
+-        List<RateResponse> out = new ArrayList<>(list(sheetId, added));
+-        Set<String> seen = new HashSet<>();
+-        seen.add(sheetId);
+-        String current = sheetId;
+-        for (int level = 1; level <= MAX_LEVEL; level++) {
+-            List<String> found = jdbc.queryForList(
+-                    "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, current);
+-            current = found.isEmpty() ? null : found.get(0);
+-            if (current == null || current.isEmpty() || !seen.add(current)) break;
+-            for (RateResponse r : list(current, added)) out.add(r.atLevel(level));
++        List<RateResponse> out = new ArrayList<>();
++        Set<String> sources = new HashSet<>();
++        int base = 0;
++        for (String sheet = sheetId; sheet != null && sources.add(sheet); sheet = clonedFrom(sheet)) {
++            Set<String> seen = new HashSet<>();
++            seen.add(sheet);
++            for (RateResponse r : list(sheet, added)) out.add(r.atLevel(base));
++            String current = sheet;
++            for (int level = 1; level <= MAX_LEVEL; level++) {
++                List<String> found = jdbc.queryForList(
++                        "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, current);
++                current = found.isEmpty() ? null : found.get(0);
++                if (current == null || current.isEmpty() || !seen.add(current)) break;
++                for (RateResponse r : list(current, added)) out.add(r.atLevel(base + level));
++            }
++            base += MAX_LEVEL + 1;
+         }
+         return out;
+     }
+ 
++    /** The sheet the sheet was cloned from; null when it was not cloned. */
++    private String clonedFrom(String sheetId) {
++        List<String> found = jdbc.queryForList("SELECT cloned_from FROM sheet WHERE id = ?", String.class, sheetId);
++        return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
++    }
++
+     /** The sheet's rates, by grade, then by from-date (no from-date first). */
+     public List<RateResponse> list(String sheetId) {
+         return list(sheetId, addedSeqs(sheetId));
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateResponse.java b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+index 3d4ba32f..63c90afa 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateResponse.java
+@@ -5,7 +5,8 @@ import java.util.List;
+ /**
+  * A grade's rate as the screen reads it: the percent with two decimals, e.g. "12.50", and its
+  * from-date (yyyy-mm-dd), or null when it applies from the beginning of time, and its to-date (inclusive), or null when open-ended.
+- * {@code level} is 0 for the sheet's own rate, 1 for its parent's, 2 for the parent's parent, 3 above that.
++ * {@code level} is 0 for the sheet's own rate, 1 for its parent's, 2 for the parent's parent, 3 above that; above
++ * {@link RateRepository#MAX_LEVEL}, those of the sheet it was cloned from (and so on up its source).
+  * {@code version} is how many versions the rate has; its pct is always the newest one's.
+  * {@code excluded} are the ids of the sheet's claims the newest version does not apply to (it was saved
+  * forward-only after they were added); {@code older} are the older versions, newest first, a claim the
+@@ -48,7 +49,9 @@ public record RateResponse(String grade, String pct, String from, String to, int
+      * A rate version saved forward-only after the claim was added does not apply to it.
+      */
+     public static String rateAt(List<RateResponse> list, String grade, String date, Long claimId) {
+-        for (int level = 0; level <= RateRepository.MAX_LEVEL; level++) {
++        java.util.SortedSet<Integer> levels = new java.util.TreeSet<>();
++        for (RateResponse r : list) levels.add(r.level());
++        for (int level : levels) {
+             RateResponse best = null;
+             String[] bestValue = null;
+             for (RateResponse r : list) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 9962f6e3..4b7d2a36 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -44,7 +44,7 @@ public class SheetCloner {
+ 
+     /** Copy the sheet {@code from} onto the never-used id {@code to}, created by {@code by}. */
+     public Cloned copy(String from, String to, String by) {
+-        jdbc.update("INSERT INTO sheet (id, created_by, today) SELECT ?, ?, today FROM sheet WHERE id = ?", to, by, from);
++        jdbc.update("INSERT INTO sheet (id, created_by, today, cloned_from) SELECT ?, ?, today, id FROM sheet WHERE id = ?", to, by, from);
+         jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_val)"
+                 + " SELECT ?, setting_key, setting_val FROM sheet_setting WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_val)"
+diff --git a/src/main/resources/db/migration/V88__sheet_cloned_from.sql b/src/main/resources/db/migration/V88__sheet_cloned_from.sql
+new file mode 100644
+index 00000000..a82c6986
+--- /dev/null
++++ b/src/main/resources/db/migration/V88__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (null: not a clone). A grade with no rate in force on a date on
++-- the sheet nor on its parents takes the rate of this source sheet (and so on up its parents and source).
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);

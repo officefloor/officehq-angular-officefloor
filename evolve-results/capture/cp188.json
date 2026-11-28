@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "47a56ac350e96219c31dee635a366435bd62904f",
+  "reset_sha": "",
+  "preagent_sha": "999779ae2631504b2b3a2e765f0ead35ed64fecc",
+  "prev_sha": "999779ae2631504b2b3a2e765f0ead35ed64fecc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8588582000000001,
+    "input_tokens": 32,
+    "output_tokens": 8705,
+    "cache_read_tokens": 774671,
+    "cache_creation_tokens": 66212,
+    "num_turns": 17,
+    "duration_ms": 323019,
+    "duration_api_ms": 85287,
+    "model": "claude-opus-5-5",
+    "session_id": "31222c14-a6aa-43a8-9857-6edbd4d89f58",
+    "stop_reason": "success",
+    "result_text": "A cloned sheet now falls back to the rates of the sheet it was cloned from. If a grade has no rate in force on a date on the sheet or on any of its parents, it uses the source's rate, then that source's parents and source, and so on. All 4 tests in `bin/e2e` pass.\n\n**What changed:**\n- **Stored data:** a new migration, `V88__sheet_cloned_from.sql`, adds a `cloned_from` column to the `sheet` table. Cloning now fills it in (`SheetCloner.copy`).\n- **Rate lookup (`RateRepository.effective`):** after the sheet's own rates and its parents' (up to 3 levels), it appends the source sheet's full rate chain, and keeps going up through further sources. A repeated sheet stops the chain, so a loop can't run forever.\n- **Picking the rate:** each step up through a source adds 4 to the level, so source rates come after the sheet's own and its parents'. The rate pickers in `RateResponse.rateAt` (server) and `rates.ts` (front end) no longer stop at level 3. They now check every level present, nearest first.\n- **Viewing a past date:** `ChangeHistory` now also copies in the source sheets' rates and parent settings, so the fallback works when the sheet is viewed as of a past date.\n\nA few behaviours you might not expect:\n- **Clones still get a copy of the rates.** Cloning already copied the source's rates into the new sheet, and I left that alone. The fallback only matters for grades the clone has no rate for. Those follow the source live: a rate set on the source after cloning shows up on the clone.\n- **Only the sheet's own source is followed.** If a parent of the sheet was itself cloned, that parent's source isn't consulted. The request didn't say either way and the test doesn't check it; it's a small change if you want it.\n- **Past-date views use today's source rates,** just as they already did for parent rates, not the source's rates as they stood on that date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8588582000000001,
+        "num_turns": 17,
+        "duration_ms": 323019,
+        "duration_api_ms": 85287,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
