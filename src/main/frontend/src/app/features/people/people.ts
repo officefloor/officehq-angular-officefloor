@@ -709,6 +709,14 @@ const PERSON_COLUMNS = [
             >
               Cancel statement
             </button>
+            <button
+              type="button"
+              data-testid="person-export-statement"
+              [attr.aria-label]="'Download statement of ' + p.name + ' (CSV)'"
+              (click)="exportStatement(p)"
+            >
+              Statement (CSV)
+            </button>
             @if (shows('retired')) {
             — retired <span data-testid="person-retired">{{ p.retiredFrom !== null ? 'yes' : 'no' }}</span>
             from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span>
@@ -2093,6 +2101,25 @@ export class People {
       }
     }
     this.download(lines, `claims-${this.session.sheet() ?? 'sheet'}.csv`);
+  }
+
+  /**
+   * Download a person's statement as CSV: a header line, then one line per claim of theirs bound by their
+   * last statement, oldest first, with the bound figure as the claim row shows it. Quoting and line ends as
+   * the people export.
+   */
+  protected async exportStatement(p: Person): Promise<void> {
+    await this.session.settled();
+    const lines = [['number', 'date', 'amount', 'figure', 'status']];
+    const all = this.claimsByPerson().get(p.id) ?? [];
+    const grades = this.gradesOf(p);
+    for (const c of [...all].reverse()) {
+      if (!isBound(c)) continue;
+      const grade = gradeAt(grades, c.date);
+      const figure = dueText(claimDueCents(c, rateAt(this.rates(), grade ?? '', c.date, c.id), this.session.floorOn(), this.session.late(), all, grade));
+      lines.push([c.number ?? '', c.date, c.amount, figure, c.status]);
+    }
+    this.download(lines, `statement-${p.id}-${this.session.sheet() ?? 'sheet'}.csv`);
   }
 
   private download(lines: string[][], name: string): void {
