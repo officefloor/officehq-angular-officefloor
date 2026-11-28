@@ -521,6 +521,17 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), id, sheetId);
     }
 
+    /** Set a claim's due-by directly: it stays as set, a holiday added later does not move it. */
+    public void overrideDueBy(String sheetId, long id, LocalDate dueBy) {
+        jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), id, sheetId);
+    }
+
+    /** Whether a claim's due-by was set directly by a steward (and so stays as set). */
+    public boolean dueBySet(String sheetId, long id) {
+        Boolean set = jdbc.queryForObject("SELECT due_by_set FROM claim WHERE id = ? AND sheet_id = ?", Boolean.class, id, sheetId);
+        return Boolean.TRUE.equals(set);
+    }
+
     /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */
     public static LocalDate dueByOf(ClaimResponse c) {
         return LocalDate.parse(c.dueBy() != null ? c.dueBy() : c.date());

@@ -1,0 +1,3 @@
+setDueBy:
+  class: net.officefloor.hq.app.claim.SetClaimDueBy
+  govern: [ transaction ]
