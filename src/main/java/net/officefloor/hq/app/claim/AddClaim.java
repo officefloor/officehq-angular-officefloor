@@ -28,13 +28,14 @@ public class AddClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
+        Long corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         periods.requireOpen(id, date);
         people.requireNotRetiredOn(id, personId, date);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        long claimId = claims.add(id, personId, amount, date, note);
+        long claimId = claims.add(id, personId, amount, date, note, corrects);
         audit.record("CLAIM_ADDED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
-        response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
+        response.send(new ClaimResponse(claimId, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, corrects));
     }
 }

@@ -33,6 +33,7 @@ public class SaveClaim {
         BigDecimal amount = ClaimFields.amount(request);
         LocalDate date = ClaimFields.date(request, today);
         String note = ClaimFields.note(request);
+        Long corrects = ClaimFields.corrects(request, amount, id, personId, claims);
         ClaimResponse current = claims.find(id, cid);
         if (current == null) throw new InvalidSheetException("No such claim.");
         // Only a draft can be edited; to change an open claim, void it and add a new one.
@@ -43,13 +44,13 @@ public class SaveClaim {
         String personName = claims.personName(id, personId);
         if (personName == null) throw new InvalidSheetException("No such person.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!claims.updateDraft(id, cid, amount, date, note))
+        if (!claims.updateDraft(id, cid, amount, date, note, corrects))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
         ClaimResponse saved = claims.find(id, cid);
         response.send(saved != null ? saved
-                : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null));
+                : new ClaimResponse(cid, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, corrects));
     }
 }

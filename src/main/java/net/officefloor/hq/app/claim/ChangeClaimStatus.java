@@ -104,7 +104,8 @@ public class ChangeClaimStatus {
                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
         rollup.report(id, by, figuresBefore);
         response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
-                settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue()));
+                settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
+                claim.corrects()));
     }
 
     /**
@@ -115,7 +116,8 @@ public class ChangeClaimStatus {
             SettingRepository settings, Rollup rollup) {
         BigDecimal figure = claim.stated() && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
                 : Rollup.liveDue(claim.amount(),
-                        claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())), settings.floor(id));
+                        claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
+                        Rollup.floorOf(claim, settings.floor(id)));
         return figure == null ? null : figure.add(Rollup.lateCharge(claim, figure, rollup.late(id)));
     }
 }

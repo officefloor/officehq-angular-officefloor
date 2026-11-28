@@ -23,7 +23,7 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 ROW, sheetId);
     }
 
@@ -31,11 +31,12 @@ public class ClaimRepository {
             rs.getBigDecimal(3).setScale(2).toPlainString(), rs.getDate(4).toLocalDate().toString(),
             rs.getString(5), rs.getString(6), (Long) rs.getObject(7, Long.class),
             rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getString(9),
-            rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString());
+            rs.getBoolean(10), rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
+            (Long) rs.getObject(12, Long.class));
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due"
+        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects"
                 + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC", ROW, sheetId, personId);
     }
 
@@ -48,8 +49,16 @@ public class ClaimRepository {
     /** A claim on the sheet, or null when there is no such claim there. */
     public ClaimResponse find(String sheetId, long claimId) {
         List<ClaimResponse> found = jdbc.query(
-                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?",
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The sheet's claim with a number, or null when no claim there has it. */
+    public ClaimResponse findByNumber(String sheetId, long number) {
+        List<ClaimResponse> found = jdbc.query(
+                "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE number = ? AND sheet_id = ?",
+                ROW, number, sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -126,24 +135,30 @@ public class ClaimRepository {
     }
 
     public long add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        return add(sheetId, personId, amount, date, note, null);
+    }
+
+    /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects (null: none). */
+    public long add(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Long corrects) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(date));
             ps.setString(5, note);
+            ps.setObject(6, corrects, java.sql.Types.BIGINT);
             return ps;
         }, keys);
         return keys.getKey().longValue();
     }
 
     /** Change a claim on the sheet while it is still a draft; returns whether it was changed. */
-    public boolean updateDraft(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
-                amount, Date.valueOf(date), note, id, sheetId) > 0;
+    public boolean updateDraft(String sheetId, long id, BigDecimal amount, LocalDate date, String note, Long corrects) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
+                amount, Date.valueOf(date), note, corrects, id, sheetId) > 0;
     }
 }

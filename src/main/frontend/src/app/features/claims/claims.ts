@@ -25,6 +25,8 @@ export interface Claim {
   stated: boolean;
   /** The figure the last statement bound it to (two decimals); null when it was n/a then or it is not bound. */
   statedDue: string | null;
+  /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
+  corrects: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -36,15 +38,19 @@ export function counts(c: Claim): boolean {
 
 type StatusAction = 'open' | 'settle' | 'void';
 
-/** An amount ("13.5", "2.50") in whole cents, so sums never drift. */
+/** An amount ("13.5", "2.50", "-0.30") in whole cents, so sums never drift. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  const raw = amount.trim();
+  const negative = raw.startsWith('-');
+  const [whole, frac = ''] = (negative ? raw.slice(1) : raw).split('.');
+  const c = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -c : c;
 }
 
-/** Cents shown with two decimals. */
+/** Cents shown with two decimals ("-0.30" when negative). */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
 /**
@@ -69,7 +75,8 @@ export interface Late {
 /**
  * A claim's due in cents: fixed once settled (the late charge frozen in), else the figure its person's
  * last statement bound it to, otherwise its amount at the rate in force on its date, at least the floor
- * ("1.00"); plus, while it is overdue, its late charge; null when no rate.
+ * ("1.00"); plus, while it is overdue, its late charge; null when no rate. A correction has no floor
+ * and no late charge.
  */
 export function claimDueCents(c: Claim, pct: string | null, floor: string, late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
@@ -77,7 +84,7 @@ export function claimDueCents(c: Claim, pct: string | null, floor: string, late:
   if (c.stated) figure = c.statedDue === null ? null : cents(c.statedDue);
   else {
     const live = dueCents(cents(c.amount), pct);
-    figure = live === null ? null : Math.max(live, cents(floor));
+    figure = live === null || c.corrects != null ? live : Math.max(live, cents(floor));
   }
   return figure === null ? null : figure + lateCents(c, figure, late);
 }
@@ -96,7 +103,7 @@ export function daysBetween(from: string, to: string): number {
  * overdue (past its due-by on the sheet's today), rounded half to even; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figure: number, late: Late): number {
-  if (!isOverdue(c, late.terms, late.today) || late.today === null) return 0;
+  if (c.corrects != null || !isOverdue(c, late.terms, late.today) || late.today === null) return 0;
   const periods = Math.floor(daysBetween(dueBy(c, late.terms), late.today) / 30);
   return periods <= 0 ? 0 : (dueCents(figure * periods, late.pct) ?? 0);
 }
@@ -157,6 +164,14 @@ export function dueText(d: number | null): string {
         [value]="note()"
         (input)="note.set(inputValue($event)); error.set(null)"
       />
+      <label [for]="'claim-corrects-' + personId()">Corrects claim no.</label>
+      <input
+        [id]="'claim-corrects-' + personId()"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="corrects.set(inputValue($event)); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -175,6 +190,7 @@ export function dueText(d: number | null): string {
           — overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span>
           — period <span data-testid="claim-period">{{ periodName(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
@@ -217,6 +233,7 @@ export class Claims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -257,6 +274,7 @@ export class Claims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects == null ? '' : String(c.corrects));
   }
 
   protected reset(): void {
@@ -264,6 +282,7 @@ export class Claims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 
@@ -307,11 +326,18 @@ export class Claims {
       return;
     }
     const amount = this.amount().trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
-      this.error.set('Enter an amount of 0.00 or more, with at most two decimals.');
+    if (!/^-?\d+(\.\d{1,2})?$/.test(amount)) {
+      this.error.set('Enter an amount with at most two decimals.');
       return;
     }
-    const body = { by, personId: this.personId(), amount, date: this.date().trim(), note: this.note().trim() };
+    const body = {
+      by,
+      personId: this.personId(),
+      amount,
+      date: this.date().trim(),
+      note: this.note().trim(),
+      corrects: this.corrects().trim(),
+    };
     const id = this.editingId();
     const url = `/api/sheets/${encodeURIComponent(sheet)}/claims`;
     this.busy.set(true);

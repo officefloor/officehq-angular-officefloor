@@ -6,14 +6,26 @@ package net.officefloor.hq.app.claim;
  * null for a draft or a claim voided as a draft), and its due fixed when it was settled (two decimals; null while it is not settled, or
  * when it was settled with no rate, so the screen works it out from the rate in force), and who opened
  * it (null until opened), and whether its figure is bound by its person's last statement, with that
- * bound figure (two decimals; null when it was n/a then or it is not bound).
+ * bound figure (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
+ * negative amount), the number of the SETTLED claim of the same person it corrects (null otherwise).
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, Long number,
-        String settledDue, String openedBy, boolean stated, String statedDue) {
+        String settledDue, String openedBy, boolean stated, String statedDue, Long corrects) {
 
-    /** A claim no statement has bound. */
+    /** A claim that corrects nothing. */
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, Long number,
-            String settledDue, String openedBy) {
-        this(id, personId, amount, date, note, status, number, settledDue, openedBy, false, null);
+            String settledDue, String openedBy, boolean stated, String statedDue) {
+        this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, null);
+    }
+
+    /** A claim no statement has bound, correcting the claim numbered {@code corrects} (null: none). */
+    public ClaimResponse(long id, long personId, String amount, String date, String note, String status, Long number,
+            String settledDue, String openedBy, Long corrects) {
+        this(id, personId, amount, date, note, status, number, settledDue, openedBy, false, null, corrects);
+    }
+
+    /** Whether it is a correction: it names the settled claim it corrects (its amount is negative). */
+    public boolean isCorrection() {
+        return corrects != null;
     }
 }

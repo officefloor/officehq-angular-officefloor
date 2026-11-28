@@ -10,13 +10,37 @@ public final class ClaimFields {
     private ClaimFields() {
     }
 
-    /** The amount: required, a number 0.00 or more with at most two decimals. */
+    /** The amount: required, a number with at most two decimals; negative only for a correction. */
     public static BigDecimal amount(ClaimRequest request) throws InvalidSheetException {
         String raw = request == null || request.amount() == null ? "" : request.amount().trim();
         if (raw.isEmpty()) throw new InvalidSheetException("Enter an amount.");
-        if (!raw.matches("\\d{1,12}(\\.\\d{1,2})?"))
-            throw new InvalidSheetException("Enter an amount of 0.00 or more, with at most two decimals.");
+        if (!raw.matches("-?\\d{1,12}(\\.\\d{1,2})?"))
+            throw new InvalidSheetException("Enter an amount with at most two decimals.");
         return new BigDecimal(raw).setScale(2);
+    }
+
+    /**
+     * The number of the claim a correction corrects: a negative amount must name, by number, a SETTLED
+     * claim of the same person; any other amount must name none. Null for a claim that is not a correction.
+     */
+    public static Long corrects(ClaimRequest request, BigDecimal amount, String sheetId, long personId,
+            ClaimRepository claims) throws InvalidSheetException {
+        String raw = request == null || request.corrects() == null ? "" : request.corrects().trim();
+        if (amount.signum() >= 0) {
+            if (!raw.isEmpty())
+                throw new InvalidSheetException("Only a correction (a negative amount) names a claim it corrects.");
+            return null;
+        }
+        if (raw.isEmpty())
+            throw new InvalidSheetException("A negative amount is a correction: name the settled claim it corrects.");
+        if (!raw.matches("\\d{1,18}")) throw new InvalidSheetException("Name the corrected claim by its number.");
+        long number = Long.parseLong(raw);
+        ClaimResponse corrected = claims.findByNumber(sheetId, number);
+        if (corrected == null || corrected.personId() != personId)
+            throw new InvalidSheetException("This person has no claim numbered " + number + ".");
+        if (!"SETTLED".equals(corrected.status()))
+            throw new InvalidSheetException("Claim " + number + " is " + corrected.status() + "; only a settled claim can be corrected.");
+        return number;
     }
 
     /** The date: yyyy-mm-dd, or the sheet's today when left blank. */

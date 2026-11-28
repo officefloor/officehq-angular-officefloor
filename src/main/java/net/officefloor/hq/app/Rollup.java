@@ -150,23 +150,30 @@ public class Rollup {
     private static BigDecimal claimDue(ClaimResponse c, String pct, BigDecimal floor, Late late) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
         BigDecimal figure = c.stated() ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
-                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floor);
+                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), floorOf(c, floor));
         return figure == null ? null : figure.add(lateCharge(c, figure, late));
     }
 
     /**
      * A claim's late charge on its figure: while it is OPEN and past its due-by (its date plus the
      * terms) on the sheet's today, the late percent of the figure for every full 30 days it is
-     * overdue, rounded half to even to two decimals; 0.00 otherwise. Never bound by a statement.
+     * overdue, rounded half to even to two decimals; 0.00 otherwise (and always for a correction).
+     * Never bound by a statement.
      */
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late) {
         if (figure == null || late == null || late.today() == null || !"OPEN".equals(c.status())) return ZERO;
+        if (c.isCorrection()) return ZERO;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(late.terms());
         if (!dueBy.isBefore(late.today())) return ZERO;
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
         if (periods <= 0 || late.pct().signum() == 0) return ZERO;
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
                 .divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /** The floor a claim's live due is held to: none for a correction, else the sheet's floor. */
+    public static BigDecimal floorOf(ClaimResponse c, BigDecimal floor) {
+        return c.isCorrection() ? null : floor;
     }
 
     /**

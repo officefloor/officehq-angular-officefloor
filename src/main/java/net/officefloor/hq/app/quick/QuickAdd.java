@@ -38,6 +38,9 @@ public class QuickAdd {
         String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
+        // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
+        if (amount.signum() < 0)
+            throw new InvalidSheetException("A negative amount is a correction: add it on the person's claim form.");
         LocalDate date = ClaimFields.date(claim, today);
         String note = ClaimFields.note(claim);
         periods.requireOpen(id, date);
@@ -59,6 +62,6 @@ public class QuickAdd {
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);
         response.send(new QuickAddResponse(person, added,
-                new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null)));
+                new ClaimResponse(claimId, person.id(), amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, (Long) null)));
     }
 }
