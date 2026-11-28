@@ -39,6 +39,8 @@ interface SettingsResponse {
   escalateAfter?: number | null;
   /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
   reviewSla?: number | null;
+  /** The proof kinds, comma separated; '' when blank (none): a claim above the proof threshold needs a proof of each. */
+  proofKinds?: string;
   /** Two decimals; null when blank (none): split among a balanced pool's members as their cuts. */
   pot?: string | null;
   /** Two decimals; null when blank (off): a person whose due-total crosses above it is audited as ALERT. */
@@ -416,6 +418,15 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; a claim above the proof threshold needs a proof of each; blank: none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKindsInput()"
+          (input)="proofKindsInput.set(inputValue($event)); proofKindsTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="proofKindsTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="proofKindsTouched.set(true); settingsError.set(null)"
+        />
         <fieldset>
           <legend>Permissions (comma separated roles: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -468,6 +479,7 @@ function errorText(err: unknown, fallback: string): string {
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
+      <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{{ proofKinds() }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
       <p>Entry date (blank: off): <span data-testid="setting-entry-date-current">{{ entryDate() ?? '' }}</span></p>
     </section>
@@ -553,6 +565,10 @@ export class Settings {
   protected readonly escalateAfter = signal<number | null>(null);
   protected readonly reviewSlaInput = signal('');
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly proofKindsInput = signal('');
+  protected readonly proofKindsTouched = signal(false);
+  /** The proof kinds as set, comma separated; '' when blank (none). */
+  protected readonly proofKinds = signal('');
   protected readonly permActions = PERM_ACTIONS;
   protected readonly defaultPerm = defaultPerm;
   /** The permission entries typed since the last save, by action. */
@@ -588,6 +604,7 @@ export class Settings {
         this.graceDays.set(null);
         this.escalateAfter.set(null);
         this.session.reviewSla.set(null);
+        this.proofKinds.set('');
         this.session.pot.set(null);
         this.alertThreshold.set(null);
         this.session.fiscalStartMonth.set(1);
@@ -674,6 +691,7 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? null);
     this.escalateAfter.set(s.escalateAfter ?? null);
     this.session.reviewSla.set(s.reviewSla ?? null);
+    this.proofKinds.set(s.proofKinds ?? '');
     this.session.pot.set(s.pot ?? null);
     this.alertThreshold.set(s.alertThreshold ?? null);
     this.session.fiscalStartMonth.set(s.fiscalStartMonth ?? 1);
@@ -739,7 +757,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -917,6 +935,14 @@ export class Settings {
       }
       changes.push({ key: 'review-sla', value: sla });
     }
+    if (this.proofKindsTouched()) {
+      const kinds = this.proofKindsInput().trim();
+      if (kinds !== '' && !kinds.split(',').every((k) => k.trim() === 'receipt' || k.trim() === 'photo')) {
+        this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'proof-kinds', value: kinds });
+    }
     for (const a of PERM_ACTIONS) {
       const raw = this.permInputs()[a];
       if (raw === undefined) continue;
@@ -997,6 +1023,9 @@ export class Settings {
         } else if (key === 'review-sla') {
           this.reviewSlaInput.set('');
           this.reviewSlaTouched.set(false);
+        } else if (key === 'proof-kinds') {
+          this.proofKindsInput.set('');
+          this.proofKindsTouched.set(false);
         } else if (key === 'late-pct') {
           this.lateInput.set('');
           this.lateTouched.set(false);

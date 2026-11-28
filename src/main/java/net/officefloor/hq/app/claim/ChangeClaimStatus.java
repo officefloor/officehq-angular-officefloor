@@ -192,13 +192,21 @@ public class ChangeClaimStatus {
                 ? dueNow(id, claim, claims, settings, rollup) : null;
         // A claim whose due is above the proof threshold in force on its date needs a proof to be settled
         // or approved; refused before the clerk limit is considered.
-        if (dueNow != null && claim.proofs() == 0) {
+        // While the sheet's proof kinds are set, such a claim needs at least one proof of each listed kind.
+        List<String> proofKinds = settings.proofKinds(id);
+        boolean missingKind = proofKinds.stream().anyMatch(k -> ("photo".equals(k) ? claim.proofsPhoto() : claim.proofsReceipt()) == 0);
+        if (dueNow != null && (claim.proofs() == 0 || missingKind)) {
             BigDecimal threshold = settings.proofThresholdOn(id,
                     claims.gradeOf(id, claim.personId(), java.time.LocalDate.parse(claim.date())),
                     java.time.LocalDate.parse(claim.date()));
-            if (threshold != null && dueNow.compareTo(threshold) > 0)
+            if (threshold != null && dueNow.compareTo(threshold) > 0) {
+                String when = action.equals("settle") ? "settled" : "approved";
+                if (claim.proofs() == 0)
+                    throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
+                            + "): add a proof before it is " + when + ".");
                 throw new InvalidSheetException("The claim's due is above the proof threshold (" + threshold.toPlainString()
-                        + "): add a proof before it is " + (action.equals("settle") ? "settled" : "approved") + ".");
+                        + "): add a proof of each kind (" + String.join(", ", proofKinds) + ") before it is " + when + ".");
+            }
         }
         // A claim whose due is above the note threshold in force on its date cannot be opened with an empty note.
         if (action.equals("open") && (claim.note() == null || claim.note().trim().isEmpty())) {

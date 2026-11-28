@@ -505,7 +505,7 @@ public class PersonRepository {
     }
 
     private static final String CLAIM_COPY_COLUMNS = "amount, claim_date, note, status, settled_due, opened_by,"
-            + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, tags_used,"
+            + " corrects, due_by, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, tags, tags_used,"
             + " void_reason, edited_by, stated, stated_due";
 
     /**

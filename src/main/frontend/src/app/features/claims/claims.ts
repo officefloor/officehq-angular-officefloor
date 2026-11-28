@@ -39,6 +39,8 @@ export interface Claim {
   deferredUntil?: string | null;
   /** How many proofs it carries; a claim whose due is above the proof threshold needs one to be settled or approved. */
   proofs?: number;
+  /** How many of its proofs are photos; the rest are receipts. */
+  proofsPhoto?: number;
   /** For a claim split off another: the number of the claim it was split from; null otherwise. */
   splitFrom?: string | null;
   /** Who holds its editor lock (the edit button takes it; a save, a cancel or a new today releases it); null: no one. */
@@ -362,6 +364,8 @@ export function dueText(d: number | null): string {
           — deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span>
           until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span>
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
+          (receipts <span data-testid="claim-proofs-receipt">{{ (c.proofs ?? 0) - (c.proofsPhoto ?? 0) }}</span>,
+          photos <span data-testid="claim-proofs-photo">{{ c.proofsPhoto ?? 0 }}</span>)
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
           — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
@@ -449,6 +453,17 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-split" [attr.aria-label]="'Split claim ' + c.id"
             [disabled]="acting() === c.id" (click)="split(c)">Split</button>
+          <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
+          <select
+            [id]="'claim-proof-kind-' + c.id"
+            data-testid="claim-proof-kind"
+            [value]="proofKind()[c.id] ?? ''"
+            (change)="setProofKind(c.id, inputValue($event))"
+          >
+            <option value="">(receipt)</option>
+            <option value="receipt">receipt</option>
+            <option value="photo">photo</option>
+          </select>
           <button type="button" data-testid="claim-proof" [attr.aria-label]="'Add a proof to claim ' + c.id"
             [disabled]="acting() === c.id" (click)="addProof(c)">Add proof</button>
           <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id"
@@ -806,6 +821,8 @@ export class Claims {
 
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** The proof kind chosen on each row since its last proof, by claim id (absent: none chosen, a receipt). */
+  protected readonly proofKind = signal<Record<number, string>>({});
 
   protected setSplitAmount(id: number, amount: string): void {
     this.splitAmounts.update((r) => ({ ...r, [id]: amount }));
@@ -946,7 +963,12 @@ export class Claims {
     this.acting.set(c.id);
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/proof`;
-      const saved = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      const kind = this.proofKind()[c.id] ?? '';
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, kind }));
+      this.proofKind.update((m) => {
+        const { [c.id]: _, ...rest } = m;
+        return rest;
+      });
       this.saved.emit(saved);
     } catch (err) {
       this.rowError.set({
@@ -959,6 +981,11 @@ export class Claims {
     } finally {
       this.acting.set(null);
     }
+  }
+
+  protected setProofKind(id: number, kind: string): void {
+    this.proofKind.update((m) => ({ ...m, [id]: kind }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   protected setReassignTo(id: number, personId: string): void {

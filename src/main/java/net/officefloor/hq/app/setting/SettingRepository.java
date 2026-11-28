@@ -43,6 +43,10 @@ public class SettingRepository {
     public static final String PARENT = "parent";
     /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";
+    /** The proof kinds (not dated; comma separated, blank: none): while set, a claim above the proof threshold needs a proof of each. */
+    public static final String PROOF_KINDS = "proof-kinds";
+    /** The kinds a proof may have. */
+    public static final List<String> PROOF_KIND_VALUES = List.of("receipt", "photo");
     /** The late percent of a sheet that never set one. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     /** The terms (days) of a sheet that never set them. */
@@ -315,6 +319,13 @@ public class SettingRepository {
     public String potSet(String sheetId) {
         String v = get(sheetId, POT);
         return v == null || v.isEmpty() ? null : v;
+    }
+
+    /** The proof kinds as set, in the order listed; empty when blank (none). */
+    public List<String> proofKinds(String sheetId) {
+        String v = get(sheetId, PROOF_KINDS);
+        if (v == null || v.isBlank()) return List.of();
+        return java.util.Arrays.stream(v.split(",")).map(String::trim).filter(k -> !k.isEmpty()).toList();
     }
 
     /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */

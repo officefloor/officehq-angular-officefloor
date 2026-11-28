@@ -66,6 +66,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * previous reminder was at least that many days before the sheet's today escalates it (ESCALATE after
  * the REMIND line), once per claim ever.
  * <p>
+ * proof-kinds (not dated) takes a comma separated list of proof kinds (receipt, photo), or blank for none:
+ * while set, a claim above the proof threshold needs at least one proof of each listed kind before it can
+ * be settled or approved.
+ * <p>
  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
  */
@@ -98,8 +102,9 @@ public class ChangeSetting {
         boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
+        boolean kinds = SettingRepository.PROOF_KINDS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !kinds && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (rounding) {
@@ -121,6 +126,18 @@ public class ChangeSetting {
                 for (String a = settings.parentSet(value); a != null && seen.add(a); a = settings.parentSet(a))
                     if (a.equals(id))
                         throw new InvalidSheetException("The sheet " + value + " has this sheet as an ancestor.");
+            }
+        } else if (kinds) {
+            if (raw.isEmpty()) value = null;
+            else {
+                java.util.LinkedHashSet<String> listed = new java.util.LinkedHashSet<>();
+                for (String k : raw.split(",", -1)) {
+                    String t = k.trim();
+                    if (!SettingRepository.PROOF_KIND_VALUES.contains(t))
+                        throw new InvalidSheetException("Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank.");
+                    listed.add(t);
+                }
+                value = String.join(",", listed);
             }
         } else if (perm) {
             if (raw.isEmpty()) value = null;
