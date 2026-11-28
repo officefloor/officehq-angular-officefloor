@@ -1,0 +1,139 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 54792646..ba9bbe5f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -55,6 +55,8 @@ interface Person {
+   retirements?: { from: string; to: string }[];
+   /** The person's snapshot lines, oldest first: "<the day being left> <due-total>". */
+   snapshots?: string[];
++  /** Each statement still standing, by date oldest first: "<statement date> <due-total>". */
++  statements?: string[];
+ }
+ 
+ /** The keys the people list can be sorted by on the screen. */
+@@ -601,6 +603,11 @@ const PERSON_COLUMNS = [
+             @if (shows('statement-date')) {
+             on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+             }
++            <ul [attr.aria-label]="'Statements of ' + p.name">
++              @for (s of p.statements ?? []; track $index) {
++                <li data-testid="person-statement-line-line">{{ s }}</li>
++              }
++            </ul>
+             <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
+             <input
+               [id]="'person-statement-asof-' + p.id"
+diff --git a/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java b/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
+index a6b51dde..38ff6251 100644
+--- a/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/ChangeHistory.java
+@@ -160,6 +160,46 @@ public class ChangeHistory implements InitializingBean {
+                 ps.executeBatch();
+             }
+         }
++        copyAncestorRates(conn, tables, sheetId);
++    }
++
++    /**
++     * Bring in the rates of the sheet's ancestors (by its parent setting as of the date, then each
++     * ancestor's live parent setting), as they stand now, so a rate the sheet takes from a parent is found
++     * as of a date as it is live. Their parent settings come too, so the chain can be followed up.
++     */
++    private void copyAncestorRates(Connection conn, List<String> tables, String sheetId) throws SQLException {
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        seen.add(sheetId);
++        String current = parentOf(conn, SCHEMA, sheetId);
++        for (int level = 1; level <= net.officefloor.hq.app.rate.RateRepository.MAX_LEVEL; level++) {
++            if (current == null || current.isEmpty() || !seen.add(current)) break;
++            for (String table : List.of("RATE", "RATE_VERSION")) {
++                if (!tables.contains(table)) continue;
++                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + "." + quote(table)
++                        + " SELECT * FROM PUBLIC." + quote(table) + " WHERE SHEET_ID = ?")) {
++                    ps.setString(1, current);
++                    ps.executeUpdate();
++                }
++            }
++            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + SCHEMA + ".SHEET_SETTING"
++                    + " SELECT * FROM PUBLIC.SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
++                ps.setString(1, current);
++                ps.executeUpdate();
++            }
++            current = parentOf(conn, "PUBLIC", current);
++        }
++    }
++
++    /** A sheet's parent setting in a schema; null when it has none. */
++    private static String parentOf(Connection conn, String schema, String sheetId) throws SQLException {
++        try (PreparedStatement ps = conn.prepareStatement("SELECT SETTING_VAL FROM " + schema
++                + ".SHEET_SETTING WHERE SHEET_ID = ? AND SETTING_KEY = 'parent'")) {
++            ps.setString(1, sheetId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
+     }
+ 
+     private static int columnCount(Connection conn, String table) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 38be062a..e5d3875e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -105,6 +105,13 @@ public class PersonRepository {
+                         .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
+                                 : rs.getBigDecimal(3).setScale(2).toPlainString())),
+                 sheetId);
++        Map<Long, List<String>> statements = new HashMap<>();
++        jdbc.query("SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ?"
++                + " ORDER BY statement_date, seq",
++                (RowCallbackHandler) rs -> statements.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                        .add(rs.getDate(2).toLocalDate() + " " + (rs.getBigDecimal(3) == null ? "n/a"
++                                : rs.getBigDecimal(3).setScale(2).toPlainString())),
++                sheetId);
+         Set<String> treeNames = treeNames(sheetId);
+         List<PersonResponse> out = new ArrayList<>(found.size());
+         for (PersonResponse p : found) {
+@@ -117,7 +124,8 @@ public class PersonRepository {
+                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
+                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
+                     List.copyOf(own), clashing, p.origin(), List.copyOf(retirements.getOrDefault(p.id(), List.of())), p.tags(),
+-                    List.copyOf(snapshots.getOrDefault(p.id(), List.of()))));
++                    List.copyOf(snapshots.getOrDefault(p.id(), List.of())),
++                    List.copyOf(statements.getOrDefault(p.id(), List.of()))));
+         }
+         return out;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 41086ab7..c412a6dd 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -9,18 +9,28 @@ import java.util.List;
+  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
+  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+  * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
+- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"). {@code grade} is the
++ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none), and their snapshot lines (oldest first, each "<the day being left> <due-total>"), and their statement lines (each statement still standing, by date oldest first, ties in the order taken, each "<statement date> <due-total>"). {@code grade} is the
+  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+  * (the first, from the beginning of time, with a null from-date).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+         List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+-        List<PastRetirement> retirements, List<String> tags, List<String> snapshots) {
++        List<PastRetirement> retirements, List<String> tags, List<String> snapshots, List<String> statements) {
+ 
+     public PersonResponse {
+         tags = tags == null ? List.of() : List.copyOf(tags);
+         snapshots = snapshots == null ? List.of() : List.copyOf(snapshots);
++        statements = statements == null ? List.of() : List.copyOf(statements);
++    }
++
++    /** A person with no statement lines. */
++    public PersonResponse(long id, String name, String grade, long version, int statementCount,
++            String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
++            List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
++            List<PastRetirement> retirements, List<String> tags, List<String> snapshots) {
++        this(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, held, grades, holds,
++                terms, contact, aliases, clashing, origin, retirements, tags, snapshots, List.of());
+     }
+ 
+     /** A person with no snapshot lines. */
