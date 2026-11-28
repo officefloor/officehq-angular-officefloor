@@ -53,6 +53,8 @@ export interface Claim {
   tagsUsed?: string[];
   /** The void reason it was voided with; null: none. */
   voidReason?: string | null;
+  /** Its comments, in the order written ("<user> on <date>: <text>"). */
+  comments?: string[];
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -406,6 +408,20 @@ export function dueText(d: number | null): string {
           </select>
           <button type="button" data-testid="claim-reassign" [attr.aria-label]="'Move claim ' + c.id"
             [disabled]="acting() === c.id" (click)="reassign(c)">Move</button>
+          <ol [attr.aria-label]="'Comments on claim ' + c.id" data-testid="claim-comments">
+            @for (line of c.comments ?? []; track $index) {
+              <li data-testid="claim-comments-line">{{ line }}</li>
+            }
+          </ol>
+          <label [for]="'claim-comment-text-' + c.id">Comment</label>
+          <input
+            [id]="'claim-comment-text-' + c.id"
+            data-testid="claim-comment-text"
+            [value]="commentTexts()[c.id] ?? ''"
+            (input)="setCommentText(c.id, inputValue($event))"
+          />
+          <button type="button" data-testid="claim-comment-add" [attr.aria-label]="'Comment on claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="addComment(c)">Comment</button>
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
@@ -660,6 +676,48 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be split.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The comment typed for each claim, by claim id. */
+  protected readonly commentTexts = signal<Record<number, string>>({});
+
+  protected setCommentText(id: number, text: string): void {
+    this.commentTexts.update((r) => ({ ...r, [id]: text }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Add the comment typed to a claim; an empty comment, or one not allowed, is refused on its row. */
+  protected async addComment(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const text = (this.commentTexts()[c.id] ?? '').trim();
+    if (text === '') {
+      this.rowError.set({ id: c.id, message: 'Enter a comment.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/comment`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, text }));
+      this.commentTexts.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The comment could not be added.',
       });
     } finally {
       this.acting.set(null);

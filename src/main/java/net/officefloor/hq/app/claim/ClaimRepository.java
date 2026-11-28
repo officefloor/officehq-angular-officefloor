@@ -33,6 +33,12 @@ public class ClaimRepository {
                 sheetId, claimId, status, by, Date.valueOf(on), due);
     }
 
+    /** Add a comment to a claim: its text, who wrote it and the sheet's today. */
+    public void comment(String sheetId, long claimId, String by, LocalDate on, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) VALUES (?, ?, ?, ?, ?)",
+                sheetId, claimId, by, Date.valueOf(on), text);
+    }
+
     /** The sheet's today on the claim's latest status log line of the given status; null when it has none. */
     public LocalDate lastLoggedOn(String sheetId, long claimId, String status) {
         List<LocalDate> on = jdbc.query("SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY seq DESC",
@@ -51,7 +57,13 @@ public class ClaimRepository {
                                     + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
                 }, sheetId);
         List<ClaimResponse> out = new java.util.ArrayList<>(found.size());
-        for (ClaimResponse c : found) out.add(c.withLog(lines.get(c.id())));
+        java.util.Map<Long, List<String>> comments = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY seq",
+                rs -> {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " on " + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
+                }, sheetId);
+        for (ClaimResponse c : found) out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())));
         return out;
     }
 
