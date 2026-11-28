@@ -9,7 +9,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.pool.CutHistoryResponse;
+import net.officefloor.hq.app.pool.PoolRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -135,6 +140,35 @@ public class PeriodRepository {
         jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_cut_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+    }
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    /**
+     * Fix each pool member's cut for the period as it stands now: keep the pot, the pools with their
+     * members and the people (retirement and holds) now, the cuts worked out from them with the period's
+     * to-date as the day.
+     */
+    public void fixCuts(String sheetId, String name, String to) {
+        List<CutHistoryResponse.Person> people = new PersonRepository(jdbc).list(sheetId).stream()
+                .map(r -> new CutHistoryResponse.Person(r.id(), r.name(), r.retiredFrom(),
+                        r.holds() == null ? List.of() : r.holds()))
+                .toList();
+        CutHistoryResponse snapshot = new CutHistoryResponse(name, to, new SettingRepository(jdbc).potSet(sheetId),
+                new PoolRepository(jdbc).list(sheetId), people);
+        jdbc.update("DELETE FROM period_cut_snapshot WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("INSERT INTO period_cut_snapshot (sheet_id, period_name, snapshot) VALUES (?, ?, ?)", sheetId,
+                name, JSON.writeValueAsString(snapshot));
+    }
+
+    /** The cuts fixed when each closed or soft-closed period of the sheet was closed, by period name. */
+    public Map<String, CutHistoryResponse> fixedCuts(String sheetId) {
+        Map<String, CutHistoryResponse> found = new HashMap<>();
+        jdbc.query("SELECT period_name, snapshot FROM period_cut_snapshot WHERE sheet_id = ?", rs -> {
+            found.put(rs.getString(1), JSON.readValue(rs.getString(2), CutHistoryResponse.class));
+        }, sheetId);
+        return found;
     }
 
     /**

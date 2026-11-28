@@ -43,7 +43,10 @@ interface Pool {
   crew?: boolean;
 }
 
-/** A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end. */
+/**
+ * A period whose to-date is on or before the sheet's today, with the pools, people and pot as at its end;
+ * a closed or soft-closed period (whatever its to-date) with them as they stood when it was closed.
+ */
 interface CutHistory {
   period: string;
   to: string;
@@ -286,7 +289,8 @@ export class Pools {
 
   /**
    * For every period whose to-date is on or before the sheet's today (earliest first), its name and each
-   * member's cut as it stood at the end of it, by pool id then member key ('' when there was none).
+   * member's cut as it stood at the end of it (as fixed when it was closed, for a closed or soft-closed
+   * period), by pool id then member key ('' when there was none).
    */
   protected readonly history = computed<{ period: string; cuts: Map<number, Map<string, string>> }[]>(() =>
     this.cutHistory().map((h) => {

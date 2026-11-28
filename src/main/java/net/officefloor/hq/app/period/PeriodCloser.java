@@ -48,6 +48,7 @@ public final class PeriodCloser {
                 if (carried.containsKey(e.getKey())) carried.merge(e.getKey(), e.getValue(), BigDecimal::add);
         if (soft) periods.softClose(id, name, total, byPerson, carried);
         else periods.close(id, name, total, byPerson, carried);
+        periods.fixCuts(id, name, period.to());
         Map<String, String> personTotals = new LinkedHashMap<>();
         byPerson.forEach((k, v) -> personTotals.put(Long.toString(k), v.toPlainString()));
         audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + id + " by=" + by + " period=" + name + " total=" + total.toPlainString()
