@@ -37,6 +37,22 @@ import { People } from '../people/people';
             />
             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
           </form>
+          <form aria-label="As of" (submit)="setAsOf($event)">
+            <label for="asof-date">Show as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="asOfInput.set(inputValue($event)); asOfError.set(null)"
+            />
+            <button type="submit" data-testid="asof-set" [disabled]="loading()">Set as-of</button>
+            <button type="button" data-testid="asof-clear" [disabled]="loading()" (click)="clearAsOf()">Clear as-of</button>
+            <p>As of: <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
+            @if (asOfError(); as err) {
+              <p role="alert" data-testid="asof-error">{{ err }}</p>
+            }
+          </form>
           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
           <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
           <app-people />
@@ -66,6 +82,8 @@ export class Home {
   protected readonly nameInput = signal('');
   protected readonly sheetInput = signal('');
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -98,6 +116,26 @@ export class Home {
     this.loading.set(true);
     try {
       this.sheetError.set(await this.session.setToday(this.todayInput() || (this.session.today() ?? '')));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async setAsOf(e: Event): Promise<void> {
+    e.preventDefault();
+    await this.changeAsOf(this.asOfInput());
+  }
+
+  protected async clearAsOf(): Promise<void> {
+    await this.changeAsOf(null);
+  }
+
+  private async changeAsOf(date: string | null): Promise<void> {
+    if (this.loading()) return;
+    this.asOfError.set(null);
+    this.loading.set(true);
+    try {
+      this.asOfError.set(await this.session.setAsOf(date));
     } finally {
       this.loading.set(false);
     }

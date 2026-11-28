@@ -35,8 +35,19 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheet = signal<string | null>(null);
-  /** The active sheet's today (yyyy-mm-dd). Every date decision and default date uses this, never the real clock. */
-  readonly today = signal<string | null>(null);
+  /** The active sheet's today as stored (yyyy-mm-dd). */
+  readonly sheetToday = signal<string | null>(null);
+  /**
+   * This user's as-of date (yyyy-mm-dd), or null when not set. While set, every read is of the sheet as it
+   * stood at the end of that date, the date stands in for the sheet's today, and every change is refused.
+   * It belongs to this screen only; loading a sheet leaves it as it is.
+   */
+  readonly asOf = signal<string | null>(null);
+  /**
+   * The today every figure on screen uses (yyyy-mm-dd): the as-of date while set, else the sheet's today.
+   * Every date decision and default date uses this, never the real clock.
+   */
+  readonly today = computed(() => this.asOf() ?? this.sheetToday());
   /** Whether the active sheet is archived. */
   readonly archived = signal(false);
   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
@@ -101,7 +112,7 @@ export class Session {
         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/load`, { by: user }),
       );
       this.sheet.set(res.id);
-      this.today.set(res.today);
+      this.sheetToday.set(res.today);
       this.archived.set(res.archived);
       this.loads.update((n) => n + 1);
       return null;
@@ -110,6 +121,17 @@ export class Session {
         ? e.error
         : 'The sheet could not be loaded.';
     }
+  }
+
+  /** Show the sheet as of a date (yyyy-mm-dd), or live again (null), and re-read it. Returns an error message, or null. */
+  async setAsOf(date: string | null): Promise<string | null> {
+    const sheetId = this.sheet();
+    if (this.user() === null) return 'Sign in first.';
+    if (sheetId === null) return 'Load a sheet first.';
+    const asOf = date === null ? null : date.trim();
+    if (asOf !== null && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return 'Enter the as-of date as yyyy-mm-dd.';
+    this.asOf.set(asOf);
+    return this.loadSheet(sheetId);
   }
 
   /** Change the active sheet's today (yyyy-mm-dd). Returns an error message, or null. */
@@ -125,7 +147,7 @@ export class Session {
         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { by: user, today }),
       );
       // Only today changes: the people and claims on screen stay as they are (no re-read).
-      if (this.sheet() === res.id) this.today.set(res.today);
+      if (this.sheet() === res.id) this.sheetToday.set(res.today);
       return null;
     } catch (e) {
       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
