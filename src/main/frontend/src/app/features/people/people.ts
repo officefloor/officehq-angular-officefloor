@@ -7,6 +7,7 @@ import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Delegation } from '../delegation/delegation';
+import { Holidays } from '../holidays/holidays';
 import { Header } from '../header/header';
 import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary } from '../summary/summary';
 
@@ -119,7 +120,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Delegation, Header, Periods, Rates, Settings, Summary],
+  imports: [Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -130,6 +131,7 @@ function csvField(v: string): string {
     <app-rates [rates]="rates()" (saved)="rateSaved($event)" />
     <app-settings />
     <app-delegation />
+    <app-holidays />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" />
     <section aria-labelledby="people-heading">
