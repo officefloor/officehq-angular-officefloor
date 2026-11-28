@@ -2,10 +2,15 @@ package net.officefloor.hq.app.person;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.HashMap;
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.Rollup;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.history.ChangeHistory;
+import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
@@ -18,11 +23,18 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Take a person's statement: record their due-total now (on the sheet's today), bind each of their
  * claims that counts to its figure now (its late charge is not bound: it keeps following the sheet's
  * today), and unbind the rest. The recorded due-total includes the late charges. A refused statement writes nothing.
+ * <p>
+ * Taken as of a date on or before the sheet's today, the figures are those of the sheet as it stood at
+ * the end of that date (every change made while the sheet's today was on or before it, none made later,
+ * the date standing in for the sheet's today): the claims that counted then are bound to their figures
+ * then, every other claim of the person is unbound, and the date is the statement's date. Refused for a
+ * date after the sheet's today, or one before the person was on the sheet.
  */
 public class TakeStatement {
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetRepository sheets, PersonRepository people,
-            ClaimRepository claims, SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
+            ClaimRepository claims, SettingRepository settings, RateRepository rates, ChangeHistory history,
+            Audit audit, Rollup rollup, ObjectResponse<PersonResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         settings.refuseViewer(id, by);
@@ -36,9 +48,62 @@ public class TakeStatement {
         }
         PersonResponse person = people.find(id, pid);
         if (person == null) throw new InvalidSheetException("No such person.");
+        String asofText = request == null || request.asof() == null ? "" : request.asof().trim();
+        LocalDate asOf = null;
+        if (!asofText.isEmpty()) {
+            try {
+                asOf = LocalDate.parse(asofText);
+            } catch (DateTimeParseException e) {
+                throw new InvalidSheetException("Enter the statement date as yyyy-mm-dd.");
+            }
+            if (asOf.isAfter(today))
+                throw new InvalidSheetException("A statement cannot be taken as of a date after the sheet's today ("
+                        + today + ").");
+        }
+
+        Stated stated;
+        if (asOf == null) {
+            stated = state(id, pid, today, people, claims, settings, rollup);
+        } else {
+            LocalDate on = asOf;
+            stated = history.asOf(id, on, jdbc -> {
+                SheetRepository s = new SheetRepository(jdbc);
+                PersonRepository p = new PersonRepository(jdbc);
+                ClaimRepository c = new ClaimRepository(jdbc);
+                SettingRepository st = new SettingRepository(jdbc);
+                return state(id, pid, on, p, c, st, new Rollup(s, p, c, new RateRepository(jdbc), st, audit));
+            });
+            if (stated == null)
+                throw new InvalidSheetException(person.name() + " was not on the sheet on " + asOf + ".");
+        }
 
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        net.officefloor.hq.app.setting.SettingRepository.Dated floor = settings.floors(id);
+        for (ClaimResponse c : claims.ofPerson(id, pid)) {
+            if (stated.bound().containsKey(c.id())) claims.setStated(id, c.id(), true, stated.bound().get(c.id()));
+            else claims.setStated(id, c.id(), false, null);
+        }
+        BigDecimal dueTotal = stated.dueTotal();
+        people.recordStatement(id, pid, dueTotal, asOf == null ? today : asOf);
+        audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
+                + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + stated.counted()
+                + (asOf == null ? "" : " asof=" + asOf));
+        rollup.report(id, by, figuresBefore);
+        response.send(people.find(id, pid));
+    }
+
+    /** What a statement binds: each counting claim's figure by id (null when n/a), the due-total and how many. */
+    private record Stated(Map<Long, BigDecimal> bound, BigDecimal dueTotal, int counted) {
+    }
+
+    /**
+     * The person's statement on {@code today} from the given store (live, or the sheet as of a date);
+     * null when the person is not in it.
+     */
+    private static Stated state(String id, long pid, LocalDate today, PersonRepository people, ClaimRepository claims,
+            SettingRepository settings, Rollup rollup) {
+        PersonResponse person = people.find(id, pid);
+        if (person == null) return null;
+        SettingRepository.Dated floor = settings.floors(id);
         Rollup.Late late = rollup.late(id);
         // The due-total as the screen shows it: the figures of the claims that count; n/a when the
         // grade in force today has no rate and no counting claim has a figure (a grade dated earlier
@@ -46,13 +111,10 @@ public class TakeStatement {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean anyFigure = false;
         int counted = 0;
+        Map<Long, BigDecimal> bound = new HashMap<>();
         for (ClaimResponse c : claims.ofPerson(id, pid)) {
             // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
-            boolean counts = Rollup.counts(c, person, today);
-            if (!counts) {
-                claims.setStated(id, c.id(), false, null);
-                continue;
-            }
+            if (!Rollup.counts(c, person, today)) continue;
             counted++;
             java.math.RoundingMode mode = rollup.rounding(id, c);
             BigDecimal figure = figure(c, claims, id, pid, mode);
@@ -60,15 +122,11 @@ public class TakeStatement {
             BigDecimal due = c.settledDue() != null ? figure : Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
             if (due != null) total = total.add(due);
             if (figure != null) anyFigure = true;
-            claims.setStated(id, c.id(), true, figure);
+            bound.put(c.id(), figure);
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
                 : Rollup.capped(total, settings.cap(id));
-        people.recordStatement(id, pid, dueTotal, today);
-        audit.record("STATEMENT sheet=" + id + " by=" + by + " name=" + person.name()
-                + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + counted);
-        rollup.report(id, by, figuresBefore);
-        response.send(people.find(id, pid));
+        return new Stated(bound, dueTotal, counted);
     }
 
     /**

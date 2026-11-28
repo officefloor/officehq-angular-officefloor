@@ -280,6 +280,14 @@ function csvField(v: string): string {
             — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
             — last stated <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span>
             on <span data-testid="person-statement-date">{{ p.statementDate ?? '' }}</span>
+            <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
+            <input
+              [id]="'person-statement-asof-' + p.id"
+              type="date"
+              data-testid="person-statement-asof"
+              [value]="statementAsOfs().get(p.id) ?? ''"
+              (input)="setHoldDate(statementAsOfs, p.id, inputValue($event))"
+            />
             <button
               type="button"
               data-testid="person-statement"
@@ -429,6 +437,8 @@ export class People {
   protected readonly holdFroms = signal<Map<number, string>>(new Map());
   /** The hold to-date typed on each row (blank: open-ended). */
   protected readonly holdTos = signal<Map<number, string>>(new Map());
+  /** The statement as-of date typed on each row (blank: the statement is taken now). */
+  protected readonly statementAsOfs = signal<Map<number, string>>(new Map());
   /** The ids of the people the signed-in user watches. */
   protected readonly watched = signal<Set<number>>(new Set());
   /** The person whose watch is being toggled. */
@@ -649,6 +659,7 @@ export class People {
         this.retireDates.set(new Map());
         this.holdFroms.set(new Map());
         this.holdTos.set(new Map());
+        this.statementAsOfs.set(new Map());
         this.selectedClaims.set(new Set());
         this.bulkOpenResult.set(null);
         this.bulkOpenError.set(null);
@@ -1082,7 +1093,10 @@ export class People {
     }
     this.stating.set(p.id);
     try {
-      const saved = await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/statement`, { by }));
+      const asof = (this.statementAsOfs().get(p.id) ?? '').trim();
+      const saved = await firstValueFrom(
+        this.http.post<Person>(`${this.url(sheet)}/${p.id}/statement`, { by, asof }),
+      );
       const claims = await firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`));
       if (this.session.sheet() === sheet) {
         this.claims.set(claims);
@@ -1097,6 +1111,12 @@ export class People {
             : 'The statement could not be taken.',
       });
     } finally {
+      // The typed date belongs to this statement only: a later one is taken now unless a date is typed again.
+      this.statementAsOfs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
       this.stating.set(null);
     }
   }
