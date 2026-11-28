@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0c7fd86f1b0d156aa702a26c847dc1f427167a0b",
+  "reset_sha": "",
+  "preagent_sha": "68da34755287884e6702e4e92580027a461fc492",
+  "prev_sha": "68da34755287884e6702e4e92580027a461fc492",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6383572000000001,
+    "input_tokens": 32,
+    "output_tokens": 8161,
+    "cache_read_tokens": 591086,
+    "cache_creation_tokens": 44599,
+    "num_turns": 16,
+    "duration_ms": 286926,
+    "duration_api_ms": 72715,
+    "model": "claude-opus-5-5",
+    "session_id": "81efca77-b672-48d4-a337-5f2820d85c0e",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are in, and `bin/e2e` passes all 4 tests (the main notes test and the three scenario tests).\n\n**What it does**\n- The main screen has a new Notes section with the text box (`note-text`), the add button (`note-add`) and the list (`note-line`), placed just after Claim templates.\n- Each line reads `<sheet's today when added> <user>: <text>`, newest first.\n- A blank note is refused with `note-error` beside the box and nothing is written. The server also refuses a note from a viewer or on an archived sheet, which the test checks.\n- A successful add writes `NOTE_ADDED sheet=<id> by=<user> text=<text>`. When the user is acting under a delegation, the existing audit service adds `for=<steward>` at the end, as the test expects.\n- Under an as-of date, the list shows only notes added while the sheet's today was on or before that date. This uses the change history every sheet table already has, the same way claim templates work. The tests only check that view when it should be empty; no test checks a non-empty note list under an as-of date.\n\n**Files**\n- Table: new migration `V85__sheet_note.sql`.\n- Server: new package `net.officefloor.hq.app.note`, served by `notes.GET.yml` and `notes.POST.yml` under `rest/api/sheets/{sheetId}/`.\n- Front end: a service in `core/sheet-notes.ts`, a component in `features/sheet-notes/sheet-notes.ts`, and the component added to `people.ts`.\n\nCopying a sheet does not copy its notes, though it does copy claim templates. The request didn't mention copying, so I left it out.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6383572000000001,
+        "num_turns": 16,
+        "duration_ms": 286926,
+        "duration_api_ms": 72715,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

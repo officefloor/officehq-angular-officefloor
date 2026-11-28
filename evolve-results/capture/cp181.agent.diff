@@ -1,0 +1,335 @@
+diff --git a/src/main/frontend/src/app/core/sheet-notes.ts b/src/main/frontend/src/app/core/sheet-notes.ts
+new file mode 100644
+index 00000000..5877549a
+--- /dev/null
++++ b/src/main/frontend/src/app/core/sheet-notes.ts
+@@ -0,0 +1,68 @@
++import { HttpClient, HttpErrorResponse } from '@angular/common/http';
++import { Injectable, effect, inject, signal, untracked } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from './session';
++
++export interface SheetNote {
++  id: number;
++  /** The sheet's today when the note was added (yyyy-mm-dd). */
++  date: string;
++  by: string;
++  text: string;
++}
++
++interface SheetNotesResponse {
++  notes: SheetNote[];
++}
++
++/** The active sheet's notes, newest first, re-read on every load (and under the as-of date while set). */
++@Injectable({ providedIn: 'root' })
++export class SheetNotes {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++
++  readonly notes = signal<SheetNote[]>([]);
++  private fetches = 0;
++
++  constructor() {
++    effect(() => {
++      const sheet = this.session.sheet();
++      this.session.loads();
++      untracked(() => {
++        this.notes.set([]);
++        if (sheet !== null) void this.fetch(sheet);
++      });
++    });
++  }
++
++  private url(sheet: string): string {
++    return `/api/sheets/${encodeURIComponent(sheet)}/notes`;
++  }
++
++  private async fetch(sheet: string): Promise<void> {
++    const n = ++this.fetches;
++    try {
++      const res = await firstValueFrom(this.http.get<SheetNotesResponse>(this.url(sheet)));
++      if (n === this.fetches && this.session.sheet() === sheet) this.notes.set(res.notes ?? []);
++    } catch {
++      // stays as it is; the next load re-reads it
++    }
++  }
++
++  /** Add a note. Returns an error message, or null once added. */
++  async add(text: string): Promise<string | null> {
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) return 'Load a sheet first.';
++    try {
++      const res = await firstValueFrom(this.http.post<SheetNotesResponse>(this.url(sheet), { by, text }));
++      this.fetches++;
++      if (this.session.sheet() === sheet) this.notes.set(res.notes ?? []);
++      return null;
++    } catch (err) {
++      return err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++        ? err.error
++        : 'The note could not be added.';
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8400eac7..9776db48 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -17,6 +17,7 @@ import { VoidReasonsList } from '../void-reasons/void-reasons';
+ import { Pools } from '../pools/pools';
+ import { CrewTotal, Crews } from '../crews/crews';
+ import { ClaimTemplatesList } from '../claim-templates/claim-templates';
++import { SheetNotesList } from '../sheet-notes/sheet-notes';
+ import { VoidReasons } from '../../core/void-reasons';
+ import { PersonPlans, Plan } from '../plans/plans';
+ 
+@@ -172,7 +173,7 @@ const PERSON_COLUMNS = [
+ 
+ @Component({
+   selector: 'app-people',
+-  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, Crews, PersonPlans, TreeSearch],
++  imports: [AuditViewer, Claims, ClassicSummary, Dashboard, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, SheetNotesList, Pools, Crews, PersonPlans, TreeSearch],
+   template: `
+     <app-header
+       [peopleCount]="people().length"
+@@ -197,6 +198,7 @@ const PERSON_COLUMNS = [
+     <app-audit-viewer />
+     <app-void-reasons />
+     <app-claim-templates />
++    <app-sheet-notes />
+     <app-pools #poolList [people]="people()" />
+     <app-crews [people]="people()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
+     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
+diff --git a/src/main/frontend/src/app/features/sheet-notes/sheet-notes.ts b/src/main/frontend/src/app/features/sheet-notes/sheet-notes.ts
+new file mode 100644
+index 00000000..1858a608
+--- /dev/null
++++ b/src/main/frontend/src/app/features/sheet-notes/sheet-notes.ts
+@@ -0,0 +1,55 @@
++import { Component, inject, signal } from '@angular/core';
++import { SheetNotes } from '../../core/sheet-notes';
++
++// The sheet's notes: add one (a text); the list shows them newest first.
++@Component({
++  selector: 'app-sheet-notes',
++  template: `
++    <section aria-labelledby="sheet-notes-heading">
++      <h2 id="sheet-notes-heading">Notes</h2>
++      <form aria-label="Add a note" (submit)="submit($event)">
++        <label for="note-text">Note</label>
++        <input id="note-text" data-testid="note-text" [value]="text()"
++          (input)="text.set(inputValue($event)); error.set(null)" />
++        <button type="submit" data-testid="note-add" [disabled]="busy()">Add note</button>
++        @if (error(); as err) {
++          <p role="alert" data-testid="note-error">{{ err }}</p>
++        }
++      </form>
++      <ul aria-label="Notes">
++        @for (n of store.notes(); track n.id) {
++          <li data-testid="note-line">{{ n.date }} {{ n.by }}: {{ n.text }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class SheetNotesList {
++  protected readonly store = inject(SheetNotes);
++  protected readonly text = signal('');
++  protected readonly error = signal<string | null>(null);
++  protected readonly busy = signal(false);
++
++  protected inputValue(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set(null);
++    const text = this.text().trim();
++    if (text === '') {
++      this.error.set('Enter a note.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const err = await this.store.add(text);
++      if (err === null) this.text.set('');
++      else this.error.set(err);
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/AddSheetNote.java b/src/main/java/net/officefloor/hq/app/note/AddSheetNote.java
+new file mode 100644
+index 00000000..5f169cfc
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/AddSheetNote.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.note;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Add a note to the sheet (text trimmed), dated the sheet's today. A blank note is refused, as is any
++ * note from a viewer or on an archived sheet.
++ */
++public class AddSheetNote {
++    public void add(@PathVariable("sheetId") String sheetId, @RequestBody SheetNoteRequest request,
++            SheetRepository sheets, SettingRepository settings, SheetNoteRepository notes, Audit audit,
++            ObjectResponse<SheetNotesResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        LocalDate today = sheets.today(id);
++        if (today == null) throw new InvalidSheetException("Load the sheet first.");
++        settings.refuseViewer(id, by);
++        String text = request.text() == null ? "" : request.text().trim();
++        if (text.isEmpty()) throw new InvalidSheetException("Enter a note.");
++        if (text.length() > 2000) throw new InvalidSheetException("The note is too long.");
++        notes.add(id, today, by, text);
++        audit.record("NOTE_ADDED sheet=" + id + " by=" + by + " text=" + text);
++        response.send(new SheetNotesResponse(notes.list(id)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/ListSheetNotes.java b/src/main/java/net/officefloor/hq/app/note/ListSheetNotes.java
+new file mode 100644
+index 00000000..50928f2c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/ListSheetNotes.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.note;
++
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** The sheet's notes, newest first (those added up to the end of the as-of date, when given). */
++public class ListSheetNotes {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history,
++            SheetNoteRepository notes, ObjectResponse<SheetNotesResponse> response) throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> new SheetNotesResponse(notes.list(id)),
++                jdbc -> new SheetNotesResponse(new SheetNoteRepository(jdbc).list(id))));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/SheetNote.java b/src/main/java/net/officefloor/hq/app/note/SheetNote.java
+new file mode 100644
+index 00000000..dd006e58
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/SheetNote.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.note;
++
++/** A sheet note: the sheet's today when it was added (yyyy-mm-dd), who added it, and its text. */
++public record SheetNote(long id, String date, String by, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/SheetNoteRepository.java b/src/main/java/net/officefloor/hq/app/note/SheetNoteRepository.java
+new file mode 100644
+index 00000000..4a730de6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/SheetNoteRepository.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.note;
++
++import java.time.LocalDate;
++import java.util.List;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Stores each sheet's notes. */
++@Repository
++public class SheetNoteRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public SheetNoteRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's notes, newest first. */
++    public List<SheetNote> list(String sheetId) {
++        return jdbc.query("SELECT id, added_on, added_by, text FROM sheet_note WHERE sheet_id = ? ORDER BY id DESC",
++                (rs, i) -> new SheetNote(rs.getLong(1), rs.getDate(2).toLocalDate().toString(), rs.getString(3),
++                        rs.getString(4)),
++                sheetId);
++    }
++
++    /** Add a note made by a user on the given day. */
++    public void add(String sheetId, LocalDate on, String by, String text) {
++        jdbc.update("INSERT INTO sheet_note (sheet_id, added_on, added_by, text) VALUES (?, ?, ?, ?)",
++                sheetId, java.sql.Date.valueOf(on), by, text);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/SheetNoteRequest.java b/src/main/java/net/officefloor/hq/app/note/SheetNoteRequest.java
+new file mode 100644
+index 00000000..07028641
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/SheetNoteRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.note;
++
++/** Who adds a sheet note, and its text. */
++public record SheetNoteRequest(String by, String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/note/SheetNotesResponse.java b/src/main/java/net/officefloor/hq/app/note/SheetNotesResponse.java
+new file mode 100644
+index 00000000..a65fc441
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/note/SheetNotesResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.note;
++
++import java.util.List;
++
++/** The sheet's notes, newest first. */
++public record SheetNotesResponse(List<SheetNote> notes) {
++}
+diff --git a/src/main/resources/db/migration/V85__sheet_note.sql b/src/main/resources/db/migration/V85__sheet_note.sql
+new file mode 100644
+index 00000000..5a4e49ed
+--- /dev/null
++++ b/src/main/resources/db/migration/V85__sheet_note.sql
+@@ -0,0 +1,10 @@
++-- A sheet's notes: the text (trimmed, never blank), who added it and the sheet's today when it was
++-- added. Listed newest first; an as-of view shows those added while the sheet's today was on or
++-- before the as-of date (through the change history, like every sheet table).
++CREATE TABLE sheet_note (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200)  NOT NULL REFERENCES sheet (id) ON DELETE CASCADE,
++    added_on   DATE          NOT NULL,
++    added_by   VARCHAR(200)  NOT NULL,
++    text       VARCHAR(2000) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml
+new file mode 100644
+index 00000000..b6db1545
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.GET.yml
+@@ -0,0 +1,3 @@
++list:
++  class: net.officefloor.hq.app.note.ListSheetNotes
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+new file mode 100644
+index 00000000..637fa348
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/notes.POST.yml
+@@ -0,0 +1,3 @@
++add:
++  class: net.officefloor.hq.app.note.AddSheetNote
++  govern: [ transaction ]
