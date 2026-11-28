@@ -45,6 +45,8 @@ interface Person {
   aliases?: string[];
   /** Whether the person's name or an alias is used as a name or alias on another sheet of the sheet's tree. */
   clashing?: boolean;
+  /** The sheet the person was transferred from; null when they were not transferred here. */
+  origin?: string | null;
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -421,6 +423,7 @@ function csvField(v: string): string {
             >
               Down
             </button>
+            — from <span data-testid="person-origin">{{ p.origin ?? '' }}</span>
             — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>

@@ -73,7 +73,7 @@ public class PersonRepository {
     private static final String SELECT =
             "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
                     + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + ", p.terms, p.contact FROM person p";
+                    + ", p.terms, p.contact, p.origin_sheet FROM person p";
 
     /** The people (each with only their first grade) with every grade they have. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
@@ -105,7 +105,7 @@ public class PersonRepository {
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
-                    List.copyOf(own), clashing));
+                    List.copyOf(own), clashing, p.origin()));
         }
         return out;
     }
@@ -125,7 +125,7 @@ public class PersonRepository {
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
-            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false);
+            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false, rs.getString(13));
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -379,6 +379,17 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person WHERE id = ? AND sheet_id = ?", fromId, sheetId);
     }
 
+    /** Where a transferred person came from: the sheet, and the name they had there. */
+    public record Origin(String sheet, String name) {
+    }
+
+    /** The origins of the people on the sheet named so (case and surrounding spaces ignored) who were transferred here. */
+    public List<Origin> originsOf(String sheetId, String name) {
+        return jdbc.query("SELECT origin_sheet, origin_name FROM person WHERE sheet_id = ?"
+                + " AND origin_sheet IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY id",
+                (rs, n) -> new Origin(rs.getString(1), rs.getString(2)), sheetId, name);
+    }
+
     /** A person transferred to another sheet: their id there, and each claim's id there by its id here. */
     public record Transferred(long personId, Map<Long, Long> claimIds) {
     }
@@ -398,8 +409,8 @@ public class PersonRepository {
     public Transferred transfer(String sheetId, long id, String toSheet) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact, position)"
-                    + " SELECT ?, name, grade, terms, contact, " + NEXT_POSITION
+            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact, position, origin_sheet, origin_name)"
+                    + " SELECT ?, name, grade, terms, contact, " + NEXT_POSITION + ", sheet_id, name"
                     + " FROM person WHERE id = ? AND sheet_id = ?", new String[] { "ID" });
             ps.setString(1, toSheet);
             ps.setString(2, toSheet);

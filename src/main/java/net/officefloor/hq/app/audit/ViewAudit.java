@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.InvalidSheetException;
 import net.officefloor.hq.app.sheet.SheetIds;
 import net.officefloor.web.ObjectResponse;
@@ -14,7 +15,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /**
  * The sheet's audit lines as the file holds them, newest first. With a name, only the lines about
- * that person: those carrying name=&lt;name&gt; or person=&lt;name&gt; (case and surrounding spaces ignored).
+ * that person: those carrying name=&lt;name&gt; or person=&lt;name&gt; (case and surrounding spaces ignored),
+ * then, for a person transferred here, the lines about them from the sheet they came from, newest first.
  */
 public class ViewAudit {
 
@@ -23,7 +25,7 @@ public class ViewAudit {
 
     public void view(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "name", required = false) String name, Audit audit,
-            ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
+            PersonRepository people, ObjectResponse<AuditViewResponse> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         List<String> lines = new ArrayList<>();
@@ -31,6 +33,18 @@ public class ViewAudit {
             if (wanted.isEmpty() || about(line, wanted)) lines.add(line);
         }
         java.util.Collections.reverse(lines);
+        if (!wanted.isEmpty()) {
+            // A person transferred here: then the lines about them from the sheet they came from, newest first.
+            for (PersonRepository.Origin origin : people.originsOf(id, wanted)) {
+                String was = origin.name().trim().toLowerCase(Locale.ROOT);
+                List<String> before = new ArrayList<>();
+                for (String line : audit.linesFor(origin.sheet())) {
+                    if (about(line, was)) before.add(line);
+                }
+                java.util.Collections.reverse(before);
+                lines.addAll(before);
+            }
+        }
         response.send(new AuditViewResponse(lines));
     }
 
