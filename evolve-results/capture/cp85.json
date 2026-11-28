@@ -1,0 +1,64 @@
+{
+  "checkpoint": 85,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp85_grace-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "786eda07dc8ccd54fa41a424381ab8b826ab4e0e",
+  "reset_sha": "",
+  "preagent_sha": "e6200ca84d0ffd0ce6f3b178a5bbb606b0665720",
+  "prev_sha": "e6200ca84d0ffd0ce6f3b178a5bbb606b0665720",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2632345999999999,
+    "input_tokens": 54,
+    "output_tokens": 14744,
+    "cache_read_tokens": 1614413,
+    "cache_creation_tokens": 80657,
+    "num_turns": 27,
+    "duration_ms": 352546,
+    "duration_api_ms": 140030,
+    "model": "claude-opus-5-5",
+    "session_id": "431630ef-25b0-4241-99f0-58c973f94fbb",
+    "stop_reason": "success",
+    "result_text": "Grace days per grade are in, and all 4 tests in `bin/e2e` pass.\n\n**What it does now**\n- **Settings:** each grade A, B and C has a grace-days field, a from-date field (blank means the sheet's today) and a line showing the value in force. Grace values are kept by date, the same way as the floor. Leaving the value blank means no grace from that date. A value that isn't a whole number of days is refused with an error.\n- **Audit:** a save writes `SETTING_CHANGED ... key=grace-<grade> value=<days>`, with `from=<date>` added when a from-date was given.\n- **Overdue and late charge:** the app finds the person's grade on the claim's date, then the grace for that grade on that date. The claim is overdue only once its due-by plus the grace is before the sheet's today, and the late charge's 30-day boundaries count from that later day. The due-by shown on the claim doesn't change.\n- **Where it's calculated:** the server and the screen each do this calculation, so I changed both. On the server it's `Rollup.java`, which covers totals, rollups, statements and claim status changes. On the screen it's `claims.ts`, `people.ts` and `session.ts`.\n- **Stored data:** grace values go in the existing dated-settings table, so no database change was needed.\n\n**One thing I added that the request didn't ask for:** a grace change writes ROLLUP/TOTALS audit lines for any figures it changes, the same as a change to the floor, late percent or cap. No test checks this, because none of their grace changes move a figure, so no lines are written. Say if you'd rather grace changes didn't audit figures.\n\nThe older sheet-wide `grace-days` setting, which closes periods when today changes, is separate and unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2632345999999999,
+        "num_turns": 27,
+        "duration_ms": 352546,
+        "duration_api_ms": 140030,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp85.agent.jsonl",
+  "agent_diff_file": "cp85.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
