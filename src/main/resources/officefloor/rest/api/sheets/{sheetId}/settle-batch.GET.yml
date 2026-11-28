@@ -1,0 +1,3 @@
+last:
+  class: net.officefloor.hq.app.claim.LastSettleBatch
+  govern: [ readonly-transaction ]

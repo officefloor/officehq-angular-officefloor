@@ -271,6 +271,7 @@ function csvField(v: string): string {
         <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
           Settle selected claims
         </button>
+        Last batch <strong data-testid="bulk-settle-batch">{{ lastBatch() ?? '' }}</strong>
         @if (bulkSettleResult(); as r) {
           <p role="status">
             Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
@@ -751,6 +752,8 @@ export class People {
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkSettleError = signal<string | null>(null);
   protected readonly bulkSettling = signal(false);
+  /** The number of the sheet's last settle batch; null when there has been none. */
+  protected readonly lastBatch = signal<number | null>(null);
   /** The person (by id; blank: none chosen) to move the selected claims to. */
   protected readonly bulkReassignTo = signal('');
   /** What the last bulk move reported; cleared while the next one runs. */
@@ -803,6 +806,7 @@ export class People {
         this.bulkOpenError.set(null);
         this.bulkSettleResult.set(null);
         this.bulkSettleError.set(null);
+        this.lastBatch.set(null);
         this.bulkReassignTo.set('');
         this.bulkReassignResult.set(null);
         this.bulkReassignError.set(null);
@@ -1365,13 +1369,17 @@ export class People {
     try {
       const base = `/api/sheets/${encodeURIComponent(sheet)}`;
       const r = await firstValueFrom(
-        this.http.post<{ settled: number; refused: number }>(`${base}/bulk-settle`, { by, claimIds }),
+        this.http.post<{ settled: number; refused: number; lastBatch: number | null }>(`${base}/bulk-settle`, {
+          by,
+          claimIds,
+        }),
       );
       const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
       if (this.session.sheet() === sheet) {
         this.claims.set(claims);
         this.selectedClaims.set(new Set());
-        this.bulkSettleResult.set(r);
+        this.lastBatch.set(r.lastBatch ?? null);
+        this.bulkSettleResult.set({ settled: r.settled, refused: r.refused });
       }
     } catch (err) {
       this.bulkSettleError.set(
@@ -1540,7 +1548,7 @@ export class People {
     const n = ++this.fetches;
     try {
       const by = this.session.user() ?? '';
-      const [list, claims, rates, periods, patrons, watched] = await Promise.all([
+      const [list, claims, rates, periods, patrons, watched, batch] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
@@ -1549,9 +1557,13 @@ export class People {
         firstValueFrom(
           this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`, { params: { by } }),
         ),
+        firstValueFrom(
+          this.http.get<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
+        ),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
+        this.lastBatch.set(batch.last ?? null);
         this.claims.set(claims);
         this.rates.set(rates);
         this.periods.set(periods);

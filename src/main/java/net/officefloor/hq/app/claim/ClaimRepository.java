@@ -63,7 +63,13 @@ public class ClaimRepository {
                     comments.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
                             .add(rs.getString(2) + " on " + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
                 }, sheetId);
-        for (ClaimResponse c : found) out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())));
+        java.util.Map<Long, Integer> batches = new java.util.HashMap<>();
+        jdbc.query("SELECT id, batch FROM claim WHERE sheet_id = ? AND batch IS NOT NULL",
+                rs -> {
+                    batches.put(rs.getLong(1), rs.getInt(2));
+                }, sheetId);
+        for (ClaimResponse c : found)
+            out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id())));
         return out;
     }
 
@@ -156,6 +162,29 @@ public class ClaimRepository {
     /** Fix (or, with null, leave live) a settled claim's due. */
     public void setSettledDue(String sheetId, long id, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, id, sheetId);
+    }
+
+    /**
+     * Start the sheet's next settle batch, made by a user, and return its number (1, 2, ...); the sheet's
+     * row is locked first, so two batches at once never share a number.
+     */
+    public int nextBatch(String sheetId, String by) {
+        jdbc.queryForList("SELECT id FROM sheet WHERE id = ? FOR UPDATE", String.class, sheetId);
+        Integer n = jdbc.queryForObject("SELECT COALESCE(MAX(number), 0) + 1 FROM settle_batch WHERE sheet_id = ?",
+                Integer.class, sheetId);
+        jdbc.update("INSERT INTO settle_batch (sheet_id, number, by_user) VALUES (?, ?, ?)", sheetId, n, by);
+        return n;
+    }
+
+    /** The number of the sheet's last settle batch; null when there has been none. */
+    public Integer lastBatch(String sheetId) {
+        return jdbc.queryForObject("SELECT MAX(number) FROM settle_batch WHERE sheet_id = ?", Integer.class, sheetId);
+    }
+
+    /** Mark a claim as settled by a settle batch (null: by none). */
+    public void setBatch(String sheetId, long id, Integer batch) {
+        jdbc.update("UPDATE claim SET batch = ? WHERE id = ? AND sheet_id = ? AND batch IS DISTINCT FROM ?",
+                batch, id, sheetId, batch);
     }
 
     /** Take the sheet's next claim number; atomic, so two openings at once never share one. */

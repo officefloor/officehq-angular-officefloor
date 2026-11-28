@@ -190,6 +190,8 @@ public class ChangeClaimStatus {
             claims.setNumber(id, cid, number);
         }
         if (voidReason != null) claims.setVoidReason(id, cid, voidReason);
+        // Settled one at a time (or rejected back to OPEN): no longer settled by a batch.
+        if (action.equals("settle") || action.equals("reject")) claims.setBatch(id, cid, null);
         // A voided claim keeps its number (still never reused).
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()

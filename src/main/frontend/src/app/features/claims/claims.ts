@@ -55,6 +55,8 @@ export interface Claim {
   voidReason?: string | null;
   /** Its comments, in the order written ("<user> on <date>: <text>"). */
   comments?: string[];
+  /** The number of the settle batch that settled it; null when it was not settled by one. */
+  batch?: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -303,6 +305,7 @@ export function dueText(d: number | null): string {
           — tags <span data-testid="claim-tags">{{ (c.tags ?? []).join(', ') }}</span>
           — corrects <span data-testid="claim-corrects">{{ c.corrects ?? '' }}</span>
           — <span data-testid="claim-status">{{ c.status }}</span>
+          — batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
           — deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span>
