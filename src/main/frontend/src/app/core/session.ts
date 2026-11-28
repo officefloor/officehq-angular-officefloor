@@ -103,7 +103,7 @@ export class Session {
   readonly cap = computed(() => blankToNull(valueIn(this.dated(), 'cap', this.today())));
   /** The active sheet's clerk limit (two decimals) in force on its today, or null when blank (no limit). */
   readonly clerkLimit = computed(() => blankToNull(valueIn(this.dated(), 'clerk-limit', this.today())));
-  /** The active sheet's terms in days in force on its today: a claim's due-by is its date plus the terms in force on its date. */
+  /** The active sheet's terms in days in force on its today: a claim's due-by is its date plus the terms in force on the day it was created. */
   readonly terms = computed(() => Number(valueIn(this.dated(), 'terms', this.today()) ?? '14'));
   /** Each grade's own terms in days in force on the sheet's today, by grade; a grade without its own is absent. */
   readonly gradeTerms = computed(() => {

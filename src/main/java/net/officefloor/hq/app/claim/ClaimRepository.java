@@ -453,14 +453,23 @@ public class ClaimRepository {
         return id;
     }
 
-    /** The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now. */
+    /**
+     * The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now: the
+     * terms in force on the day it is created (the sheet's today) counted from its date.
+     */
     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
-        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, date));
+        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, createdOn(sheetId, date)));
     }
 
-    /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with. */
+    /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with if added now. */
     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
-        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, date));
+        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, createdOn(sheetId, date)));
+    }
+
+    /** The day a claim added now is created: the sheet's today (the claim's date when the sheet has none). */
+    private LocalDate createdOn(String sheetId, LocalDate date) {
+        LocalDate today = today(sheetId);
+        return today != null ? today : date;
     }
 
     /** The terms-th business day after a claim's date, skipping weekends and the sheet's holidays now. */

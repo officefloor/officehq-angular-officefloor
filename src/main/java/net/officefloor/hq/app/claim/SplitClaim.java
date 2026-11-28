@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Split an amount off an OPEN claim: the claim keeps the rest and loses any figure a statement bound it
  * to; a new OPEN claim with the amount split off, the same date and note, the next number, opened by the
- * user, its due-by fixed now from the terms in force on the date and naming the original's number as
+ * user, its due-by fixed now from the terms in force on the sheet's today and naming the original's number as
  * split-from, is listed under the person. A claim that is not OPEN, deferred, or in a closed period, an
  * amount not more than 0.00 and less than the claim's, or a user whose role may not open a claim is
  * refused, writing nothing. Responds with the original, then the new claim.
