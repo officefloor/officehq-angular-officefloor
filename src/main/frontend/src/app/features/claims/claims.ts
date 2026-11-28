@@ -205,6 +205,13 @@ export function dueText(d: number | null): string {
     <ul [attr.aria-label]="'Claims of ' + personName()">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <input
+            type="checkbox"
+            data-testid="claim-select"
+            [attr.aria-label]="'Select claim ' + c.id"
+            [checked]="selected().has(c.id)"
+            (change)="selectedChange.emit({ id: c.id, selected: checkedValue($event) })"
+          />
           No. <span data-testid="claim-number">{{ c.number ?? '' }}</span> —
           <span data-testid="claim-amount">{{ c.amount }}</span>
           on <span data-testid="claim-date">{{ c.date }}</span>
@@ -250,6 +257,10 @@ export class Claims {
   readonly rates = input<Rate[]>([]);
   /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
   readonly periods = input<Period[]>([]);
+  /** The ids of the claims selected for a bulk action (across all people). */
+  readonly selected = input<ReadonlySet<number>>(new Set());
+  /** A claim's checkbox was ticked or cleared. */
+  readonly selectedChange = output<{ id: number; selected: boolean }>();
   /** A claim was added or saved. */
   readonly saved = output<Claim>();
 
@@ -267,6 +278,10 @@ export class Claims {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected checkedValue(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
   }
 
   protected periodName(c: Claim): string {

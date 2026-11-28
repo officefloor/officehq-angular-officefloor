@@ -131,6 +131,20 @@ function csvField(v: string): string {
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
+      <section aria-label="Selected claims">
+        <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+          Open selected claims
+        </button>
+        @if (bulkOpenResult(); as r) {
+          <p role="status">
+            Opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
+            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkOpenError(); as err) {
+          <p role="alert" data-testid="bulk-open-error">{{ err }}</p>
+        }
+      </section>
       <ul data-testid="people-list">
         @for (p of listed(); track p.id) {
           <li [attr.data-testid]="'person-row-' + p.id">
@@ -225,6 +239,8 @@ function csvField(v: string): string {
               [rates]="rates()"
               [periods]="periods()"
               [claims]="claimsByPerson().get(p.id) ?? []"
+              [selected]="selectedClaims()"
+              (selectedChange)="selectClaim($event.id, $event.selected)"
               (saved)="claimSaved($event)"
             />
           </li>
@@ -368,6 +384,12 @@ export class People {
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   private fetches = 0;
+  /** The claims ticked for a bulk action. */
+  protected readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+  /** What the last bulk open reported; cleared while the next one runs. */
+  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkOpenError = signal<string | null>(null);
+  protected readonly bulkOpening = signal(false);
   protected readonly quickName = signal('');
   protected readonly quickAmount = signal('');
   protected readonly quickError = signal<string | null>(null);
@@ -389,6 +411,9 @@ export class People {
         this.rowError.set(null);
         this.quickError.set(null);
         this.retireDates.set(new Map());
+        this.selectedClaims.set(new Set());
+        this.bulkOpenResult.set(null);
+        this.bulkOpenError.set(null);
         this.reset();
         if (sheet !== null) void this.fetch(sheet);
       });
@@ -624,6 +649,54 @@ export class People {
     this.periods.update((list) =>
       [...list.filter((x) => x.name !== p.name), p].sort((a, b) => a.from.localeCompare(b.from)),
     );
+  }
+
+  protected selectClaim(id: number, selected: boolean): void {
+    this.selectedClaims.update((s) => {
+      const next = new Set(s);
+      if (selected) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    this.bulkOpenError.set(null);
+  }
+
+  /**
+   * Open the selected claims together: the server opens and numbers each that can be opened in list
+   * order, and leaves each that cannot as it is. Shows how many were opened and how many refused.
+   */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpening()) return;
+    this.bulkOpenResult.set(null);
+    this.bulkOpenError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.bulkOpenError.set('Load a sheet first.');
+      return;
+    }
+    const claimIds = [...this.selectedClaims()];
+    this.bulkOpening.set(true);
+    try {
+      const base = `/api/sheets/${encodeURIComponent(sheet)}`;
+      const r = await firstValueFrom(
+        this.http.post<{ opened: number; refused: number }>(`${base}/bulk-open`, { by, claimIds }),
+      );
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${base}/claims`));
+      if (this.session.sheet() === sheet) {
+        this.claims.set(claims);
+        this.selectedClaims.set(new Set());
+        this.bulkOpenResult.set(r);
+      }
+    } catch (err) {
+      this.bulkOpenError.set(
+        err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+          ? err.error
+          : 'The selected claims could not be opened.',
+      );
+    } finally {
+      this.bulkOpening.set(false);
+    }
   }
 
   protected claimSaved(c: Claim): void {

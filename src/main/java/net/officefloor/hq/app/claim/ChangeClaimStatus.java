@@ -23,6 +23,22 @@ public class ChangeClaimStatus {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
         String action = request == null || request.action() == null ? "" : request.action().trim();
+        long cid;
+        try {
+            cid = Long.parseLong(claimId);
+        } catch (NumberFormatException e) {
+            throw new InvalidSheetException("No such claim.");
+        }
+        response.send(apply(id, by, cid, action, claims, periods, settings, audit, rollup));
+    }
+
+    /**
+     * Apply one status change to one claim of a sheet, returning the changed claim; a change that is
+     * not allowed throws before anything is written (to the store or the audit file).
+     */
+    static ClaimResponse apply(String id, String by, long cid, String action, ClaimRepository claims,
+            PeriodRepository periods, SettingRepository settings, Audit audit, Rollup rollup)
+            throws InvalidSheetException {
         List<String> from;
         String to;
         String event;
@@ -43,12 +59,6 @@ public class ChangeClaimStatus {
                 event = "CLAIM_VOIDED";
             }
             default -> throw new InvalidSheetException("Unknown status change.");
-        }
-        long cid;
-        try {
-            cid = Long.parseLong(claimId);
-        } catch (NumberFormatException e) {
-            throw new InvalidSheetException("No such claim.");
         }
         ClaimResponse claim = claims.find(id, cid);
         if (claim == null) throw new InvalidSheetException("No such claim.");
@@ -103,9 +113,9 @@ public class ChangeClaimStatus {
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (action.equals("settle") ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : ""));
         rollup.report(id, by, figuresBefore);
-        response.send(new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+        return new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
-                claim.corrects()));
+                claim.corrects());
     }
 
     /**
