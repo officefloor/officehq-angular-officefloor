@@ -77,6 +77,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * claim whose person's grade on the sheet's today has one in force on that day, it is the clerk limit
  * in place of the sheet's.
  * <p>
+ * score-mid and score-high (not dated) take a whole number, or blank: while both are set, each person
+ * shows a band, HIGH at or above score-high, MID at or above score-mid, else LOW.
+ * <p>
  * review-sla (not dated) takes a whole number of days, or blank for none: a REVIEW claim whose review
  * day (the sheet's today when it went to REVIEW) plus them is before the sheet's today is review-late.
  */
@@ -108,16 +111,23 @@ public class ChangeSetting {
         boolean pot = SettingRepository.POT.equals(key);
         boolean alert = SettingRepository.ALERT_THRESHOLD.equals(key);
         boolean parent = SettingRepository.PARENT.equals(key);
+        boolean score = SettingRepository.SCORE_MID.equals(key) || SettingRepository.SCORE_HIGH.equals(key);
         boolean fiscal = SettingRepository.FISCAL_START_MONTH.equals(key);
         boolean kinds = SettingRepository.PROOF_KINDS.equals(key);
         boolean defaultGrade = SettingRepository.DEFAULT_GRADE.equals(key);
         boolean limit = SettingRepository.CLERK_LIMIT.equals(key)
                 || SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.CLERK_LIMIT + "-" + g).equals(key));
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!defaultGrade && !perm && !kinds && !limit && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
+        if (!score && !defaultGrade && !perm && !kinds && !limit && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !rounding && !proof && !note && !review && !grace && !escalate && !reviewSla && !gradeGrace && !pot && !alert && !parent && !fiscal) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
-        if (defaultGrade) {
+        if (score) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.matches("-?\\d{1,9}"))
+                throw new InvalidSheetException("Enter the score " + (SettingRepository.SCORE_MID.equals(key) ? "mid" : "high")
+                        + " threshold as a whole number, or leave it blank.");
+            else value = String.valueOf(Integer.parseInt(raw));
+        } else if (defaultGrade) {
             if (raw.isEmpty()) value = null;
             else if (!SettingRepository.GRADES.contains(raw))
                 throw new InvalidSheetException("Choose the default grade: A, B or C, or leave it blank for A.");

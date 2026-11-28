@@ -39,6 +39,10 @@ interface SettingsResponse {
   escalateAfter?: number | null;
   /** Whole days; null when blank (none): a REVIEW claim whose review day plus these is before the sheet's today is review-late. */
   reviewSla?: number | null;
+  /** A whole number; null when blank: a person whose score is at or above it is MID (while both thresholds are set). */
+  scoreMid?: number | null;
+  /** A whole number; null when blank: a person whose score is at or above it is HIGH (while both thresholds are set). */
+  scoreHigh?: number | null;
   /** One of the grades; null when blank (A): the grade the quick-add bar and a blank import grade give a new person. */
   defaultGrade?: string | null;
   /** The proof kinds, comma separated; '' when blank (none): a claim above the proof threshold needs a proof of each. */
@@ -440,6 +444,26 @@ function errorText(err: unknown, fallback: string): string {
           (keydown.delete)="reviewSlaTouched.set(true); settingsError.set(null)"
           (keydown.backspace)="reviewSlaTouched.set(true); settingsError.set(null)"
         />
+        <label for="setting-score-mid">Score mid threshold (whole number; a score at or above it is MID; blank: no bands)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          [value]="scoreMidInput()"
+          (input)="scoreMidInput.set(inputValue($event)); scoreMidTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="scoreMidTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="scoreMidTouched.set(true); settingsError.set(null)"
+        />
+        <label for="setting-score-high">Score high threshold (whole number; a score at or above it is HIGH; blank: no bands)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          [value]="scoreHighInput()"
+          (input)="scoreHighInput.set(inputValue($event)); scoreHighTouched.set(true); settingsError.set(null)"
+          (keydown.delete)="scoreHighTouched.set(true); settingsError.set(null)"
+          (keydown.backspace)="scoreHighTouched.set(true); settingsError.set(null)"
+        />
         <label for="setting-default-grade">Default grade (A, B or C; a new person from the quick-add bar or an import line with a blank grade; blank: A)</label>
         <input
           id="setting-default-grade"
@@ -514,6 +538,8 @@ function errorText(err: unknown, fallback: string): string {
       <p>Grace days (blank: off): <span data-testid="setting-grace-days-current">{{ graceDays() ?? '' }}</span></p>
       <p>Escalation gap (blank: off): <span data-testid="setting-escalate-after-current">{{ escalateAfter() ?? '' }}</span></p>
       <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{{ session.reviewSla() ?? '' }}</span></p>
+      <p>Score mid threshold (blank: none): <span data-testid="setting-score-mid-current">{{ session.scoreMid() ?? '' }}</span></p>
+      <p>Score high threshold (blank: none): <span data-testid="setting-score-high-current">{{ session.scoreHigh() ?? '' }}</span></p>
       <p>Default grade (blank: A): <span data-testid="setting-default-grade-current">{{ defaultGrade() ?? '' }}</span></p>
       <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{{ proofKinds() }}</span></p>
       <p>Period numbering from (blank: off): <span data-testid="setting-period-numbering-from-current">{{ numberingFrom() ?? '' }}</span></p>
@@ -612,6 +638,10 @@ export class Settings {
   protected readonly escalateAfter = signal<number | null>(null);
   protected readonly reviewSlaInput = signal('');
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly scoreMidInput = signal('');
+  protected readonly scoreMidTouched = signal(false);
+  protected readonly scoreHighInput = signal('');
+  protected readonly scoreHighTouched = signal(false);
   protected readonly defaultGradeInput = signal('');
   protected readonly defaultGradeTouched = signal(false);
   /** The default grade as set; null when blank (A). */
@@ -655,6 +685,8 @@ export class Settings {
         this.graceDays.set(null);
         this.escalateAfter.set(null);
         this.session.reviewSla.set(null);
+        this.session.scoreMid.set(null);
+        this.session.scoreHigh.set(null);
         this.defaultGrade.set(null);
         this.proofKinds.set('');
         this.session.pot.set(null);
@@ -753,6 +785,8 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? null);
     this.escalateAfter.set(s.escalateAfter ?? null);
     this.session.reviewSla.set(s.reviewSla ?? null);
+    this.session.scoreMid.set(s.scoreMid ?? null);
+    this.session.scoreHigh.set(s.scoreHigh ?? null);
     this.defaultGrade.set(s.defaultGrade ?? null);
     this.proofKinds.set(s.proofKinds ?? '');
     this.session.pot.set(s.pot ?? null);
@@ -820,7 +854,7 @@ export class Settings {
     const cap = this.capInput().trim();
     if (
       this.limitTouched() ||
-      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
+      (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.roundingTouched() && !this.proofTouched() && !this.noteTouched() && !this.reviewTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.scoreMidTouched() && !this.scoreHighTouched() && !this.defaultGradeTouched() && !this.proofKindsTouched() && !this.potTouched() && !this.alertTouched() && !this.fiscalTouched() && !this.parentTouched() &&
         Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.gradeProofInput()).length === 0 && Object.keys(this.gradeLimitInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
@@ -1008,6 +1042,22 @@ export class Settings {
       }
       changes.push({ key: 'review-sla', value: sla });
     }
+    if (this.scoreMidTouched()) {
+      const mid = this.scoreMidInput().trim();
+      if (mid !== '' && !/^-?\d{1,9}$/.test(mid)) {
+        this.settingsError.set('Enter the score mid threshold as a whole number, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'score-mid', value: mid });
+    }
+    if (this.scoreHighTouched()) {
+      const high = this.scoreHighInput().trim();
+      if (high !== '' && !/^-?\d{1,9}$/.test(high)) {
+        this.settingsError.set('Enter the score high threshold as a whole number, or leave it blank.');
+        return;
+      }
+      changes.push({ key: 'score-high', value: high });
+    }
     if (this.defaultGradeTouched()) {
       const grade = this.defaultGradeInput().trim();
       if (grade !== '' && !(GRADES as readonly string[]).includes(grade)) {
@@ -1104,6 +1154,12 @@ export class Settings {
         } else if (key === 'review-sla') {
           this.reviewSlaInput.set('');
           this.reviewSlaTouched.set(false);
+        } else if (key === 'score-mid') {
+          this.scoreMidInput.set('');
+          this.scoreMidTouched.set(false);
+        } else if (key === 'score-high') {
+          this.scoreHighInput.set('');
+          this.scoreHighTouched.set(false);
         } else if (key === 'default-grade') {
           this.defaultGradeInput.set('');
           this.defaultGradeTouched.set(false);

@@ -721,6 +721,7 @@ const PERSON_COLUMNS = [
             — overdue <span data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</span>
             }
             — score <span data-testid="person-score">{{ scoreOf(p) }}</span>
+            <span data-testid="person-band">{{ bandOf(p) }}</span>
             @if (shows('overdue-total')) {
             totalling <span data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</span>
             }
@@ -2385,6 +2386,18 @@ export class People {
   protected scoreOf(p: Person): string {
     const scaled = this.splitOf(p).settled - 5 * 10000 * this.overdueOf(p.id).count;
     return String(divHalfEven(scaled, 10000) + 0);
+  }
+
+  /**
+   * A person's band while both score thresholds are set: HIGH at or above the high one, MID at or above
+   * the mid one, else LOW; '' while either is blank.
+   */
+  protected bandOf(p: Person): string {
+    const mid = this.session.scoreMid();
+    const high = this.session.scoreHigh();
+    if (mid === null || high === null) return '';
+    const score = Number(this.scoreOf(p));
+    return score >= high ? 'HIGH' : score >= mid ? 'MID' : 'LOW';
   }
 
   protected claimedOf(personId: number): string {

@@ -127,6 +127,10 @@ export class Session {
   readonly parent = signal<string | null>(null);
   /** The active sheet's review SLA in days, or null when blank (none). Kept by the settings. */
   readonly reviewSla = signal<number | null>(null);
+  /** The active sheet's score-mid threshold (a whole number), or null when blank. Kept by the settings. */
+  readonly scoreMid = signal<number | null>(null);
+  /** The active sheet's score-high threshold (a whole number), or null when blank. Kept by the settings. */
+  readonly scoreHigh = signal<number | null>(null);
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
   readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
   /** What a claim's due depends on beyond its rate: the late percents, the terms, the sheet's today and the policy date. */

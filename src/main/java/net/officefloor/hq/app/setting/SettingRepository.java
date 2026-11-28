@@ -41,6 +41,10 @@ public class SettingRepository {
     public static final String POT = "pot";
     /** The alert threshold (two decimals): a person whose due-total crosses above it is audited as ALERT; blank: off. Not dated. */
     public static final String ALERT_THRESHOLD = "alert-threshold";
+    /** The score at or above which a person's band is MID (whole number; blank: no bands). Not dated. */
+    public static final String SCORE_MID = "score-mid";
+    /** The score at or above which a person's band is HIGH (whole number; blank: no bands). Not dated. */
+    public static final String SCORE_HIGH = "score-high";
     /** The parent sheet's id (not dated): a grade with no rate in force on a date takes its ancestors' rate. */
     public static final String PARENT = "parent";
     /** The month (1 to 12) the sheet's fiscal year starts in; not dated. */
@@ -313,6 +317,12 @@ public class SettingRepository {
     public java.util.List<String> children(String sheetId) {
         return jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = ? AND setting_val = ? ORDER BY sheet_id",
                 String.class, PARENT, sheetId);
+    }
+
+    /** The score threshold set under the key (score-mid or score-high), or null when blank. */
+    public Integer scoreThreshold(String sheetId, String key) {
+        String v = get(sheetId, key);
+        return v == null || v.isEmpty() ? null : Integer.valueOf(v);
     }
 
     /** The alert threshold as set (two decimals), or null when blank (off). */
