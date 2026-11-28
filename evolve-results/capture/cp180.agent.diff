@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 827668ec..34ac6332 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -103,7 +103,7 @@ export class Session {
+   readonly cap = computed(() => blankToNull(valueIn(this.dated(), 'cap', this.today())));
+   /** The active sheet's clerk limit (two decimals) in force on its today, or null when blank (no limit). */
+   readonly clerkLimit = computed(() => blankToNull(valueIn(this.dated(), 'clerk-limit', this.today())));
+-  /** The active sheet's terms in days in force on its today: a claim's due-by is its date plus the terms in force on its date. */
++  /** The active sheet's terms in days in force on its today: a claim's due-by is its date plus the terms in force on the day it was created. */
+   readonly terms = computed(() => Number(valueIn(this.dated(), 'terms', this.today()) ?? '14'));
+   /** Each grade's own terms in days in force on the sheet's today, by grade; a grade without its own is absent. */
+   readonly gradeTerms = computed(() => {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 29a311de..e37d074f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -453,14 +453,23 @@ public class ClaimRepository {
+         return id;
+     }
+ 
+-    /** The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now. */
++    /**
++     * The due-by a claim of a person on the sheet dated {@code date} would be fixed with if added now: the
++     * terms in force on the day it is created (the sheet's today) counted from its date.
++     */
+     public LocalDate dueByFor(String sheetId, long personId, LocalDate date) {
+-        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, date));
++        return businessDaysAfter(sheetId, date, termsOf(sheetId, personId, createdOn(sheetId, date)));
+     }
+ 
+-    /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with. */
++    /** The due-by a claim dated {@code date} of a person not yet on the sheet (no own terms, of this grade) would be fixed with if added now. */
+     public LocalDate dueByForGrade(String sheetId, String grade, LocalDate date) {
+-        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, date));
++        return businessDaysAfter(sheetId, date, termsOfGrade(sheetId, grade, createdOn(sheetId, date)));
++    }
++
++    /** The day a claim added now is created: the sheet's today (the claim's date when the sheet has none). */
++    private LocalDate createdOn(String sheetId, LocalDate date) {
++        LocalDate today = today(sheetId);
++        return today != null ? today : date;
+     }
+ 
+     /** The terms-th business day after a claim's date, skipping weekends and the sheet's holidays now. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 5a1cf29a..42479fcd 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * Split an amount off an OPEN claim: the claim keeps the rest and loses any figure a statement bound it
+  * to; a new OPEN claim with the amount split off, the same date and note, the next number, opened by the
+- * user, its due-by fixed now from the terms in force on the date and naming the original's number as
++ * user, its due-by fixed now from the terms in force on the sheet's today and naming the original's number as
+  * split-from, is listed under the person. A claim that is not OPEN, deferred, or in a closed period, an
+  * amount not more than 0.00 and less than the claim's, or a user whose role may not open a claim is
+  * refused, writing nothing. Responds with the original, then the new claim.
