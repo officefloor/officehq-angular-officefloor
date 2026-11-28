@@ -9,6 +9,7 @@ import { Settings } from '../settings/settings';
 import { Delegation } from '../delegation/delegation';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Holidays } from '../holidays/holidays';
+import { TreeSearch } from '../search/tree-search';
 import { Header } from '../header/header';
 import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
 import { VoidReasonsList } from '../void-reasons/void-reasons';
@@ -159,7 +160,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans],
+  imports: [AuditViewer, Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList, ClaimTemplatesList, Pools, PersonPlans, TreeSearch],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -173,6 +174,7 @@ function csvField(v: string): string {
     <app-settings />
     <app-delegation />
     <app-holidays />
+    <app-tree-search />
     <app-audit-viewer />
     <app-void-reasons />
     <app-claim-templates />

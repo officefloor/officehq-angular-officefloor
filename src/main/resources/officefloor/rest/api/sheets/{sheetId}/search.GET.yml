@@ -1,0 +1,3 @@
+search:
+  class: net.officefloor.hq.app.search.SearchTree
+  govern: [ readonly-transaction ]
