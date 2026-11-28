@@ -147,7 +147,9 @@ public class ChangeClaimStatus {
                 + (settling ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : "")
                 + (action.equals("reject") ? " reason=" + why : ""));
         rollup.report(id, by, figuresBefore);
-        return new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+        claims.log(id, cid, to, by, claims.today(id), rollup.dueText(id, cid));
+        ClaimResponse changed = claims.find(id, cid);
+        return changed != null ? changed : new ClaimResponse(cid, claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                 settledDue == null ? null : settledDue.toPlainString(), openedBy, claim.stated(), claim.statedDue(),
                 claim.corrects(), claim.dueBy());
     }

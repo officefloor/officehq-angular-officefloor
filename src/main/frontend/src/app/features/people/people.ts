@@ -365,7 +365,11 @@ export class People {
   /** Per period: its due-total, as the periods list shows it. */
   protected readonly periodSummary = computed<PeriodSummary[]>(() => {
     const totals = this.periodDueTotals();
-    return this.periods().map((p) => ({ name: p.name, dueTotal: totals.get(p.name) ?? money(0) }));
+    // A closed period shows the due-total fixed when it was closed, as the periods list does.
+    return this.periods().map((p) => ({
+      name: p.name,
+      dueTotal: p.closed ? (p.closedTotal ?? money(0)) : (totals.get(p.name) ?? money(0)),
+    }));
   });
   /** Per status: how many of the sheet's claims have it. */
   protected readonly statusSummary = computed<StatusSummary[]>(() => {

@@ -120,6 +120,25 @@ public class Rollup {
         return total.setScale(2);
     }
 
+    /**
+     * A claim's due as the screen shows it now (two decimals), or "n/a" when it has no figure; null when
+     * there is no such claim on the sheet.
+     */
+    public String dueText(String sheetId, long claimId) {
+        List<ClaimResponse> claimList = claims.list(sheetId);
+        ClaimResponse c = null;
+        for (ClaimResponse x : claimList) if (x.id() == claimId) c = x;
+        if (c == null) return null;
+        PersonResponse p = null;
+        for (PersonResponse x : people.list(sheetId)) if (x.id() == c.personId()) p = x;
+        if (p == null) return null;
+        LocalDate today = sheets.today(sheetId);
+        Late late = new Late(today, settings.terms(sheetId), settings.latePct(sheetId));
+        BigDecimal d = claimDue(c, rateAt(rates.list(sheetId), p.gradeOn(c.date()), c.date()), settings.floor(sheetId),
+                late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today)));
+        return d == null ? "n/a" : d.setScale(2).toPlainString();
+    }
+
     /** Audit the figures that moved since {@code before}: one ROLLUP per changed person, then TOTALS. */
     public void report(String sheetId, String by, Snapshot before) {
         Snapshot after = snapshot(sheetId);

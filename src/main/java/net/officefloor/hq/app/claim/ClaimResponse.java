@@ -8,10 +8,25 @@ package net.officefloor.hq.app.claim;
  * it (null until opened), and whether its figure is bound by its person's last statement, with that
  * bound figure (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
  * negative amount), the number of the SETTLED claim of the same person it corrects (null otherwise), and
- * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then.
+ * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then, and its
+ * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>").
  */
 public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
-        String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy) {
+        String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+        java.util.List<String> log) {
+
+    /** A claim whose status log is not read here. */
+    public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+            String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy) {
+        this(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects, dueBy,
+                java.util.List.of());
+    }
+
+    /** The same claim with its status log. */
+    public ClaimResponse withLog(java.util.List<String> lines) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                statedDue, corrects, dueBy, lines == null ? java.util.List.of() : java.util.List.copyOf(lines));
+    }
 
     /** A claim whose due-by is not known here. */
     public ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,

@@ -30,6 +30,8 @@ export interface Claim {
   corrects: string | null;
   /** yyyy-mm-dd: fixed when the claim was created (its date plus its person's grade's terms then). */
   dueBy?: string | null;
+  /** Its status log, oldest first: one line per status it has had ("<STATUS> by <user> on <date> due=<due>"). */
+  log?: string[];
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -237,6 +239,11 @@ export function dueText(d: number | null): string {
           — <span data-testid="claim-status">{{ c.status }}</span>
           — stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span>
           — opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span>
+          <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
+            @for (line of c.log ?? []; track $index) {
+              <li data-testid="claim-log-line">{{ line }}</li>
+            }
+          </ol>
           <button type="button" data-testid="claim-open" [attr.aria-label]="'Open claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>
           <button type="button" data-testid="claim-settle" [attr.aria-label]="'Settle claim ' + c.id"

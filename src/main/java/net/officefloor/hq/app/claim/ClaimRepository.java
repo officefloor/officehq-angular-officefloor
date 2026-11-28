@@ -23,8 +23,29 @@ public class ClaimRepository {
 
     /** The sheet's claims, newest first. */
     public List<ClaimResponse> list(String sheetId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
-                ROW, sheetId);
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC",
+                ROW, sheetId));
+    }
+
+    /** Add a line to a claim's status log: its new status, who changed it, the sheet's today and its due then. */
+    public void log(String sheetId, long claimId, String status, String by, LocalDate on, String due) {
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, claimId, status, by, Date.valueOf(on), due);
+    }
+
+    /** The claims with their status logs (oldest line first), read from the sheet's log in one go. */
+    private List<ClaimResponse> withLogs(String sheetId, List<ClaimResponse> found) {
+        if (found.isEmpty()) return found;
+        java.util.Map<Long, List<String>> lines = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY seq",
+                rs -> {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(rs.getString(2) + " by " + rs.getString(3) + " on "
+                                    + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                }, sheetId);
+        List<ClaimResponse> out = new java.util.ArrayList<>(found.size());
+        for (ClaimResponse c : found) out.add(c.withLog(lines.get(c.id())));
+        return out;
     }
 
     private static final RowMapper<ClaimResponse> ROW = (rs, n) -> new ClaimResponse(rs.getLong(1), rs.getLong(2),
@@ -36,8 +57,8 @@ public class ClaimRepository {
 
     /** A person's claims on the sheet, newest first. */
     public List<ClaimResponse> ofPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by"
-                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId);
+        return withLogs(sheetId, jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by"
+                + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC, id DESC", ROW, sheetId, personId));
     }
 
     /** Bind (stated, with its figure; null when n/a) or unbind (not stated) a claim. */
@@ -51,7 +72,7 @@ public class ClaimRepository {
         List<ClaimResponse> found = jdbc.query(
                 "SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE id = ? AND sheet_id = ?",
                 ROW, claimId, sheetId);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withLogs(sheetId, found).get(0);
     }
 
     /** The sheet's claim with a number, or null when no claim there has it. */
