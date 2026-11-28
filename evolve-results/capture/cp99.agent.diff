@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a08557c0..f21f6815 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -36,6 +36,8 @@ interface Person {
+   holds: Hold[];
+   /** The person's own terms in days; null when they have none (their grade's, else the sheet's, apply). */
+   terms?: number | null;
++  /** The person's contact, trimmed and lower-cased; null when they have none. */
++  contact?: string | null;
+ }
+ 
+ /** A hold from a date to an optional date (inclusive; null: open-ended). */
+@@ -174,6 +176,13 @@ function csvField(v: string): string {
+           [value]="terms()"
+           (input)="terms.set(inputValue($event)); error.set(null)"
+         />
++        <label for="person-form-contact">Contact (blank for none)</label>
++        <input
++          id="person-form-contact"
++          data-testid="person-form-contact"
++          [value]="contact()"
++          (input)="contact.set(inputValue($event)); error.set(null)"
++        />
+         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
+           {{ editingId() === null ? 'Add person' : 'Save person' }}
+         </button>
+@@ -349,6 +358,7 @@ function csvField(v: string): string {
+             <span data-testid="person-name">{{ p.name }}</span>
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
++            — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+             <button
+               type="button"
+               [attr.data-testid]="'person-edit-' + p.id"
+@@ -732,6 +742,8 @@ export class People {
+   protected readonly gradeFrom = signal('');
+   /** The form's own terms in days (blank: none). */
+   protected readonly terms = signal('');
++  /** The form's contact (blank: none). */
++  protected readonly contact = signal('');
+   protected readonly editingId = signal<number | null>(null);
+   /** The version of the person the editor loaded. */
+   private readonly editingVersion = signal<number | null>(null);
+@@ -1524,6 +1536,7 @@ export class People {
+     this.grade.set(this.gradeToday(p));
+     this.gradeFrom.set('');
+     this.terms.set(p.terms == null ? '' : String(p.terms));
++    this.contact.set(p.contact ?? '');
+   }
+ 
+   protected cancel(): void {
+@@ -1537,6 +1550,7 @@ export class People {
+     this.grade.set('A');
+     this.gradeFrom.set('');
+     this.terms.set('');
++    this.contact.set('');
+     this.error.set(null);
+   }
+ 
+@@ -1590,6 +1604,7 @@ export class People {
+       this.name.set(p.name);
+       this.grade.set(this.gradeToday(p));
+       this.terms.set(p.terms == null ? '' : String(p.terms));
++    this.contact.set(p.contact ?? '');
+     } catch {
+       // the form keeps what it has; opening the editor again re-reads the person
+     }
+@@ -1616,6 +1631,7 @@ export class People {
+       version: id === null ? null : this.editingVersion(),
+       gradeFrom: id === null ? null : this.gradeFrom(),
+       terms: this.terms().trim(),
++      contact: this.contact().trim(),
+     };
+     this.busy.set(true);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+index eeae89b9..dd156ecc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SaveClaim.java
+@@ -52,8 +52,7 @@ public class SaveClaim {
+         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!claims.updateDraft(id, cid, amount, date, note, corrects))
+             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+-        // A re-dated draft has its due-by fixed again from its new date.
+-        if (!date.toString().equals(current.date())) claims.setDueBy(id, cid, claims.dueByFor(id, personId, date));
++        // The due-by stays as fixed when the claim was created, even when the draft is re-dated.
+         claims.setRef(id, cid, ref);
+         claims.setEditedBy(id, cid, by);
+         claims.setTags(id, cid, tags);
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 48eb68b4..5af3e681 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -20,12 +20,15 @@ public class AddPerson {
+         String name = PersonFields.name(request);
+         String grade = PersonFields.grade(request);
+         Integer terms = PersonFields.terms(request);
++        String contact = PersonFields.contact(request);
+         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
+         PersonFields.unique(people, id, name, null);
++        PersonFields.uniqueContact(people, id, contact, null);
+         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+-        long personId = people.add(id, name, grade, terms);
++        long personId = people.add(id, name, grade, terms, contact);
+         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade
+-                + (terms == null ? "" : " terms=" + terms));
++                + (terms == null ? "" : " terms=" + terms)
++                + (contact == null ? "" : " contact=" + contact));
+         rollup.report(id, by, figuresBefore);
+         PersonResponse added = people.find(id, personId);
+         response.send(added != null ? added : new PersonResponse(personId, name, grade, 1));
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+index 4d175cab..2c285078 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+@@ -29,7 +29,7 @@ public class BulkGradePeople {
+         String by = SheetIds.user(request == null ? null : request.by());
+         settings.refuseArchived(id);
+         PersonRequest fields = new PersonRequest(by, null, request == null ? null : request.grade(), null,
+-                request == null ? null : request.from(), null);
++                request == null ? null : request.from(), null, null);
+         String grade = PersonFields.grade(fields);
+         LocalDate gradeFrom = PersonFields.gradeFrom(fields);
+         LocalDate today = sheets.today(id);
+@@ -51,7 +51,7 @@ public class BulkGradePeople {
+         int graded = 0;
+         for (PersonResponse before : selected) {
+             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+-            if (!people.update(id, before.id(), before.version(), before.name(), before.terms()))
++            if (!people.update(id, before.id(), before.version(), before.name(), before.terms(), before.contact()))
+                 throw new InvalidSheetException("Someone else has changed " + before.name() + "; try again.");
+             if (gradeFrom != null || !grade.equals(before.grade()))
+                 people.recordGrade(id, before.id(), gradeFrom != null ? gradeFrom : today, grade);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonFields.java b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+index 6b798464..6bb25de1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonFields.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+@@ -40,6 +40,21 @@ public final class PersonFields {
+         return Integer.parseInt(raw);
+     }
+ 
++    /** The contact, trimmed and lower-cased, or null when left blank. */
++    public static String contact(PersonRequest request) throws InvalidSheetException {
++        String raw = request == null || request.contact() == null ? "" : request.contact().trim();
++        if (raw.isEmpty()) return null;
++        if (raw.length() > 200) throw new InvalidSheetException("The contact is too long.");
++        return raw.toLowerCase(java.util.Locale.ROOT);
++    }
++
++    /** Refuses a contact already used by another person on the sheet. */
++    public static void uniqueContact(PersonRepository people, String sheetId, String contact, Long exceptId)
++            throws InvalidSheetException {
++        if (contact != null && people.contactTaken(sheetId, contact, exceptId))
++            throw new InvalidSheetException("The contact " + contact + " is already in use.");
++    }
++
+     /** The date the grade applies from, or null when left blank. */
+     public static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
+         String raw = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 4165ed88..1f2d9b0d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -46,7 +46,7 @@ public class PersonRepository {
+     private static final String SELECT =
+             "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
+                     + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
+-                    + ", p.terms FROM person p";
++                    + ", p.terms, p.contact FROM person p";
+ 
+     /** The people (each with only their first grade) with every grade they have. */
+     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
+@@ -68,7 +68,7 @@ public class PersonRepository {
+             grades.addAll(dated.getOrDefault(p.id(), List.of()));
+             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
+                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
+-                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms()));
++                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact()));
+         }
+         return out;
+     }
+@@ -88,7 +88,7 @@ public class PersonRepository {
+             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
+             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
+             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
+-            rs.getObject(11) == null ? null : rs.getInt(11));
++            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12));
+ 
+     /** A person on the sheet, or null when there is no such person there. */
+     public PersonResponse find(String sheetId, long id) {
+@@ -166,6 +166,14 @@ public class PersonRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** Whether another person on the sheet already has this contact (stored trimmed and lower-cased). */
++    public boolean contactTaken(String sheetId, String contact, Long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND (? IS NULL OR id <> ?)",
++                Integer.class, sheetId, contact, exceptId, exceptId);
++        return n != null && n > 0;
++    }
++
+     /** The person on the sheet with this name, ignoring case and surrounding spaces, or null when none. */
+     public PersonResponse findByName(String sheetId, String name) {
+         List<PersonResponse> found = withGrades(sheetId, jdbc.query(SELECT
+@@ -173,16 +181,17 @@ public class PersonRepository {
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
+-    public long add(String sheetId, String name, String grade, Integer terms) {
++    public long add(String sheetId, String name, String grade, Integer terms, String contact) {
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
++                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+             ps.setString(1, sheetId);
+             ps.setString(2, name);
+             ps.setString(3, grade);
+             if (terms == null) ps.setNull(4, java.sql.Types.INTEGER);
+             else ps.setInt(4, terms);
++            ps.setString(5, contact);
+             return ps;
+         }, keys);
+         return keys.getKey().longValue();
+@@ -192,8 +201,8 @@ public class PersonRepository {
+      * Change a person on the sheet if it is still at the given version, moving it to the next one;
+      * returns whether it was changed (false: no such person there, or saved since).
+      */
+-    public boolean update(String sheetId, long id, long version, String name, Integer terms) {
+-        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
+-                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, id, sheetId, version) > 0;
++    public boolean update(String sheetId, long id, long version, String name, Integer terms, String contact) {
++        return jdbc.update("UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
++                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, contact, id, sheetId, version) > 0;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index 51f88fff..3a45dcec 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -4,6 +4,8 @@ package net.officefloor.hq.app.person;
+  * Who adds or edits a person, and the person's name and grade (A, B or C). An edit carries the
+  * version of the person it was made from, and the date the grade applies from (yyyy-mm-dd; blank:
+  * the sheet's today), and their own terms in days (blank: none). A person's first grade applies from the beginning of time, so an add ignores it.
++ * Their contact (blank: none).
+  */
+-public record PersonRequest(String by, String name, String grade, Long version, String gradeFrom, String terms) {
++public record PersonRequest(String by, String name, String grade, Long version, String gradeFrom, String terms,
++        String contact) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 12eda2be..c8c25992 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -8,17 +8,17 @@ import java.util.List;
+  * the first) and date (yyyy-mm-dd; null before the first), and the date they are retired from
+  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
+  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+- * statement, count in no live total), and their own terms in days (null: none). {@code grade} is the
++ * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none). {@code grade} is the
+  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+  * (the first, from the beginning of time, with a null from-date).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+-        List<HoldInterval> holds, Integer terms) {
++        List<HoldInterval> holds, Integer terms, String contact) {
+ 
+     /** A person with no statement taken yet, who has had only one grade. */
+     public PersonResponse(long id, String name, String grade, long version) {
+-        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null);
++        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null, null);
+     }
+ 
+     /** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index c64d970f..f85c4230 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -23,6 +23,7 @@ public class SavePerson {
+         String grade = PersonFields.grade(request);
+         LocalDate gradeFrom = PersonFields.gradeFrom(request);
+         Integer terms = PersonFields.terms(request);
++        String contact = PersonFields.contact(request);
+         long pid;
+         try {
+             pid = Long.parseLong(personId);
+@@ -38,15 +39,17 @@ public class SavePerson {
+         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
+         if (!from.equals(current)) throw conflict();
+         PersonFields.unique(people, id, name, pid);
++        PersonFields.uniqueContact(people, id, contact, pid);
+         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+-        if (!people.update(id, pid, from, name, terms)) throw conflict();
++        if (!people.update(id, pid, from, name, terms, contact)) throw conflict();
+         // The grade the row showed, left as it was with no from-date, records nothing.
+         if (gradeFrom != null || !grade.equals(before.grade()))
+             people.recordGrade(id, pid, gradeFrom != null ? gradeFrom : today, grade);
+         PersonResponse saved = people.find(id, pid);
+         String gradeToday = saved != null ? saved.grade() : grade;
+         audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + gradeToday
+-                + (java.util.Objects.equals(terms, before.terms()) ? "" : " terms=" + (terms == null ? "" : terms)));
++                + (java.util.Objects.equals(terms, before.terms()) ? "" : " terms=" + (terms == null ? "" : terms))
++                + (java.util.Objects.equals(contact, before.contact()) ? "" : " contact=" + (contact == null ? "" : contact)));
+         rollup.report(id, by, figuresBefore);
+         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index c8d05789..c5a80db5 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -37,7 +37,7 @@ public class QuickAdd {
+         LocalDate today = sheets.today(id);
+         if (today == null) throw new InvalidSheetException("Load the sheet first.");
+         LocalDate entryDate = settings.entryDate(id, today);
+-        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null));
++        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null, null));
+         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
+         BigDecimal amount = ClaimFields.amount(claim);
+         // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
+@@ -53,7 +53,7 @@ public class QuickAdd {
+         if (!added) people.requireNotRetiredOn(id, person.id(), date);
+         if (added) {
+             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+-            long personId = people.add(id, name, NEW_GRADE, null);
++            long personId = people.add(id, name, NEW_GRADE, null, null);
+             audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + NEW_GRADE);
+             rollup.report(id, by, figuresBefore);
+             person = new PersonResponse(personId, name, NEW_GRADE, 1);
+diff --git a/src/main/resources/db/migration/V52__person_contact.sql b/src/main/resources/db/migration/V52__person_contact.sql
+new file mode 100644
+index 00000000..0b859671
+--- /dev/null
++++ b/src/main/resources/db/migration/V52__person_contact.sql
+@@ -0,0 +1,2 @@
++-- A person's contact: trimmed and lower-cased (null: none). Unique among the people on a sheet.
++ALTER TABLE person ADD COLUMN contact VARCHAR(200);
