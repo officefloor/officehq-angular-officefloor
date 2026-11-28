@@ -114,6 +114,13 @@ export interface Late {
   terms: number;
   today: string | null;
   policy: string | null;
+  /** The grace days of a grade in force on a date (grace-<grade>); 0 when none. */
+  grace: (grade: string | null, date: string) => number;
+}
+
+/** A claim's grace days: those in force on its date for its person's grade in force on that date; 0 when none. */
+export function graceOf(c: Claim, late: Late, grade: string | null): number {
+  return grade === null ? 0 : late.grace(grade, c.date);
 }
 
 /** The date a claim rounds by: a correction's is the date of the claim it corrects (found in `all`), else its own. */
@@ -137,12 +144,12 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
  * figure. A correction has no floor and no late charge. Live figures round by the policy date (`all` holds
  * the claim a correction corrects).
  */
-export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[]): number | null {
+export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[], grade: string | null = null): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   const halfUp = roundsHalfUp(c, all, late.policy);
   const figure = isBound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp);
   if (figure === null) return null;
-  const due = figure + lateCents(c, figure, late, halfUp);
+  const due = figure + lateCents(c, figure, late, halfUp, grade);
   return c.corrects != null ? due : Math.max(due, cents(floor(c.date)));
 }
 
@@ -160,9 +167,11 @@ export function daysBetween(from: string, to: string): number {
  * the sheet's today), the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days)
  * of it, rounded half to even (or half up), the charges added up; 0 when it is not overdue.
  */
-export function lateCents(c: Claim, figure: number, late: Late, halfUp = false): number {
-  if (c.corrects != null || !isOverdue(c, late.terms, late.today) || late.today === null) return 0;
-  const by = dueBy(c, late.terms);
+export function lateCents(c: Claim, figure: number, late: Late, halfUp = false, grade: string | null = null): number {
+  const grace = graceOf(c, late, grade);
+  if (c.corrects != null || !isOverdue(c, late.terms, late.today, grace) || late.today === null) return 0;
+  // The 30-day boundaries are counted from the due-by plus the grace.
+  const by = addDays(dueBy(c, late.terms), grace);
   const periods = Math.floor(daysBetween(by, late.today) / 30);
   let total = 0;
   for (let k = 1; k <= periods; k++) {
@@ -191,9 +200,9 @@ export function dueBy(c: Claim, terms: number): string {
   return c.dueBy ?? addDays(c.date, terms);
 }
 
-/** Whether a claim is overdue: OPEN (or PENDING) and its due-by is before the sheet's today. */
-export function isOverdue(c: Claim, terms: number, today: string | null): boolean {
-  return isOpen(c) && today !== null && !isDeferred(c, today) && dueBy(c, terms) < today;
+/** Whether a claim is overdue: OPEN (or PENDING) and its due-by plus its grace days is before the sheet's today. */
+export function isOverdue(c: Claim, terms: number, today: string | null, grace = 0): boolean {
+  return isOpen(c) && today !== null && !isDeferred(c, today) && addDays(dueBy(c, terms), grace) < today;
 }
 
 /** Due cents shown with two decimals, or "n/a" when there is no rate. */
@@ -668,7 +677,8 @@ export class Claims {
   }
 
   protected due(c: Claim): string {
-    return dueText(claimDueCents(c, rateAt(this.rates(), gradeAt(this.grades(), c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims()));
+    const grade = gradeAt(this.grades(), c.date);
+    return dueText(claimDueCents(c, rateAt(this.rates(), grade ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims(), grade));
   }
 
   protected dueByOf(c: Claim): string {
@@ -676,7 +686,7 @@ export class Claims {
   }
 
   protected overdue(c: Claim): boolean {
-    return isOverdue(c, this.session.terms(), this.session.today());
+    return isOverdue(c, this.session.terms(), this.session.today(), graceOf(c, this.session.late(), gradeAt(this.grades(), c.date)));
   }
 
   /** Open a claim's editor: the server locks the claim for this user, or refuses (a viewer, a claim that

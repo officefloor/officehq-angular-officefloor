@@ -49,7 +49,7 @@ function defaultPerm(action: string): string {
 const GRADES = ['A', 'B', 'C'] as const;
 
 /** The settings that carry a figure: each is saved from a from-date. */
-const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`)]);
+const DATED: ReadonlySet<string> = new Set(['clerk-limit', 'floor', 'terms', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', ...GRADES.map((g) => `terms-${g}`), ...GRADES.map((g) => `grace-${g}`)]);
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -170,6 +170,25 @@ function errorText(err: unknown, fallback: string): string {
             [attr.data-testid]="'setting-terms-' + g + '-from'"
             [value]="fromInputs()['terms-' + g] ?? ''"
             (input)="setFrom('terms-' + g, inputValue($event))"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (a claim is overdue this many days after its due-by; blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGraceInput()[g] ?? ''"
+            (input)="setGradeGrace(g, inputValue($event))"
+            (keydown.delete)="touchGradeGrace(g)"
+            (keydown.backspace)="touchGradeGrace(g)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace days for grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="fromInputs()['grace-' + g] ?? ''"
+            (input)="setFrom('grace-' + g, inputValue($event))"
           />
         }
         <label for="setting-late-pct">Late percent (per full 30 days a claim is overdue)</label>
@@ -301,6 +320,10 @@ function errorText(err: unknown, fallback: string): string {
         <p>Terms in force for grade {{ g }} (days):
           <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{ session.gradeTerms()[g] ?? session.terms() }}</span></p>
       }
+      @for (g of grades; track g) {
+        <p>Grace days in force for grade {{ g }} (blank: none):
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{ session.gradeGrace()[g] ?? '' }}</span></p>
+      }
       <p>Late percent in force: <span data-testid="setting-late-pct-current">{{ session.latePct() }}</span></p>
       <p>Policy date set (blank: the sheet's today): <span data-testid="setting-policy-date-current">{{ session.policyDateSet() ?? '' }}</span></p>
       <p>Cap in force (blank: none): <span data-testid="setting-cap-current">{{ session.cap() ?? '' }}</span></p>
@@ -335,6 +358,8 @@ export class Settings {
   protected readonly grades = GRADES;
   /** The grade terms typed since the last save, by grade. */
   protected readonly gradeTermsInput = signal<Record<string, string>>({});
+  /** The grace days typed per grade since the last save, by grade (absent: untouched). */
+  protected readonly gradeGraceInput = signal<Record<string, string>>({});
   protected readonly lateInput = signal('');
   protected readonly lateTouched = signal(false);
   protected readonly policyInput = signal('');
@@ -420,6 +445,16 @@ export class Settings {
 
   protected touchPerm(action: string): void {
     this.permInputs.update((m) => ({ ...m, [action]: m[action] ?? '' }));
+    this.settingsError.set(null);
+  }
+
+  protected setGradeGrace(grade: string, value: string): void {
+    this.gradeGraceInput.update((m) => ({ ...m, [grade]: value }));
+    this.settingsError.set(null);
+  }
+
+  protected touchGradeGrace(grade: string): void {
+    this.gradeGraceInput.update((m) => ({ ...m, [grade]: m[grade] ?? '' }));
     this.settingsError.set(null);
   }
 
@@ -512,7 +547,7 @@ export class Settings {
     if (
       this.limitTouched() ||
       (!this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched() && !this.entryTouched() && !this.capTouched() && !this.proofTouched() && !this.noteTouched() && !this.graceTouched() &&
-        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
+        Object.keys(this.gradeTermsInput()).length === 0 && Object.keys(this.gradeGraceInput()).length === 0 && Object.keys(this.permInputs()).length === 0)
     ) {
       const value = this.limitInput().trim();
       if (value !== '' && !AMOUNT.test(value)) {
@@ -544,6 +579,16 @@ export class Settings {
         return;
       }
       changes.push({ key: `terms-${g}`, value });
+    }
+    for (const g of GRADES) {
+      const raw = this.gradeGraceInput()[g];
+      if (raw === undefined) continue;
+      const value = raw.trim();
+      if (value !== '' && !/^\d{1,4}$/.test(value)) {
+        this.settingsError.set("Enter the grade's grace days as a whole number of days, or leave them blank.");
+        return;
+      }
+      changes.push({ key: `grace-${g}`, value });
     }
     if (this.lateTouched()) {
       if (!AMOUNT.test(latePct)) {
@@ -668,6 +713,12 @@ export class Settings {
           const a = key.slice('perm-'.length);
           this.permInputs.update((m) => {
             const { [a]: _, ...rest } = m;
+            return rest;
+          });
+        } else if (key.startsWith('grace-')) {
+          const g = key.slice('grace-'.length);
+          this.gradeGraceInput.update((m) => {
+            const { [g]: _, ...rest } = m;
             return rest;
           });
         } else if (key.startsWith('terms-')) {

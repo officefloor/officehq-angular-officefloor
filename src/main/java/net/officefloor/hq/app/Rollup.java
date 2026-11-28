@@ -65,7 +65,7 @@ public class Rollup {
         List<ClaimResponse> claimList = claims.list(sheetId);
         SettingRepository.Dated floor = settings.floors(sheetId);
         BigDecimal cap = settings.cap(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
+        Late late = late(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         Map<String, String> dates = datesByNumber(claimList);
         Map<Long, Figures> figures = new LinkedHashMap<>();
@@ -118,7 +118,7 @@ public class Rollup {
         List<RateResponse> rateList = rates.list(sheetId);
         SettingRepository.Dated floor = settings.floors(sheetId);
         LocalDate today = sheets.today(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
+        Late late = late(sheetId);
         LocalDate policy = settings.policyDate(sheetId, today);
         List<ClaimResponse> claimList = claims.list(sheetId);
         Map<String, String> dates = datesByNumber(claimList);
@@ -154,7 +154,7 @@ public class Rollup {
         for (PersonResponse x : people.list(sheetId)) if (x.id() == c.personId()) p = x;
         if (p == null) return null;
         LocalDate today = sheets.today(sheetId);
-        Late late = new Late(today, settings.terms(sheetId), settings.latePcts(sheetId));
+        Late late = late(sheetId);
         BigDecimal d = claimDue(c, rateAt(rates.list(sheetId), p.gradeOn(c.date()), c.date()), settings.floors(sheetId),
                 late, rounding(roundDate(c, datesByNumber(claimList)), settings.policyDate(sheetId, today)));
         return d == null ? "n/a" : d.setScale(2).toPlainString();
@@ -257,7 +257,21 @@ public class Rollup {
      * What a claim's late charge depends on: the sheet's today, its terms (days) in force today, and the
      * late percents by from-date (each 30-day boundary is charged at the one in force on that boundary date).
      */
-    public record Late(LocalDate today, int terms, SettingRepository.Dated pcts) {
+    public record Late(LocalDate today, int terms, SettingRepository.Dated pcts,
+            java.util.function.ToIntFunction<ClaimResponse> grace) {
+        public Late(LocalDate today, int terms, SettingRepository.Dated pcts) {
+            this(today, terms, pcts, c -> 0);
+        }
+
+        /**
+         * The day a claim's lateness counts from: its due-by (else its date plus the terms) plus the grace
+         * days of its person's grade in force on its date, in force on that date.
+         */
+        public LocalDate lateFrom(ClaimResponse c) {
+            LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(terms);
+            return grace == null ? dueBy : dueBy.plusDays(grace.applyAsInt(c));
+        }
+
         /** The late percent in force on a date (yyyy-mm-dd). */
         public BigDecimal pctOn(String date) {
             String v = pcts.on(date);
@@ -308,13 +322,21 @@ public class Rollup {
     /** Whether a claim is overdue: open, and its due-by (else its date plus the terms) is before the sheet's today. */
     public static boolean isOverdue(ClaimResponse c, Late late) {
         if (!isOpen(c) || late == null || late.today() == null || c.deferredOn(late.today())) return false;
-        LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
-        return dueBy.isBefore(late.today());
+        return late.lateFrom(c).isBefore(late.today());
     }
 
     /** The sheet's late terms now. */
     public Late late(String sheetId) {
-        return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePcts(sheetId));
+        Map<Long, PersonResponse> byId = new java.util.HashMap<>();
+        for (PersonResponse p : people.list(sheetId)) byId.put(p.id(), p);
+        Map<String, SettingRepository.Dated> graces = settings.graces(sheetId);
+        return new Late(sheets.today(sheetId), settings.terms(sheetId), settings.latePcts(sheetId), c -> {
+            PersonResponse p = byId.get(c.personId());
+            if (p == null) return 0;
+            SettingRepository.Dated g = graces.get(p.gradeOn(c.date()));
+            String v = g == null ? null : g.on(LocalDate.parse(c.date()));
+            return v == null ? 0 : Integer.parseInt(v);
+        });
     }
 
     /**
@@ -347,7 +369,8 @@ public class Rollup {
     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
         if (figure == null || late == null || late.today() == null || !isOpen(c) || c.deferredOn(late.today())) return ZERO;
         if (c.isCorrection()) return ZERO;
-        LocalDate dueBy = c.dueBy() != null ? LocalDate.parse(c.dueBy()) : LocalDate.parse(c.date()).plusDays(late.terms());
+        // The 30-day boundaries count from the due-by plus the grace.
+        LocalDate dueBy = late.lateFrom(c);
         if (!dueBy.isBefore(late.today())) return ZERO;
         long periods = ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
         BigDecimal total = ZERO;

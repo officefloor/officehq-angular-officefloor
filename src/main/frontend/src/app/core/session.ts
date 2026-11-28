@@ -89,7 +89,25 @@ export class Session {
   /** The policy date in force: as set, else the sheet's today. A claim dated before it rounds half up, on or after it half to even. */
   readonly policyDate = computed(() => this.policyDateSet() ?? this.today());
   /** What a claim's due depends on beyond its rate: the late percents, the terms, the sheet's today and the policy date. */
-  readonly late = computed(() => ({ pct: this.latePctOn(), terms: this.terms(), today: this.today(), policy: this.policyDate() }));
+  readonly late = computed(() => ({ pct: this.latePctOn(), terms: this.terms(), today: this.today(), policy: this.policyDate(), grace: this.graceOn() }));
+  /** A grade's grace days (grace-<grade>) in force on a date; 0 when blank or none. */
+  readonly graceOn = computed(() => {
+    const d = this.dated();
+    return (grade: string | null, date: string) => {
+      const v = grade === null ? null : blankToNull(valueIn(d, `grace-${grade}`, date));
+      return v === null ? 0 : Number(v);
+    };
+  });
+  /** Each grade's grace days in force on the sheet's today, by grade; a grade without one is absent. */
+  readonly gradeGrace = computed(() => {
+    const out: Record<string, number> = {};
+    for (const key of Object.keys(this.dated())) {
+      if (!/^grace-[A-Z]$/.test(key)) continue;
+      const v = blankToNull(valueIn(this.dated(), key, this.today()));
+      if (v !== null) out[key.slice('grace-'.length)] = Number(v);
+    }
+    return out;
+  });
   /** Bumped on every completed load, so per-sheet views re-read even when the id is unchanged. */
   readonly loads = signal(0);
 

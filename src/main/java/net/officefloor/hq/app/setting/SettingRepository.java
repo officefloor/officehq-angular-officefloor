@@ -22,6 +22,8 @@ public class SettingRepository {
     public static final List<String> GRADES = List.of("A", "B", "C");
     /** Whole days after a period's to-date before a change of today closes it; blank: off. Not dated. */
     public static final String GRACE_DAYS = "grace-days";
+    /** Dated per-grade grace days (grace-&lt;grade&gt;): a claim is overdue only once its due-by plus them is before the sheet's today; blank: none. */
+    public static final String GRACE = "grace";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The default date of a new claim while set (yyyy-mm-dd); blank: off, the sheet's today. Not dated. */
     public static final String ENTRY_DATE = "entry-date";
@@ -105,7 +107,7 @@ public class SettingRepository {
     /** Whether a key is dated: its values are recorded from a from-date. */
     public static boolean isDated(String key) {
         return CLERK_LIMIT.equals(key) || FLOOR.equals(key) || TERMS.equals(key) || LATE_PCT.equals(key)
-                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key));
+                || CAP.equals(key) || PROOF_THRESHOLD.equals(key) || NOTE_THRESHOLD.equals(key) || GRADES.stream().anyMatch(g -> (TERMS + "-" + g).equals(key) || (GRACE + "-" + g).equals(key));
     }
 
     /**
@@ -290,6 +292,13 @@ public class SettingRepository {
         String own = grade == null ? null : dated(sheetId, TERMS + "-" + grade).on(on);
         if (own != null) return Integer.parseInt(own);
         return Integer.parseInt(dated(sheetId, TERMS).on(on.toString()));
+    }
+
+    /** Each grade's grace days by from-date (grace-&lt;grade&gt;), by grade. */
+    public java.util.Map<String, Dated> graces(String sheetId) {
+        java.util.Map<String, Dated> m = new java.util.HashMap<>();
+        for (String g : GRADES) m.put(g, dated(sheetId, GRACE + "-" + g));
+        return m;
     }
 
     /** The actions whose roles are set by the permission matrix (perm-&lt;action&gt;). */

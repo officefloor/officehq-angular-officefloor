@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -563,9 +563,9 @@ export class People {
     const by = new Map<number, { count: number; cents: number }>();
     for (const c of this.claims()) {
       const p = people.get(c.personId);
-      if (p === undefined || !countsLive(c, p, this.session.today()) || !isOverdue(c, terms, today)) continue;
+      if (p === undefined || !countsLive(c, p, this.session.today()) || !isOverdue(c, terms, today, graceOf(c, this.session.late(), this.gradeOn(p, c.date)))) continue;
       const o = by.get(p.id) ?? { count: 0, cents: 0 };
-      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
       by.set(p.id, { count: o.count + 1, cents: o.cents + (d ?? 0) });
     }
     return by;
@@ -581,7 +581,7 @@ export class People {
     for (const c of this.claims()) {
       const p = people.get(c.personId);
       if (p === undefined || !isOpen(c) || !countsLive(c, p, today)) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date)) ?? 0;
       const a = by.get(p.id) ?? { d30: 0, d60: 0, older: 0 };
       if (today === null || c.date >= addDays(today, -30)) a.d30 += d;
       else if (c.date >= addDays(today, -60)) a.d60 += d;
@@ -612,7 +612,7 @@ export class People {
         let sum = 0;
         for (const c of this.claimsByPerson().get(p.id) ?? []) {
           if (dueBy(c, this.session.terms()) < period.from || dueBy(c, this.session.terms()) > period.to || !countsAtEnd(c, p, this.session.today(), period.to)) continue;
-          sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
+          sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims(), gradeAt(grades, c.date)) ?? 0;
         }
         sums.set(period.name, sum);
       }
@@ -1061,7 +1061,7 @@ export class People {
       const s = { settled: 0, open: 0 };
       for (const c of this.claims()) {
         if (c.personId !== p.id || !countsLive(c, p, today)) continue;
-        const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
+        const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
         if (d === null) continue;
         if (c.status === 'SETTLED') s.settled += d;
         else s.open += d;
@@ -1087,7 +1087,7 @@ export class People {
     let anyFigure = false;
     for (const c of this.claims()) {
       if (c.personId !== p.id || !countsLive(c, p, this.session.today())) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims());
+      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
       if (d !== null) {
         sum += d;
         anyFigure = true;

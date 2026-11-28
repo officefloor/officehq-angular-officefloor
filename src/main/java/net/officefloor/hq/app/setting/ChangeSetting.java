@@ -34,6 +34,10 @@ import org.springframework.web.bind.annotation.RequestBody;
  * entry-date (not dated) takes a yyyy-mm-dd date, or blank for off: while set it is the default date
  * of a new claim (the claim form, the quick-add bar, a pasted line and a correction).
  * <p>
+ * grace-&lt;grade&gt; (dated) takes a whole number of days, or blank for none: a claim whose person's grade
+ * in force on its date has grace in force on that date is overdue only once its due-by plus them is
+ * before the sheet's today, and its late charge's 30-day boundaries count from that day.
+ * <p>
  * grace-days (not dated) takes a whole number of days, or blank for off: a change of the sheet's today
  * closes every open period whose to-date plus them is before the new today.
  */
@@ -48,6 +52,7 @@ public class ChangeSetting {
         boolean floor = SettingRepository.FLOOR.equals(key);
         boolean gradeTerms = SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.TERMS + "-" + g).equals(key));
         boolean terms = SettingRepository.TERMS.equals(key) || gradeTerms;
+        boolean gradeGrace = SettingRepository.GRADES.stream().anyMatch(g -> (SettingRepository.GRACE + "-" + g).equals(key));
         boolean late = SettingRepository.LATE_PCT.equals(key);
         boolean policy = SettingRepository.POLICY_DATE.equals(key);
         boolean numbering = SettingRepository.PERIOD_NUMBERING_FROM.equals(key);
@@ -57,7 +62,7 @@ public class ChangeSetting {
         boolean note = SettingRepository.NOTE_THRESHOLD.equals(key);
         boolean grace = SettingRepository.GRACE_DAYS.equals(key);
         boolean perm = key.startsWith("perm-") && SettingRepository.PERM_ACTIONS.contains(key.substring(5));
-        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace) throw new InvalidSheetException("Unknown setting.");
+        if (!perm && !SettingRepository.CLERK_LIMIT.equals(key) && !floor && !terms && !late && !policy && !numbering && !entry && !cap && !proof && !note && !grace && !gradeGrace) throw new InvalidSheetException("Unknown setting.");
         String raw = request.value() == null ? "" : request.value().trim();
         String value;
         if (perm) {
@@ -91,6 +96,11 @@ public class ChangeSetting {
             if (raw.isEmpty()) value = null;
             else if (!raw.matches("\\d{1,4}"))
                 throw new InvalidSheetException("Enter the grace days as a whole number of days, or leave them blank.");
+            else value = String.valueOf(Integer.parseInt(raw));
+        } else if (gradeGrace) {
+            if (raw.isEmpty()) value = null;
+            else if (!raw.matches("\\d{1,4}"))
+                throw new InvalidSheetException("Enter the grade's grace days as a whole number of days, or leave them blank.");
             else value = String.valueOf(Integer.parseInt(raw));
         } else if (gradeTerms && raw.isEmpty()) {
             value = null;
@@ -130,7 +140,7 @@ public class ChangeSetting {
         }
         java.time.LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late || policy || cap ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy || cap || gradeGrace ? rollup.snapshot(id) : null;
         if (dated) settings.setDated(id, key, from == null ? today : from, value);
         else settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)
