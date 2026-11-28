@@ -42,6 +42,8 @@ interface Person {
   terms?: number | null;
   /** The person's contact, trimmed and lower-cased; null when they have none. */
   contact?: string | null;
+  /** The person's tags: trimmed, lower-cased, no repeats, sorted; empty: none. */
+  tags?: string[];
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases?: string[];
   /** Whether the person's name or an alias is used as a name or alias on another sheet of the sheet's tree. */
@@ -214,6 +216,13 @@ function csvField(v: string): string {
           data-testid="person-form-contact"
           [value]="contact()"
           (input)="contact.set(inputValue($event)); error.set(null)"
+        />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="tags.set(inputValue($event)); error.set(null)"
         />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
@@ -465,6 +474,7 @@ function csvField(v: string): string {
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+            — tags <span data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -993,6 +1003,8 @@ export class People {
   protected readonly terms = signal('');
   /** The form's contact (blank: none). */
   protected readonly contact = signal('');
+  /** The form's tags (comma separated; blank: none). */
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal<number | null>(null);
@@ -1685,19 +1697,22 @@ export class People {
 
   /**
    * For every tag ever used on the sheet (sorted), the due of the claims that count which carry it, added
-   * up (not capped nor trimmed); a claim with several tags counts in each.
+   * up (not capped nor trimmed); a claim counts once in each tag it or its person carries.
    */
   protected readonly tagDueTotals = computed(() => {
     const today = this.session.today();
     const people = this.peopleById();
     const totals = new Map<string, number>();
     for (const c of this.claims()) for (const t of [...(c.tagsUsed ?? []), ...(c.tags ?? [])]) if (!totals.has(t)) totals.set(t, 0);
+    for (const p of this.people()) for (const t of p.tags ?? []) if (!totals.has(t)) totals.set(t, 0);
     for (const c of this.claims()) {
       const p = people.get(c.personId);
-      if (p === undefined || (c.tags ?? []).length === 0 || !countsLive(c, p, today)) continue;
+      if (p === undefined) continue;
+      const tags = new Set([...(c.tags ?? []), ...(p.tags ?? [])]);
+      if (tags.size === 0 || !countsLive(c, p, today)) continue;
       const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
       if (d === null) continue;
-      for (const t of c.tags ?? []) totals.set(t, (totals.get(t) ?? 0) + d);
+      for (const t of tags) totals.set(t, (totals.get(t) ?? 0) + d);
     }
     return [...totals.keys()].sort().map((tag) => ({ tag, dueTotal: money(totals.get(tag) ?? 0) }));
   });
@@ -2116,6 +2131,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(p.terms == null ? '' : String(p.terms));
     this.contact.set(p.contact ?? '');
+    this.tags.set((p.tags ?? []).join(', '));
   }
 
   protected cancel(): void {
@@ -2130,6 +2146,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -2191,7 +2208,8 @@ export class People {
       this.name.set(p.name);
       this.grade.set(this.gradeToday(p));
       this.terms.set(p.terms == null ? '' : String(p.terms));
-    this.contact.set(p.contact ?? '');
+      this.contact.set(p.contact ?? '');
+      this.tags.set((p.tags ?? []).join(', '));
     } catch {
       // the form keeps what it has; opening the editor again re-reads the person
     }
@@ -2219,6 +2237,7 @@ export class People {
       gradeFrom: id === null ? null : this.gradeFrom(),
       terms: this.terms().trim(),
       contact: this.contact().trim(),
+      tags: this.tags(),
     };
     this.busy.set(true);
     try {

@@ -66,8 +66,8 @@ public class SheetCloner {
         // People in list order, each with what is theirs alone.
         Map<Long, Long> personIds = new LinkedHashMap<>();
         for (Long pid : jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id", Long.class, from)) {
-            long newId = insert("INSERT INTO person (sheet_id, name, grade, terms, contact, position, origin_sheet,"
-                    + " origin_name, retired_from, held) SELECT ?, name, grade, terms, contact, position, origin_sheet,"
+            long newId = insert("INSERT INTO person (sheet_id, name, grade, terms, contact, tags, position, origin_sheet,"
+                    + " origin_name, retired_from, held) SELECT ?, name, grade, terms, contact, tags, position, origin_sheet,"
                     + " origin_name, retired_from, held FROM person WHERE id = ? AND sheet_id = ?", to, pid, from);
             personIds.put(pid, newId);
             for (String table : List.of("person_hold", "person_retirement"))

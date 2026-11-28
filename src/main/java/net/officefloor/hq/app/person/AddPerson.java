@@ -21,11 +21,13 @@ public class AddPerson {
         String grade = PersonFields.grade(request);
         Integer terms = PersonFields.terms(request);
         String contact = PersonFields.contact(request);
+        java.util.List<String> tags = net.officefloor.hq.app.claim.ClaimFields.tags(request == null ? null : request.tags());
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
         PersonFields.uniqueContact(people, id, contact, null);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         long personId = people.add(id, name, grade, terms, contact);
+        if (!tags.isEmpty()) people.setTags(id, personId, tags);
         audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade
                 + (terms == null ? "" : " terms=" + terms)
                 + (contact == null ? "" : " contact=" + contact));

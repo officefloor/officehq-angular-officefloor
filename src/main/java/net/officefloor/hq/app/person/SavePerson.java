@@ -24,6 +24,7 @@ public class SavePerson {
         LocalDate gradeFrom = PersonFields.gradeFrom(request);
         Integer terms = PersonFields.terms(request);
         String contact = PersonFields.contact(request);
+        java.util.List<String> tags = net.officefloor.hq.app.claim.ClaimFields.tags(request == null ? null : request.tags());
         long pid;
         try {
             pid = Long.parseLong(personId);
@@ -45,6 +46,7 @@ public class SavePerson {
         PersonFields.uniqueContact(people, id, contact, pid);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!people.update(id, pid, from, name, terms, contact)) throw conflict();
+        if (request.tags() != null) people.setTags(id, pid, tags);
         // The grade the row showed, left as it was with no from-date, records nothing.
         if (gradeFrom != null || !grade.equals(before.grade()))
             people.recordGrade(id, pid, gradeFrom != null ? gradeFrom : today, grade);

@@ -9,14 +9,27 @@ import java.util.List;
  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
  * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
- * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first). {@code grade} is the
+ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants), and the sheet they were transferred from (null: not transferred here), and their past retirements (each from its date to the day they were unretired, earliest first), and their tags (sorted; empty: none). {@code grade} is the
  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
  * (the first, from the beginning of time, with a null from-date).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
         List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-        List<PastRetirement> retirements) {
+        List<PastRetirement> retirements, List<String> tags) {
+
+    public PersonResponse {
+        tags = tags == null ? List.of() : List.copyOf(tags);
+    }
+
+    /** A person with no tags. */
+    public PersonResponse(long id, String name, String grade, long version, int statementCount,
+            String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+            List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+            List<PastRetirement> retirements) {
+        this(id, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, held, grades, holds,
+                terms, contact, aliases, clashing, origin, retirements, List.of());
+    }
 
     /** A person with no statement taken yet, who has had only one grade. */
     public PersonResponse(long id, String name, String grade, long version) {
