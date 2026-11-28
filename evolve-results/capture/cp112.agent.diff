@@ -1,0 +1,236 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4ccbb230..57713980 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -43,6 +43,8 @@ interface Person {
+   contact?: string | null;
+   /** The person's aliases, sorted as names are compared (ignoring case). */
+   aliases?: string[];
++  /** Whether the person's name or an alias is used as a name or alias on another sheet of the sheet's tree. */
++  clashing?: boolean;
+ }
+ 
+ /** A hold from a date to an optional date (inclusive; null: open-ended). */
+@@ -380,6 +382,7 @@ function csvField(v: string): string {
+               (change)="selectPerson(p.id, checkedValue($event))"
+             />
+             <span data-testid="person-name">{{ p.name }}</span>
++            — clashing <span data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</span>
+             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+             — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
+             — contact <span data-testid="person-contact">{{ p.contact ?? '' }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+index 70272618..4a487419 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddAlias.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -34,6 +34,8 @@ public class AddAlias {
+         if (alias.length() > 200) throw new InvalidSheetException("The alias is too long.");
+         if (people.nameTaken(id, alias, null))
+             throw new InvalidSheetException("The name " + alias + " is already in use.");
++        if (people.treeNameTaken(id, alias))
++            throw new InvalidSheetException("The name " + alias + " is already in use on a sheet of this sheet's tree.");
+         people.addAlias(id, pid, alias);
+         audit.record("PERSON_ALIAS_ADDED sheet=" + id + " by=" + by + " name=" + person.name() + " alias=" + alias);
+         PersonResponse saved = people.find(id, pid);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonFields.java b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+index 6bb25de1..2263385e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonFields.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonFields.java
+@@ -24,6 +24,8 @@ public final class PersonFields {
+             throws InvalidSheetException {
+         if (people.nameTaken(sheetId, name, exceptId))
+             throw new InvalidSheetException("The name " + name + " is already in use.");
++        if (people.treeNameTaken(sheetId, name))
++            throw new InvalidSheetException("The name " + name + " is already in use on a sheet of this sheet's tree.");
+     }
+ 
+     public static String grade(PersonRequest request) throws InvalidSheetException {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index e8cbba48..47c8b822 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -9,6 +9,10 @@ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
++import java.util.LinkedHashSet;
++import java.util.HashSet;
++import java.util.Locale;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.core.RowCallbackHandler;
+@@ -67,14 +71,18 @@ public class PersonRepository {
+                 (RowCallbackHandler) rs -> aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                         .add(rs.getString(2)),
+                 sheetId);
++        Set<String> treeNames = treeNames(sheetId);
+         List<PersonResponse> out = new ArrayList<>(found.size());
+         for (PersonResponse p : found) {
++            List<String> own = aliases.getOrDefault(p.id(), List.of());
++            boolean clashing = treeNames.contains(key(p.name()));
++            for (String a : own) clashing |= treeNames.contains(key(a));
+             List<GradeFrom> grades = new ArrayList<>(p.grades());
+             grades.addAll(dated.getOrDefault(p.id(), List.of()));
+             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
+                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
+                     List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms(), p.contact(),
+-                    List.copyOf(aliases.getOrDefault(p.id(), List.of()))));
++                    List.copyOf(own), clashing));
+         }
+         return out;
+     }
+@@ -94,7 +102,7 @@ public class PersonRepository {
+             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
+             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
+             List.of(new GradeFrom(null, rs.getString(3))), List.of(),
+-            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of());
++            rs.getObject(11) == null ? null : rs.getInt(11), rs.getString(12), List.of(), false);
+ 
+     /** A person on the sheet, or null when there is no such person there. */
+     public PersonResponse find(String sheetId, long id) {
+@@ -178,6 +186,65 @@ public class PersonRepository {
+         return (n != null && n > 0) || (a != null && a > 0);
+     }
+ 
++    private static String key(String name) {
++        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++    }
++
++    /**
++     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors (by the parent
++     * setting) and its descendants and their descendants.
++     */
++    public List<String> tree(String sheetId) {
++        Set<String> out = new LinkedHashSet<>();
++        Set<String> seen = new HashSet<>();
++        seen.add(sheetId);
++        for (String a = parentOf(sheetId); a != null && seen.add(a); a = parentOf(a))
++            if (exists(a)) out.add(a);
++        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
++        queue.add(sheetId);
++        Set<String> visited = new HashSet<>();
++        visited.add(sheetId);
++        while (!queue.isEmpty()) {
++            String s = queue.poll();
++            for (String c : jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = 'parent'"
++                    + " AND setting_val = ? ORDER BY sheet_id", String.class, s)) {
++                if (!visited.add(c)) continue;
++                queue.add(c);
++                if (exists(c)) out.add(c);
++            }
++        }
++        out.remove(sheetId);
++        return List.copyOf(out);
++    }
++
++    private String parentOf(String sheetId) {
++        List<String> found = jdbc.queryForList(
++                "SELECT setting_val FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'", String.class, sheetId);
++        return found.isEmpty() || found.get(0) == null || found.get(0).isEmpty() ? null : found.get(0);
++    }
++
++    private boolean exists(String sheetId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return n != null && n > 0;
++    }
++
++    /** Every name and alias (trimmed, lower-cased) used on the other sheets of the sheet's tree. */
++    public Set<String> treeNames(String sheetId) {
++        Set<String> out = new HashSet<>();
++        for (String s : tree(sheetId)) {
++            for (String n : jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ?", String.class, s))
++                out.add(key(n));
++            for (String n : jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ?", String.class, s))
++                out.add(key(n));
++        }
++        return out;
++    }
++
++    /** Whether another sheet of the sheet's tree uses this name as a name or alias (ignoring case and spaces). */
++    public boolean treeNameTaken(String sheetId, String name) {
++        return treeNames(sheetId).contains(key(name));
++    }
++
+     /** Add an alias (stored as given; the caller trims and checks it) to a person on the sheet. */
+     public void addAlias(String sheetId, long personId, String alias) {
+         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)", sheetId, personId, alias);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 30f0190b..354dc745 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -8,17 +8,18 @@ import java.util.List;
+  * the first) and date (yyyy-mm-dd; null before the first), and the date they are retired from
+  * (yyyy-mm-dd; null when not retired: a date set means retired at once, whatever the date), and
+  * whether they have any hold, and their holds (their OPEN claims dated within one, unless bound by a
+- * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case). {@code grade} is the
++ * statement, count in no live total), and their own terms in days (null: none), and their contact (null: none), and their aliases (sorted ignoring case), and whether they are clashing: their name or an alias is
++ * used as a name or alias on another sheet of the sheet's tree (its ancestors and descendants). {@code grade} is the
+  * grade in force on the sheet's today; {@code grades} every grade they have, each from its date
+  * (the first, from the beginning of time, with a null from-date).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, String retiredFrom, boolean held, List<GradeFrom> grades,
+-        List<HoldInterval> holds, Integer terms, String contact, List<String> aliases) {
++        List<HoldInterval> holds, Integer terms, String contact, List<String> aliases, boolean clashing) {
+ 
+     /** A person with no statement taken yet, who has had only one grade. */
+     public PersonResponse(long id, String name, String grade, long version) {
+-        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null, null, List.of());
++        this(id, name, grade, version, 0, null, null, null, false, List.of(new GradeFrom(null, grade)), List.of(), null, null, List.of(), false);
+     }
+ 
+     /** Whether a date (yyyy-mm-dd) falls within one of the person's holds. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/SavePerson.java b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+index f85c4230..a12d1fdf 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SavePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/SavePerson.java
+@@ -39,6 +39,9 @@ public class SavePerson {
+         if (from == null) throw new InvalidSheetException("Open the person in the editor first.");
+         if (!from.equals(current)) throw conflict();
+         PersonFields.unique(people, id, name, pid);
++        for (String alias : before.aliases())
++            if (people.treeNameTaken(id, alias))
++                throw new InvalidSheetException("The alias " + alias + " is already in use on a sheet of this sheet's tree.");
+         PersonFields.uniqueContact(people, id, contact, pid);
+         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
+         if (!people.update(id, pid, from, name, terms, contact)) throw conflict();
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index c2fa744a..2323ea18 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -58,6 +58,22 @@ public class TransferPerson {
+         for (String alias : person.aliases())
+             if (people.nameTaken(to, alias, null))
+                 throw new InvalidSheetException("The alias " + alias + " is already on sheet " + to + ".");
++        {
++            java.util.Set<String> used = new java.util.HashSet<>();
++            for (String s : people.tree(to)) {
++                if (s.equals(id)) continue; // the person leaves this sheet
++                for (PersonResponse other : people.list(s)) {
++                    used.add(other.name().trim().toLowerCase(java.util.Locale.ROOT));
++                    for (String a : other.aliases()) used.add(a.trim().toLowerCase(java.util.Locale.ROOT));
++                }
++            }
++            java.util.List<String> names = new java.util.ArrayList<>();
++            names.add(person.name());
++            names.addAll(person.aliases());
++            for (String n : names)
++                if (used.contains(n.trim().toLowerCase(java.util.Locale.ROOT)))
++                    throw new InvalidSheetException("The name " + n + " is already in use on a sheet of sheet " + to + "'s tree.");
++        }
+         if (person.contact() != null && people.contactTaken(to, person.contact(), null))
+             throw new InvalidSheetException("The contact " + person.contact() + " is already on sheet " + to + ".");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index c5a80db5..c67ffe55 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -50,6 +50,7 @@ public class QuickAdd {
+         periods.requireOpen(id, dueBy);
+ 
+         boolean added = person == null;
++        if (added) PersonFields.unique(people, id, name, null);
+         if (!added) people.requireNotRetiredOn(id, person.id(), date);
+         if (added) {
+             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
