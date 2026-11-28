@@ -1,0 +1,53 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index e0b092a6..287ad741 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -6,7 +6,8 @@ import { StatusSummary } from '../summary/summary';
+ // then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
+ // (by name or alias, as names are compared), blank when there is no such person; and the crew total:
+ // the due-totals of the crews that person leads, added up, blank when they lead none; and how many REVIEW
+-// claims have their review assigned to the user.
++// claims have their review assigned to the user; and the due-totals of the people the user watches, added up
++// (0.00 when watching no one).
+ @Component({
+   selector: 'app-header',
+   template: `
+@@ -30,6 +31,8 @@ import { StatusSummary } from '../summary/summary';
+         <dd data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</dd>
+         <dt>My reviews</dt>
+         <dd data-testid="my-reviews-count">{{ myReviewsCount() }}</dd>
++        <dt>Watched due total</dt>
++        <dd data-testid="watched-due-total">{{ watchedDueTotal() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -43,4 +46,5 @@ export class Header {
+   readonly myOverdueTotal = input.required<string>();
+   readonly myCrewDueTotal = input.required<string>();
+   readonly myReviewsCount = input.required<number>();
++  readonly watchedDueTotal = input.required<string>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cbf19ac5..a61bad94 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -210,6 +210,7 @@ const PERSON_COLUMNS = [
+       [myOverdueTotal]="myOverdueTotal()"
+       [myCrewDueTotal]="myCrewDueTotal()"
+       [myReviewsCount]="myReviewsCount()"
++      [watchedDueTotal]="watchedDueTotal()"
+     />
+     <app-dashboard
+       [steward]="steward()"
+@@ -1357,6 +1358,11 @@ export class People {
+     const led = this.crewTotals().filter((t) => t.leadId === p.id);
+     return led.length === 0 ? '' : money(led.reduce((sum, t) => sum + t.cents, 0));
+   });
++  /** The due-totals of the people the signed-in user watches, added up (n/a adds nothing); 0.00 when watching no one. */
++  protected readonly watchedDueTotal = computed(() => {
++    const watched = this.watched();
++    return money(this.people().filter((p) => watched.has(p.id)).reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0));
++  });
+   /** How many of the sheet's REVIEW claims have their review assigned to the signed-in user. */
+   protected readonly myReviewsCount = computed(() => {
+     const user = this.session.user();
