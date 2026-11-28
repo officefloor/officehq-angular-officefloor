@@ -1,0 +1,187 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 67fce58f..e5f56d11 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -27,7 +27,7 @@ export interface Claim {
+   openedBy: string | null;
+   /** Whether its person's last statement bound its figure. */
+   stated: boolean;
+-  /** The figure the last statement bound it to (two decimals); null when it was n/a then or it is not bound. */
++  /** The due the last statement bound it to, late charge included (two decimals); null when it was n/a then or it is not bound. */
+   statedDue: string | null;
+   /** For a correction (a negative amount): the number of the SETTLED claim it corrects; null otherwise. */
+   corrects: string | null;
+@@ -166,16 +166,18 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
+ }
+ 
+ /**
+- * A claim's due in cents: fixed once settled (the late charge frozen in); else its figure (the one its
+- * person's last statement bound, otherwise its amount at the rate in force on its date) plus, while it is
++ * A claim's due in cents: fixed once settled (the late charge frozen in); else the due its person's last
++ * statement bound (late charge included); otherwise its amount at the rate in force on its date plus, while it is
+  * overdue, its late charge on that figure, and then at least the floor in force on its date; null when no
+  * figure. A correction has no floor and no late charge. Live figures round by the policy date (`all` holds
+  * the claim a correction corrects).
+  */
+ export function claimDueCents(c: Claim, pct: string | null, floor: (date: string) => string, late: Late, all: readonly Claim[], grade: string | null = null): number | null {
+   if (c.settledDue !== null) return cents(c.settledDue);
++  // Bound by a statement: its due as shown then, late charge and floor included.
++  if (isBound(c)) return c.statedDue === null ? null : cents(c.statedDue);
+   const halfUp = roundsHalfUp(c, all, late.policy, late.rounding);
+-  const figure = isBound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp);
++  const figure = dueCents(cents(c.amount), pct, halfUp);
+   if (figure === null) return null;
+   const due = figure + lateCents(c, figure, late, halfUp, grade);
+   return c.corrects != null ? due : Math.max(due, cents(floor(c.date)));
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index dbc06bd5..80ecaec8 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -306,7 +306,7 @@ public class Rollup {
+         return c.status().equals("OPEN") || c.status().equals("PENDING");
+     }
+ 
+-    /** Whether a claim's figure is bound by its person's last statement: stated (PENDING included). */
++    /** Whether a claim's due is bound by its person's last statement: stated (PENDING included). */
+     public static boolean bound(ClaimResponse c) {
+         return c.stated();
+     }
+@@ -409,14 +409,19 @@ public class Rollup {
+     }
+ 
+     /**
+-     * A claim's due: settled (its late charge frozen in), else its figure (bound by the last statement,
+-     * else live at its date's rate) plus its late charge, at least the floor; null when none.
++     * A claim's due: settled (its late charge frozen in), else bound by the last statement (its due as
++     * shown then, late charge included: it no longer follows the sheet's today), else live at its date's
++     * rate plus its late charge, at least the floor; null when none.
+      */
+     private static BigDecimal claimDue(ClaimResponse c, String pct, SettingRepository.Dated floor, Late late, RoundingMode mode) {
+         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
+-        BigDecimal figure = bound(c) ? (c.statedDue() == null ? null : new BigDecimal(c.statedDue()))
+-                : liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), mode);
+-        return dueOn(c, figure, floorOf(c, floor), late, mode);
++        if (bound(c)) return boundDue(c);
++        return dueOn(c, liveDue(c.amount(), pct == null ? null : new BigDecimal(pct), mode), floorOf(c, floor), late, mode);
++    }
++
++    /** A bound claim's due: the figure its statement bound, late charge and floor included; null when n/a. */
++    public static BigDecimal boundDue(ClaimResponse c) {
++        return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+     }
+ 
+     /**
+@@ -434,7 +439,7 @@ public class Rollup {
+      * overdue (each boundary: the due-by plus 30, 60, 90 ... days) the late percent in force on that
+      * boundary date of the figure plus the charges of the boundaries before it (compounding), rounded to
+      * two decimals by {@code mode}, the charges added up; 0.00 otherwise (and always for a correction or a waived claim).
+-     * Never bound by a statement.
++     * A statement binds it into the claim's bound due (see {@link #boundDue}).
+      */
+     public static BigDecimal lateCharge(ClaimResponse c, BigDecimal figure, Late late, RoundingMode mode) {
+         if (figure == null || late == null || late.today() == null || !isOpen(c) || c.deferredOn(late.today())) return ZERO;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 46ef13bc..7c24206f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -330,14 +330,15 @@ public class ChangeClaimStatus {
+     }
+ 
+     /**
+-     * An OPEN or PENDING claim's due now: its figure (bound by the last statement, else live at its date's rate)
+-     * plus its late charge on the sheet's today, and then at least the floor; null when it has no figure.
++     * An OPEN or PENDING claim's due now: as bound by the last statement (late charge included), else its
++     * live figure at its date's rate plus its late charge on the sheet's today, and then at least the floor;
++     * null when it has no figure.
+      */
+     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
+             SettingRepository settings, Rollup rollup) {
++        if (Rollup.bound(claim)) return Rollup.boundDue(claim);
+         java.math.RoundingMode mode = rollup.rounding(id, claim);
+-        BigDecimal figure = Rollup.bound(claim) && claim.statedDue() != null ? new BigDecimal(claim.statedDue())
+-                : Rollup.liveDue(claim.amount(),
++        BigDecimal figure = Rollup.liveDue(claim.amount(),
+                         claims.rateOf(id, claim.personId(), java.time.LocalDate.parse(claim.date()), claim.id()), mode);
+         return Rollup.dueOn(claim, figure, Rollup.floorOf(claim, settings.floors(id)), rollup.late(id), mode);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 6b984db2..e228a292 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -6,7 +6,7 @@ package net.officefloor.hq.app.claim;
+  * null for a draft or a claim voided as a draft), and its due fixed when it was settled (two decimals; null while it is not settled, or
+  * when it was settled with no rate, so the screen works it out from the rate in force), and who opened
+  * it (null until opened), and whether its figure is bound by its person's last statement, with that
+- * bound figure (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
++ * bound due, late charge included (two decimals; null when it was n/a then or it is not bound), and, for a correction (a
+  * negative amount), the number of the SETTLED claim of the same person it corrects (null otherwise), and
+  * its due-by (yyyy-mm-dd), fixed when it was created from the terms of its person's grade then, and its
+  * status log: one line per status it has had, oldest first ("<STATUS> by <user> on <date> due=<due>"), and
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 69efbecd..d5dac54b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -21,8 +21,9 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Take a person's statement: record their due-total now (on the sheet's today), bind each of their
+- * claims that counts to its figure now (its late charge is not bound: it keeps following the sheet's
+- * today), and unbind the rest. The recorded due-total includes the late charges. A refused statement writes nothing.
++ * claims that counts to its due as shown now (late charge and floor included: while bound it no longer
++ * follows the sheet's today; a claim already bound keeps its bound due), and unbind the rest. The
++ * recorded due-total includes the late charges. A refused statement writes nothing.
+  * <p>
+  * Taken as of a date on or before the sheet's today, the figures are those of the sheet as it stood at
+  * the end of that date (every change made while the sheet's today was on or before it, none made later,
+@@ -116,13 +117,13 @@ public class TakeStatement {
+             // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
+             if (!Rollup.counts(c, person, today)) continue;
+             counted++;
+-            java.math.RoundingMode mode = rollup.rounding(id, c);
+-            BigDecimal figure = figure(c, claims, id, pid, mode);
+-            // The total includes each claim's due as shown (late charge, then floor); the claim binds only its figure.
+-            BigDecimal due = c.settledDue() != null ? figure : Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
+-            if (due != null) total = total.add(due);
+-            if (figure != null) anyFigure = true;
+-            bound.put(c.id(), figure);
++            BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
++            // The claim binds its due as shown (late charge, then floor), and the total adds it up.
++            if (due != null) {
++                total = total.add(due);
++                anyFigure = true;
++            }
++            bound.put(c.id(), due);
+         }
+         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
+                 : Rollup.capped(total, settings.cap(id));
+@@ -130,13 +131,15 @@ public class TakeStatement {
+     }
+ 
+     /**
+-     * A claim's figure now: settled, else bound by the last statement, else live at its date's rate
+-     * (the rate figure alone: a statement binds it unfloored).
++     * A claim's due as shown now: settled, else bound by the last statement (as it was bound), else live
++     * at its date's rate plus its late charge on {@code late}'s today, then at least the floor; null when n/a.
+      */
+-    private static BigDecimal figure(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
+-            java.math.RoundingMode mode) {
++    private static BigDecimal dueShown(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
++            java.math.RoundingMode mode, SettingRepository.Dated floor, Rollup.Late late) {
+         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
+-        if (Rollup.bound(c)) return c.statedDue() == null ? null : new BigDecimal(c.statedDue());
+-        return Rollup.liveDue(c.amount(), claims.rateOf(sheetId, personId, LocalDate.parse(c.date()), c.id()), mode);
++        if (Rollup.bound(c)) return Rollup.boundDue(c);
++        BigDecimal figure = Rollup.liveDue(c.amount(),
++                claims.rateOf(sheetId, personId, LocalDate.parse(c.date()), c.id()), mode);
++        return Rollup.dueOn(c, figure, Rollup.floorOf(c, floor), late, mode);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V82__statement_binds_due.sql b/src/main/resources/db/migration/V82__statement_binds_due.sql
+new file mode 100644
+index 00000000..69455533
+--- /dev/null
++++ b/src/main/resources/db/migration/V82__statement_binds_due.sql
+@@ -0,0 +1,3 @@
++-- A statement now binds each claim's due as shown, late charge and floor included: while bound, the
++-- claim shows and totals stated_due as it is (its late charge no longer follows the sheet's today).
++COMMENT ON COLUMN claim.stated_due IS 'The due a statement bound, late charge and floor included (null: n/a)';
