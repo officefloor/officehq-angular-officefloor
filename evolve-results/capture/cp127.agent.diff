@@ -1,0 +1,82 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 88103922..e1770dab 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -2,7 +2,9 @@ import { Component, input } from '@angular/core';
+ import { StatusSummary } from '../summary/summary';
+ 
+ // The sheet's header counters, shown at all times: people (retired included), claims per status
+-// (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them).
++// (as the summary counts them), and the sheet's due-total and overdue-total (as the totals show them);
++// then the signed-in user's own figures: the due-total and overdue-total of the person with the user's name
++// (by name or alias, as names are compared), blank when there is no such person.
+ @Component({
+   selector: 'app-header',
+   template: `
+@@ -18,6 +20,10 @@ import { StatusSummary } from '../summary/summary';
+         <dd data-testid="header-due-total">{{ dueTotal() }}</dd>
+         <dt>Overdue total</dt>
+         <dd data-testid="header-overdue-total">{{ overdueTotal() }}</dd>
++        <dt>My due total</dt>
++        <dd data-testid="my-due-total">{{ myDueTotal() }}</dd>
++        <dt>My overdue total</dt>
++        <dd data-testid="my-overdue-total">{{ myOverdueTotal() }}</dd>
+       </dl>
+     </header>
+   `,
+@@ -27,4 +33,6 @@ export class Header {
+   readonly statuses = input.required<StatusSummary[]>();
+   readonly dueTotal = input.required<string>();
+   readonly overdueTotal = input.required<string>();
++  readonly myDueTotal = input.required<string>();
++  readonly myOverdueTotal = input.required<string>();
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index fab85532..a9cb741e 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -51,6 +51,11 @@ interface Person {
+   retirements?: { from: string; to: string }[];
+ }
+ 
++/** A name as names are compared: trimmed, ignoring case. */
++function nameKey(name: string): string {
++  return name.trim().toLowerCase();
++}
++
+ /** A hold from a date to an optional date (inclusive; null: open-ended). */
+ interface Hold {
+   from: string;
+@@ -152,6 +157,8 @@ function csvField(v: string): string {
+       [statuses]="statusSummary()"
+       [dueTotal]="dueTotal()"
+       [overdueTotal]="overdueTotal()"
++      [myDueTotal]="myDueTotal()"
++      [myOverdueTotal]="myOverdueTotal()"
+     />
+     <app-rates [rates]="rates()" [previewer]="previewRate" (saved)="rateSaved($event)" />
+     <app-settings />
+@@ -818,6 +825,23 @@ export class People {
+   protected readonly overdueTotal = computed(() =>
+     money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
+   );
++  /** The person with the signed-in user's name (by name or alias, as names are compared: trimmed, ignoring case); null when none. */
++  private readonly me = computed(() => {
++    const user = this.session.user();
++    if (user === null) return null;
++    const key = nameKey(user);
++    return this.people().find((p) => nameKey(p.name) === key || (p.aliases ?? []).some((a) => nameKey(a) === key)) ?? null;
++  });
++  /** The signed-in user's own due-total (as their row shows it); blank when no person has their name. */
++  protected readonly myDueTotal = computed(() => {
++    const p = this.me();
++    return p === null ? '' : dueText(this.dueOf(p));
++  });
++  /** The signed-in user's own overdue-total (as their row shows it); blank when no person has their name. */
++  protected readonly myOverdueTotal = computed(() => {
++    const p = this.me();
++    return p === null ? '' : money(this.overdueOf(p.id).cents);
++  });
+   protected readonly money = money;
+   /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
+   protected readonly descendants = signal<Consolidated>({
