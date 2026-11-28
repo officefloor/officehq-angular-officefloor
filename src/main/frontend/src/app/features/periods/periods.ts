@@ -115,6 +115,17 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
           (input)="fyYear.set(inputValue($event)); genError.set(null)"
         />
         <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
+      </form>
+      <form aria-label="Generate a year's calendar quarters" (submit)="generateQuarters($event)">
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          inputmode="numeric"
+          [value]="quartersYear()"
+          (input)="quartersYear.set(inputValue($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
         @if (genError(); as err) {
           <p role="alert" data-testid="period-generate-error">{{ err }}</p>
         }
@@ -213,6 +224,7 @@ export class Periods {
   protected readonly genTo = signal('');
   protected readonly genError = signal<string | null>(null);
   protected readonly fyYear = signal('');
+  protected readonly quartersYear = signal('');
   protected readonly generating = signal(false);
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
@@ -371,6 +383,26 @@ export class Periods {
       return;
     }
     await this.runGenerate(sheet, 'generate-fy', { by, year });
+  }
+
+  /** Generate the four calendar quarters of a year as periods named yyyy-Q1 to yyyy-Q4. */
+  protected async generateQuarters(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.quartersYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter the year as yyyy.');
+      return;
+    }
+    await this.runGenerate(sheet, 'generate-quarters', { by, year });
   }
 
   private async runGenerate(sheet: string, path: string, body: Record<string, string>): Promise<void> {
