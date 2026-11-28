@@ -421,7 +421,7 @@ public class Rollup {
     /**
      * A claim's due: settled (its late charge frozen in), else bound by the last statement (its due as
      * shown then, late charge included: it no longer follows the sheet's today), else live at its date's
-     * rate plus its late charge, at least the floor; null when none.
+     * rate, at least the floor, plus its late charge on that floored figure; null when none.
      */
     private static BigDecimal claimDue(ClaimResponse c, String pct, SettingRepository.Dated floor, Late late, RoundingMode mode) {
         if (c.settledDue() != null) return new BigDecimal(c.settledDue());
@@ -435,13 +435,14 @@ public class Rollup {
     }
 
     /**
-     * An unsettled claim's due on its figure (bound or live): the figure plus its late charge on it, and
-     * then at least the floor (none for a correction); null when there is no figure (n/a is not floored).
+     * An unsettled claim's live due on its figure: the figure held to at least the floor (none for a
+     * correction), plus its late charge worked out on that floored figure; null when there is no figure
+     * (n/a is not floored).
      */
     public static BigDecimal dueOn(ClaimResponse c, BigDecimal figure, BigDecimal floor, Late late, RoundingMode mode) {
         if (figure == null) return null;
-        BigDecimal due = figure.add(lateCharge(c, figure, late, mode));
-        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+        BigDecimal floored = floor != null && figure.compareTo(floor) < 0 ? floor.setScale(2) : figure;
+        return floored.add(lateCharge(c, floored, late, mode));
     }
 
     /**
@@ -477,7 +478,7 @@ public class Rollup {
 
     /**
      * A claim's live figure: its amount at a percent rate, rounded to two decimals by {@code mode} (not
-     * floored: the floor is applied last, see {@link #dueOn}); null when there is no rate.
+     * floored: the floor is applied before the late charge, see {@link #dueOn}); null when there is no rate.
      */
     public static BigDecimal liveDue(String amount, BigDecimal pct, RoundingMode mode) {
         if (pct == null) return null;

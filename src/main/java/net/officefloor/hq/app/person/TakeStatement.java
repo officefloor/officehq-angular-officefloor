@@ -118,7 +118,7 @@ public class TakeStatement {
             if (!Rollup.counts(c, person, today)) continue;
             counted++;
             BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
-            // The claim binds its due as shown (late charge, then floor), and the total adds it up.
+            // The claim binds its due as shown (floor, then late charge), and the total adds it up.
             if (due != null) {
                 total = total.add(due);
                 anyFigure = true;
@@ -132,7 +132,7 @@ public class TakeStatement {
 
     /**
      * A claim's due as shown now: settled, else bound by the last statement (as it was bound), else live
-     * at its date's rate plus its late charge on {@code late}'s today, then at least the floor; null when n/a.
+     * at its date's rate held to at least the floor, plus its late charge on that floored figure; null when n/a.
      */
     private static BigDecimal dueShown(ClaimResponse c, ClaimRepository claims, String sheetId, long personId,
             java.math.RoundingMode mode, SettingRepository.Dated floor, Rollup.Late late) {

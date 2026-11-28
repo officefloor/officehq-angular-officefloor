@@ -87,7 +87,7 @@ export class Session {
   readonly sortBy = signal<'added' | 'name' | 'grade' | 'due-total'>('added');
   /** The active sheet's dated settings: each key's recorded values by from-date, earliest first. Kept by the settings. */
   readonly dated = signal<Record<string, DatedValue[]>>({});
-  /** The floor (two decimals) in force on a date: a claim's live due is at least the one in force on its date. */
+  /** The floor (two decimals) in force on a date: a claim's rate figure is held to at least the one in force on its date, before its late charge. */
   readonly floorOn = computed(() => {
     const d = this.dated();
     return (date: string | null) => valueIn(d, 'floor', date) ?? '1.00';

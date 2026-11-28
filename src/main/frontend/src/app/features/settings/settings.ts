@@ -157,7 +157,7 @@ function errorText(err: unknown, fallback: string): string {
             (input)="setFrom('clerk-limit-' + g, inputValue($event))"
           />
         }
-        <label for="setting-floor">Floor (a claim's live due, late charge included, is at least this)</label>
+        <label for="setting-floor">Floor (a claim's rate figure is held to at least this before its late charge)</label>
         <input
           id="setting-floor"
           data-testid="setting-floor"

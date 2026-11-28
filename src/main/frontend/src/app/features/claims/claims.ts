@@ -171,8 +171,8 @@ export function roundsHalfUp(c: Claim, all: readonly Claim[], policy: string | n
 
 /**
  * A claim's due in cents: fixed once settled (the late charge frozen in); else the due its person's last
- * statement bound (late charge included); otherwise its amount at the rate in force on its date plus, while it is
- * overdue, its late charge on that figure, and then at least the floor in force on its date; null when no
+ * statement bound (late charge included); otherwise its amount at the rate in force on its date, held to at
+ * least the floor in force on its date, plus, while it is overdue, its late charge on that floored figure; null when no
  * figure. A correction has no floor and no late charge. Live figures round by the policy date (`all` holds
  * the claim a correction corrects).
  */
@@ -183,8 +183,9 @@ export function claimDueCents(c: Claim, pct: string | null, floor: (date: string
   const halfUp = roundsHalfUp(c, all, late.policy, late.rounding);
   const figure = dueCents(cents(c.amount), pct, halfUp);
   if (figure === null) return null;
-  const due = figure + lateCents(c, figure, late, halfUp, grade);
-  return c.corrects != null ? due : Math.max(due, cents(floor(c.date)));
+  // The floor first (none for a correction), then the late charge worked out on that floored figure.
+  const floored = c.corrects != null ? figure : Math.max(figure, cents(floor(c.date)));
+  return floored + lateCents(c, floored, late, halfUp, grade);
 }
 
 /** Whole days from one yyyy-mm-dd date to another (calendar arithmetic, no clock). */

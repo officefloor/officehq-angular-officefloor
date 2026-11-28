@@ -43,7 +43,7 @@ import { People } from '../people/people';
           }
         </form>
         @if (session.sheet(); as sheet) {
-          <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet }}</strong></p>
+          <p>Sheet: <strong data-testid="sheet-current-id">{{ shownSheet() }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ session.today() }}</strong></p>
           <form aria-label="Sheet today" (submit)="saveToday($event)">
             <label for="sheet-today-input">Change today</label>
@@ -124,6 +124,8 @@ export class Home {
   protected readonly signinError = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   protected readonly loading = signal(false);
+  /** The sheet id shown as loaded: set once the views have read it after a load. */
+  protected readonly shownSheet = signal<string | null>(null);
   protected readonly cloneInput = signal('');
   /** The id the last clone went to; cleared while a clone runs and when another sheet is loaded. */
   protected readonly clonedTo = signal<string | null>(null);
@@ -155,7 +157,13 @@ export class Home {
     this.clonedTo.set(null);
     this.loading.set(true);
     try {
-      this.sheetError.set(await this.session.loadSheet(this.sheetInput()));
+      const err = await this.session.loadSheet(this.sheetInput());
+      this.sheetError.set(err);
+      // The loaded id is shown once the views have read the sheet, so what is on screen is that sheet.
+      if (err === null) {
+        await this.session.settled();
+        this.shownSheet.set(this.session.sheet());
+      }
     } finally {
       this.loading.set(false);
     }
