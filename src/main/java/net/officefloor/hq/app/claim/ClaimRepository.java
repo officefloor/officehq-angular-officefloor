@@ -33,6 +33,13 @@ public class ClaimRepository {
                 sheetId, claimId, status, by, Date.valueOf(on), due);
     }
 
+    /** The sheet's today on the claim's latest status log line of the given status; null when it has none. */
+    public LocalDate lastLoggedOn(String sheetId, long claimId, String status) {
+        List<LocalDate> on = jdbc.query("SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY seq DESC",
+                (rs, n) -> rs.getDate(1).toLocalDate(), sheetId, claimId, status);
+        return on.isEmpty() ? null : on.get(0);
+    }
+
     /** The claims with their status logs (oldest line first), read from the sheet's log in one go. */
     private List<ClaimResponse> withLogs(String sheetId, List<ClaimResponse> found) {
         if (found.isEmpty()) return found;

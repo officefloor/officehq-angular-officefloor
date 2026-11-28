@@ -17,7 +17,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * Move a claim along its status: open (DRAFT to OPEN), settle (OPEN to SETTLED, or to PENDING when a
  * clerk settles a due above the clerk limit), approve (PENDING to SETTLED, by a steward other than the
  * opener), reject with a reason (PENDING back to OPEN, by a steward) or void (DRAFT, OPEN or PENDING to
- * VOID; a voided claim keeps its number). A change that is not allowed is refused and writes nothing.
+ * VOID; a voided claim keeps its number). A SETTLED claim may be voided only by a steward, within 7 days
+ * of its settlement (the status log's SETTLED date) by the sheet's today; its frozen figure is reversed out
+ * of every total and audited as reversed=. A change that is not allowed is refused and writes nothing.
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -67,7 +69,7 @@ public class ChangeClaimStatus {
                 event = "CLAIM_SETTLED";
             }
             case "void" -> {
-                from = List.of("DRAFT", "OPEN", "PENDING");
+                from = List.of("DRAFT", "OPEN", "PENDING", "SETTLED");
                 to = "VOID";
                 event = "CLAIM_VOIDED";
             }
@@ -100,6 +102,14 @@ public class ChangeClaimStatus {
         if (SettingRepository.PERM_ACTIONS.contains(action) && !settings.allowed(id, action, by))
             throw new InvalidSheetException("Your role may not " + action + " a claim.");
         String why = reason == null ? "" : reason.trim();
+        boolean reversing = action.equals("void") && claim.status().equals("SETTLED");
+        if (reversing) {
+            if (!steward) throw new InvalidSheetException("Only a steward can void a settled claim.");
+            java.time.LocalDate settledOn = claims.lastLoggedOn(id, cid, "SETTLED");
+            java.time.LocalDate today = claims.today(id);
+            if (settledOn == null || today == null || today.isBefore(settledOn) || today.isAfter(settledOn.plusDays(7)))
+                throw new InvalidSheetException("A settled claim can only be voided within 7 days of its settlement.");
+        }
         if (action.equals("approve") || action.equals("reject")) {
             if (!steward) throw new InvalidSheetException("Only a steward can " + action + " a pending claim.");
             // Four eyes: the one who opened a claim cannot approve it.
@@ -160,7 +170,8 @@ public class ChangeClaimStatus {
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (settling ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : "")
-                + (action.equals("reject") ? " reason=" + why : ""));
+                + (action.equals("reject") ? " reason=" + why : "")
+                + (reversing ? " reversed=" + (settledDue == null ? "n/a" : settledDue.setScale(2).toPlainString()) : ""));
         // A watched person's claim settled (or approved): one NOTIFY per watcher, before the rollup lines.
         if (settling) watches.notifyWatchers(id, by, claim.personId(), personName, auditNumber, audit);
         rollup.report(id, by, figuresBefore);
