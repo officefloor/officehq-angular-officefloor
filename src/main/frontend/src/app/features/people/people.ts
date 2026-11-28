@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Claim, Claims, cents, claimDueCents, counts, dueText, isOverdue, money } from '../claims/claims';
@@ -38,6 +38,11 @@ interface Patron {
 /** Whether a claim counts in the live totals: as {@link counts}, but not OPEN while its person is held. */
 function countsLive(c: Claim, held: boolean): boolean {
   return counts(c) && !(held && c.status === 'OPEN');
+}
+
+/** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
+function csvField(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
 
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
@@ -122,6 +127,9 @@ function countsLive(c: Claim, held: boolean): boolean {
           (change)="session.showRetired.set(checkedValue($event))"
         />
         <label for="show-retired">Show retired</label>
+      </p>
+      <p>
+        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
       <ul data-testid="people-list">
         @for (p of listed(); track p.id) {
@@ -227,6 +235,7 @@ function countsLive(c: Claim, held: boolean): boolean {
 })
 export class People {
   private readonly http = inject(HttpClient);
+  private readonly document = inject(DOCUMENT);
   protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
@@ -537,6 +546,27 @@ export class People {
     } finally {
       this.patronAdding.set(null);
     }
+  }
+
+  /**
+   * Download the people as CSV: a header line, then one line per person in list order (retired
+   * people included) with the grade in force today, the retired-from date (or nothing) and the
+   * due-total as shown. Lines end with a line feed.
+   */
+  protected exportCsv(): void {
+    const lines = [['name', 'grade', 'retired-from', 'due-total']];
+    for (const p of this.people()) {
+      lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', dueText(this.dueOf(p))]);
+    }
+    const text = lines.map((l) => l.map(csvField).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = this.document.createElement('a');
+    a.href = url;
+    a.download = `people-${this.session.sheet() ?? 'sheet'}.csv`;
+    this.document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected overdueOf(personId: number): { count: number; cents: number } {
