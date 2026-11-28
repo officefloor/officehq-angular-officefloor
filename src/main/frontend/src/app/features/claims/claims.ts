@@ -67,6 +67,30 @@ export interface Claim {
   waived?: boolean;
   /** Whether it is held (a held claim still counts in every total). */
   held?: boolean;
+  /** The people it is shared with, in the order shared: each holds their share (percent, two decimals) of its due. */
+  shares?: ClaimShare[];
+}
+
+/** A share of a claim: the person holding it, and their share (percent, two decimals). */
+export interface ClaimShare {
+  personId: number;
+  name: string;
+  share: string;
+}
+
+/** A claim's holders as the screen shows them: "<name> <share>", comma and space separated. */
+export function sharesText(c: Claim): string {
+  return (c.shares ?? []).map((s) => `${s.name} ${s.share}`).join(', ');
+}
+
+/** A share holder's part of a claim's due (cents): the due times their share divided by 100, rounded half to even. */
+export function shareCents(due: number, share: string): number {
+  return dueCents(due, share) ?? 0;
+}
+
+/** The claim's own person's part of its due (cents): its due less the parts of its share holders. */
+export function ownCents(c: Claim, due: number): number {
+  return (c.shares ?? []).reduce((own, s) => own - shareCents(due, s.share), due);
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -547,6 +571,28 @@ export function dueText(d: number | null): string {
           />
           <button type="button" data-testid="claim-line-add" [attr.aria-label]="'Add a line to claim ' + c.id"
             [disabled]="acting() === c.id" (click)="addLine(c)">Add line</button>
+          <p>Shared with: <span data-testid="claim-shares">{{ sharesText(c) }}</span></p>
+          <label [for]="'claim-share-select-' + c.id">Share with</label>
+          <select
+            [id]="'claim-share-select-' + c.id"
+            data-testid="claim-share-select"
+            (change)="setShareField(c.id, 'personId', inputValue($event))"
+          >
+            <option value="" [selected]="!shareDraft(c.id).personId">Choose a person</option>
+            @for (o of people(); track o.id) {
+              <option [value]="o.id" [selected]="shareDraft(c.id).personId === '' + o.id">{{ o.name }}</option>
+            }
+          </select>
+          <label [for]="'claim-share-pct-' + c.id">Share percent</label>
+          <input
+            [id]="'claim-share-pct-' + c.id"
+            inputmode="decimal"
+            data-testid="claim-share-pct"
+            [value]="shareDraft(c.id).share"
+            (input)="setShareField(c.id, 'share', inputValue($event))"
+          />
+          <button type="button" data-testid="claim-share-add" [attr.aria-label]="'Share claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="addShare(c)">Share</button>
           <ol [attr.aria-label]="'Comments on claim ' + c.id" data-testid="claim-comments">
             @for (line of c.comments ?? []; track $index) {
               <li data-testid="claim-comments-line">{{ line }}</li>
@@ -1008,6 +1054,56 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The line could not be added.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  protected readonly sharesText = sharesText;
+
+  /** The share typed for each claim (the person chosen and the percent), by claim id. */
+  protected readonly shareDrafts = signal<Record<number, { personId: string; share: string }>>({});
+
+  protected shareDraft(id: number): { personId: string; share: string } {
+    return this.shareDrafts()[id] ?? { personId: '', share: '' };
+  }
+
+  protected setShareField(id: number, field: 'personId' | 'share', value: string): void {
+    this.shareDrafts.update((r) => ({ ...r, [id]: { ...this.shareDraft(id), [field]: value } }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Share a claim with the person chosen; a share that is not allowed is refused on its row (the server decides). */
+  protected async addShare(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const draft = this.shareDraft(c.id);
+    if (draft.personId === '') {
+      this.rowError.set({ id: c.id, message: 'Choose a person to share with.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/share`;
+      const saved = await firstValueFrom(
+        this.http.post<Claim>(url, { by, personId: Number(draft.personId), share: draft.share }),
+      );
+      this.shareDrafts.update((r) => ({ ...r, [c.id]: { personId: '', share: '' } }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be shared.',
       });
     } finally {
       this.acting.set(null);

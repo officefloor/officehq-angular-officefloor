@@ -44,6 +44,12 @@ public class ClaimRepository {
                 sheetId, claimId, by, Date.valueOf(on), text);
     }
 
+    /** Share a claim with a person: their share (percent, two decimals). */
+    public void addShare(String sheetId, long claimId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)",
+                sheetId, claimId, personId, share);
+    }
+
     /** Add a line to a claim: its label, quantity and unit amount. */
     public void addLine(String sheetId, long claimId, String label, int qty, BigDecimal unit) {
         jdbc.update("INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)",
@@ -101,9 +107,17 @@ public class ClaimRepository {
                     claimLines.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
                             .add(rs.getString(2) + " " + rs.getInt(3) + " x " + rs.getBigDecimal(4).setScale(2).toPlainString());
                 }, sheetId);
+        java.util.Map<Long, List<ClaimResponse.ClaimShare>> shares = new java.util.HashMap<>();
+        jdbc.query("SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id"
+                + " WHERE s.sheet_id = ? ORDER BY s.seq",
+                rs -> {
+                    shares.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(new ClaimResponse.ClaimShare(rs.getLong(2), rs.getString(3),
+                                    rs.getBigDecimal(4).setScale(2).toPlainString()));
+                }, sheetId);
         for (ClaimResponse c : found)
             out.add(c.withLog(lines.get(c.id())).withComments(comments.get(c.id())).withBatch(batches.get(c.id()))
-                    .withLines(claimLines.get(c.id())));
+                    .withLines(claimLines.get(c.id())).withShares(shares.get(c.id())));
         return out;
     }
 

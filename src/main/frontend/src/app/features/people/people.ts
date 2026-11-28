@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isReviewLate, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, ownCents, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isReviewLate, money } from '../claims/claims';
 import { Period, Periods, periodOf } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -2565,8 +2565,7 @@ export class People {
     for (const p of this.people()) {
       const s = { settled: 0, open: 0, scored: 0 };
       for (const c of this.claims()) {
-        if (c.personId !== p.id || !countsLive(c, p, today)) continue;
-        const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
+        const d = this.partOf(c, p);
         if (d === null) continue;
         if (c.status === 'SETTLED') {
           s.settled += d;
@@ -2649,14 +2648,28 @@ export class People {
     let sum = 0;
     let anyFigure = false;
     for (const c of this.claims()) {
-      if (c.personId !== p.id || !countsLive(c, p, this.session.today())) continue;
-      const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
+      const d = this.partOf(c, p);
       if (d !== null) {
         sum += d;
         anyFigure = true;
       }
     }
     return this.rateOf(this.gradeToday(p)) === null && !anyFigure ? null : sum;
+  }
+
+  /**
+   * A person's part of a claim's due (cents) when it counts: for its own person, its due less the parts of
+   * its share holders; for a holder, its due times their share divided by 100 (rounded half to even); null
+   * when the claim does not count, has no figure, or is neither theirs nor shared with them.
+   */
+  private partOf(c: Claim, p: Person): number | null {
+    const holding = c.personId === p.id ? null : (c.shares ?? []).find((s) => s.personId === p.id);
+    if (c.personId !== p.id && holding === undefined) return null;
+    const owner = c.personId === p.id ? p : this.peopleById().get(c.personId);
+    if (owner === undefined || !countsLive(c, owner, this.session.today())) return null;
+    const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(owner, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(owner, c.date));
+    if (d === null) return null;
+    return holding == null ? ownCents(c, d) : shareCents(d, holding.share);
   }
 
   protected rateSaved(r: Rate): void {

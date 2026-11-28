@@ -85,7 +85,10 @@ public class Rollup {
         BigDecimal claimedTotal = ZERO;
         List<BigDecimal> dues = new java.util.ArrayList<>();
         List<BigDecimal> overdues = new java.util.ArrayList<>();
-        for (PersonResponse p : people.list(sheetId)) {
+        List<PersonResponse> peopleList = people.list(sheetId);
+        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
+        for (PersonResponse p : peopleList) byId.put(p.id(), p);
+        for (PersonResponse p : peopleList) {
             BigDecimal claimed = ZERO;
             BigDecimal due = ZERO;
             BigDecimal overdue = ZERO;
@@ -93,7 +96,20 @@ public class Rollup {
             int overdueCount = 0;
             boolean anyFigure = false;
             for (ClaimResponse c : claimList) {
-                if (c.personId() != p.id()) continue;
+                if (c.personId() != p.id()) {
+                    // a share this person holds of another's claim: their part of its due
+                    String share = shareOf(c, p.id());
+                    PersonResponse owner = share == null ? null : byId.get(c.personId());
+                    if (owner == null || !counts(c, owner, today)) continue;
+                    BigDecimal d = claimDue(c, rateAt(rateList, owner.gradeOn(c.date()), c.date(), c.id()), floor, late,
+                            rounding(roundDate(c, dates), policy, modes));
+                    if (d == null) continue;
+                    BigDecimal part = part(d, share);
+                    due = due.add(part);
+                    if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(part);
+                    anyFigure = true;
+                    continue;
+                }
                 // a correction counts toward due but not toward claimed
                 if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
                 if (!counts(c, p, today)) continue;
@@ -101,10 +117,12 @@ public class Rollup {
                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
                         rounding(roundDate(c, dates), policy, modes));
                 if (d != null) {
-                    due = due.add(d);
+                    // the claim's own person keeps its due less the parts of its share holders
+                    BigDecimal own = ownPart(c, d);
+                    due = due.add(own);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
                     // a correction does not count toward the score
-                    if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(d);
+                    if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(own);
                     // a claim with a figure (fixed, or live at the grade in force on its date) shows the total
                     anyFigure = true;
                 }
@@ -117,6 +135,24 @@ public class Rollup {
             if (dueOrNa != null) dues.add(dueOrNa);
         }
         return new Snapshot(figures, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+    }
+
+    /** The share (percent) a person holds of a claim, or null when they hold none. */
+    public static String shareOf(ClaimResponse c, long personId) {
+        for (ClaimResponse.ClaimShare s : c.shares()) if (s.personId() == personId) return s.share();
+        return null;
+    }
+
+    /** A share holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */
+    public static BigDecimal part(BigDecimal due, String share) {
+        return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /** The claim's own person's part of its due: the due less the parts of its share holders. */
+    public static BigDecimal ownPart(ClaimResponse c, BigDecimal due) {
+        BigDecimal own = due;
+        for (ClaimResponse.ClaimShare s : c.shares()) own = own.subtract(part(due, s.share()));
+        return own;
     }
 
     /**

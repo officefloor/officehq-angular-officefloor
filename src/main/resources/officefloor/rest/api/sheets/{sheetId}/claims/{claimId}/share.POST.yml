@@ -1,0 +1,3 @@
+share:
+  class: net.officefloor.hq.app.claim.ShareClaim
+  govern: [ transaction ]
