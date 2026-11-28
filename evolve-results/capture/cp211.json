@@ -1,0 +1,64 @@
+{
+  "checkpoint": 211,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp211_score-lines",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d871f4185e0af8bd59af7adb266f5de667a79f30",
+  "reset_sha": "",
+  "preagent_sha": "6f58bd7e9e9517e2dd585e4ca7a6bca5a18d7277",
+  "prev_sha": "6f58bd7e9e9517e2dd585e4ca7a6bca5a18d7277",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7662838,
+    "input_tokens": 34,
+    "output_tokens": 8183,
+    "cache_read_tokens": 699879,
+    "cache_creation_tokens": 57814,
+    "num_turns": 17,
+    "duration_ms": 400164,
+    "duration_api_ms": 77575,
+    "model": "claude-opus-5-5",
+    "session_id": "a232f828-1fef-4de8-a15d-c00d1fd58a3a",
+    "stop_reason": "success",
+    "result_text": "The score log switch is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves:**\n- The setting `score-log` accepts `on` or blank (off), and is not dated. Anything else is refused with \"Enter the score log as on, or leave it blank.\" Saving it writes `SETTING_CHANGED \u2026 key=score-log value=on`, or `value=` when cleared.\n- While it is on, changing the sheet's today first writes one `SCORE sheet=<id> by=<user> name=<name> score=<score>` line per person in list order, then the usual SNAPSHOT lines. Each score is the one from the day being left.\n\n**What changed:**\n- **Score on the server:** until now, a person's score was only worked out on screen. The server now works it out the same way: settled figures \u00f7 100, minus 5 for each overdue claim, rounded half to even. This is in `Rollup.java`.\n- **Setting:** `score-log` is accepted and checked in `ChangeSetting.java`, read back in `SettingRepository.java`, and returned to the screen in `SettingsResponse.java`. No migration was needed because settings are stored as key/value pairs.\n- **Changing today:** `SetSheetToday.java` writes the SCORE lines when the switch is on.\n- **Screen:** the settings panel (`settings.ts`) has a new `setting-score-log` field and a `setting-score-log-current` value, built the same way as the existing score threshold fields.\n\nOne small difference from the screen's score: a claim that is overdue but has no amount due now counts toward the minus-5 on the server, as it already did on screen. Before this change, the server's overdue figures ignored such claims.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7662838,
+        "num_turns": 17,
+        "duration_ms": 400164,
+        "duration_api_ms": 77575,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp211.agent.jsonl",
+  "agent_diff_file": "cp211.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
