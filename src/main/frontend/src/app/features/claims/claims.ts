@@ -61,6 +61,8 @@ export interface Claim {
   batch?: number | null;
   /** Its lines, in the order added ("<label> <qty> x <unit>"); with lines, its amount is their total. */
   lines?: string[];
+  /** Whether a steward waived its late charge: a waived claim bears none from then on. */
+  waived?: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -192,11 +194,11 @@ export function daysBetween(from: string, to: string): number {
  * A claim's late charge in cents on its figure: for every full 30 days it is overdue (past its due-by on
  * the sheet's today), the late percent in force on that boundary date (the due-by plus 30, 60, 90 ... days)
  * of it plus the charges of the boundaries before it (compounding), rounded half to even (or half up),
- * the charges added up; 0 when it is not overdue.
+ * the charges added up; 0 when it is not overdue (or its late charge was waived).
  */
 export function lateCents(c: Claim, figure: number, late: Late, halfUp = false, grade: string | null = null): number {
   const grace = graceOf(c, late, grade);
-  if (c.corrects != null || !isOverdue(c, late.terms, late.today, grace) || late.today === null) return 0;
+  if (c.corrects != null || c.waived === true || !isOverdue(c, late.terms, late.today, grace) || late.today === null) return 0;
   // The 30-day boundaries are counted from the due-by plus the grace.
   const by = addDays(dueBy(c, late.terms), grace);
   const periods = Math.floor(daysBetween(by, late.today) / 30);
@@ -360,6 +362,7 @@ export function dueText(d: number | null): string {
           — proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span>
           — split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span>
           — reminded <span data-testid="claim-reminded">{{ c.reminded ?? '' }}</span>
+          — waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span>
           <ol [attr.aria-label]="'Status log of claim ' + c.id" data-testid="claim-log">
             @for (line of c.log ?? []; track $index) {
               <li data-testid="claim-log-line">{{ line }}</li>
@@ -415,6 +418,8 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="defer(c)">Defer</button>
           <button type="button" data-testid="claim-remind" [attr.aria-label]="'Remind claim ' + c.id"
             [disabled]="acting() === c.id" (click)="remind(c)">Remind</button>
+          <button type="button" data-testid="claim-waive" [attr.aria-label]="'Waive the late charge of claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="waive(c)">Waive late charge</button>
           <button type="button" data-testid="claim-timeline" [attr.aria-label]="'Show the timeline of claim ' + c.id"
             (click)="showTimeline(c)">Timeline</button>
           <ol [attr.aria-label]="'Timeline of claim ' + c.id" data-testid="claim-timeline-lines">
@@ -692,6 +697,34 @@ export class Claims {
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
             : 'The claim could not be reminded.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** A steward waives an OPEN or PENDING claim's late charge (once); a waiver not allowed is refused on its row. */
+  protected async waive(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/waive`;
+      const saved = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      this.saved.emit(saved);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The late charge could not be waived.',
       });
     } finally {
       this.acting.set(null);

@@ -1,0 +1,3 @@
+waive:
+  class: net.officefloor.hq.app.claim.WaiveClaim
+  govern: [ transaction ]
