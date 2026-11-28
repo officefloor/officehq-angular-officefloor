@@ -778,13 +778,20 @@ export class People {
       .join(', ');
   }
 
-  /** A person's backing in cents: their patrons' due-totals added up, skipping n/a (0 with no patrons). */
+  /**
+   * A person's backing in cents: their patrons' settled figures added up, over the patrons' SETTLED claims
+   * dated within the 90 days up to and including the sheet's today, each at its frozen figure (0 with none).
+   */
   protected backingOf(personId: number): number {
-    const people = new Map(this.people().map((p) => [p.id, p]));
+    const today = this.session.today();
+    if (today === null) return 0;
+    const from = addDays(today, -89);
+    const patrons = new Set(this.patronIdsByPerson().get(personId) ?? []);
+    if (patrons.size === 0) return 0;
     let sum = 0;
-    for (const id of this.patronIdsByPerson().get(personId) ?? []) {
-      const patron = people.get(id);
-      if (patron !== undefined) sum += this.dueOf(patron) ?? 0;
+    for (const c of this.claims()) {
+      if (!patrons.has(c.personId) || c.status !== 'SETTLED' || c.date < from || c.date > today) continue;
+      if (c.settledDue !== null) sum += cents(c.settledDue);
     }
     return sum;
   }
