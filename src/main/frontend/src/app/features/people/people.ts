@@ -201,6 +201,12 @@ function csvField(v: string): string {
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <section aria-label="Consolidated figures">
+        <p>Consolidated (this sheet and its descendants): people
+          <strong data-testid="consolidated-people-count">{{ consolidatedPeople() }}</strong>,
+          due total <strong data-testid="consolidated-due-total">{{ consolidatedDueTotal() }}</strong>,
+          overdue total <strong data-testid="consolidated-overdue-total">{{ consolidatedOverdueTotal() }}</strong></p>
+      </section>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
@@ -702,6 +708,22 @@ export class People {
     money(trimmedSum(this.people().map((p) => this.overdueOf(p.id).cents))),
   );
   protected readonly money = money;
+  /** The descendants' figures added up (the sheet itself not included), as the server reports them. */
+  protected readonly descendants = signal<{ peopleCount: number; dueTotal: string; overdueTotal: string }>({
+    peopleCount: 0,
+    dueTotal: '0.00',
+    overdueTotal: '0.00',
+  });
+  /** People on this sheet and all its descendants. */
+  protected readonly consolidatedPeople = computed(() => this.people().length + this.descendants().peopleCount);
+  /** This sheet's due-total as shown, plus each descendant's as that sheet shows it. */
+  protected readonly consolidatedDueTotal = computed(() =>
+    money(cents(this.dueTotal()) + cents(this.descendants().dueTotal)),
+  );
+  /** This sheet's overdue-total as shown, plus each descendant's as that sheet shows it. */
+  protected readonly consolidatedOverdueTotal = computed(() =>
+    money(cents(this.overdueTotal()) + cents(this.descendants().overdueTotal)),
+  );
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
   /**
@@ -1721,7 +1743,7 @@ export class People {
     const n = ++this.fetches;
     try {
       const by = this.session.user() ?? '';
-      const [list, claims, rates, periods, patrons, watched, batch] = await Promise.all([
+      const [list, claims, rates, periods, patrons, watched, batch, descendants] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims`)),
         firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheet)}/rates`)),
@@ -1733,10 +1755,16 @@ export class People {
         firstValueFrom(
           this.http.get<{ last: number | null }>(`/api/sheets/${encodeURIComponent(sheet)}/settle-batch`),
         ),
+        firstValueFrom(
+          this.http.get<{ peopleCount: number; dueTotal: string; overdueTotal: string }>(
+            `/api/sheets/${encodeURIComponent(sheet)}/consolidated`,
+          ),
+        ),
       ]);
       if (n === this.fetches && this.session.sheet() === sheet) {
         this.watched.set(new Set(watched));
         this.lastBatch.set(batch.last ?? null);
+        this.descendants.set(descendants);
         this.claims.set(claims);
         this.rates.set(rates);
         this.periods.set(periods);

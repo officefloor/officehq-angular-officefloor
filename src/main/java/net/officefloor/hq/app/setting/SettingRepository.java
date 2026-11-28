@@ -270,6 +270,12 @@ public class SettingRepository {
         return v == null || v.isEmpty() ? null : v;
     }
 
+    /** The ids of the sheets naming this one as their parent, in id order. */
+    public java.util.List<String> children(String sheetId) {
+        return jdbc.queryForList("SELECT sheet_id FROM sheet_setting WHERE setting_key = ? AND setting_val = ? ORDER BY sheet_id",
+                String.class, PARENT, sheetId);
+    }
+
     /** The pot as set, or null when blank (none). */
     public String potSet(String sheetId) {
         String v = get(sheetId, POT);
