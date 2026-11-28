@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "09e0f79d56fc3cadc1a2cb15d03372346d4710f4",
+  "reset_sha": "",
+  "preagent_sha": "5a24a0306a1ef2c6b7d815b359142cb285fbc485",
+  "prev_sha": "5a24a0306a1ef2c6b7d815b359142cb285fbc485",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5068366,
+    "input_tokens": 32,
+    "output_tokens": 4312,
+    "cache_read_tokens": 555583,
+    "cache_creation_tokens": 38669,
+    "num_turns": 16,
+    "duration_ms": 585802,
+    "duration_api_ms": 49539,
+    "model": "claude-opus-5-5",
+    "session_id": "555ebb27-df4f-4668-bbf8-9e0d60893c28",
+    "stop_reason": "success",
+    "result_text": "The app already did this: exports taken while a preview date is set use the preview figures. All 4 tests in `e2e/specs/acceptance.spec.ts` passed before I changed anything, and they still pass on a final `bin/e2e` run.\n\n**Why it already works:** the exports are built in the browser from the same figures the screen shows.\n- On screen, today is the as-of date if one is set, otherwise the preview date, otherwise the sheet's real today (`src/main/frontend/src/app/core/session.ts:79`).\n- Data reads from the server already carry the preview date (`as-of.interceptor.ts` and the server's `PreviewFilter`).\n- Each export first waits for those reads to finish (`session.settled()`), then uses the figures. This covers the people, claims, statement and pools exports.\n\nSo the test's numbers come out as expected: Ada's due is 10.00 normally, 11.00 with the preview set to 2026-05-01, and 10.00 again once it's cleared.\n\n**What I changed:** only comments. Three comments said an export carries \"the as-of figures while set\" and didn't mention the preview. I updated them in `people.ts:2376`, `pools.ts:384` and `session.ts:54` so the rule is written down. There are no changes to logic, stored data, the server or `data-testid`s, and nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5068366,
+        "num_turns": 16,
+        "duration_ms": 585802,
+        "duration_api_ms": 49539,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

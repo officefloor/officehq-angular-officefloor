@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 06a21b0a..b7767c4e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -51,7 +51,7 @@ export class Session {
+   /**
+    * Resolves once no sheet read is in flight, including reads that the finished ones set off (a view
+    * re-reading when another view's data arrives), so what is built next uses the figures now in force
+-   * (the as-of figures while an as-of date is set).
++   * (the as-of figures while an as-of date is set, else the preview figures while a preview date is set).
+    */
+   async settled(): Promise<void> {
+     for (let rounds = 0; rounds < 20; rounds++) {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e44379d0..a6b3f155 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2373,7 +2373,7 @@ export class People {
+    * due-total as shown. Lines end with a line feed. While an as-of date is set it carries the as-of figures.
+    */
+   protected async exportCsv(): Promise<void> {
+-    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
++    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set, else the preview figures while a preview date is set).
+     await this.session.settled();
+     const lines = [['name', 'grade', 'retired-from', 'due-total']];
+     for (const p of this.people()) {
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 10031263..308a76ae 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -381,7 +381,7 @@ export class Pools {
+    * each pool's members in the order added, a pool member as pool:<name>, the cut as shown (empty when none).
+    */
+   protected async exportCsv(): Promise<void> {
+-    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
++    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set, else the preview figures while a preview date is set).
+     await this.session.settled();
+     const lines = [['pool', 'member', 'share', 'cut']];
+     for (const v of this.views()) {
