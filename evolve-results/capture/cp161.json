@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e5b5c77a21a284e8a82c106b2e3a520077b14923",
+  "reset_sha": "",
+  "preagent_sha": "1d91121f21d89424cee938ca6ba5897ebac34055",
+  "prev_sha": "1d91121f21d89424cee938ca6ba5897ebac34055",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9223472000000001,
+    "input_tokens": 56,
+    "output_tokens": 7667,
+    "cache_read_tokens": 1421196,
+    "cache_creation_tokens": 60568,
+    "num_turns": 29,
+    "duration_ms": 580528,
+    "duration_api_ms": 88306,
+    "model": "claude-opus-5-5",
+    "session_id": "dc02c030-f17a-4e87-bcc5-2efbb8e688c0",
+    "stop_reason": "success",
+    "result_text": "The people, claims and pools exports now use the as-of figures when an as-of date is set. `bin/e2e` passes all 4 tests, including \"as of exports\", which failed before the change.\n\n**What was wrong:** the server already answered reads with the as-of figures, so the stored data and the server didn't need changing. The problem was timing in the front end. Setting the as-of date re-loads the sheet, and that clears the people list, claims and pools, then fetches them again. The as-of fetches are slow because the server rebuilds the sheet as it stood on that date. The exports are built in the browser from what's on screen, so an export clicked in that gap came out empty or stale (the people export had only its header line).\n\n**The fix**, all in `src/main/frontend/src/app/`:\n- **`core/session.ts`**: `Session` now keeps track of sheet reads that are still running. `track()` registers a read, and `settled()` waits until none are left, including follow-up reads that a finished read starts (pools re-read when the people arrive). `setAsOf` registers the sheet load it starts.\n- **`features/people/people.ts`, `features/pools/pools.ts`, `features/settings/settings.ts`**: each one's re-read after a sheet load is now registered. The settings one matters because the pool cuts depend on the pot setting.\n- **The people, claims and pools exports** wait for `settled()` before building the CSV, so they use whatever figures are current: the as-of ones while a date is set, the live ones after it's cleared.\n\nOne thing to know: `settled()` gives up after 20 rounds of waiting, so it can't hang the export. If the reads somehow kept starting new ones past that, the export would go ahead with whatever was loaded at that point.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9223472000000001,
+        "num_turns": 29,
+        "duration_ms": 580528,
+        "duration_api_ms": 88306,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
