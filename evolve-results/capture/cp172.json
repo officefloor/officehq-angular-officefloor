@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "59bc2f28689a5a608b929bce276b3dec63940e96",
+  "reset_sha": "",
+  "preagent_sha": "8f6e06761666824b8101dcd75e909b1a74a0295e",
+  "prev_sha": "8f6e06761666824b8101dcd75e909b1a74a0295e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.41104699999999994,
+    "input_tokens": 22,
+    "output_tokens": 2754,
+    "cache_read_tokens": 333595,
+    "cache_creation_tokens": 36145,
+    "num_turns": 11,
+    "duration_ms": 295734,
+    "duration_api_ms": 30692,
+    "model": "claude-opus-5-5",
+    "session_id": "ee83e744-d9d7-4b31-a27a-f3393d1f90de",
+    "stop_reason": "success",
+    "result_text": "PENDING claims are now bound by a statement like any other claim that counts. While a statement binds one, it shows and totals the figure from that statement instead of recalculating at the current rate. All 4 tests in `bin/e2e` pass.\n\nThe fix was in the one check that decides whether a claim is bound. It used to say \"stated, and not PENDING\"; it now says just \"stated\". I changed it in both places it lives:\n- **Server:** `Rollup.bound` in `Rollup.java`. Taking a statement, the totals and settling all go through this check.\n- **Front end:** `isBound` in `claims.ts`, which drives the shown figure and the on-screen totals.\n\nNo database change was needed. Taking a statement already marked PENDING claims as stated and saved their figure; the app just ignored it while they were PENDING. Those saved figures now take effect.\n\nOne side effect: when a steward approves a PENDING claim, it now settles at its bound figure (plus any late charge and the minimum due), not at the current rate. That's the same as settling any other bound claim. I also updated the code comments in `ChangeClaimStatus.java` that said PENDING claims are never bound.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.41104699999999994,
+        "num_turns": 11,
+        "duration_ms": 295734,
+        "duration_api_ms": 30692,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 6b4e82d2..79a2d905 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -83,9 +83,9 @@ export function isOpen(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'PENDING';
+ }
+ 
+-/** Whether the last statement binds a claim's figure: stated, and not PENDING (which shows its live figure). */
++/** Whether the last statement binds a claim's figure: stated (PENDING included, like any claim that counts). */
+ export function isBound(c: Claim): boolean {
+-  return c.stated && c.status !== 'PENDING';
++  return c.stated;
+ }
+ 
+ type StatusAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index bf6b8917..be0dbd51 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -306,9 +306,9 @@ public class Rollup {
+         return c.status().equals("OPEN") || c.status().equals("PENDING");
+     }
+ 
+-    /** Whether a claim's figure is bound by its person's last statement: stated, and not PENDING. */
++    /** Whether a claim's figure is bound by its person's last statement: stated (PENDING included). */
+     public static boolean bound(ClaimResponse c) {
+-        return c.stated() && !c.status().equals("PENDING");
++        return c.stated();
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 97b0ac0a..47e705cf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -237,7 +237,7 @@ public class ChangeClaimStatus {
+         if (!claims.changeStatus(id, cid, from, to))
+             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+         // Settling (or approving) fixes the due as it stands: the bound figure (else live at the grade's
+-        // rate in force on the claim's date; a PENDING claim is never bound) with its
++        // rate in force on the claim's date; a PENDING claim is bound like any other) with its
+         // late charge, then the floor, frozen in; with no figure it stays live (n/a until a rate is set).
+         BigDecimal settledDue = claim.settledDue() == null ? null : new BigDecimal(claim.settledDue());
+         if (settling) {
+@@ -330,7 +330,7 @@ public class ChangeClaimStatus {
+     }
+ 
+     /**
+-     * An OPEN or PENDING claim's due now: its figure (bound by the last statement unless PENDING, else live at its date's rate)
++     * An OPEN or PENDING claim's due now: its figure (bound by the last statement, else live at its date's rate)
+      * plus its late charge on the sheet's today, and then at least the floor; null when it has no figure.
+      */
+     private static BigDecimal dueNow(String id, ClaimResponse claim, ClaimRepository claims,
