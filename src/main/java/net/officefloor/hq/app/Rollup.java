@@ -31,7 +31,7 @@ public class Rollup {
 
     /**
      * A person's figures; due null when n/a; overdue the sum of the figures of their overdue claims;
-     * settled the figures of their SETTLED claims that count; overdueCount how many of their claims that
+     * settled the figures of their SETTLED claims that count and correct nothing (for the score); overdueCount how many of their claims that
      * count are overdue.
      */
     public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, BigDecimal settled,
@@ -103,7 +103,8 @@ public class Rollup {
                 if (d != null) {
                     due = due.add(d);
                     if (isOverdue(c, late)) overdue = overdue.add(d);
-                    if (c.status().equals("SETTLED")) settled = settled.add(d);
+                    // a correction does not count toward the score
+                    if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(d);
                     // a claim with a figure (fixed, or live at the grade in force on its date) shows the total
                     anyFigure = true;
                 }

@@ -2380,11 +2380,11 @@ export class People {
   }
 
   /**
-   * A person's score: their settled figures (the due of their SETTLED claims that count) divided by 100,
+   * A person's score: their settled figures (the due of their SETTLED claims that count and correct nothing) divided by 100,
    * minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
    */
   protected scoreOf(p: Person): string {
-    const scaled = this.splitOf(p).settled - 5 * 10000 * this.overdueOf(p.id).count;
+    const scaled = (this.splitByPerson().get(p.id)?.scored ?? 0) - 5 * 10000 * this.overdueOf(p.id).count;
     return String(divHalfEven(scaled, 10000) + 0);
   }
 
@@ -2525,15 +2525,18 @@ export class People {
 
   private readonly splitByPerson = computed(() => {
     const today = this.session.today();
-    const by = new Map<number, { settled: number; open: number }>();
+    const by = new Map<number, { settled: number; open: number; scored: number }>();
     for (const p of this.people()) {
-      const s = { settled: 0, open: 0 };
+      const s = { settled: 0, open: 0, scored: 0 };
       for (const c of this.claims()) {
         if (c.personId !== p.id || !countsLive(c, p, today)) continue;
         const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(p, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(p, c.date));
         if (d === null) continue;
-        if (c.status === 'SETTLED') s.settled += d;
-        else s.open += d;
+        if (c.status === 'SETTLED') {
+          s.settled += d;
+          // the score leaves out corrections
+          if (c.corrects == null) s.scored += d;
+        } else s.open += d;
       }
       by.set(p.id, s);
     }
