@@ -562,7 +562,7 @@ export class Settings {
         this.parentTouched.set(false);
         this.roleError.set(null);
         this.settingsError.set(null);
-        if (sheet !== null) void this.fetch(sheet);
+        if (sheet !== null) void this.session.track(this.fetch(sheet));
       });
     });
   }

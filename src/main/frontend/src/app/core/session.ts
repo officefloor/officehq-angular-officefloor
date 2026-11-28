@@ -34,6 +34,35 @@ export class Session {
   private readonly http = inject(HttpClient);
 
   readonly user = signal<string | null>(null);
+
+  /** The sheet reads in flight (the sheet load and each view's re-read), so an export can wait for them. */
+  private readonly reads = new Set<Promise<unknown>>();
+
+  /** Register a sheet read in flight; returns it. */
+  track<T>(read: Promise<T>): Promise<T> {
+    this.reads.add(read);
+    read.then(
+      () => this.reads.delete(read),
+      () => this.reads.delete(read),
+    );
+    return read;
+  }
+
+  /**
+   * Resolves once no sheet read is in flight, including reads that the finished ones set off (a view
+   * re-reading when another view's data arrives), so what is built next uses the figures now in force
+   * (the as-of figures while an as-of date is set).
+   */
+  async settled(): Promise<void> {
+    for (let rounds = 0; rounds < 20; rounds++) {
+      if (this.reads.size === 0) {
+        // Give the views a turn to react to what just arrived before deciding nothing more is coming.
+        await new Promise((r) => setTimeout(r, 20));
+        if (this.reads.size === 0) return;
+      }
+      await Promise.allSettled([...this.reads]);
+    }
+  }
   readonly sheet = signal<string | null>(null);
   /** The active sheet's today as stored (yyyy-mm-dd). */
   readonly sheetToday = signal<string | null>(null);
@@ -167,7 +196,7 @@ export class Session {
     const asOf = date === null ? null : date.trim();
     if (asOf !== null && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return 'Enter the as-of date as yyyy-mm-dd.';
     this.asOf.set(asOf);
-    return this.loadSheet(sheetId);
+    return this.track(this.loadSheet(sheetId));
   }
 
   /** Change the active sheet's today (yyyy-mm-dd). Returns an error message, or null. */

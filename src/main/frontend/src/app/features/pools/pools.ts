@@ -272,7 +272,7 @@ export class Pools {
       untracked(() => {
         this.pools.set([]);
         this.memberError.set(null);
-        if (sheet !== null) void this.fetch(sheet);
+        if (sheet !== null) void this.session.track(this.fetch(sheet));
       });
     });
     // Re-read the members when the people change (a merge moves a person's memberships to another).
@@ -280,7 +280,7 @@ export class Pools {
       this.people();
       untracked(() => {
         const sheet = this.session.sheet();
-        if (sheet !== null) void this.fetch(sheet);
+        if (sheet !== null) void this.session.track(this.fetch(sheet));
       });
     });
   }
@@ -303,7 +303,9 @@ export class Pools {
    * Download the pools as CSV: a header line, then one line per member, pools in the order added and
    * each pool's members in the order added, a pool member as pool:<name>, the cut as shown (empty when none).
    */
-  protected exportCsv(): void {
+  protected async exportCsv(): Promise<void> {
+    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
+    await this.session.settled();
     const lines = [['pool', 'member', 'share', 'cut']];
     for (const v of this.views()) {
       for (const m of v.members) lines.push([v.pool.name, m.name, m.share, m.cut]);

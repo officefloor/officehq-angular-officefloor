@@ -1348,7 +1348,7 @@ export class People {
         this.bulkRetireResult.set(null);
         this.bulkRetireError.set(null);
         this.reset();
-        if (sheet !== null) void this.fetch(sheet);
+        if (sheet !== null) void this.session.track(this.fetch(sheet));
       });
     });
   }
@@ -1817,9 +1817,11 @@ export class People {
   /**
    * Download the people as CSV: a header line, then one line per person in list order (retired
    * people included) with the grade in force today, the retired-from date (or nothing) and the
-   * due-total as shown. Lines end with a line feed.
+   * due-total as shown. Lines end with a line feed. While an as-of date is set it carries the as-of figures.
    */
-  protected exportCsv(): void {
+  protected async exportCsv(): Promise<void> {
+    // Wait for the sheet's reads, so the export carries the figures now in force (the as-of figures while set).
+    await this.session.settled();
     const lines = [['name', 'grade', 'retired-from', 'due-total']];
     for (const p of this.people()) {
       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', dueText(this.dueOf(p))]);
@@ -1832,7 +1834,8 @@ export class People {
    * people included) and each person's claims oldest first, with the figures as the claim rows show
    * them. Quoting and line ends as the people export.
    */
-  protected exportClaims(): void {
+  protected async exportClaims(): Promise<void> {
+    await this.session.settled();
     const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
     const terms = this.session.terms();
     for (const p of this.people()) {
