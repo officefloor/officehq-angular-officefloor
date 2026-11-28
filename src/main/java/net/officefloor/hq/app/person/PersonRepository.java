@@ -349,8 +349,9 @@ public class PersonRepository {
 
     /**
      * Merge a person into another on the sheet. The merged person's claims move to the other (numbers and
-     * dates kept, listed after the other's claims in the order they were added, each losing any figure a
-     * statement bound); their name and aliases become aliases of the other; their patrons are added to
+     * dates kept, listed after the other's claims in the order they were added, each keeping any figure a
+     * statement bound); the other's statement count becomes their own plus the merged person's, and the
+     * other's last statement stays theirs (or, having none, becomes the merged person's); their name and aliases become aliases of the other; their patrons are added to
      * the other's (not the other themselves, no repeats); anyone naming them as patron names the other
      * instead (no repeats, never themselves); their pool memberships move to the other (shares added
      * when the other is already a member). The merged person is then removed, with their statements,
@@ -361,9 +362,32 @@ public class PersonRepository {
         List<Long> moved = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?"
                 + " ORDER BY list_order, id", Long.class, sheetId, fromId);
         for (Long claimId : moved)
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+            jdbc.update("UPDATE claim SET person_id = ?,"
                     + " list_order = (SELECT COALESCE(MAX(c.list_order), 0) + 1 FROM claim c WHERE c.sheet_id = ?)"
                     + " WHERE id = ? AND sheet_id = ?", intoId, sheetId, claimId, sheetId);
+        // Statements: the other's count becomes their own plus the merged person's; the merged person's
+        // statements come before the other's, so the other's last statement stays theirs (or, having none,
+        // becomes the merged person's).
+        Integer fromCount = jdbc.queryForObject("SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, fromId, sheetId);
+        Integer intoCount = jdbc.queryForObject("SELECT statement_count FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, intoId, sheetId);
+        int fc = fromCount == null ? 0 : fromCount;
+        int ic = intoCount == null ? 0 : intoCount;
+        if (fc > 0) {
+            // Shift the other's statements past the merged person's (through negatives, keeping seqs unique).
+            jdbc.update("UPDATE statement SET seq = -(seq + ?) WHERE sheet_id = ? AND person_id = ?", fc, sheetId, intoId);
+            jdbc.update("UPDATE statement SET seq = -seq WHERE sheet_id = ? AND person_id = ? AND seq < 0", sheetId, intoId);
+            jdbc.update("UPDATE statement SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
+            if (ic > 0)
+                jdbc.update("UPDATE person SET statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?",
+                        fc, intoId, sheetId);
+            else
+                jdbc.update("UPDATE person SET statement_count = ?,"
+                        + " stated_total = (SELECT f.stated_total FROM person f WHERE f.id = ? AND f.sheet_id = ?),"
+                        + " statement_date = (SELECT f.statement_date FROM person f WHERE f.id = ? AND f.sheet_id = ?)"
+                        + " WHERE id = ? AND sheet_id = ?", fc, fromId, sheetId, fromId, sheetId, intoId, sheetId);
+        }
         // Name and aliases.
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         addAlias(sheetId, intoId, fromName);
@@ -423,21 +447,23 @@ public class PersonRepository {
 
     private static final String CLAIM_COPY_COLUMNS = "amount, claim_date, note, status, settled_due, opened_by,"
             + " corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, tags_used,"
-            + " void_reason, edited_by";
+            + " void_reason, edited_by, stated, stated_due";
 
     /**
      * Copy a person onto another sheet: their first grade and every dated grade, terms, contact, aliases
-     * and holds; no statements (the count starts at 0). Their claims are copied in the order they were
-     * added here (each taking the other sheet's next place, so the newest stays the newest) with their
-     * status, dates, note, tags, frozen figures, status logs and comments, unbound by any statement, with
+     * and holds, and their statements (count, last statement and history). Their claims are copied in the
+     * order they were added here (each taking the other sheet's next place, so the newest stays the newest)
+     * with their status, dates, note, tags, frozen figures, any figure a statement bound, status logs and comments, with
      * no number (the caller numbers them), no external reference, no lock and no batch. The person stays
      * on this sheet until {@link #removeTransferred}.
      */
     public Transferred transfer(String sheetId, long id, String toSheet) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact, tags, position, origin_sheet, origin_name)"
-                    + " SELECT ?, name, grade, terms, contact, tags, " + NEXT_POSITION + ", sheet_id, name"
+            PreparedStatement ps = con.prepareStatement("INSERT INTO person (sheet_id, name, grade, terms, contact, tags, position, origin_sheet, origin_name,"
+                    + " statement_count, stated_total, statement_date)"
+                    + " SELECT ?, name, grade, terms, contact, tags, " + NEXT_POSITION + ", sheet_id, name,"
+                    + " statement_count, stated_total, statement_date"
                     + " FROM person WHERE id = ? AND sheet_id = ?", new String[] { "ID" });
             ps.setString(1, toSheet);
             ps.setString(2, toSheet);
@@ -448,6 +474,9 @@ public class PersonRepository {
         long newId = keys.getKey().longValue();
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade)"
                 + " SELECT ?, ?, from_date, grade FROM person_grade WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                toSheet, newId, sheetId, id);
+        jdbc.update("INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date)"
+                + " SELECT ?, ?, seq, due_total, statement_date FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY seq",
                 toSheet, newId, sheetId, id);
         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias)"
                 + " SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",

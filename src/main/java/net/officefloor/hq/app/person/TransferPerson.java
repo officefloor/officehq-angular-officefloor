@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * retired person, not to this sheet itself, and not when their contact is already on the other sheet
  * (but for the person they merge into). When a person on the other sheet has their name or an alias (as
  * names are compared), the arriving person is merged into them exactly as a merge does (claims after
- * theirs, aliases joined, bound figures lost) and the other sheet audits PERSON_MERGED after
+ * theirs, aliases joined, bound figures kept, statement counts added) and the other sheet audits PERSON_MERGED after
  * PERSON_TRANSFERRED; refused when the names match more than one person there, or that person is retired. Each claim that had a number takes the other sheet's next one, in the
  * order the claims were opened (the sheet's today when each was first opened, then the order they were
  * added). This sheet audits PERSON_TRANSFERRED to=, the other PERSON_TRANSFERRED from=, each followed by
