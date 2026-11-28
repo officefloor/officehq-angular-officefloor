@@ -172,6 +172,14 @@ export class Pools {
         if (sheet !== null) void this.fetch(sheet);
       });
     });
+    // Re-read the members when the people change (a merge moves a person's memberships to another).
+    effect(() => {
+      this.people();
+      untracked(() => {
+        const sheet = this.session.sheet();
+        if (sheet !== null) void this.fetch(sheet);
+      });
+    });
   }
 
   private url(sheet: string): string {

@@ -498,6 +498,27 @@ function csvField(v: string): string {
             >
               Add alias
             </button>
+            <label [attr.for]="'person-merge-into-' + p.id">Merge into</label>
+            <select
+              [id]="'person-merge-into-' + p.id"
+              data-testid="person-merge-into"
+              [value]="mergeChoices().get(p.id) ?? ''"
+              (change)="setMergeChoice(p.id, inputValue($event))"
+            >
+              <option value="" [selected]="(mergeChoices().get(p.id) ?? '') === ''">Choose…</option>
+              @for (o of people(); track o.id) {
+                <option [value]="'' + o.id" [selected]="mergeChoices().get(p.id) === '' + o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="person-merge"
+              [attr.aria-label]="'Merge ' + p.name"
+              [disabled]="merging() !== null"
+              (click)="merge(p)"
+            >
+              Merge
+            </button>
             — patrons <span data-testid="person-patrons">{{ patronNamesOf(p.id) }}</span>
             backing <span data-testid="person-backing">{{ money(backingOf(p.id)) }}</span>
             — excess over the cap <span data-testid="person-excess">{{ money(excessOf(p)) }}</span>
@@ -575,6 +596,10 @@ export class People {
   protected readonly watching = signal<number | null>(null);
   /** The people by id. */
   private readonly peopleById = computed(() => new Map(this.people().map((p) => [p.id, p])));
+  /** The person (by id; blank: none chosen) each row's person is to be merged into. */
+  protected readonly mergeChoices = signal<Map<number, string>>(new Map());
+  /** The person being merged. */
+  protected readonly merging = signal<number | null>(null);
   /** The alias typed on each row. */
   protected readonly aliasInputs = signal<Map<number, string>>(new Map());
   /** The person an alias is being added for. */
@@ -834,6 +859,7 @@ export class People {
         this.watched.set(new Set());
         this.patronChoices.set(new Map());
         this.aliasInputs.set(new Map());
+        this.mergeChoices.set(new Map());
         this.patronError.set(null);
         this.rowError.set(null);
         this.quickError.set(null);
@@ -1029,6 +1055,47 @@ export class People {
   protected setPatronChoice(id: number, value: string): void {
     this.patronChoices.update((m) => new Map(m).set(id, value));
     if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  protected setMergeChoice(id: number, value: string): void {
+    this.mergeChoices.update((m) => new Map(m).set(id, value));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Merge the person into the chosen one; the sheet's people and claims are re-read, as nearly every figure moves. */
+  protected async merge(p: Person): Promise<void> {
+    if (this.merging() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const choice = this.mergeChoices().get(p.id) ?? '';
+    if (choice === '') {
+      this.rowError.set({ id: p.id, message: 'Choose the person to merge into.' });
+      return;
+    }
+    this.merging.set(p.id);
+    try {
+      await firstValueFrom(this.http.post<Person>(`${this.url(sheet)}/${p.id}/merge`, { by, intoId: Number(choice) }));
+      if (this.session.sheet() === sheet) {
+        // Re-read everything at once, so the merged row goes only when the moved claims and figures are shown.
+        await this.fetch(sheet);
+      }
+    } catch (err) {
+      this.rowError.set({
+        id: p.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The person could not be merged.',
+      });
+    } finally {
+      this.merging.set(null);
+    }
   }
 
   protected setAliasInput(id: number, value: string): void {
