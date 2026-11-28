@@ -22,6 +22,7 @@ public class SavePerson {
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
         LocalDate gradeFrom = PersonFields.gradeFrom(request);
+        Integer terms = PersonFields.terms(request);
         long pid;
         try {
             pid = Long.parseLong(personId);
@@ -38,13 +39,14 @@ public class SavePerson {
         if (!from.equals(current)) throw conflict();
         PersonFields.unique(people, id, name, pid);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        if (!people.update(id, pid, from, name)) throw conflict();
+        if (!people.update(id, pid, from, name, terms)) throw conflict();
         // The grade the row showed, left as it was with no from-date, records nothing.
         if (gradeFrom != null || !grade.equals(before.grade()))
             people.recordGrade(id, pid, gradeFrom != null ? gradeFrom : today, grade);
         PersonResponse saved = people.find(id, pid);
         String gradeToday = saved != null ? saved.grade() : grade;
-        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + gradeToday);
+        audit.record("PERSON_EDITED sheet=" + id + " by=" + by + " name=" + name + " grade=" + gradeToday
+                + (java.util.Objects.equals(terms, before.terms()) ? "" : " terms=" + (terms == null ? "" : terms)));
         rollup.report(id, by, figuresBefore);
         response.send(saved != null ? saved : new PersonResponse(pid, name, grade, from + 1));
     }

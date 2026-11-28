@@ -32,6 +32,14 @@ public final class PersonFields {
         return grade;
     }
 
+    /** The person's own terms in days, or null when left blank. */
+    public static Integer terms(PersonRequest request) throws InvalidSheetException {
+        String raw = request == null || request.terms() == null ? "" : request.terms().trim();
+        if (raw.isEmpty()) return null;
+        if (!raw.matches("\\d{1,4}")) throw new InvalidSheetException("Enter the terms as a whole number of days, or leave them blank.");
+        return Integer.parseInt(raw);
+    }
+
     /** The date the grade applies from, or null when left blank. */
     public static LocalDate gradeFrom(PersonRequest request) throws InvalidSheetException {
         String raw = request == null || request.gradeFrom() == null ? "" : request.gradeFrom().trim();

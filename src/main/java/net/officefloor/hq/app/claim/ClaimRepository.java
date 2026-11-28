@@ -206,11 +206,14 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms (days) in force on a date for the grade a person on the sheet has in force on it: that
+     * The person's own terms (days), else the terms in force on a date for the grade a person on the sheet has in force on it: that
      * grade's own terms (terms-&lt;grade&gt;) in force on it, else the sheet's terms in force on it, else
      * the starting 14.
      */
     public int termsOf(String sheetId, long personId, LocalDate on) {
+        List<Integer> personal = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getObject(1) == null ? null : rs.getInt(1), personId, sheetId);
+        if (!personal.isEmpty() && personal.get(0) != null) return personal.get(0);
         List<String> grade = jdbc.query("SELECT " + net.officefloor.hq.app.person.PersonRepository.GRADE_ON
                 + " FROM person p WHERE p.id = ? AND p.sheet_id = ?", (rs, n) -> rs.getString(1),
                 Date.valueOf(on), personId, sheetId);

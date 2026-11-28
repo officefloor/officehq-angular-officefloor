@@ -31,6 +31,8 @@ interface Person {
   held: boolean;
   /** The person's holds, earliest first: their OPEN claims dated within one, unless bound by a statement, count in no live total. */
   holds: Hold[];
+  /** The person's own terms in days; null when they have none (their grade's, else the sheet's, apply). */
+  terms?: number | null;
 }
 
 /** A hold from a date to an optional date (inclusive; null: open-ended). */
@@ -138,6 +140,14 @@ function csvField(v: string): string {
           [value]="gradeFrom()"
           (input)="gradeFrom.set(inputValue($event)); error.set(null)"
         />
+        <label for="person-form-terms">Terms (days, blank for none)</label>
+        <input
+          id="person-form-terms"
+          inputmode="numeric"
+          data-testid="person-form-terms"
+          [value]="terms()"
+          (input)="terms.set(inputValue($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit" [disabled]="busy()">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -234,6 +244,7 @@ function csvField(v: string): string {
           <li [attr.data-testid]="'person-row-' + p.id">
             <span data-testid="person-name">{{ p.name }}</span>
             — grade <span data-testid="person-grade">{{ gradeToday(p) }}</span>
+            — terms <span data-testid="person-terms">{{ p.terms ?? '' }}</span>
             <button
               type="button"
               [attr.data-testid]="'person-edit-' + p.id"
@@ -540,6 +551,8 @@ export class People {
   protected readonly grade = signal<string>('A');
   /** The date the form's grade applies from (blank: the sheet's today). */
   protected readonly gradeFrom = signal('');
+  /** The form's own terms in days (blank: none). */
+  protected readonly terms = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The version of the person the editor loaded. */
   private readonly editingVersion = signal<number | null>(null);
@@ -1045,6 +1058,7 @@ export class People {
     this.name.set(p.name);
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
+    this.terms.set(p.terms == null ? '' : String(p.terms));
   }
 
   protected cancel(): void {
@@ -1057,6 +1071,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set(null);
   }
 
@@ -1105,6 +1120,7 @@ export class People {
       this.editingVersion.set(p.version);
       this.name.set(p.name);
       this.grade.set(this.gradeToday(p));
+      this.terms.set(p.terms == null ? '' : String(p.terms));
     } catch {
       // the form keeps what it has; opening the editor again re-reads the person
     }
@@ -1130,6 +1146,7 @@ export class People {
     const body = { by, name: name.trim(), grade: this.grade(),
       version: id === null ? null : this.editingVersion(),
       gradeFrom: id === null ? null : this.gradeFrom(),
+      terms: this.terms().trim(),
     };
     this.busy.set(true);
     try {
@@ -1143,6 +1160,8 @@ export class People {
       this.reset();
     } catch (err) {
       if (id !== null && err instanceof HttpErrorResponse && err.status === 409) await this.reloadEditing(sheet, id);
+      // A refused edit writes nothing and closes the editor, so the form is free for the next add.
+      else if (id !== null) this.reset();
       this.error.set(
         err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
           ? err.error

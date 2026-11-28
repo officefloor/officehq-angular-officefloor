@@ -36,7 +36,7 @@ public class QuickAdd {
         settings.refuseViewer(id, by);
         LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null));
+        String name = PersonFields.name(new PersonRequest(by, request == null ? null : request.name(), NEW_GRADE, null, null, null));
         ClaimRequest claim = new ClaimRequest(by, null, request == null ? null : request.amount(), "", "");
         BigDecimal amount = ClaimFields.amount(claim);
         // A quick add names no claim it corrects, so it cannot add a correction (a negative amount).
@@ -51,7 +51,7 @@ public class QuickAdd {
         if (!added) people.requireNotRetiredOn(id, person.id(), date);
         if (added) {
             Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-            long personId = people.add(id, name, NEW_GRADE);
+            long personId = people.add(id, name, NEW_GRADE, null);
             audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + NEW_GRADE);
             rollup.report(id, by, figuresBefore);
             person = new PersonResponse(personId, name, NEW_GRADE, 1);

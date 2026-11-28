@@ -46,7 +46,7 @@ public class PersonRepository {
     private static final String SELECT =
             "SELECT p.id, p.name, p.grade, p.version, p.statement_count, p.stated_total, p.statement_date,"
                     + " p.retired_from, p.held, " + gradeOn("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + " FROM person p";
+                    + ", p.terms FROM person p";
 
     /** The people (each with only their first grade) with every grade they have. */
     private List<PersonResponse> withGrades(String sheetId, List<PersonResponse> found) {
@@ -68,7 +68,7 @@ public class PersonRepository {
             grades.addAll(dated.getOrDefault(p.id(), List.of()));
             out.add(new PersonResponse(p.id(), p.name(), p.grade(), p.version(), p.statementCount(),
                     p.statedTotal(), p.statementDate(), p.retiredFrom(), holds.containsKey(p.id()), List.copyOf(grades),
-                    List.copyOf(holds.getOrDefault(p.id(), List.of()))));
+                    List.copyOf(holds.getOrDefault(p.id(), List.of())), p.terms()));
         }
         return out;
     }
@@ -87,7 +87,8 @@ public class PersonRepository {
                     : rs.getBigDecimal(6) == null ? "n/a" : rs.getBigDecimal(6).setScale(2).toPlainString(),
             rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString(),
             rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate().toString(), false,
-            List.of(new GradeFrom(null, rs.getString(3))), List.of());
+            List.of(new GradeFrom(null, rs.getString(3))), List.of(),
+            rs.getObject(11) == null ? null : rs.getInt(11));
 
     /** A person on the sheet, or null when there is no such person there. */
     public PersonResponse find(String sheetId, long id) {
@@ -152,14 +153,16 @@ public class PersonRepository {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    public long add(String sheetId, String name, String grade) {
+    public long add(String sheetId, String name, String grade, Integer terms) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
+            if (terms == null) ps.setNull(4, java.sql.Types.INTEGER);
+            else ps.setInt(4, terms);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -169,8 +172,8 @@ public class PersonRepository {
      * Change a person on the sheet if it is still at the given version, moving it to the next one;
      * returns whether it was changed (false: no such person there, or saved since).
      */
-    public boolean update(String sheetId, long id, long version, String name) {
-        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
-                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, id, sheetId, version) > 0;
+    public boolean update(String sheetId, long id, long version, String name, Integer terms) {
+        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
+                + " WHERE id = ? AND sheet_id = ? AND version = ?", name, terms, id, sheetId, version) > 0;
     }
 }

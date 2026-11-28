@@ -19,12 +19,15 @@ public class AddPerson {
         settings.refuseViewer(id, by);
         String name = PersonFields.name(request);
         String grade = PersonFields.grade(request);
+        Integer terms = PersonFields.terms(request);
         if (sheets.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         PersonFields.unique(people, id, name, null);
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
-        long personId = people.add(id, name, grade);
-        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade);
+        long personId = people.add(id, name, grade, terms);
+        audit.record("PERSON_ADDED sheet=" + id + " by=" + by + " name=" + name + " grade=" + grade
+                + (terms == null ? "" : " terms=" + terms));
         rollup.report(id, by, figuresBefore);
-        response.send(new PersonResponse(personId, name, grade, 1));
+        PersonResponse added = people.find(id, personId);
+        response.send(added != null ? added : new PersonResponse(personId, name, grade, 1));
     }
 }
