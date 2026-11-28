@@ -1,0 +1,226 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index b4aa3c9f..9ccc98a2 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -501,6 +501,16 @@ export function dueText(d: number | null): string {
+           />
+           <button type="button" data-testid="claim-redate" [attr.aria-label]="'Re-date claim ' + c.id"
+             [disabled]="acting() === c.id" (click)="redate(c)">Re-date</button>
++          <label [for]="'claim-due-by-new-' + c.id">Set due-by to</label>
++          <input
++            [id]="'claim-due-by-new-' + c.id"
++            type="date"
++            data-testid="claim-due-by-new"
++            [value]="dueByDates()[c.id] ?? ''"
++            (input)="setDueByDate(c.id, inputValue($event))"
++          />
++          <button type="button" data-testid="claim-set-due-by" [attr.aria-label]="'Set the due-by of claim ' + c.id"
++            [disabled]="acting() === c.id" (click)="setDueBy(c)">Set due-by</button>
+           <label [for]="'claim-split-amount-' + c.id">Split off</label>
+           <input
+             [id]="'claim-split-amount-' + c.id"
+@@ -955,6 +965,48 @@ export class Claims {
+     }
+   }
+ 
++  /** The new due-by typed for each claim, by claim id. */
++  protected readonly dueByDates = signal<Record<number, string>>({});
++
++  protected setDueByDate(id: number, date: string): void {
++    this.dueByDates.update((r) => ({ ...r, [id]: date }));
++    if (this.rowError()?.id === id) this.rowError.set(null);
++  }
++
++  /** Set a DRAFT, OPEN or PENDING claim's due-by directly (a steward only); a refusal shows on its row. */
++  protected async setDueBy(c: Claim): Promise<void> {
++    if (this.acting() !== null) return;
++    this.rowError.set(null);
++    const sheet = this.session.sheet();
++    const by = this.session.user();
++    if (sheet === null || by === null) {
++      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
++      return;
++    }
++    const dueBy = (this.dueByDates()[c.id] ?? '').trim();
++    if (dueBy === '') {
++      this.rowError.set({ id: c.id, message: "Enter the claim's new due-by." });
++      return;
++    }
++    this.acting.set(c.id);
++    try {
++      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/due-by`;
++      const saved = await firstValueFrom(this.http.post<Claim>(url, { by, dueBy }));
++      this.dueByDates.update((r) => ({ ...r, [c.id]: '' }));
++      this.saved.emit(saved);
++    } catch (err) {
++      this.rowError.set({
++        id: c.id,
++        message:
++          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
++            ? err.error
++            : "The claim's due-by could not be set.",
++      });
++    } finally {
++      this.acting.set(null);
++    }
++  }
++
+   /** The amount typed to split off each claim, by claim id. */
+   protected readonly splitAmounts = signal<Record<number, string>>({});
+   /** The proof kind chosen on each row since its last proof, by claim id (absent: none chosen, a receipt). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimDueByRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimDueByRequest.java
+new file mode 100644
+index 00000000..0e279855
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimDueByRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** Who sets a claim's due-by, and its new due-by (yyyy-mm-dd). */
++public record ClaimDueByRequest(String by, String dueBy) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index b3fde4c6..e8a47e25 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -521,6 +521,17 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), id, sheetId);
+     }
+ 
++    /** Set a claim's due-by directly: it stays as set, a holiday added later does not move it. */
++    public void overrideDueBy(String sheetId, long id, LocalDate dueBy) {
++        jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ?", Date.valueOf(dueBy), id, sheetId);
++    }
++
++    /** Whether a claim's due-by was set directly by a steward (and so stays as set). */
++    public boolean dueBySet(String sheetId, long id) {
++        Boolean set = jdbc.queryForObject("SELECT due_by_set FROM claim WHERE id = ? AND sheet_id = ?", Boolean.class, id, sheetId);
++        return Boolean.TRUE.equals(set);
++    }
++
+     /** A claim's due-by as fixed at its creation (its date, for a claim with none fixed); its period is the one containing it. */
+     public static LocalDate dueByOf(ClaimResponse c) {
+         return LocalDate.parse(c.dueBy() != null ? c.dueBy() : c.date());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SetClaimDueBy.java b/src/main/java/net/officefloor/hq/app/claim/SetClaimDueBy.java
+new file mode 100644
+index 00000000..90e7e91a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SetClaimDueBy.java
+@@ -0,0 +1,64 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.Rollup;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import net.officefloor.hq.app.sheet.SheetIds;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * A steward sets a DRAFT, OPEN or PENDING claim's due-by directly. The set due-by stays as set (a holiday
++ * added later does not move it); overdue, the late charge, grace and the claim's period follow it.
++ * Writes CLAIM_DUE_BY_SET and the rollup lines of any figures that moved. Anyone but a steward, any
++ * other status, or a due-by (old or new) in a closed period is refused, writing nothing.
++ */
++public class SetClaimDueBy {
++    public void set(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            @RequestBody ClaimDueByRequest request, ClaimRepository claims, PeriodRepository periods,
++            SettingRepository settings, Audit audit, Rollup rollup, ObjectResponse<ClaimResponse> response)
++            throws InvalidSheetException {
++        String id = SheetIds.id(sheetId);
++        String by = SheetIds.user(request == null ? null : request.by());
++        settings.refuseViewer(id, by);
++        long cid;
++        try {
++            cid = Long.parseLong(claimId);
++        } catch (NumberFormatException e) {
++            throw new InvalidSheetException("No such claim.");
++        }
++        ClaimResponse claim = claims.find(id, cid);
++        if (claim == null) throw new InvalidSheetException("No such claim.");
++        if (!"steward".equals(settings.role(id, by)))
++            throw new InvalidSheetException("Only a steward can set a claim's due-by.");
++        if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status()))
++            throw new InvalidSheetException("A " + claim.status() + " claim's due-by cannot be set.");
++        String raw = request == null || request.dueBy() == null ? "" : request.dueBy().trim();
++        LocalDate dueBy;
++        try {
++            if (!raw.matches("\\d{4}-\\d{2}-\\d{2}")) throw new DateTimeParseException(raw, raw, 0);
++            dueBy = LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetException("Enter the claim's due-by as yyyy-mm-dd.");
++        }
++        LocalDate old = ClaimRepository.dueByOf(claim);
++        periods.requireOpen(id, old, dueBy);
++        String personName = claims.personName(id, claim.personId());
++        if (personName == null) throw new InvalidSheetException("No such person.");
++        Rollup.Snapshot figuresBefore = rollup.snapshot(id);
++        claims.overrideDueBy(id, cid, dueBy);
++        String number = claim.number();
++        audit.record("CLAIM_DUE_BY_SET sheet=" + id + " by=" + by + " person=" + personName
++                + " amount=" + claim.amount() + " date=" + claim.date()
++                + (number == null ? "" : " number=" + number)
++                + " old=" + old + " new=" + dueBy);
++        rollup.report(id, by, figuresBefore);
++        response.send(claims.find(id, cid));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java b/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
+index a478cf22..f976d825 100644
+--- a/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
++++ b/src/main/java/net/officefloor/hq/app/holiday/AddHoliday.java
+@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * Add a holiday to the sheet. A claim created afterwards skips it (with weekends) when its terms are
+  * counted in business days. Every claim not SETTLED or VOID whose due-by is on or after the holiday is
+  * re-fixed: the terms it was fixed with (its business days from its date to its due-by over the holidays
+- * before this one) counted again from its date over the holidays now on the sheet. HOLIDAY_ADDED is
++ * before this one) counted again from its date over the holidays now on the sheet; a due-by a steward
++ * set directly stays as set. HOLIDAY_ADDED is
+  * followed by the rollup lines of any figures that moved. A date already on the list is refused.
+  */
+ public class AddHoliday {
+@@ -45,6 +46,7 @@ public class AddHoliday {
+             if (c.dueBy() == null || "SETTLED".equals(c.status()) || "VOID".equals(c.status())) continue;
+             LocalDate dueBy = LocalDate.parse(c.dueBy());
+             if (dueBy.isBefore(date)) continue;
++            if (claims.dueBySet(id, c.id())) continue; // a due-by a steward set stays as set
+             LocalDate claimDate = LocalDate.parse(c.date());
+             int terms = HolidayRepository.businessDaysBetween(was, claimDate, dueBy);
+             LocalDate refixed = HolidayRepository.businessDaysAfter(now, claimDate, terms);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index 1bece50c..6c505de5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
+ public class SheetCloner {
+ 
+     private static final String CLAIM_COPY_COLUMNS = "amount, claim_date, note, status, settled_due, opened_by,"
+-            + " corrects, due_by, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, escalated, waived, held, ref, tags, tags_used,"
++            + " corrects, due_by, due_by_set, deferred_until, proofs, proofs_photo, split_from, late_entry, reminded_on, escalated, waived, held, ref, tags, tags_used,"
+             + " void_reason, edited_by, review_user";
+ 
+     /** The clone's new claim ids by the original's id, in the order they were added to the clone. */
+diff --git a/src/main/resources/db/migration/V104__claim_due_by_set.sql b/src/main/resources/db/migration/V104__claim_due_by_set.sql
+new file mode 100644
+index 00000000..9ede5e6a
+--- /dev/null
++++ b/src/main/resources/db/migration/V104__claim_due_by_set.sql
+@@ -0,0 +1,3 @@
++-- Whether a steward set the claim's due-by directly: such a due-by stays as set (a holiday added later
++-- does not move it).
++ALTER TABLE claim ADD COLUMN due_by_set BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/due-by.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/due-by.POST.yml
+new file mode 100644
+index 00000000..cfa9ad6a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/due-by.POST.yml
+@@ -0,0 +1,3 @@
++setDueBy:
++  class: net.officefloor.hq.app.claim.SetClaimDueBy
++  govern: [ transaction ]
