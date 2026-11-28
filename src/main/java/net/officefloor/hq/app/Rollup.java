@@ -111,7 +111,8 @@ public class Rollup {
 
     /**
      * Each person's due-total for from..to (inclusive), by person id in the order added: the figures of
-     * their claims that count dated in it (a claim with no figure adds nothing); 0.00 when none.
+     * their claims dated in it that counted by their status at the end of its last day (see
+     * {@link #countsAtEnd}), each as shown now (a claim with no figure adds nothing); 0.00 when none.
      */
     public Map<Long, BigDecimal> periodDueByPerson(String sheetId, LocalDate from, LocalDate to) {
         List<RateResponse> rateList = rates.list(sheetId);
@@ -129,8 +130,8 @@ public class Rollup {
         for (Long pid : byId.keySet()) totals.put(pid, ZERO);
         for (ClaimResponse c : claimList) {
             PersonResponse p = byId.get(c.personId());
-            if (p == null || !counts(c, p, today)) continue;
-            if (c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
+            if (p == null || c.date().compareTo(f) < 0 || c.date().compareTo(t) > 0) continue;
+            if (!countsAtEnd(c, p, today, t)) continue;
             BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date()), floor, late,
                     rounding(roundDate(c, dates), policy));
             if (d != null) totals.merge(p.id(), d, BigDecimal::add);
@@ -191,6 +192,37 @@ public class Rollup {
     public static boolean counts(ClaimResponse c, PersonResponse p, LocalDate today) {
         if (c.deferredOn(today)) return false;
         return c.status().equals("SETTLED") || (isOpen(c) && (bound(c) || !p.heldOn(c.date())));
+    }
+
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+
+    /**
+     * A claim's status at the end of a date (yyyy-mm-dd), as its status log records it: the status of the
+     * last line dated on or before it; null when the claim was added after it. A claim with no log read
+     * has its status now.
+     */
+    public static String statusAt(ClaimResponse c, String end) {
+        if (c.log() == null || c.log().isEmpty()) return c.status();
+        String status = null;
+        for (String line : c.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && m.group(2).compareTo(end) <= 0) status = m.group(1);
+        }
+        return status;
+    }
+
+    /**
+     * Whether a claim counts in a period ending on {@code end}: by the status it had at the end of that day
+     * (OPEN, PENDING or SETTLED); never one deferred on the sheet's today, nor one open then, dated within
+     * one of its person's holds and not bound by a statement.
+     */
+    public static boolean countsAtEnd(ClaimResponse c, PersonResponse p, LocalDate today, String end) {
+        String status = statusAt(c, end);
+        if (status == null || c.deferredOn(today)) return false;
+        boolean open = status.equals("OPEN") || status.equals("PENDING");
+        if (!open && !status.equals("SETTLED")) return false;
+        return !(open && !bound(c) && p.heldOn(c.date()));
     }
 
     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */

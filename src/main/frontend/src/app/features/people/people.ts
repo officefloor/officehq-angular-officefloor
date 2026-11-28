@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -55,6 +55,35 @@ interface Patron {
  */
 function countsLive(c: Claim, p: Person | undefined, today: string | null): boolean {
   return counts(c, today) && !(isOpen(c) && !isBound(c) && heldOn(p, c.date));
+}
+
+/**
+ * A claim's status at the end of a date (yyyy-mm-dd), as its status log records it: the status of the
+ * last line dated on or before it; null when the claim was added after it. A claim with no log read
+ * has its status now.
+ */
+function statusAt(c: Claim, end: string): string | null {
+  const log = c.log ?? [];
+  if (log.length === 0) return c.status;
+  let status: string | null = null;
+  for (const line of log) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m !== null && m[2] <= end) status = m[1];
+  }
+  return status;
+}
+
+/**
+ * Whether a claim counts in a period's figures: by the status it had at the end of the period's last
+ * day (OPEN, PENDING or SETTLED); never one deferred on the sheet's today, nor one open then, dated
+ * within one of its person's holds and not bound by a statement.
+ */
+function countsAtEnd(c: Claim, p: Person | undefined, today: string | null, end: string): boolean {
+  const status = statusAt(c, end);
+  if (status === null || isDeferred(c, today)) return false;
+  const open = status === 'OPEN' || status === 'PENDING';
+  if (!open && status !== 'SETTLED') return false;
+  return !(open && !isBound(c) && heldOn(p, c.date));
 }
 
 /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, a quote or a line break. */
@@ -418,8 +447,8 @@ export class People {
   /** The sheet's periods, earliest first. */
   protected readonly periods = signal<Period[]>([]);
   /**
-   * Each person's live due-total per period (cents), by person id then period name: the figures of
-   * their claims that count whose date falls in it (each already rounded; a claim with no figure adds nothing).
+   * Each person's live due-total per period (cents), by person id then period name: the figures (as
+   * shown now) of their claims dated in it that counted by their status at the period's end (each already rounded; a claim with no figure adds nothing).
    */
   private readonly livePeriodCents = computed(() => {
     const by = new Map<number, Map<string, number>>();
@@ -429,7 +458,7 @@ export class People {
       for (const period of this.periods()) {
         let sum = 0;
         for (const c of this.claimsByPerson().get(p.id) ?? []) {
-          if (!countsLive(c, p, this.session.today()) || c.date < period.from || c.date > period.to) continue;
+          if (c.date < period.from || c.date > period.to || !countsAtEnd(c, p, this.session.today(), period.to)) continue;
           sum += claimDueCents(c, rateAt(this.rates(), gradeAt(grades, c.date) ?? '', c.date), this.session.floorOn(), this.session.late(), this.claims()) ?? 0;
         }
         sums.set(period.name, sum);
