@@ -1,0 +1,64 @@
+{
+  "checkpoint": 119,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp119_cut-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "22e64fb1d23ed724109dbeb8c5f7405353054c29",
+  "reset_sha": "",
+  "preagent_sha": "7d094c3375e9aafc52586781b2d12b02346ddfa1",
+  "prev_sha": "7d094c3375e9aafc52586781b2d12b02346ddfa1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4717612,
+    "input_tokens": 22,
+    "output_tokens": 4481,
+    "cache_read_tokens": 351066,
+    "cache_creation_tokens": 38980,
+    "num_turns": 12,
+    "duration_ms": 257113,
+    "duration_api_ms": 43161,
+    "model": "claude-opus-5-5",
+    "session_id": "8dc370bd-9eb6-463c-bbe6-eb94611e04d7",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their cut total, and the sheet shows a cut total that adds everyone's up. All 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**How it works:**\n- **Where it's calculated:** pool cuts were already worked out in the browser, in `features/pools/pools.ts`. I added a running total there: for each person, it adds up the cuts they get as a member of each pool, including pools nested inside other pools. A pool that shows no cuts (shares don't add to 100.00, or no pot is set) adds nothing, and a retired member's cut counts as 0.\n- **Where it's shown:** `features/people/people.ts` reads those totals from the pools section. Each person row shows `person-cut-total`, and the sheet totals show `rollup-cut-total`. Both use the same money format as the other totals.\n- **Rounding:** the totals add up the cuts exactly as they're displayed (already rounded). For example, Ada's 0.51 + 0.34 = 0.85, and the sheet total is 0.85 + 0.50 + 0.67 = 2.02. This is what the test expects.\n\nThe change is front-end only: nothing new is stored, the server and database are unchanged, and nothing extra is written to the audit file (the spec expects no new audit lines).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4717612,
+        "num_turns": 12,
+        "duration_ms": 257113,
+        "duration_api_ms": 43161,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp119.agent.jsonl",
+  "agent_diff_file": "cp119.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index be3d1c57..ee608fb7 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
++import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Claim, Claims, addDays, cents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+@@ -225,6 +225,7 @@ function csvField(v: string): string {
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+       <p>Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
+         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong></p>
++      <p>Cut total: <strong data-testid="rollup-cut-total">{{ money(cutTotal()) }}</strong></p>
+       @if (tagDueTotals().length > 0) {
+         <ul aria-label="Due total per tag">
+           @for (t of tagDueTotals(); track t.tag) {
+@@ -436,6 +437,7 @@ function csvField(v: string): string {
+             — due <span data-testid="person-due-total">{{ dueText(dueOf(p)) }}</span>
+             — settled <span data-testid="person-settled-total">{{ money(splitOf(p).settled) }}</span>
+             — open <span data-testid="person-open-total">{{ money(splitOf(p).open) }}</span>
++            — cut total <span data-testid="person-cut-total">{{ money(cutTotalOf(p.id)) }}</span>
+             @for (period of periods(); track period.name) {
+               — {{ period.name }}
+               <span [attr.data-testid]="'person-period-' + period.name + '-due-total'">{{
+@@ -1556,6 +1558,19 @@ export class People {
+   });
+ 
+   /** Everyone's settled-total added up (not trimmed). */
++  private readonly poolsView = viewChild(Pools);
++  /** Each person's cut total in cents across every pool they are a member of, by person id. */
++  private readonly personCutTotals = computed(() => this.poolsView()?.personCutTotals() ?? new Map<number, number>());
++  /** The sheet's cut total in cents: everyone's cut totals added up. */
++  protected readonly cutTotal = computed(() => {
++    const totals = this.personCutTotals();
++    return this.people().reduce((sum, p) => sum + (totals.get(p.id) ?? 0), 0);
++  });
++
++  protected cutTotalOf(id: number): number {
++    return this.personCutTotals().get(id) ?? 0;
++  }
++
+   protected readonly settledTotal = computed(() =>
+     money([...this.splitByPerson().values()].reduce((sum, s) => sum + s.settled, 0)),
+   );
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index af804d18..e103a1be 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -27,6 +27,8 @@ interface PoolView {
+   pool: Pool;
+   /** Each member's cut is '' when the pool is unbalanced or it has no pot. */
+   members: { key: string; name: string; share: string; retired: boolean; cut: string }[];
++  /** Each person member's cut in cents (only those with a cut shown), by person id. */
++  personCuts: { personId: number; cents: number }[];
+   total: string;
+   balanced: boolean;
+ }
+@@ -172,13 +174,18 @@ export class Pools {
+       });
+       const balanced = total === 10000;
+       let c: number[] | null = null;
++      const personCuts: { personId: number; cents: number }[] = [];
+       if (balanced && pot !== null) {
+         c = cuts(pot, members.map((m) => ({ share: cents(m.share), retired: m.retired })));
+         members.forEach((m, i) => (m.cut = moneyText(c![i])));
++        pool.members.forEach((m, i) => {
++          if (m.personId !== null) personCuts.push({ personId: m.personId, cents: c![i] });
++        });
+       }
+       views.set(pool.id, {
+         pool,
+         members: members.map(({ key, name, share, retired, cut }) => ({ key, name, share, retired, cut })),
++        personCuts,
+         total: centsText(total),
+         balanced,
+       });
+@@ -195,6 +202,18 @@ export class Pools {
+     return pools.map((p) => views.get(p.id)!);
+   });
+ 
++  /**
++   * Each person's cut total in cents, by person id: their cuts across every pool they are a member of
++   * (a pool showing no cuts adds nothing).
++   */
++  readonly personCutTotals = computed<Map<number, number>>(() => {
++    const totals = new Map<number, number>();
++    for (const v of this.views()) {
++      for (const pc of v.personCuts) totals.set(pc.personId, (totals.get(pc.personId) ?? 0) + pc.cents);
++    }
++    return totals;
++  });
++
+   constructor() {
+     effect(() => {
+       const sheet = this.session.sheet();
