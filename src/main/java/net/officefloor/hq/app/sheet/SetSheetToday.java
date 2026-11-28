@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SetTodayRequest request,
             SheetRepository repository, Rollup rollup, net.officefloor.hq.app.period.PeriodRepository periods,
-            net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.setting.SettingRepository settings, ObjectResponse<SheetResponse> response)
+            net.officefloor.hq.app.Audit audit, net.officefloor.hq.app.setting.SettingRepository settings,
+            net.officefloor.hq.app.claim.ClaimRepository claims, ObjectResponse<SheetResponse> response)
             throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -27,6 +28,8 @@ public class SetSheetToday {
         if (repository.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!repository.setToday(id, today)) throw new InvalidSheetException("Load the sheet first.");
+        // A new today releases every claim's editor lock.
+        claims.unlockAll(id);
         // No audit line of its own. With grace days set, every open period whose to-date plus them is
         // before the new today is closed (earliest to-date first), as a close by hand would.
         Integer grace = settings.graceDays(id);

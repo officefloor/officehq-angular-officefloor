@@ -40,6 +40,9 @@ public class SaveClaim {
         // Only a draft can be edited; to change an open claim, void it and add a new one.
         if (!"DRAFT".equals(current.status()))
             throw new InvalidSheetException("A " + current.status() + " claim cannot be edited; void it and add a new one.");
+        // Another user's open editor locks the claim.
+        if (current.lockedBy() != null && !current.lockedBy().equals(by))
+            throw new InvalidSheetException("The claim is being edited by " + current.lockedBy() + ".");
         periods.requireOpen(id, LocalDate.parse(current.date()), date);
         people.requireNotRetiredOn(id, personId, date);
         String personName = claims.personName(id, personId);
@@ -47,6 +50,7 @@ public class SaveClaim {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.updateDraft(id, cid, amount, date, note, corrects))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        claims.unlock(id, cid, by);
         audit.record("CLAIM_EDITED sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + amount.toPlainString() + " date=" + date);
         rollup.report(id, by, figuresBefore);

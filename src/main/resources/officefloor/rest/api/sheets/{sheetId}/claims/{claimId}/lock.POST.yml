@@ -1,0 +1,3 @@
+lock:
+  class: net.officefloor.hq.app.claim.LockClaim
+  govern: [ transaction ]

@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Period, periodOf } from '../periods/periods';
@@ -38,6 +38,8 @@ export interface Claim {
   proofs?: number;
   /** For a claim split off another: the number of the claim it was split from; null otherwise. */
   splitFrom?: string | null;
+  /** Who holds its editor lock (the edit button takes it; a save, a cancel or a new today releases it); null: no one. */
+  lockedBy?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -320,7 +322,8 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="split(c)">Split</button>
           <button type="button" data-testid="claim-proof" [attr.aria-label]="'Add a proof to claim ' + c.id"
             [disabled]="acting() === c.id" (click)="addProof(c)">Add proof</button>
-          <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id" (click)="edit(c)">
+          <button type="button" data-testid="claim-edit" [attr.aria-label]="'Edit claim ' + c.id"
+            [disabled]="acting() === c.id" (click)="edit(c)">
             Edit
           </button>
           <label [for]="'claim-reassign-to-' + c.id">Move to</label>
@@ -337,7 +340,7 @@ export function dueText(d: number | null): string {
           <button type="button" data-testid="claim-reassign" [attr.aria-label]="'Move claim ' + c.id"
             [disabled]="acting() === c.id" (click)="reassign(c)">Move</button>
           @if (editingId() === c.id) {
-            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
           @if (rowError()?.id === c.id) {
             <p role="alert" data-testid="claim-error">{{ rowError()?.message }}</p>
@@ -387,6 +390,31 @@ export class Claims {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** The claim whose status change is under way. */
   protected readonly acting = signal<number | null>(null);
+  /** The sheet's today when the open editor took its lock; a new today releases the lock and closes it. */
+  private lockedToday: string | null = null;
+  /** Whether the editor this user still holds a lock for has been reopened since the sheet was loaded. */
+  private restored = false;
+
+  constructor() {
+    // After a (re-)load, reopen the editor of a claim whose lock this user still holds.
+    effect(() => {
+      const claims = this.claims();
+      untracked(() => {
+        if (this.restored || claims.length === 0) return;
+        this.restored = true;
+        const me = this.session.user();
+        const mine = claims.find((c) => c.lockedBy != null && c.lockedBy === me);
+        if (mine !== undefined && this.editingId() === null) this.openEditor(mine);
+      });
+    });
+    // A new today releases every lock: the open editor closes.
+    effect(() => {
+      const today = this.session.today();
+      untracked(() => {
+        if (this.editingId() !== null && today !== this.lockedToday) this.reset();
+      });
+    });
+  }
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
@@ -615,14 +643,71 @@ export class Claims {
     return isOverdue(c, this.session.terms(), this.session.today());
   }
 
-  protected edit(c: Claim): void {
-    this.error.set(null);
+  /** Open a claim's editor: the server locks the claim for this user, or refuses (a viewer, a claim that
+   *  cannot be edited, or one another user is editing) on its row. */
+  protected async edit(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
     this.rowError.set(null);
-    // Only a draft can be edited; to change an open claim, void it and add a new one.
-    if (c.status !== 'DRAFT') {
-      this.rowError.set({ id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` });
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    if (sheet === null || by === null) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
       return;
     }
+    // What the screen already knows is refused at once; the server decides the rest.
+    const refused = this.editRefusal(c, by);
+    if (refused !== null) {
+      this.rowError.set({ id: c.id, message: refused });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/lock`;
+      const locked = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      this.openEditor(locked);
+      this.saved.emit(locked);
+    } catch (err) {
+      this.rowError.set({
+        id: c.id,
+        message:
+          err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
+            ? err.error
+            : 'The claim could not be edited.',
+      });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Why the edit button of a claim is refused, as far as the screen can tell; null when it may go ahead. */
+  private editRefusal(c: Claim, by: string): string | null {
+    // Only a draft can be edited; to change an open claim, void it and add a new one.
+    if (c.status !== 'DRAFT') return `A ${c.status} claim cannot be edited; void it and add a new one.`;
+    const closed = this.periods().find((p) => p.closed && p.from <= c.date && c.date <= p.to);
+    if (closed !== undefined) return `Period ${closed.name} is closed: claims dated ${c.date} cannot be changed.`;
+    if (c.lockedBy != null && c.lockedBy !== by) return `The claim is being edited by ${c.lockedBy}.`;
+    return null;
+  }
+
+  /** Close the editor and release the claim's lock. */
+  protected async cancel(): Promise<void> {
+    const id = this.editingId();
+    const sheet = this.session.sheet();
+    const by = this.session.user();
+    this.reset();
+    if (id === null || sheet === null || by === null) return;
+    try {
+      const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${id}/unlock`;
+      const c = await firstValueFrom(this.http.post<Claim>(url, { by }));
+      if (this.session.sheet() === sheet) this.saved.emit(c);
+    } catch {
+      // the lock is gone already (a new today, or the claim was removed)
+    }
+  }
+
+  private openEditor(c: Claim): void {
+    this.error.set(null);
+    this.lockedToday = this.session.today();
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
