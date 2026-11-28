@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, Claims, cents, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
+import { Claim, Claims, addDays, cents, claimDueCents, counts, dueText, isBound, isDeferred, isOpen, isOverdue, money } from '../claims/claims';
 import { Period, Periods } from '../periods/periods';
 import { GRADES, GradeFrom, Rate, Rates, gradeAt, rateAt } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -325,6 +325,7 @@ function csvField(v: string): string {
             >
               Hold
             </button>
+            — active <span data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</span>
             — watched <span data-testid="person-watched">{{ watched().has(p.id) ? 'yes' : 'no' }}</span>
             <button
               type="button"
@@ -439,6 +440,22 @@ export class People {
     for (const c of this.claims()) if (countsLive(c, people.get(c.personId), this.session.today())) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
+  /**
+   * The ids of the active people: those with an OPEN or PENDING claim that counts, dated within the
+   * 30 days up to and including the sheet's today.
+   */
+  protected readonly activeIds = computed(() => {
+    const today = this.session.today();
+    const ids = new Set<number>();
+    if (today === null) return ids;
+    const from = addDays(today, -29);
+    const people = this.peopleById();
+    for (const c of this.claims()) {
+      if (!isOpen(c) || c.date < from || c.date > today) continue;
+      if (countsLive(c, people.get(c.personId), today)) ids.add(c.personId);
+    }
+    return ids;
+  });
   protected readonly claimedTotal = computed(() =>
     money(this.people().reduce((sum, p) => sum + (this.claimedCents().get(p.id) ?? 0), 0)),
   );
@@ -529,12 +546,17 @@ export class People {
     return totals;
   });
   protected readonly dueText = dueText;
-  /** Per grade: the people on it today (retired people excluded) and their due-totals added up (n/a adds nothing). */
+  /** Per grade: the people on it today (retired people excluded), their due-totals added up (n/a adds nothing), and how many are active. */
   protected readonly gradeSummary = computed<GradeSummary[]>(() => {
     const active = this.people().filter((p) => p.retiredFrom === null);
     return GRADES.map((grade) => {
       const on = active.filter((p) => this.gradeToday(p) === grade);
-      return { grade, count: on.length, dueTotal: money(on.reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)) };
+      return {
+        grade,
+        count: on.length,
+        dueTotal: money(on.reduce((sum, p) => sum + (this.dueOf(p) ?? 0), 0)),
+        active: on.filter((p) => this.activeIds().has(p.id)).length,
+      };
     });
   });
   /** Per period: its due-total, as the periods list shows it. */
