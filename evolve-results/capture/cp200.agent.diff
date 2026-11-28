@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 2627417c..3d7f6759 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -65,7 +65,7 @@ export interface Claim {
+   lines?: string[];
+   /** Whether a steward waived its late charge: a waived claim bears none from then on. */
+   waived?: boolean;
+-  /** Whether it is held: while held, an OPEN or PENDING claim unbound by a statement counts in no live total. */
++  /** Whether it is held (a held claim still counts in every total). */
+   held?: boolean;
+ }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ee74d554..afa2312c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -82,22 +82,18 @@ interface Hold {
+   to: string | null;
+ }
+ 
+-/** Whether a date falls within one of the person's holds. */
+-function heldOn(p: Person | undefined, date: string): boolean {
+-  return (p?.holds ?? []).some((h) => date >= h.from && (h.to === null || date <= h.to));
+-}
+-
+ /** Whether the person's retirement date is reached: the sheet's today is on or after it. */
+ function retiredOn(p: Person | undefined, today: string | null): boolean {
+   return p?.retiredFrom != null && today !== null && today >= p.retiredFrom;
+ }
+ 
+ /**
+- * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
+- * one of its person's holds, or itself held, or its person's retirement date is reached.
++ * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: its person's
++ * retirement date is reached. A hold (the person's or the claim's own) no longer leaves it out; a hold
++ * only pauses the person's pool cut.
+  */
+-function leftOut(c: Claim, p: Person | undefined, today: string | null): boolean {
+-  return c.held === true || heldOn(p, c.date) || retiredOn(p, today);
++function leftOut(_c: Claim, p: Person | undefined, today: string | null): boolean {
++  return retiredOn(p, today);
+ }
+ 
+ /** A person's due (cents) of open claims by age: 0–30 days, 31–60, 61 or more. */
+@@ -133,8 +129,8 @@ function countsLive(c: Claim, p: Person | undefined, today: string | null): bool
+ }
+ 
+ /**
+- * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive}, but a hold (the
+- * person's or the claim's own) does not take it out — only the due figures leave the totals while held.
++ * Whether a claim counts toward claimed and the claimed-total: as {@link countsLive} (a hold, the
++ * person's or the claim's own, takes nothing out of either).
+  */
+ function countsClaimed(c: Claim, p: Person | undefined, today: string | null): boolean {
+   return counts(c, today) && !(isOpen(c) && !isBound(c) && retiredOn(p, today));
+@@ -1141,7 +1137,7 @@ export class People {
+     money(trimmedSum(this.people().map((p) => this.dueOf(p)).filter((d): d is number => d !== null && d !== undefined))),
+   );
+   /**
+-   * Each person's overdue claims that count (OPEN or PENDING, person not held, due-by before the sheet's today):
++   * Each person's overdue claims that count (OPEN or PENDING, person not retired, due-by before the sheet's today):
+    * how many, and the sum of their figures (a claim with no figure adds nothing).
+    */
+   private readonly overdueByPerson = computed(() => {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 5ad8f5cc..fe1a00ab 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -81,7 +81,7 @@ public class Rollup {
+             boolean anyFigure = false;
+             for (ClaimResponse c : claimList) {
+                 if (c.personId() != p.id()) continue;
+-                // a hold leaves a claim in claimed; a correction counts toward due but not toward claimed
++                // a correction counts toward due but not toward claimed
+                 if (countsClaimed(c, p, today) && !c.isCorrection()) claimed = claimed.add(new BigDecimal(c.amount()));
+                 if (!counts(c, p, today)) continue;
+                 BigDecimal d = claimDue(c, rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id()), floor, late,
+@@ -104,7 +104,7 @@ public class Rollup {
+     }
+ 
+     /**
+-     * The due-total of the claims that count (SETTLED, or OPEN unless held on its date and unbound) whose due-by falls in from..to (inclusive): each claim's
++     * The due-total of the claims that count (SETTLED, or OPEN unless its person is retired and it is unbound) whose due-by falls in from..to (inclusive): each claim's
+      * figure as the screen shows it; a claim with no figure adds nothing.
+      */
+     public BigDecimal periodDue(String sheetId, LocalDate from, LocalDate to) {
+@@ -263,8 +263,8 @@ public class Rollup {
+     }
+ 
+     /**
+-     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold (the
+-     * person's or the claim's own) does not take it out; only its due leaves the totals while held.
++     * Whether a claim counts toward claimed and the claimed-total: as {@link #counts} (a hold, the
++     * person's or the claim's own, takes nothing out of either).
+      */
+     public static boolean countsClaimed(ClaimResponse c, PersonResponse p, LocalDate today) {
+         if (c.deferredOn(today)) return false;
+@@ -304,11 +304,12 @@ public class Rollup {
+     }
+ 
+     /**
+-     * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: dated within
+-     * one of its person's holds, or itself held, or its person's retirement date is reached (the sheet's today on or after it).
++     * Whether an OPEN or PENDING claim unbound by a statement is left out of the live totals: its person's
++     * retirement date is reached (the sheet's today on or after it). A hold (the person's or the claim's
++     * own) no longer leaves it out; a hold only pauses the person's pool cut.
+      */
+     public static boolean leftOut(ClaimResponse c, PersonResponse p, LocalDate today) {
+-        return c.held() || p.heldOn(c.date()) || p.retiredOn(today);
++        return p.retiredOn(today);
+     }
+ 
+     /** Whether a claim is open: OPEN, or PENDING a steward's approval (handled like OPEN). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 565aadc6..177ef1e1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -18,8 +18,7 @@ package net.officefloor.hq.app.claim;
+  * reference (null: none), and its tags (sorted; empty: none), and every tag it has ever carried (sorted), and the void reason it was voided with (null: none), and its comments, in the order written
+  * ("<user> on <date>: <text>"), and the number of the settle batch that settled it (null: none), and its lines, in the order added
+  * ("<label> <qty> x <unit>"; empty: none), and whether a steward waived its late charge (a waived claim bears none), and how many of its proofs are photos
+- * (the rest are receipts), and whether it is held (while held, an OPEN or PENDING claim unbound by a statement
+- * counts in no live total).
++ * (the rest are receipts), and whether it is held (a held claim still counts in every total).
+  */
+ public record ClaimResponse(long id, long personId, String amount, String date, String note, String status, String number,
+         String settledDue, String openedBy, boolean stated, String statedDue, String corrects, String dueBy,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+index 99fb9070..eb16a776 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+@@ -11,8 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Toggle an OPEN or PENDING claim's hold: holds a claim not held (CLAIM_HELD), releases a held one
+- * (CLAIM_RELEASED). While held, the claim leaves the live totals as a held person's claims do (a figure
+- * bound by a statement stays in). A claim in any other status is refused, writing nothing.
++ * (CLAIM_RELEASED). A held claim still counts in every total. A claim in any other status is refused, writing nothing.
+  */
+ public class HoldClaim {
+     public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+diff --git a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+index 7254f049..0c3da75a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * Retire a person from a date (the sheet's today when blank). From the day the date is reached (the
+  * sheet's today on or after it) their OPEN and PENDING claims unbound by a statement leave the live
+- * totals, as a hold's would; claims dated after the date are refused from then on. Audits the figures it moves. A refused retire writes nothing.
++ * totals; claims dated after the date are refused from then on. Audits the figures it moves. A refused retire writes nothing.
+  */
+ public class RetirePerson {
+     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 115fa44b..a2fd1625 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -114,7 +114,7 @@ public class TakeStatement {
+         int counted = 0;
+         Map<Long, BigDecimal> bound = new HashMap<>();
+         for (ClaimResponse c : claims.ofPerson(id, pid)) {
+-            // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless held on its date and unbound.
++            // Counts as in the totals: SETTLED, or OPEN (or PENDING) unless its person is retired and it is unbound.
+             if (!Rollup.counts(c, person, today)) continue;
+             counted++;
+             BigDecimal due = dueShown(c, claims, id, pid, rollup.rounding(id, c), floor, late);
