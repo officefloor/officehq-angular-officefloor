@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number
- * and date, loses any figure a statement bound it to (live again until its new person's next
- * statement) and is listed as its new person's newest claim. A settled or voided claim cannot move.
- * A refused move writes nothing.
+ * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date; a
+ * numbered claim takes the next number in the sequence it would be numbered in (the sheet's, or its
+ * period's under per-period numbering) and its old number is never reused; a draft gets none. It
+ * loses any figure a statement bound it to (live again until its new person's next statement) and is
+ * listed as its new person's newest claim. A settled or voided claim cannot move. A refused move
+ * writes nothing.
  */
 public class ReassignClaim {
     public void reassign(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -63,9 +65,16 @@ public class ReassignClaim {
         Rollup.Snapshot figuresBefore = rollup.snapshot(id);
         if (!claims.reassign(id, cid, claim.personId(), toId))
             throw new InvalidSheetException("The claim was changed by someone else; reload the sheet.");
+        // A numbered claim takes the next number in the sequence it would be numbered in now; its old
+        // number is never used again. A draft has no number and gets none.
+        String number = claim.number();
+        if (number != null) {
+            number = ChangeClaimStatus.numberFor(id, claim, claims, periods, settings);
+            claims.setNumber(id, cid, number);
+        }
         audit.record("CLAIM_REASSIGNED sheet=" + id + " by=" + by + " person=" + toName
                 + " amount=" + claim.amount() + " date=" + claim.date()
-                + (claim.number() == null ? "" : " number=" + claim.number())
+                + (number == null ? "" : " number=" + number)
                 + " from=" + fromName + " to=" + toName);
         rollup.report(id, by, figuresBefore);
     }
