@@ -12,6 +12,8 @@ import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.person.PersonResponse;
+import net.officefloor.hq.app.pool.PoolRepository;
+import net.officefloor.hq.app.pool.PoolResponse;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rate.RateResponse;
 import net.officefloor.hq.app.setting.SettingRepository;
@@ -58,11 +60,13 @@ public class Rollup {
     private final ClaimRepository claims;
     private final RateRepository rates;
     private final SettingRepository settings;
+    private final PoolRepository pools;
     private final Audit audit;
 
     public Rollup(SheetRepository sheets, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            SettingRepository settings, Audit audit) {
+            SettingRepository settings, PoolRepository pools, Audit audit) {
         this.settings = settings;
+        this.pools = pools;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
@@ -88,6 +92,7 @@ public class Rollup {
         List<PersonResponse> peopleList = people.list(sheetId);
         Map<Long, PersonResponse> byId = new LinkedHashMap<>();
         for (PersonResponse p : peopleList) byId.put(p.id(), p);
+        Map<Long, BigDecimal> cutTotals = cutTotals(sheetId, peopleList, today);
         for (PersonResponse p : peopleList) {
             BigDecimal claimed = ZERO;
             BigDecimal due = ZERO;
@@ -128,7 +133,8 @@ public class Rollup {
                 }
             }
             String rateToday = today == null ? null : rateAt(rateList, p.gradeOn(today.toString()), today.toString());
-            BigDecimal dueOrNa = rateToday == null && !anyFigure ? null : capped(due, cap);
+            BigDecimal dueOrNa = rateToday == null && !anyFigure ? null
+                    : capped(due, cap, cutTotals.getOrDefault(p.id(), ZERO));
             figures.put(p.id(), new Figures(p.name(), claimed, dueOrNa, overdue, settled, overdueCount));
             overdues.add(overdue);
             claimedTotal = claimedTotal.add(claimed);
@@ -299,9 +305,126 @@ public class Rollup {
         return sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
     }
 
-    /** A due-total held to the cap: the cap when it is above it, else as it is; n/a (null) is not capped. */
-    public static BigDecimal capped(BigDecimal due, BigDecimal cap) {
-        return due == null || cap == null || due.compareTo(cap) <= 0 ? due : cap.setScale(2);
+    /**
+     * A due-total held to the cap less the person's cut total (not below 0.00): that when it is above it,
+     * else as it is; n/a (null) is not capped.
+     */
+    public static BigDecimal capped(BigDecimal due, BigDecimal cap, BigDecimal cut) {
+        if (due == null || cap == null) return due;
+        BigDecimal room = cap.subtract(cut == null ? ZERO : cut);
+        if (room.signum() < 0) room = ZERO;
+        return due.compareTo(room) <= 0 ? due : room.setScale(2);
+    }
+
+    /** A person's cut total on the sheet's today (0.00 when they have none). */
+    public BigDecimal cutTotal(String sheetId, long personId, LocalDate today) {
+        return cutTotals(sheetId, people.list(sheetId), today).getOrDefault(personId, ZERO);
+    }
+
+    /**
+     * Each person's cut total on a day, by person id (only those with a cut shown): their cuts across every
+     * pool they are a member of, worked out as the screen does (a pool showing no cuts adds nothing).
+     */
+    public Map<Long, BigDecimal> cutTotals(String sheetId, List<PersonResponse> peopleList, LocalDate today) {
+        String day = today == null ? null : today.toString();
+        List<PoolResponse> poolList = pools.list(sheetId);
+        Map<Long, PersonResponse> byId = new LinkedHashMap<>();
+        for (PersonResponse p : peopleList) byId.put(p.id(), p);
+        Map<Long, PoolResponse> poolsById = new LinkedHashMap<>();
+        for (PoolResponse p : poolList) poolsById.put(p.id(), p);
+        java.util.Set<Long> inner = new java.util.HashSet<>();
+        for (PoolResponse p : poolList)
+            for (PoolResponse.Member m : p.members()) if (m.poolId() != null) inner.add(m.poolId());
+        String potText = settings.potSet(sheetId);
+        Long top = potText == null || potText.isEmpty() ? null : cents(potText);
+        Map<Long, Long> totals = new LinkedHashMap<>();
+        java.util.Set<Long> built = new java.util.HashSet<>();
+        for (PoolResponse pool : poolList)
+            if (!inner.contains(pool.id())) buildCuts(pool, top, day, byId, poolsById, built, totals);
+        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        for (Map.Entry<Long, Long> e : totals.entrySet())
+            out.put(e.getKey(), BigDecimal.valueOf(e.getValue()).movePointLeft(2).setScale(2));
+        return out;
+    }
+
+    private static void buildCuts(PoolResponse pool, Long pot, String day, Map<Long, PersonResponse> people,
+            Map<Long, PoolResponse> poolsById, java.util.Set<Long> built, Map<Long, Long> totals) {
+        built.add(pool.id());
+        List<PoolResponse.Member> members = pool.members();
+        int n = members.size();
+        boolean[] outside = new boolean[n];
+        boolean[] retired = new boolean[n];
+        boolean[] held = new boolean[n];
+        long[] shares = new long[n];
+        long total = 0;
+        for (int i = 0; i < n; i++) {
+            PoolResponse.Member m = members.get(i);
+            outside[i] = !memberOn(m, day);
+            shares[i] = cents(m.share());
+            if (!outside[i]) total += shares[i];
+            if (m.personId() != null) {
+                PersonResponse p = people.get(m.personId());
+                retired[i] = p != null && p.retiredFrom() != null;
+                held[i] = p != null && day != null && p.heldOn(day);
+            }
+        }
+        boolean balanced = total == 10000;
+        boolean anyInside = false;
+        boolean allRetired = true;
+        for (int i = 0; i < n; i++) {
+            if (outside[i]) continue;
+            anyInside = true;
+            if (!retired[i]) allRetired = false;
+        }
+        allRetired = anyInside && allRetired;
+        long[] c = null;
+        if (balanced && pot != null && !allRetired) {
+            boolean[] excluded = new boolean[n];
+            for (int i = 0; i < n; i++) excluded[i] = retired[i] || held[i] || outside[i];
+            c = cuts(pot, shares, excluded);
+            for (int i = 0; i < n; i++) {
+                PoolResponse.Member m = members.get(i);
+                if (m.personId() != null && !outside[i]) totals.merge(m.personId(), c[i], Long::sum);
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            PoolResponse.Member m = members.get(i);
+            PoolResponse sub = m.poolId() == null ? null : poolsById.get(m.poolId());
+            if (sub != null && !built.contains(sub.id()))
+                buildCuts(sub, c == null || outside[i] ? null : c[i], day, people, poolsById, built, totals);
+        }
+    }
+
+    /** Each member's cut in cents, as the pools screen works them out (the remainder to the smallest cut). */
+    private static long[] cuts(long pot, long[] shares, boolean[] excluded) {
+        int n = shares.length;
+        long base = 0;
+        for (int i = 0; i < n; i++) if (!excluded[i]) base += shares[i];
+        long[] out = new long[n];
+        if (base <= 0) return out;
+        for (int i = 0; i < n; i++)
+            out[i] = excluded[i] ? 0 : BigDecimal.valueOf(pot).multiply(BigDecimal.valueOf(shares[i]))
+                    .divide(BigDecimal.valueOf(base), 0, RoundingMode.HALF_EVEN).longValue();
+        int target = -1;
+        for (int i = 0; i < n; i++)
+            if (!excluded[i] && out[i] > 0 && (target < 0 || out[i] <= out[target])) target = i;
+        if (target < 0)
+            for (int i = 0; i < n; i++) if (!excluded[i] && shares[i] > 0) target = i;
+        if (target >= 0) {
+            long sum = 0;
+            for (long v : out) sum += v;
+            out[target] += pot - sum;
+        }
+        return out;
+    }
+
+    private static boolean memberOn(PoolResponse.Member m, String day) {
+        if (day == null) return true;
+        return (m.from() == null || day.compareTo(m.from()) >= 0) && (m.to() == null || day.compareTo(m.to()) <= 0);
+    }
+
+    private static long cents(String amount) {
+        return new BigDecimal(amount).movePointRight(2).setScale(0, RoundingMode.HALF_EVEN).longValueExact();
     }
 
     /**

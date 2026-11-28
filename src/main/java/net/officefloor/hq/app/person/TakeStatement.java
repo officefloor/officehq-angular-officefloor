@@ -72,7 +72,8 @@ public class TakeStatement {
                 PersonRepository p = new PersonRepository(jdbc);
                 ClaimRepository c = new ClaimRepository(jdbc);
                 SettingRepository st = new SettingRepository(jdbc);
-                return state(id, pid, on, p, c, st, new Rollup(s, p, c, new RateRepository(jdbc), st, audit));
+                return state(id, pid, on, p, c, st, new Rollup(s, p, c, new RateRepository(jdbc), st,
+                        new net.officefloor.hq.app.pool.PoolRepository(jdbc), audit));
             });
             if (stated == null)
                 throw new InvalidSheetException(person.name() + " was not on the sheet on " + asOf + ".");
@@ -126,7 +127,7 @@ public class TakeStatement {
             bound.put(c.id(), due);
         }
         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
-                : Rollup.capped(total, settings.cap(id));
+                : Rollup.capped(total, settings.cap(id), rollup.cutTotal(id, pid, today));
         return new Stated(bound, dueTotal, counted);
     }
 

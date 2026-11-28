@@ -28,7 +28,7 @@ public class AddPoolMember {
 
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("poolId") String poolId,
             @RequestBody PoolMemberRequest request, SheetRepository sheets, SettingRepository settings,
-            PersonRepository people, PoolRepository pools, Audit audit,
+            PersonRepository people, PoolRepository pools, Audit audit, net.officefloor.hq.app.Rollup rollup,
             ObjectResponse<List<PoolResponse>> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -44,8 +44,11 @@ public class AddPoolMember {
             throw new InvalidSheetException("A crew's pool holds its lead and members: add the member to the crew.");
         String pool = pools.name(id, pid);
         if (pool == null) throw new InvalidSheetException("No such pool.");
+        // a member's cut holds down their due-total under the cap: audit the figures it moves
+        net.officefloor.hq.app.Rollup.Snapshot before = rollup.snapshot(id);
         if (request.poolId() != null) {
             addPool(id, by, pid, pool, request, pools, audit);
+            rollup.report(id, by, before);
             response.send(pools.list(id));
             return;
         }
@@ -61,6 +64,7 @@ public class AddPoolMember {
         pools.addMember(id, pid, person.id(), share, from, to);
         audit.record("POOL_MEMBER_ADDED sheet=" + id + " by=" + by + " pool=" + pool + " name=" + person.name()
                 + " share=" + share.toPlainString() + dates(from, to));
+        rollup.report(id, by, before);
         response.send(pools.list(id));
     }
 

@@ -125,7 +125,8 @@ public class ListConsolidated {
             ClaimRepository c = new ClaimRepository(jdbc);
             SettingRepository st = new SettingRepository(jdbc);
             SheetRepository sh = new SheetRepository(jdbc);
-            Rollup r = new Rollup(sh, p, c, new RateRepository(jdbc), st, audit);
+            Rollup r = new Rollup(sh, p, c, new RateRepository(jdbc), st,
+                        new net.officefloor.hq.app.pool.PoolRepository(jdbc), audit);
             return of(p.list(sheet), c.list(sheet), sh.today(sheet), r.snapshot(sheet));
         });
     }

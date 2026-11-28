@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class AddCrewMember {
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("crewId") String crewId,
             @RequestBody CrewMemberRequest request, SheetRepository sheets, SettingRepository settings,
-            PersonRepository people, CrewRepository crews, Audit audit,
+            PersonRepository people, CrewRepository crews, Audit audit, net.officefloor.hq.app.Rollup rollup,
             ObjectResponse<List<CrewResponse>> response) throws InvalidSheetException {
         String id = SheetIds.id(sheetId);
         String by = SheetIds.user(request == null ? null : request.by());
@@ -38,8 +38,11 @@ public class AddCrewMember {
             throw new InvalidSheetException(person.name() + " is the lead of crew " + crew + ".");
         if (crews.isMember(id, cid, person.id()))
             throw new InvalidSheetException(person.name() + " is already in crew " + crew + ".");
+        // a crew is also a pool: its cuts hold down due-totals under the cap
+        net.officefloor.hq.app.Rollup.Snapshot before = rollup.snapshot(id);
         crews.addMember(id, cid, person.id());
         audit.record("CREW_MEMBER_ADDED sheet=" + id + " by=" + by + " crew=" + crew + " name=" + person.name());
+        rollup.report(id, by, before);
         response.send(crews.list(id));
     }
 }

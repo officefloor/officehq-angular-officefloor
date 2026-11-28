@@ -272,7 +272,7 @@ public class ChangeSetting {
         }
         java.time.LocalDate today = sheets.today(id);
         if (today == null) throw new InvalidSheetException("Load the sheet first.");
-        Rollup.Snapshot figuresBefore = floor || late || policy || rounding || cap || gradeGrace || parent ? rollup.snapshot(id) : null;
+        Rollup.Snapshot figuresBefore = floor || late || policy || rounding || cap || pot || gradeGrace || parent ? rollup.snapshot(id) : null;
         if (dated) settings.setDated(id, key, from == null ? today : from, value);
         else settings.set(id, key, value);
         audit.record("SETTING_CHANGED sheet=" + id + " by=" + by + " key=" + key + " value=" + (value == null ? "" : value)

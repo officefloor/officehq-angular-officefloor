@@ -65,7 +65,8 @@ public class ChangeClaimStatus {
                 PersonRepository p = new PersonRepository(jdbc);
                 ClaimRepository c = new ClaimRepository(jdbc);
                 SettingRepository st = new SettingRepository(jdbc);
-                return new Rollup(s, p, c, new RateRepository(jdbc), st, audit).dueText(id, claim);
+                return new Rollup(s, p, c, new RateRepository(jdbc), st,
+                        new net.officefloor.hq.app.pool.PoolRepository(jdbc), audit).dueText(id, claim);
             });
             if (due == null) throw new InvalidSheetException("The claim was not on the sheet on " + on + ".");
             asOf = new AsOfFigure(on, "n/a".equals(due) ? null : new BigDecimal(due));
