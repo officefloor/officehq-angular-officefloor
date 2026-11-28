@@ -1,0 +1,441 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378d..aa86e40b 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,10 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { asOfInterceptor } from './core/as-of.interceptor';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (every API request carries the as-of date while it is set).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/as-of.interceptor.ts b/src/main/frontend/src/app/core/as-of.interceptor.ts
+new file mode 100644
+index 00000000..f0cc0c51
+--- /dev/null
++++ b/src/main/frontend/src/app/core/as-of.interceptor.ts
+@@ -0,0 +1,13 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { inject } from '@angular/core';
++import { Session } from './session';
++
++/**
++ * While this user's as-of date is set, every API request carries it: a read is answered from the sheet
++ * as it stood at the end of that date, and a change is refused by the server with its reason.
++ */
++export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
++  const asOf = inject(Session).asOf();
++  if (asOf === null || !req.url.startsWith('/api/')) return next(req);
++  return next(req.clone({ params: req.params.set('asof', asOf) }));
++};
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b97d7b64..201ab04b 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -35,8 +35,19 @@ export class Session {
+ 
+   readonly user = signal<string | null>(null);
+   readonly sheet = signal<string | null>(null);
+-  /** The active sheet's today (yyyy-mm-dd). Every date decision and default date uses this, never the real clock. */
+-  readonly today = signal<string | null>(null);
++  /** The active sheet's today as stored (yyyy-mm-dd). */
++  readonly sheetToday = signal<string | null>(null);
++  /**
++   * This user's as-of date (yyyy-mm-dd), or null when not set. While set, every read is of the sheet as it
++   * stood at the end of that date, the date stands in for the sheet's today, and every change is refused.
++   * It belongs to this screen only; loading a sheet leaves it as it is.
++   */
++  readonly asOf = signal<string | null>(null);
++  /**
++   * The today every figure on screen uses (yyyy-mm-dd): the as-of date while set, else the sheet's today.
++   * Every date decision and default date uses this, never the real clock.
++   */
++  readonly today = computed(() => this.asOf() ?? this.sheetToday());
+   /** Whether the active sheet is archived. */
+   readonly archived = signal(false);
+   /** Whether retired people are listed. Off when the screen is first opened; loading a sheet leaves it as it is. */
+@@ -101,7 +112,7 @@ export class Session {
+         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/load`, { by: user }),
+       );
+       this.sheet.set(res.id);
+-      this.today.set(res.today);
++      this.sheetToday.set(res.today);
+       this.archived.set(res.archived);
+       this.loads.update((n) => n + 1);
+       return null;
+@@ -112,6 +123,17 @@ export class Session {
+     }
+   }
+ 
++  /** Show the sheet as of a date (yyyy-mm-dd), or live again (null), and re-read it. Returns an error message, or null. */
++  async setAsOf(date: string | null): Promise<string | null> {
++    const sheetId = this.sheet();
++    if (this.user() === null) return 'Sign in first.';
++    if (sheetId === null) return 'Load a sheet first.';
++    const asOf = date === null ? null : date.trim();
++    if (asOf !== null && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return 'Enter the as-of date as yyyy-mm-dd.';
++    this.asOf.set(asOf);
++    return this.loadSheet(sheetId);
++  }
++
+   /** Change the active sheet's today (yyyy-mm-dd). Returns an error message, or null. */
+   async setToday(date: string): Promise<string | null> {
+     const sheetId = this.sheet();
+@@ -125,7 +147,7 @@ export class Session {
+         this.http.post<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/today`, { by: user, today }),
+       );
+       // Only today changes: the people and claims on screen stay as they are (no re-read).
+-      if (this.sheet() === res.id) this.today.set(res.today);
++      if (this.sheet() === res.id) this.sheetToday.set(res.today);
+       return null;
+     } catch (e) {
+       return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error !== ''
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 8aefecf2..cc736983 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -37,6 +37,22 @@ import { People } from '../people/people';
+             />
+             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+           </form>
++          <form aria-label="As of" (submit)="setAsOf($event)">
++            <label for="asof-date">Show as of</label>
++            <input
++              id="asof-date"
++              type="date"
++              data-testid="asof-date"
++              [value]="asOfInput()"
++              (input)="asOfInput.set(inputValue($event)); asOfError.set(null)"
++            />
++            <button type="submit" data-testid="asof-set" [disabled]="loading()">Set as-of</button>
++            <button type="button" data-testid="asof-clear" [disabled]="loading()" (click)="clearAsOf()">Clear as-of</button>
++            <p>As of: <strong data-testid="sheet-asof">{{ session.asOf() ?? '' }}</strong></p>
++            @if (asOfError(); as err) {
++              <p role="alert" data-testid="asof-error">{{ err }}</p>
++            }
++          </form>
+           <p>Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></p>
+           <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
+           <app-people />
+@@ -66,6 +82,8 @@ export class Home {
+   protected readonly nameInput = signal('');
+   protected readonly sheetInput = signal('');
+   protected readonly todayInput = signal('');
++  protected readonly asOfInput = signal('');
++  protected readonly asOfError = signal<string | null>(null);
+   protected readonly signinError = signal<string | null>(null);
+   protected readonly sheetError = signal<string | null>(null);
+   protected readonly loading = signal(false);
+@@ -103,6 +121,26 @@ export class Home {
+     }
+   }
+ 
++  protected async setAsOf(e: Event): Promise<void> {
++    e.preventDefault();
++    await this.changeAsOf(this.asOfInput());
++  }
++
++  protected async clearAsOf(): Promise<void> {
++    await this.changeAsOf(null);
++  }
++
++  private async changeAsOf(date: string | null): Promise<void> {
++    if (this.loading()) return;
++    this.asOfError.set(null);
++    this.loading.set(true);
++    try {
++      this.asOfError.set(await this.session.setAsOf(date));
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.loading()) return;
+     this.sheetError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+index 227dd473..bb9322b5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaims.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** The sheet's claims, newest first. */
+ public class ListClaims {
+-    public void list(@PathVariable("sheetId") String sheetId, ClaimRepository claims,
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, ClaimRepository claims,
+             ObjectResponse<List<ClaimResponse>> response) throws InvalidSheetException {
+-        response.send(claims.list(SheetIds.id(sheetId)));
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> claims.list(id), jdbc -> new ClaimRepository(jdbc).list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOf.java b/src/main/java/net/officefloor/hq/app/history/AsOf.java
+new file mode 100644
+index 00000000..0be7c390
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOf.java
+@@ -0,0 +1,41 @@
++package net.officefloor.hq.app.history;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.function.Function;
++import java.util.function.Supplier;
++import net.officefloor.hq.app.sheet.InvalidSheetException;
++import org.springframework.jdbc.core.JdbcTemplate;
++
++/**
++ * A signed-in user's as-of view: every read carries the as-of date (the {@code asof} request
++ * parameter) while it is set, and is answered from the sheet as it stood at the end of that date
++ * ({@link ChangeHistory#asOf}); every change carrying it is refused ({@link AsOfFilter}).
++ */
++public final class AsOf {
++    /** The request parameter carrying the as-of date (yyyy-mm-dd). */
++    public static final String PARAM = "asof";
++    /** Why a change is refused while the as-of date is set. */
++    public static final String REFUSED = "Clear the as-of date to make changes.";
++
++    private AsOf() {
++    }
++
++    /** The as-of date given; null when blank (the live sheet). */
++    public static LocalDate parse(String asof) throws InvalidSheetException {
++        String text = asof == null ? "" : asof.trim();
++        if (text.isEmpty()) return null;
++        try {
++            return LocalDate.parse(text);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetException("Enter the as-of date as yyyy-mm-dd.");
++        }
++    }
++
++    /** Read the live sheet ({@code live}) or, with an as-of date, the sheet as it stood then. */
++    public static <T> T read(ChangeHistory history, String sheetId, String asof, Supplier<T> live,
++            Function<JdbcTemplate, T> reads) throws InvalidSheetException {
++        LocalDate date = parse(asof);
++        return date == null ? live.get() : history.asOf(sheetId, date, reads);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+new file mode 100644
+index 00000000..7ec39169
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.history;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * Refuses every change made while the as-of date is set: a non-GET API request carrying the
++ * {@code asof} parameter is a 400 carrying the reason, and writes nothing. Loading a sheet reads
++ * only, so it goes through.
++ */
++@Component
++public class AsOfFilter extends OncePerRequestFilter {
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        String path = request.getRequestURI();
++        String asof = request.getParameter(AsOf.PARAM);
++        if (path.startsWith("/api/") && !"GET".equalsIgnoreCase(request.getMethod()) && asof != null
++                && !asof.isBlank() && !path.endsWith("/load")) {
++            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
++            response.setContentType("text/plain;charset=UTF-8");
++            response.getOutputStream().write(AsOf.REFUSED.getBytes(StandardCharsets.UTF_8));
++            return;
++        }
++        chain.doFilter(request, response);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/patron/ListPatrons.java b/src/main/java/net/officefloor/hq/app/patron/ListPatrons.java
+index 3654edc8..60471b0c 100644
+--- a/src/main/java/net/officefloor/hq/app/patron/ListPatrons.java
++++ b/src/main/java/net/officefloor/hq/app/patron/ListPatrons.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.patron;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** The sheet's patron links, in the order they were added. */
+ public class ListPatrons {
+-    public void list(@PathVariable("sheetId") String sheetId, PatronRepository patrons,
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, PatronRepository patrons,
+             ObjectResponse<List<PatronResponse>> response) throws InvalidSheetException {
+-        response.send(patrons.list(SheetIds.id(sheetId)));
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> patrons.list(id), jdbc -> new PatronRepository(jdbc).list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+index 10d69c62..6a2cebfe 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/ListPeriods.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.period;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** The sheet's periods, earliest first. */
+ public class ListPeriods {
+-    public void list(@PathVariable("sheetId") String sheetId, PeriodRepository periods,
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, PeriodRepository periods,
+             ObjectResponse<List<PeriodResponse>> response) throws InvalidSheetException {
+-        response.send(periods.list(SheetIds.id(sheetId)));
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> periods.list(id), jdbc -> new PeriodRepository(jdbc).list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index b9b7f2e6..79e3ae16 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** The sheet's people, in the order they were added. */
+ public class ListPeople {
+-    public void list(@PathVariable("sheetId") String sheetId, PersonRepository people,
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, PersonRepository people,
+             ObjectResponse<List<PersonResponse>> response) throws InvalidSheetException {
+-        response.send(people.list(SheetIds.id(sheetId)));
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> people.list(id), jdbc -> new PersonRepository(jdbc).list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListWatches.java b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+index 67eb530c..1f634856 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListWatches.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListWatches.java
+@@ -1,16 +1,22 @@
+ package net.officefloor.hq.app.person;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** The ids of the people the signed-in user watches on the sheet. */
++/** The ids of the people the signed-in user watches on the sheet (as at the end of the as-of date, when given). */
+ public class ListWatches {
+     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "by", required = false) String by,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history,
+             WatchRepository watches, ObjectResponse<List<Long>> response) throws InvalidSheetException {
+-        response.send(watches.watchedBy(SheetIds.id(sheetId), SheetIds.user(by)));
++        String id = SheetIds.id(sheetId);
++        String user = SheetIds.user(by);
++        response.send(AsOf.read(history, id, asof, () -> watches.watchedBy(id, user),
++                jdbc -> new WatchRepository(jdbc).watchedBy(id, user)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ListRates.java b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+index d2db954d..5f90bdf7 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ListRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ListRates.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.rate;
+ 
+ import java.util.List;
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** The sheet's rates, by grade. */
+ public class ListRates {
+-    public void list(@PathVariable("sheetId") String sheetId, RateRepository rates,
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history, RateRepository rates,
+             ObjectResponse<List<RateResponse>> response) throws InvalidSheetException {
+-        response.send(rates.list(SheetIds.id(sheetId)));
++        String id = SheetIds.id(sheetId);
++        response.send(AsOf.read(history, id, asof, () -> rates.list(id), jdbc -> new RateRepository(jdbc).list(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListSettings.java b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+index e3b29bc7..c6f99b4b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ListSettings.java
+@@ -1,15 +1,20 @@
+ package net.officefloor.hq.app.setting;
+ 
++import net.officefloor.hq.app.history.AsOf;
++import net.officefloor.hq.app.history.ChangeHistory;
+ import net.officefloor.hq.app.sheet.InvalidSheetException;
+ import net.officefloor.hq.app.sheet.SheetIds;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
+ 
+-/** The sheet's roles and settings. */
++/** The sheet's roles and settings (as they stood at the end of the as-of date, when given). */
+ public class ListSettings {
+-    public void list(@PathVariable("sheetId") String sheetId, SettingRepository settings,
+-            ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
++    public void list(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asof", required = false) String asof, ChangeHistory history,
++            SettingRepository settings, ObjectResponse<SettingsResponse> response) throws InvalidSheetException {
+         String id = SheetIds.id(sheetId);
+-        response.send(SettingsResponse.of(id, settings));
++        response.send(AsOf.read(history, id, asof, () -> SettingsResponse.of(id, settings),
++                jdbc -> SettingsResponse.of(id, new SettingRepository(jdbc))));
+     }
+ }
