@@ -48,6 +48,12 @@ public class PeriodRepository {
                 total, sheetId, name);
     }
 
+    /** Mark the period open again: its due-total is live, no longer fixed. */
+    public void reopen(String sheetId, String name) {
+        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+                sheetId, name);
+    }
+
     /**
      * Refuse a change to a claim dated inside a closed period of the sheet. Holds the sheet's row first,
      * so a close and a claim change on the sheet never interleave.

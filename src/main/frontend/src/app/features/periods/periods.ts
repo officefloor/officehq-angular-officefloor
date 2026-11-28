@@ -78,6 +78,15 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
                 Close
               </button>
             }
+            <button
+              type="button"
+              data-testid="period-reopen"
+              [disabled]="closing() !== null"
+              [attr.aria-label]="'Reopen period ' + p.name"
+              (click)="reopen(p)"
+            >
+              Reopen
+            </button>
             @if (rowError()?.name === p.name) {
               <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
             }
@@ -112,7 +121,16 @@ export class Periods {
   }
 
   /** Close the period: its due-total now is fixed, and claims dated inside it can no longer change. */
-  protected async close(p: Period): Promise<void> {
+  protected close(p: Period): Promise<void> {
+    return this.act(p, 'close', 'The period could not be closed.');
+  }
+
+  /** Reopen a closed period (a steward only): its due-total is live again. */
+  protected reopen(p: Period): Promise<void> {
+    return this.act(p, 'reopen', 'The period could not be reopened.');
+  }
+
+  private async act(p: Period, action: 'close' | 'reopen', failure: string): Promise<void> {
     if (this.closing() !== null) return;
     this.rowError.set(null);
     const sheet = this.session.sheet();
@@ -123,17 +141,17 @@ export class Periods {
     }
     this.closing.set(p.name);
     try {
-      const closed = await firstValueFrom(
-        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet)}/periods/close`, { by, name: p.name }),
+      const changed = await firstValueFrom(
+        this.http.post<Period>(`/api/sheets/${encodeURIComponent(sheet)}/periods/${action}`, { by, name: p.name }),
       );
-      if (this.session.sheet() === sheet) this.saved.emit(closed);
+      if (this.session.sheet() === sheet) this.saved.emit(changed);
     } catch (err) {
       this.rowError.set({
         name: p.name,
         message:
           err instanceof HttpErrorResponse && typeof err.error === 'string' && err.error !== ''
             ? err.error
-            : 'The period could not be closed.',
+            : failure,
       });
     } finally {
       this.closing.set(null);
