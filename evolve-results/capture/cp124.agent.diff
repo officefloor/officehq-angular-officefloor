@@ -1,0 +1,44 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 7c7b84e5..800ba1f6 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -3,7 +3,10 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+-/** A person as the pools need them: a retired person (any retirement date) counts 0.00 toward a pool. */
++/**
++ * A person as the pools need them: a retired person (any retirement date) is left out of a pool's cuts,
++ * their share spread over the other members; their share still counts toward the pool's total.
++ */
+ export interface PoolPerson {
+   id: number;
+   name: string;
+@@ -40,7 +43,7 @@ interface Pool {
+ 
+ interface PoolView {
+   pool: Pool;
+-  /** Each member's cut is '' when the pool is unbalanced or it has no pot. */
++  /** Each member's cut is '' when the pool is unbalanced, it has no pot, or every member is retired. */
+   members: { key: string; name: string; share: string; retired: boolean; cut: string }[];
+   /** Each person member's cut in cents (only those with a cut shown), by person id. */
+   personCuts: { personId: number; cents: number }[];
+@@ -202,13 +205,16 @@ export class Pools {
+         }
+         const p = m.personId === null ? undefined : people.get(m.personId);
+         const retired = p !== undefined && p.retiredFrom !== null;
+-        if (!retired && !outside) total += cents(m.share);
++        if (!outside) total += cents(m.share);
+         return { key: '' + m.personId, poolId: null, name: p?.name ?? '', share: m.share, retired, held: heldOn(p, today), outside, cut: '' };
+       });
+       const balanced = total === 10000;
++      // A pool whose every member (in its dates) is retired shows no cuts.
++      const inside = members.filter((m) => !m.outside);
++      const allRetired = inside.length > 0 && inside.every((m) => m.retired);
+       let c: number[] | null = null;
+       const personCuts: { personId: number; cents: number }[] = [];
+-      if (balanced && pot !== null) {
++      if (balanced && pot !== null && !allRetired) {
+         c = cuts(pot, members.map((m) => ({ share: cents(m.share), excluded: m.retired || m.held || m.outside })));
+         members.forEach((m, i) => (m.cut = m.outside ? '' : moneyText(c![i])));
+         pool.members.forEach((m, i) => {
