@@ -319,9 +319,9 @@ function csvField(v: string): string {
           [value]="pasteText()"
           (input)="pasteText.set(inputValue($event)); pasteError.set(null)"
         ></textarea>
-        <button type="submit" data-testid="paste-submit" [disabled]="pasting()">Add pasted claims</button>
+        <button type="submit" data-testid="paste-submit" [disabled]="pasting()">Open pasted claims</button>
         @if (pasteAdded(); as n) {
-          <p role="status">Added <strong data-testid="paste-added">{{ n.added }}</strong></p>
+          <p role="status">Lines opened <strong data-testid="paste-added">{{ n.added }}</strong></p>
         }
         @if (pasteError(); as err) {
           <p role="alert" data-testid="paste-error">{{ err }}</p>
@@ -1138,7 +1138,7 @@ export class People {
   protected readonly importError = signal<string | null>(null);
   protected readonly importing = signal(false);
   protected readonly pasteText = signal('');
-  /** What the last paste added; cleared while the next one runs. */
+  /** How many lines the last paste put through; cleared while the next one runs. */
   protected readonly pasteAdded = signal<{ added: number } | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasting = signal(false);
@@ -2579,7 +2579,7 @@ export class People {
     }
   }
 
-  /** Add a DRAFT claim per pasted line; any failing line refuses the whole paste. */
+  /** Add (or update a matching DRAFT) and open a claim per pasted line; any failing line refuses the whole paste. */
   protected async pasteClaims(e: Event): Promise<void> {
     e.preventDefault();
     if (this.pasting()) return;

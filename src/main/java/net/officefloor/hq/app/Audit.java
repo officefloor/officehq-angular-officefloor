@@ -39,7 +39,29 @@ public class Audit {
      * delegated>} (not a line that only reports figures).
      */
     public synchronized void record(String entry) {
-        write(entry + forSuffix(entry));
+        java.util.List<String> held = HELD.get();
+        if (held != null) held.add(entry + forSuffix(entry));
+        else write(entry + forSuffix(entry));
+    }
+
+    /** Records held back on this thread while an all-or-nothing change runs (null when none is held). */
+    private static final ThreadLocal<java.util.List<String>> HELD = new ThreadLocal<>();
+
+    /** Hold back this thread's records until {@link #release} writes them or {@link #discard} drops them. */
+    public void hold() {
+        HELD.set(new java.util.ArrayList<>());
+    }
+
+    /** Write the records held back on this thread, in order, and stop holding. */
+    public synchronized void release() {
+        java.util.List<String> held = HELD.get();
+        HELD.remove();
+        if (held != null) for (String line : held) write(line);
+    }
+
+    /** Drop the records held back on this thread (the change was refused) and stop holding. */
+    public void discard() {
+        HELD.remove();
     }
 
     private String forSuffix(String entry) {
