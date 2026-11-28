@@ -118,6 +118,16 @@ public class ChangeClaimStatus {
             if (action.equals("reject") && why.isEmpty())
                 throw new InvalidSheetException("Enter a reason to reject the claim.");
         }
+        // While the sheet has void reasons, a void needs one of them; with none, no reason is kept.
+        String voidReason = null;
+        if (action.equals("void")) {
+            List<String> voidReasons = claims.voidReasons(id);
+            if (!voidReasons.isEmpty()) {
+                if (why.isEmpty()) throw new InvalidSheetException("Choose a void reason.");
+                if (!voidReasons.contains(why)) throw new InvalidSheetException("That void reason is not on the list.");
+                voidReason = why;
+            }
+        }
         // Four eyes: the one who opened a claim cannot settle it.
         if (action.equals("settle") && by.equals(claim.openedBy()))
             throw new InvalidSheetException("You opened this claim, so someone else must settle it.");
@@ -173,13 +183,15 @@ public class ChangeClaimStatus {
             auditNumber = number;
             claims.setNumber(id, cid, number);
         }
+        if (voidReason != null) claims.setVoidReason(id, cid, voidReason);
         // A voided claim keeps its number (still never reused).
         audit.record(event + " sheet=" + id + " by=" + by + " person=" + personName
                 + " amount=" + claim.amount() + " date=" + claim.date()
                 + (auditNumber == null ? "" : " number=" + auditNumber)
                 + (settling ? " due=" + (settledDue == null ? "n/a" : settledDue.toPlainString()) : "")
                 + (action.equals("reject") ? " reason=" + why : "")
-                + (reversing ? " reversed=" + (settledDue == null ? "n/a" : settledDue.setScale(2).toPlainString()) : ""));
+                + (reversing ? " reversed=" + (settledDue == null ? "n/a" : settledDue.setScale(2).toPlainString()) : "")
+                + (voidReason != null ? " reason=" + voidReason : ""));
         // A watched person's claim settled (or approved): one NOTIFY per watcher, before the rollup lines.
         if (settling) watches.notifyWatchers(id, by, claim.personId(), personName, auditNumber, audit);
         rollup.report(id, by, figuresBefore);

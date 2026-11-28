@@ -9,7 +9,9 @@ import { Settings } from '../settings/settings';
 import { Delegation } from '../delegation/delegation';
 import { Holidays } from '../holidays/holidays';
 import { Header } from '../header/header';
-import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary } from '../summary/summary';
+import { GradeSummary, PeriodSummary, StatusSummary, SUMMARY_STATUSES, Summary, VoidReasonSummary } from '../summary/summary';
+import { VoidReasonsList } from '../void-reasons/void-reasons';
+import { VoidReasons } from '../../core/void-reasons';
 
 interface Person {
   id: number;
@@ -120,7 +122,7 @@ function csvField(v: string): string {
 // The people on the active sheet: a form to add (or edit) a person, and the list in the order added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary],
+  imports: [Claims, Delegation, Header, Holidays, Periods, Rates, Settings, Summary, VoidReasonsList],
   template: `
     <app-header
       [peopleCount]="people().length"
@@ -132,8 +134,9 @@ function csvField(v: string): string {
     <app-settings />
     <app-delegation />
     <app-holidays />
+    <app-void-reasons />
     <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" />
-    <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" />
+    <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form aria-label="Person" (submit)="submit($event)">
@@ -682,6 +685,15 @@ export class People {
   protected readonly statusSummary = computed<StatusSummary[]>(() => {
     const claims = this.claims();
     return SUMMARY_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
+  });
+  private readonly voidReasons = inject(VoidReasons);
+  /** Per void reason on the list: how many of the sheet's VOID claims were voided with it. */
+  protected readonly voidSummary = computed<VoidReasonSummary[]>(() => {
+    const claims = this.claims();
+    return this.voidReasons.reasons().map((reason) => ({
+      reason,
+      count: claims.filter((c) => c.status === 'VOID' && c.voidReason === reason).length,
+    }));
   });
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');

@@ -21,6 +21,12 @@ export interface StatusSummary {
   count: number;
 }
 
+/** A void reason's line: how many VOID claims were voided with it. */
+export interface VoidReasonSummary {
+  reason: string;
+  count: number;
+}
+
 /** The claim statuses the summary counts, in the order shown. */
 export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
@@ -74,6 +80,22 @@ export const SUMMARY_STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] 
           }
         </tbody>
       </table>
+      @if (voids().length > 0) {
+        <table>
+          <caption>Voided by reason</caption>
+          <thead>
+            <tr><th scope="col">Reason</th><th scope="col">Claims</th></tr>
+          </thead>
+          <tbody>
+            @for (v of voids(); track v.reason) {
+              <tr>
+                <th scope="row">{{ v.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
@@ -81,4 +103,6 @@ export class Summary {
   readonly grades = input.required<GradeSummary[]>();
   readonly periods = input.required<PeriodSummary[]>();
   readonly statuses = input.required<StatusSummary[]>();
+  /** Per void reason on the list: how many VOID claims were voided with it. */
+  readonly voids = input<VoidReasonSummary[]>([]);
 }

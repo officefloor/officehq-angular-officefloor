@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { VoidReasons } from '../../core/void-reasons';
 import { Period, periodOf } from '../periods/periods';
 import { GradeFrom, Rate, gradeAt, rateAt } from '../rates/rates';
 
@@ -50,6 +51,8 @@ export interface Claim {
   tags?: string[];
   /** Every tag it has ever carried, sorted. */
   tagsUsed?: string[];
+  /** The void reason it was voided with; null: none. */
+  voidReason?: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -314,6 +317,19 @@ export function dueText(d: number | null): string {
             [disabled]="acting() === c.id" (click)="act(c, 'open')">Open</button>
           <button type="button" data-testid="claim-settle" [attr.aria-label]="'Settle claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'settle')">Settle</button>
+          @if (voidReasons.reasons().length > 0) {
+            <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+            <select
+              [id]="'claim-void-reason-' + c.id"
+              data-testid="claim-void-reason"
+              (change)="setVoidReason(c.id, selectValue($event))"
+            >
+              <option value="" [selected]="(chosenVoidReasons()[c.id] ?? '') === ''">Choose a reason</option>
+              @for (r of voidReasons.reasons(); track r) {
+                <option [value]="r" [selected]="chosenVoidReasons()[c.id] === r">{{ r }}</option>
+              }
+            </select>
+          }
           <button type="button" data-testid="claim-void" [attr.aria-label]="'Void claim ' + c.id"
             [disabled]="acting() === c.id" (click)="act(c, 'void')">Void</button>
           <button type="button" data-testid="claim-approve" [attr.aria-label]="'Approve claim ' + c.id"
@@ -404,6 +420,7 @@ export function dueText(d: number | null): string {
 export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  protected readonly voidReasons = inject(VoidReasons);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   /** This person's claims, newest first. */
@@ -471,6 +488,18 @@ export class Claims {
 
   protected inputValue(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  /** The void reason chosen for each claim, by claim id. */
+  protected readonly chosenVoidReasons = signal<Record<number, string>>({});
+
+  protected selectValue(e: Event): string {
+    return (e.target as HTMLSelectElement).value;
+  }
+
+  protected setVoidReason(id: number, reason: string): void {
+    this.chosenVoidReasons.update((r) => ({ ...r, [id]: reason }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   protected setRejectReason(id: number, reason: string): void {
@@ -872,9 +901,15 @@ export class Claims {
     this.acting.set(c.id);
     try {
       const url = `/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/status`;
-      const body = action === 'reject' ? { by, action, reason: (this.rejectReasons()[c.id] ?? '').trim() } : { by, action };
+      const body =
+        action === 'reject'
+          ? { by, action, reason: (this.rejectReasons()[c.id] ?? '').trim() }
+          : action === 'void'
+            ? { by, action, reason: this.chosenVoidReasons()[c.id] ?? '' }
+            : { by, action };
       const saved = await firstValueFrom(this.http.post<Claim>(url, body));
       if (action === 'reject') this.rejectReasons.update((r) => ({ ...r, [c.id]: '' }));
+      if (action === 'void') this.chosenVoidReasons.update((r) => ({ ...r, [c.id]: '' }));
       this.saved.emit(saved);
     } catch (err) {
       this.rowError.set({
