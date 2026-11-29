@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "24ed9e293c2758828303d78051e6eb22af3af173",
+  "reset_sha": "",
+  "preagent_sha": "45242f158e67af8914087601a939e5cd31bb1823",
+  "prev_sha": "45242f158e67af8914087601a939e5cd31bb1823",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8417234,
+    "input_tokens": 38,
+    "output_tokens": 9972,
+    "cache_read_tokens": 905377,
+    "cache_creation_tokens": 57632,
+    "num_turns": 20,
+    "duration_ms": 321521,
+    "duration_api_ms": 116918,
+    "model": "claude-opus-5-5",
+    "session_id": "e9dd3e72-41ef-4fe1-ba77-19f5ace1366f",
+    "stop_reason": "success",
+    "result_text": "Stewards can now cancel a person's last statement, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- Each row has a **Cancel statement** button (`person-unstate`).\n- Only someone acting as a steward can use it, and that includes a user with the steward role delegated to them. Anyone else gets an error on the row (\"Only a steward can cancel a statement on this sheet.\"), and so does a person with no statement. A refusal writes nothing.\n- On success:\n  - Every claim the cancelled statement bound becomes live again. A figure bound by an earlier statement is not restored.\n  - The statement count goes down by one, and the row shows the previous statement's due-total and date, or blank if there isn't one.\n  - The audit file gets `STATEMENT_CANCELLED sheet=\u2026 by=\u2026 name=\u2026 due-total=\u2026`, then the usual ROLLUP/TOTALS lines when the totals change.\n\n**What changed**\n- **Stored data:** a new migration, `V43__statement_history.sql`, adds a `person_statement` table so the previous statement can be put back on the row. Taking a statement now also writes a row to it.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/statements/cancel` (`statements/cancel.POST.yml`), runs `ValidateStatementCancel` \u2192 `LoadPersonForStatement` \u2192 `CancelStatement` \u2192 `RecordStatementCancelled` \u2192 `RespondWithStatement`. `PersonRepository` has two new methods, `statementAt` and `cancelStatement`.\n- **Front end:** the button and its handler are in `people.ts`, and `cancelStatement()` is in `people-store.ts`.\n\n**Limits to know about**\n- **Older statements:** for people stated before this migration, only their latest statement is in the history. Cancelling it brings the count down but leaves the date and total blank, because the earlier ones were never stored.\n- **Endpoint shape:** I made the endpoint a POST to `/cancel` rather than a DELETE because the app has no DELETE endpoints yet.\n- **Permission rule:** the steward rule is fixed in code. It isn't one of the `perm-*` settings, so it can't be changed per sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8417234,
+        "num_turns": 20,
+        "duration_ms": 321521,
+        "duration_api_ms": 116918,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
