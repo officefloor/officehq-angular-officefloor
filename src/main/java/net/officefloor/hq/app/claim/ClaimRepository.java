@@ -99,8 +99,9 @@ public class ClaimRepository {
 
     /**
      * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
-     * the sheet's today): the late percent in force on the claim's date of its figure for every full 30 days it is overdue,
-     * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
+     * the sheet's today): for each full 30 days it is overdue, the late percent in force on that boundary date
+     * (the due-by plus 30, 60, 90 ... days) of its figure, rounded to whole cents as {@link #rounding} says, and the
+     * charges added up (a boundary whose percent is 0.00 adds nothing); zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
      */
     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
@@ -113,9 +114,14 @@ public class ClaimRepository {
         long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today);
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) return zero;
-        BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.date());
-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, rounding(claim));
+        java.math.RoundingMode mode = rounding(claim);
+        BigDecimal total = zero;
+        for (long n = 1; n <= periods; n++) {
+            BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.dueBy().plusDays(30 * n));
+            if (pct.signum() == 0) continue;
+            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+        }
+        return total;
     }
 
     /**

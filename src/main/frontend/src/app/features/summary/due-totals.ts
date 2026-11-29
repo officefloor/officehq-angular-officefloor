@@ -27,7 +27,7 @@ export class DueTotals {
     const byPerson = this.claims.byPerson();
     return {
       today,
-      latePct: (c) => this.settings.lateHundredthsOn(c.date),
+      latePct: (date) => this.settings.lateHundredthsOn(date),
       halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
     };
   });
