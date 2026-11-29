@@ -2,7 +2,7 @@ package net.officefloor.hq.app.person;
 
 /**
  * A person as the screen sees it, with their statement count and the last statement's due-total and
- * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), their past retirements (oldest first), their tags (sorted and comma separated; blank for none), their snapshot lines and statement lines ("<date> <due-total>", oldest first; null where not worked out), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
+ * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days in force on the sheet's today (blank for none), their contact (blank for none), their past retirements (oldest first), their tags (sorted and comma separated; blank for none), their snapshot lines and statement lines ("<date> <due-total>", oldest first; null where not worked out), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom,
@@ -54,7 +54,7 @@ public record PersonResponse(long id, String name, String grade, long version, i
                         .map(h -> new HoldSpan(h.from().toString(), h.to() == null ? null : h.to().toString())).toList(),
                 person.grades().stream()
                         .map(g -> new GradeFrom(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
-                person.terms() == null ? "" : person.terms().toString(),
+                person.termsNow() == null ? "" : person.termsNow().toString(),
                 person.contact() == null ? "" : person.contact(), clashing, origin,
                 person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
                 person.tags() == null ? "" : person.tags(), snapshots, statementLines);

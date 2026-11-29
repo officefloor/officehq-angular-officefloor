@@ -47,6 +47,14 @@ public final class PersonChecks {
             }
             terms = String.valueOf(Integer.parseInt(terms));
         }
+        String termsFrom = request == null || request.termsFrom() == null ? "" : request.termsFrom().trim();
+        if (!termsFrom.isEmpty()) {
+            try {
+                termsFrom = java.time.LocalDate.parse(termsFrom).toString();
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidPersonException("Enter the terms from-date as yyyy-mm-dd.");
+            }
+        }
         String contact = request == null || request.contact() == null ? "" : request.contact().strip().toLowerCase(java.util.Locale.ROOT);
         if (contact.length() > 200) {
             throw new InvalidPersonException("A contact can be at most 200 characters.");
@@ -56,6 +64,6 @@ public final class PersonChecks {
         if (tags != null && tags.length() > 2000) {
             throw new InvalidPersonException("Tags can be at most 2000 characters.");
         }
-        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact, tags);
+        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms, contact, tags, termsFrom);
     }
 }

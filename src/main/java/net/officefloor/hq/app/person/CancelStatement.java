@@ -33,7 +33,7 @@ public class CancelStatement {
         PersonRepository.StatedEntry previous = people.statementAt(person.sheetId(), person.id(), count);
         Person restored = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 count, previous == null ? null : previous.dueTotal(), previous == null ? null : previous.date(),
-                person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags());
+                person.retiredFrom(), person.holds(), person.grades(), person.terms(), person.contact(), person.retirements(), person.tags(), person.termsNow());
         people.cancelStatement(restored, person.statementCount());
         statement.set(new Statement(PersonResponse.from(restored, null, null, null,
                 people.statementLines(restored.sheetId(), null).getOrDefault(restored.id(), List.of())), after, 0));

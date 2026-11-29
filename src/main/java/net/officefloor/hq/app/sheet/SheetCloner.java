@@ -64,9 +64,9 @@ public class SheetCloner {
             people.put(id(row), insert("person", row, to, over, Set.of("NAME_KEY")));
         }
         for (String table : List.of("person_grade", "person_grade_log", "person_edit_log", "person_hold", "person_retire_log",
-                "person_retirement", "person_alias")) {
+                "person_retirement", "person_alias", "person_terms")) {
             for (Map<String, Object> row : rows("SELECT * FROM " + table + " WHERE sheet_id = ? ORDER BY "
-                    + (table.equals("person_grade") ? "person_id" : "id"), from)) {
+                    + (table.equals("person_grade") || table.equals("person_terms") ? "person_id" : "id"), from)) {
                 Long person = people.get(((Number) row.get("PERSON_ID")).longValue());
                 if (person == null) continue;
                 insert(table, row, to, Map.of("PERSON_ID", person), Set.of("ALIAS_KEY"));

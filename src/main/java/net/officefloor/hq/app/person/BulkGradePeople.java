@@ -21,8 +21,9 @@ public class BulkGradePeople {
             PersonRequest edit = new PersonRequest(request.user(), person.name(), request.grade(), person.version(),
                     request.from(), person.terms() == null ? "" : person.terms().toString(), person.contact());
             PersonResponse[] edited = new PersonResponse[1];
-            apply.apply(edit, person, repository, value -> edited[0] = value);
-            record.record(edit, person, edited[0], audit, rollup);
+            TermsChanged[] terms = new TermsChanged[1];
+            apply.apply(edit, person, repository, value -> edited[0] = value, value -> terms[0] = value);
+            record.record(edit, person, edited[0], terms[0], audit, rollup);
             changed.add(edited[0]);
         }
         result.set(new BulkGraded(changed.size(), changed));

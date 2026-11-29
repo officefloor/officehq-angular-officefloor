@@ -49,7 +49,7 @@ public class AddImportedPeople {
         }
         Person edited = repository.find(sheetId, id).orElse(saved);
         PersonResponse response = PersonResponse.from(edited, repository.clashing(sheetId).contains(id));
-        RecordPersonEdited.write(p.user(), person, response, audit, rollup);
+        RecordPersonEdited.write(p.user(), person, response, !java.util.Objects.equals(terms, person.terms()), audit, rollup);
         return response;
     }
 }

@@ -50,7 +50,9 @@ public class PersonRepository {
         Map<Long, List<PersonHold>> holds = holdsBySheet(sheetId);
         Map<Long, List<PersonRetirement>> retirements = retirementsBySheet(sheetId);
         java.time.LocalDate today = today(sheetId);
+        Map<Long, List<PersonTerms>> terms = termsBySheet(sheetId, null);
         return people.stream().map(p -> dated(p, grades.getOrDefault(p.id(), List.of()), today)
+                .withTermsNow(Person.termsOn(p.terms(), terms.getOrDefault(p.id(), List.of()), today))
                 .withHolds(holds.getOrDefault(p.id(), List.of()))
                 .withRetirements(retirements.getOrDefault(p.id(), List.of()))).toList();
     }
@@ -116,6 +118,7 @@ public class PersonRepository {
                     statedSeq.put(id, rs.getInt(2));
                     stated.put(id, new StatedEntry(rs.getString(3), rs.getObject(4, java.time.LocalDate.class)));
                 }, sheetId, d, d);
+        Map<Long, List<PersonTerms>> datedTerms = termsBySheet(sheetId, date);
         List<Person> out = new ArrayList<>();
         for (Person p : people) {
             String name = p.name();
@@ -138,7 +141,8 @@ public class PersonRepository {
             out.add(new Person(p.id(), sheetId, name, grade == null ? p.grade() : grade, p.version(),
                     st == null ? 0 : statedSeq.get(p.id()), st == null ? null : st.dueTotal(), st == null ? null : st.date(),
                     retired.get(p.id()), holds.getOrDefault(p.id(), List.of()), dated, terms, contact,
-                    past.getOrDefault(p.id(), List.of()), tags));
+                    past.getOrDefault(p.id(), List.of()), tags,
+                    Person.termsOn(terms, datedTerms.getOrDefault(p.id(), List.of()), date)));
         }
         return out;
     }
@@ -153,8 +157,41 @@ public class PersonRepository {
     /** The person with their dated grades, and the grade in force on the sheet's today. */
     private Person withGrades(Person p) {
         List<PersonGrade> grades = grades(p.sheetId(), p.id());
-        return dated(p, grades, today(p.sheetId())).withHolds(holds(p.sheetId(), p.id()))
-                .withRetirements(retirements(p.sheetId(), p.id()));
+        java.time.LocalDate today = today(p.sheetId());
+        return dated(p, grades, today).withHolds(holds(p.sheetId(), p.id()))
+                .withRetirements(retirements(p.sheetId(), p.id()))
+                .withTermsNow(Person.termsOn(p.terms(), datedTerms(p.sheetId(), p.id()), today));
+    }
+
+    /** The person's dated terms, oldest first. */
+    public List<PersonTerms> datedTerms(String sheetId, long personId) {
+        return jdbc.query("SELECT terms, from_date FROM person_terms WHERE sheet_id = ? AND person_id = ? ORDER BY from_date",
+                (rs, n) -> new PersonTerms((Integer) rs.getObject(1), rs.getObject(2, java.time.LocalDate.class)),
+                sheetId, personId);
+    }
+
+    /** Every person's dated terms on the sheet, oldest first; with a date, only those recorded while the sheet's today was on or before it. */
+    private Map<Long, List<PersonTerms>> termsBySheet(String sheetId, java.time.LocalDate madeBy) {
+        Map<Long, List<PersonTerms>> out = new HashMap<>();
+        jdbc.query("SELECT person_id, terms, from_date FROM person_terms WHERE sheet_id = ?"
+                + (madeBy == null ? "" : " AND (made_on IS NULL OR made_on <= ?)") + " ORDER BY from_date", rs -> {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonTerms(
+                            (Integer) rs.getObject(2), rs.getObject(3, java.time.LocalDate.class)));
+                }, madeBy == null ? new Object[] { sheetId } : new Object[] { sheetId, java.sql.Date.valueOf(madeBy) });
+        return out;
+    }
+
+    /**
+     * Records the person's own terms (null for none) from the date on, keeping the others; terms already
+     * recorded from the same date are replaced.
+     */
+    public void recordTerms(String sheetId, long personId, Integer terms, java.time.LocalDate from, String by) {
+        int n = jdbc.update("UPDATE person_terms SET terms = ?, set_by = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND person_id = ? AND from_date = ?", terms, by, sheetId, sheetId, personId, from);
+        if (n == 0) {
+            jdbc.update("INSERT INTO person_terms (sheet_id, person_id, terms, from_date, set_by, made_on)"
+                    + " SELECT ?, ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, personId, terms, from, by, sheetId);
+        }
     }
 
     private static Person dated(Person p, List<PersonGrade> grades, java.time.LocalDate today) {
@@ -651,7 +688,7 @@ public class PersonRepository {
         moveCrews(f, t);
         combineStatements(sheetId, f, sheetId, t);
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, f);
         }
         jdbc.update("INSERT INTO person_merged (id, sheet_id, name, grade, version, statement_count, stated_total,"
@@ -700,6 +737,8 @@ public class PersonRepository {
         // their statements go with them, as do the figures those statements bound their claims to
         jdbc.update("UPDATE person_statement SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheetId, sheetId, id);
         jdbc.update("UPDATE person_grade SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheetId, sheetId, id);
+        jdbc.update("UPDATE person_terms SET sheet_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND person_id = ?", toSheetId, toSheetId, sheetId, id);
         jdbc.update("INSERT INTO person_grade_log (sheet_id, person_id, grade, from_date, made_on)"
                 + " SELECT g.sheet_id, g.person_id, g.grade, g.from_date, s.today FROM person_grade g JOIN sheet s ON s.id = g.sheet_id"
                 + " WHERE g.sheet_id = ? AND g.person_id = ? ORDER BY g.from_date NULLS FIRST", toSheetId, id);
@@ -730,7 +769,7 @@ public class PersonRepository {
         dropCrews(id);
         combineStatements(sheetId, id, toSheetId, into.id());
         for (String table : List.of("person_watch", "person_statement", "person_statement_log", "person_hold",
-                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement")) {
+                "person_grade", "person_grade_log", "person_edit_log", "person_retire_log", "person_retirement", "person_terms")) {
             jdbc.update("DELETE FROM " + table + " WHERE sheet_id = ? AND person_id = ?", sheetId, id);
         }
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND (alias = ?"

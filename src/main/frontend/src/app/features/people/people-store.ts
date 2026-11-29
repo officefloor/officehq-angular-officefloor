@@ -102,6 +102,8 @@ export interface PersonValues {
   gradeFrom: string;
   /** The person's own terms in whole days; blank for none. */
   terms: string;
+  /** The date the terms are recorded from (yyyy-mm-dd); blank or absent for the beginning of time. */
+  termsFrom?: string;
   /** The person's contact; blank for none. */
   contact: string;
   /** The person's tags, comma separated as typed; blank for none. */

@@ -275,15 +275,24 @@ public class ClaimRepository {
     }
 
     /**
-     * The terms in days a claim of the person dated on the date takes: the person's own when they have
-     * them, else those of the person's grade in
+     * The terms in days a claim of the person dated on the date takes: the person's own in force on that
+     * date when they have them (the dated terms whose from-date is the latest on or before it, else those
+     * from the beginning of time), else those of the person's grade in
      * force on that date (the setting terms-<grade> in force then), or the sheet's terms in force then when
      * that grade has none (14 before any from-date).
      */
     public int termsOn(String sheetId, long personId, LocalDate date) {
-        List<Integer> own = jdbc.query("SELECT terms FROM person WHERE sheet_id = ? AND id = ?",
-                (rs, n) -> (Integer) rs.getObject(1), sheetId, personId);
-        if (!own.isEmpty() && own.get(0) != null) return own.get(0);
+        // the person's own dated terms in force then (null there: none), else those from the beginning of time
+        List<Object[]> dated = jdbc.query("SELECT terms FROM person_terms WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> new Object[] { rs.getObject(1) }, sheetId, personId, Date.valueOf(date));
+        if (!dated.isEmpty()) {
+            if (dated.get(0)[0] != null) return ((Number) dated.get(0)[0]).intValue();
+        } else {
+            List<Integer> own = jdbc.query("SELECT terms FROM person WHERE sheet_id = ? AND id = ?",
+                    (rs, n) -> (Integer) rs.getObject(1), sheetId, personId);
+            if (!own.isEmpty() && own.get(0) != null) return own.get(0);
+        }
         List<String> grade = jdbc.queryForList("SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
                 + " AND (g.from_date IS NULL OR g.from_date <= ?)"
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY", String.class, sheetId, personId, date);

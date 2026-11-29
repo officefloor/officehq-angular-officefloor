@@ -18,10 +18,17 @@ public class AddPerson {
         if (repository.contactTaken(id, contact, null)) {
             throw new InvalidPersonException(PersonNames.CONTACT_TAKEN);
         }
+        Integer terms = request.terms().isEmpty() ? null : Integer.valueOf(request.terms());
+        boolean dated = request.termsFrom() != null && !request.termsFrom().isEmpty();
         try {
-            person.set(repository.insert(id, request.name(), request.grade(),
-                    request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), contact,
-                    request.tags() == null || request.tags().isEmpty() ? null : request.tags(), request.user()));
+            // terms with a from-date are recorded from that date; without one, from the beginning of time
+            Person added = repository.insert(id, request.name(), request.grade(), dated ? null : terms, contact,
+                    request.tags() == null || request.tags().isEmpty() ? null : request.tags(), request.user());
+            if (dated) {
+                repository.recordTerms(id, added.id(), terms, java.time.LocalDate.parse(request.termsFrom()), request.user());
+                added = repository.find(id, added.id()).orElse(added);
+            }
+            person.set(added);
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }

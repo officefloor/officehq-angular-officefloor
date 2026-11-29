@@ -11,7 +11,7 @@ import org.springframework.dao.DuplicateKeyException;
  */
 public class ApplyPerson {
     public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository,
-            Out<PersonResponse> response) throws InvalidPersonException, PersonConflictException {
+            Out<PersonResponse> response, Out<TermsChanged> termsChanged) throws InvalidPersonException, PersonConflictException {
         if (request.version() == null || request.version() != person.version()) {
             throw new PersonConflictException(PersonResponse.from(person));
         }
@@ -31,10 +31,16 @@ public class ApplyPerson {
         if (repository.contactTaken(person.sheetId(), contact, person.id())) {
             throw new InvalidPersonException(PersonNames.CONTACT_TAKEN);
         }
+        // Terms with a from-date are recorded from that date, keeping those already recorded. Terms with no
+        // from-date are recorded (blank: cleared) from the beginning of time; left as the row showed them
+        // (those in force on the sheet's today) they record nothing.
+        Integer terms = request.terms().isEmpty() ? null : Integer.valueOf(request.terms());
+        boolean termsDated = request.termsFrom() != null && !request.termsFrom().isEmpty();
+        Integer undated = termsDated || java.util.Objects.equals(terms, person.termsNow()) ? person.terms() : terms;
         Person renamed = new Person(person.id(), person.sheetId(), request.name(), person.grade(),
                 person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(),
                 person.retiredFrom(), person.holds(), person.grades(),
-                request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), contact, person.retirements(),
+                undated, contact, person.retirements(),
                 request.tags() == null ? person.tags() : request.tags().isEmpty() ? null : request.tags());
         boolean saved;
         try {
@@ -53,6 +59,10 @@ public class ApplyPerson {
             LocalDate from = dated ? LocalDate.parse(request.gradeFrom()) : repository.today(person.sheetId());
             repository.recordGrade(person.sheetId(), person.id(), request.grade(), from, request.user());
         }
+        if (termsDated) {
+            repository.recordTerms(person.sheetId(), person.id(), terms, LocalDate.parse(request.termsFrom()), request.user());
+        }
+        termsChanged.set(new TermsChanged(termsDated || !java.util.Objects.equals(undated, person.terms())));
         Person edited = repository.find(person.sheetId(), person.id()).orElse(renamed);
         response.set(PersonResponse.from(edited, repository.clashing(person.sheetId()).contains(person.id())));
     }

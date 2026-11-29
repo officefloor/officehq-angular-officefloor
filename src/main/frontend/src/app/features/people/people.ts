@@ -65,6 +65,14 @@ function csvField(v: string): string {
           [value]="terms()"
           (input)="terms.set($any($event.target).value); error.set(null)"
         />
+        <label for="person-form-terms-from">Terms from</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set($any($event.target).value); error.set(null)"
+        />
         <label for="person-form-contact">Contact</label>
         <input
           id="person-form-contact"
@@ -465,6 +473,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days on the form; blank for none. */
   protected readonly terms = signal('');
+  /** The date the terms on the form are recorded from; blank for the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The person's contact on the form; blank for none. */
   protected readonly contact = signal('');
   /** The person's tags on the form, comma separated; blank for none. */
@@ -1171,6 +1181,7 @@ export class People {
     this.grade.set(this.gradeToday(person));
     this.gradeFrom.set('');
     this.terms.set(person.terms ?? '');
+    this.termsFrom.set('');
     this.contact.set(person.contact ?? '');
     this.tags.set(personTagsOf(person).join(', '));
     this.error.set(null);
@@ -1184,7 +1195,7 @@ export class People {
     event.preventDefault();
     if (this.busy()) return;
     this.error.set(null);
-    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags().trim() };
+    const values = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), termsFrom: this.termsFrom().trim(), contact: this.contact().trim(), tags: this.tags().trim() };
     if (!values.name.trim()) {
       this.error.set('Enter a name.');
       return;
@@ -1220,6 +1231,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.tags.set('');
     this.error.set(null);

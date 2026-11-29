@@ -4,12 +4,21 @@ import java.time.LocalDate;
 
 /**
  * A person on a sheet, as stored, with the version its last edit gave it, how many statements were
- * taken of them, the grade in force on the sheet's today (grade) and every dated grade (grades, oldest first), the date they are retired from (null when not retired), and their holds (oldest first), their past retirements (each from its from-date to the day they were unretired, oldest first), their own terms in days (null for none), their contact (trimmed and lower-cased; null for none), their tags (sorted and comma separated; null for none), the last statement's due-total (two decimals or n/a) and date (null before any).
+ * taken of them, the grade in force on the sheet's today (grade) and every dated grade (grades, oldest first), the date they are retired from (null when not retired), and their holds (oldest first), their past retirements (each from its from-date to the day they were unretired, oldest first), their own terms in days from the beginning of time (terms, null for none) and those in force on the sheet's today (termsNow, null for none), their contact (trimmed and lower-cased; null for none), their tags (sorted and comma separated; null for none), the last statement's due-total (two decimals or n/a) and date (null before any).
  */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         String statedTotal, LocalDate statementDate, LocalDate retiredFrom,
         java.util.List<PersonHold> holds, java.util.List<PersonGrade> grades, Integer terms, String contact,
-        java.util.List<PersonRetirement> retirements, String tags) {
+        java.util.List<PersonRetirement> retirements, String tags, Integer termsNow) {
+
+    /** A person whose terms in force on the sheet's today are their own terms from the beginning of time. */
+    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+            String statedTotal, LocalDate statementDate, LocalDate retiredFrom,
+            java.util.List<PersonHold> holds, java.util.List<PersonGrade> grades, Integer terms, String contact,
+            java.util.List<PersonRetirement> retirements, String tags) {
+        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, grades,
+                terms, contact, retirements, tags, terms);
+    }
 
     /** A person with no tags. */
     public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
@@ -39,6 +48,24 @@ public record Person(long id, String sheetId, String name, String grade, long ve
             if (best == null || best.from() == null || (g.from() != null && !g.from().isBefore(best.from()))) best = g;
         }
         return best == null ? null : best.grade();
+    }
+
+    /**
+     * The person's own terms in force on the date: those of the dated terms whose from-date is the latest
+     * on or before it (null there: none), else their terms from the beginning of time; null for none.
+     */
+    public static Integer termsOn(Integer undated, java.util.List<PersonTerms> dated, LocalDate date) {
+        PersonTerms best = null;
+        for (PersonTerms t : dated) {
+            if (date != null && t.from().isAfter(date)) continue;
+            if (best == null || t.from().isAfter(best.from())) best = t;
+        }
+        return best == null ? undated : best.terms();
+    }
+
+    /** The person with these terms in force on the sheet's today. */
+    public Person withTermsNow(Integer to) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, grades, terms, contact, retirements, tags, to);
     }
 
     /** Whether a retirement date is set: the person counts as retired at once, whatever the date. */
@@ -74,11 +101,11 @@ public record Person(long id, String sheetId, String name, String grade, long ve
 
     /** The person with these holds. */
     public Person withHolds(java.util.List<PersonHold> to) {
-        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, to, grades, terms, contact, retirements, tags);
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, to, grades, terms, contact, retirements, tags, termsNow);
     }
 
     /** The person with these past retirements (oldest first). */
     public Person withRetirements(java.util.List<PersonRetirement> to) {
-        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, grades, terms, contact, to, tags);
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, grades, terms, contact, to, tags, termsNow);
     }
 }

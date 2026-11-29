@@ -20,7 +20,7 @@ public class UnretirePerson {
         past.add(new PersonRetirement(person.retiredFrom(), request.on()));
         Person unretired = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 person.statementCount(), person.statedTotal(), person.statementDate(), null, person.holds(),
-                person.grades(), person.terms(), person.contact(), List.copyOf(past), person.tags());
+                person.grades(), person.terms(), person.contact(), List.copyOf(past), person.tags(), person.termsNow());
         response.set(PersonResponse.from(unretired));
     }
 }
