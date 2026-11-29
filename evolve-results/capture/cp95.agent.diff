@@ -1,0 +1,114 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 01302ad7..97c903e0 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -1,6 +1,9 @@
+ import { Component, inject, signal } from '@angular/core';
+-import { GRADES } from '../people/people-store';
+-import { FROM, PCT, RatesStore } from './rates-store';
++import { ClaimsStore, claimDueCents, isOpenStatus } from '../claims/claims-store';
++import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
++import { SettingsStore } from '../settings/settings-store';
++import { DueTotals } from '../summary/due-totals';
++import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
+ 
+ // The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
+ // grade's rate in force on the sheet's today. A rate may also carry a to-date it applies through.
+@@ -53,6 +56,38 @@ import { FROM, PCT, RatesStore } from './rates-store';
+       @if (error(); as err) {
+         <p role="alert" class="error" data-testid="rate-form-error">{{ err }}</p>
+       }
++      <form (submit)="preview($event)" class="inline" aria-label="Preview a rate">
++        <label for="rate-preview-grade">Preview grade</label>
++        <select
++          id="rate-preview-grade"
++          data-testid="rate-preview-grade"
++          [value]="previewGrade()"
++          (change)="previewGrade.set($any($event.target).value); clearPreview()"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-preview-pct">Candidate rate (%)</label>
++        <input
++          id="rate-preview-pct"
++          data-testid="rate-preview-pct"
++          inputmode="decimal"
++          size="8"
++          [value]="previewPct()"
++          (input)="previewPct.set($any($event.target).value); clearPreview()"
++        />
++        <button type="submit" data-testid="rate-preview">Preview</button>
++      </form>
++      @if (previewError(); as err) {
++        <p role="alert" class="error" data-testid="rate-preview-error">{{ err }}</p>
++      }
++      @if (previewResult(); as r) {
++        <p aria-live="polite">
++          Claims that would change: <span data-testid="rate-preview-count">{{ r.count }}</span>;
++          difference in due: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
++        </p>
++      }
+       <table aria-label="Rate in force today by grade">
+         <thead>
+           <tr><th scope="col">Grade</th><th scope="col">Rate today (%)</th></tr>
+@@ -101,6 +136,58 @@ export class Rates {
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+ 
++  private readonly people = inject(PeopleStore);
++  private readonly claims = inject(ClaimsStore);
++  private readonly settings = inject(SettingsStore);
++  private readonly late = inject(DueTotals).late;
++  protected readonly previewGrade = signal<string>('A');
++  protected readonly previewPct = signal('');
++  protected readonly previewError = signal<string | null>(null);
++  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
++
++  protected clearPreview(): void {
++    this.previewError.set(null);
++    this.previewResult.set(null);
++  }
++
++  /**
++   * Previews a candidate rate for a grade, saving nothing: how many open and pending claims of people
++   * on that grade (in force on the claim's date) would show a different due were the rate in force on
++   * every date, and the sum of the differences (new due minus current). A claim a statement binds keeps
++   * its figure; a settled claim is not counted.
++   */
++  protected preview(event: Event): void {
++    event.preventDefault();
++    this.clearPreview();
++    const pct = this.previewPct().trim();
++    if (!pct) {
++      this.previewError.set('Enter a rate.');
++      return;
++    }
++    if (!PCT.test(pct)) {
++      this.previewError.set('Enter a rate of 0.00 or more, with at most two decimals.');
++      return;
++    }
++    const grade = this.previewGrade();
++    const candidate = hundredths(pct);
++    const late = this.late();
++    const persons = new Map(this.people.people().map((p) => [p.id, p]));
++    let count = 0;
++    let diff = 0n;
++    for (const c of this.claims.claims()) {
++      if (!isOpenStatus(c.status)) continue;
++      const person = persons.get(c.personId);
++      if (!person || gradeOn(person, c.date) !== grade) continue;
++      const floor = this.settings.floorCentsOn(c.date);
++      const now = claimDueCents(c, this.store.rateOn(grade, c.date), floor, late);
++      const next = claimDueCents(c, candidate, floor, late);
++      if (now === next) continue;
++      count++;
++      diff += (next ?? 0n) - (now ?? 0n);
++    }
++    this.previewResult.set({ count, diff: fixed2(diff) });
++  }
++
+   protected async submit(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.busy()) return;
