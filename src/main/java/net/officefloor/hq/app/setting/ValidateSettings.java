@@ -53,6 +53,8 @@ public class ValidateSettings {
         boolean setEscalate = keys.contains(SettingRepository.ESCALATE_AFTER);
         String reviewSla = request == null || request.reviewSla() == null ? "" : request.reviewSla().trim();
         boolean setReviewSla = keys.contains(SettingRepository.REVIEW_SLA);
+        String kindsText = request == null || request.proofKinds() == null ? "" : request.proofKinds().trim();
+        boolean setKinds = keys.contains(SettingRepository.PROOF_KINDS);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
         String alert = request == null || request.alertThreshold() == null ? "" : request.alertThreshold().trim();
@@ -136,6 +138,16 @@ public class ValidateSettings {
         }
         if (setEscalate && !escalate.isEmpty() && !DAYS.matcher(escalate).matches()) {
             throw new InvalidSettingException("Enter an escalation gap of 0 or more whole days, or leave it blank for off.");
+        }
+        java.util.List<String> kinds = new java.util.ArrayList<>();
+        if (setKinds && !kindsText.isEmpty()) {
+            for (String part : kindsText.split(",", -1)) {
+                String kind = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!SettingRepository.PROOF_KIND_NAMES.contains(kind)) {
+                    throw new InvalidSettingException("Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.");
+                }
+                if (!kinds.contains(kind)) kinds.add(kind);
+            }
         }
         java.util.Map<String, String> froms = new java.util.HashMap<>();
         if (request.froms() != null) {
@@ -223,7 +235,8 @@ public class ValidateSettings {
                 setRounding, setRounding ? rounding : null,
                 setReview, setReview && !review.isEmpty() ? new BigDecimal(review).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 setEscalate, setEscalate ? (escalate.isEmpty() ? "" : String.valueOf(Integer.parseInt(escalate))) : null,
-                setReviewSla, setReviewSla ? (reviewSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(reviewSla))) : null));
+                setReviewSla, setReviewSla ? (reviewSla.isEmpty() ? "" : String.valueOf(Integer.parseInt(reviewSla))) : null,
+                setKinds, setKinds ? String.join(",", kinds) : null));
     }
 
     private static boolean isDate(String value) {

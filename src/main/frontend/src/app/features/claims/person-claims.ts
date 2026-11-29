@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Review late</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Waived</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Receipts</th><th scope="col">Photos</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -126,6 +126,8 @@ import { FigurePipe } from '../../core/figure';
               <td data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</td>
               <td data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</td>
               <td data-testid="claim-proofs">{{ c.proofs ?? 0 }}</td>
+              <td data-testid="claim-proofs-receipt">{{ (c.proofs ?? 0) - (c.proofPhotos ?? 0) }}</td>
+              <td data-testid="claim-proofs-photo">{{ c.proofPhotos ?? 0 }}</td>
               <td data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</td>
               <td data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</td>
               <td data-testid="claim-reminded">{{ c.reminded ?? '' }}</td>
@@ -230,6 +232,12 @@ import { FigurePipe } from '../../core/figure';
                   [attr.aria-label]="'Amount to split off claim of ' + c.amount + ' on ' + c.date" />
                 <button type="button" data-testid="claim-split" (click)="split(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date">Split</button>
+                <select data-testid="claim-proof-kind" (change)="setProofKind(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Kind of proof to add to claim of ' + c.amount + ' on ' + c.date">
+                  <option value="" [selected]="!proofKinds().get(c.id)">Kind: receipt (default)</option>
+                  <option value="receipt" [selected]="proofKinds().get(c.id) === 'receipt'">Receipt</option>
+                  <option value="photo" [selected]="proofKinds().get(c.id) === 'photo'">Photo</option>
+                </select>
                 <button type="button" data-testid="claim-proof" (click)="addProof(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
                 <button type="button" data-testid="claim-remind" (click)="remind(c)" [disabled]="changing() === c.id"
@@ -421,6 +429,19 @@ export class PersonClaims {
     } finally {
       this.changing.set(null);
     }
+  }
+
+  /** The proof kind chosen for each claim, until its proof is added (none chosen: a receipt). */
+  protected readonly proofKinds = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setProofKind(id: number, kind: string): void {
+    this.setRowError(id, null);
+    this.proofKinds.update((kinds) => {
+      const next = new Map(kinds);
+      if (kind) next.set(id, kind);
+      else next.delete(id);
+      return next;
+    });
   }
 
   /** The amount typed to split off each claim, until the claim is split. */
@@ -620,7 +641,8 @@ export class PersonClaims {
     this.setRowError(claim.id, null);
     this.changing.set(claim.id);
     try {
-      await this.store.addProof(claim.id);
+      await this.store.addProof(claim.id, this.proofKinds().get(claim.id) ?? null);
+      this.setProofKind(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

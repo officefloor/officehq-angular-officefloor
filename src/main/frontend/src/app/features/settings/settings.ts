@@ -221,6 +221,16 @@ import { FigurePipe } from '../../core/figure';
           (focus)="reviewSlaTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-review-sla-current">{{ (store.reviewSla()) | figure: figLocale() }}</strong></span>
+        <label for="setting-proof-kinds">Proof kinds a claim above the proof threshold needs one of each of: comma separated, of receipt and photo (blank for none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          size="16"
+          [value]="proofKinds()"
+          (input)="proofKinds.set($any($event.target).value); proofKindsTouched.set(true); settingsError.set(null)"
+          (focus)="proofKindsTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-proof-kinds-current">{{ store.proofKinds() }}</strong></span>
         @for (g of grades; track g) {
           <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} after a claim's due-by (blank for none)</label>
           <input
@@ -522,6 +532,8 @@ export class Settings {
   protected readonly escalateTouched = signal(false);
   protected readonly reviewSla = linkedSignal(() => this.store.reviewSla());
   protected readonly reviewSlaTouched = signal(false);
+  protected readonly proofKinds = linkedSignal(() => this.store.proofKinds());
+  protected readonly proofKindsTouched = signal(false);
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
@@ -700,6 +712,19 @@ export class Settings {
       }
       change.reviewSla = sla || null;
     }
+    if (this.proofKindsTouched()) {
+      const text = this.proofKinds().trim();
+      const kinds: string[] = [];
+      for (const part of text ? text.split(',') : []) {
+        const kind = part.trim().toLowerCase();
+        if (kind !== 'receipt' && kind !== 'photo') {
+          this.settingsError.set('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.');
+          return;
+        }
+        if (!kinds.includes(kind)) kinds.push(kind);
+      }
+      change.proofKinds = kinds.join(',') || null;
+    }
     if (this.capTouched()) {
       const cap = this.cap().trim();
       if (cap && !LIMIT.test(cap)) {
@@ -763,7 +788,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !this.escalateTouched() && !this.reviewSlaTouched() && !this.proofKindsTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -792,6 +817,7 @@ export class Settings {
       this.graceTouched.set(false);
       this.escalateTouched.set(false);
       this.reviewSlaTouched.set(false);
+      this.proofKindsTouched.set(false);
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.noteTouched.set(false);

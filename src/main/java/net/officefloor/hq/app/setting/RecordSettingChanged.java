@@ -62,6 +62,10 @@ public class RecordSettingChanged {
                     + (settings.proofThreshold() == null ? "" : settings.proofThreshold())
                     + settings.fromText(SettingRepository.PROOF_THRESHOLD));
         }
+        if (settings.setProofKinds()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.PROOF_KINDS + " value=" + settings.proofKinds());
+        }
         if (settings.setNoteThreshold()) {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.NOTE_THRESHOLD + " value="

@@ -45,6 +45,12 @@ public class SettingRepository {
     /** The escalation gap (whole days, not dated): a reminder this many days or more after the previous one escalates the claim; blank for off. */
     public static final String ESCALATE_AFTER = "escalate-after";
     public static final String REVIEW_SLA = "review-sla";
+
+    /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. Not dated. */
+    public static final String PROOF_KINDS = "proof-kinds";
+
+    /** The kinds of proof there are. */
+    public static final List<String> PROOF_KIND_NAMES = List.of("receipt", "photo");
     /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
     public static final String POT = "pot";
     /** The due-total above which a person crossing it writes an ALERT (two decimals, not dated); blank for off. */
@@ -528,6 +534,22 @@ public class SettingRepository {
     public String reviewSla(String sheetId) {
         String v = setting(sheetId, REVIEW_SLA);
         return v == null ? "" : v;
+    }
+
+    /** The sheet's proof kinds as set (comma separated), or blank for none. */
+    public String proofKindsText(String sheetId) {
+        String v = setting(sheetId, PROOF_KINDS);
+        return v == null ? "" : v;
+    }
+
+    /** The sheet's proof kinds, in the order set; empty for none. */
+    public List<String> proofKinds(String sheetId) {
+        String v = proofKindsText(sheetId);
+        List<String> out = new java.util.ArrayList<>();
+        for (String part : v.split(",")) {
+            if (!part.trim().isEmpty()) out.add(part.trim());
+        }
+        return out;
     }
 
     /** The sheet's terms in force on its today. */

@@ -47,6 +47,8 @@ interface SettingsResponse {
   escalateAfter?: string;
   /** Whole days a claim may stay in REVIEW before it is late; blank for none. */
   reviewSla?: string;
+  /** The kinds of proof (comma separated, of receipt and photo) a claim above the proof threshold needs one of each of; blank for none. */
+  proofKinds?: string;
   /** Each grade's own terms in whole days, by grade; blank for a grade that uses the sheet's terms. */
   gradeTerms?: Record<string, string>;
   /** Two decimals: the most a person's due-total may be; null for none. */
@@ -128,6 +130,7 @@ export interface SettingsChange {
   escalateAfter?: string | null;
   /** Whole days; null or blank for none. */
   reviewSla?: string | null;
+  proofKinds?: string | null;
   cap?: string | null;
   /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
   proofThreshold?: string | null;
@@ -215,6 +218,7 @@ export class SettingsStore {
   readonly escalateAfter = signal<string>('');
   /** The review SLA as set (whole days); blank for none. */
   readonly reviewSla = signal<string>('');
+  readonly proofKinds = signal<string>('');
   /** Each grade's own terms in force on the sheet's today, by grade; blank for a grade that uses the sheet's terms. */
   readonly gradeTerms = computed(() => {
     const out: Record<string, string> = {};
@@ -278,6 +282,7 @@ export class SettingsStore {
     this.graceDays.set('');
     this.escalateAfter.set('');
     this.reviewSla.set('');
+    this.proofKinds.set('');
     this.roles.set([]);
     this.delegations.set([]);
     this.perms.set({});
@@ -335,6 +340,7 @@ export class SettingsStore {
     if ('graceDays' in change) keys.push('grace-days');
     if ('escalateAfter' in change) keys.push('escalate-after');
     if ('reviewSla' in change) keys.push('review-sla');
+    if ('proofKinds' in change) keys.push('proof-kinds');
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
     if ('noteThreshold' in change) keys.push('note-threshold');
@@ -373,6 +379,7 @@ export class SettingsStore {
         graceDays: change.graceDays ?? null,
         escalateAfter: change.escalateAfter ?? null,
         reviewSla: change.reviewSla ?? null,
+        proofKinds: change.proofKinds ?? null,
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
         noteThreshold: change.noteThreshold ?? null,
@@ -401,6 +408,7 @@ export class SettingsStore {
     this.graceDays.set(s.graceDays ?? '');
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
+    this.proofKinds.set(s.proofKinds ?? '');
     this.roles.set(s.roles);
     this.delegations.set(s.delegations ?? []);
     this.perms.set(s.perms ?? {});

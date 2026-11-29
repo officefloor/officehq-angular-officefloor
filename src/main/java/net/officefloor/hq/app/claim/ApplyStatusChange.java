@@ -98,15 +98,29 @@ public class ApplyStatusChange {
             throw new InvalidClaimException("This claim is deferred until " + claim.deferredUntil()
                     + ": it cannot be settled before then.");
         }
-        if ((action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE) && claim.proofs() == 0) {
+        java.util.List<ProofKind> missingKinds = new java.util.ArrayList<>();
+        boolean settling = action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE;
+        for (String k : settling ? settings.proofKinds(claim.sheetId()) : java.util.List.<String>of()) {
+            ProofKind kind = ProofKind.parse(k);
+            if (kind != null && repository.proofCount(claim.sheetId(), claim.id(), kind) == 0) missingKinds.add(kind);
+        }
+        if (settling && (claim.proofs() == 0 || !missingKinds.isEmpty())) {
             // A claim whose due is above the proof threshold in force on its date (its person's grade's
-            // when one is set then, else the sheet's) needs a proof first (n/a is within any threshold);
-            // refused before the clerk limit is considered.
+            // when one is set then, else the sheet's) needs a proof first, and while the sheet lists proof
+            // kinds, one of each listed kind (n/a is within any threshold); refused before the clerk limit
+            // is considered.
             BigDecimal threshold = settings.proofThresholdOn(claim.sheetId(), repository.gradeOn(claim), claim.date());
             BigDecimal due = repository.due(claim);
             if (threshold != null && due != null && due.compareTo(threshold) > 0) {
-                throw new InvalidClaimException("This claim's due is above the proof threshold (" + threshold.toPlainString()
-                        + "): add a proof before it is " + (action == ClaimStatus.Action.SETTLE ? "settled." : "approved."));
+                String when = action == ClaimStatus.Action.SETTLE ? "settled." : "approved.";
+                if (claim.proofs() == 0) {
+                    throw new InvalidClaimException("This claim's due is above the proof threshold ("
+                            + threshold.toPlainString() + "): add a proof before it is " + when);
+                }
+                throw new InvalidClaimException("This claim's due is above the proof threshold ("
+                        + threshold.toPlainString() + "): add a proof of each kind it lacks ("
+                        + missingKinds.stream().map(ProofKind::label).collect(java.util.stream.Collectors.joining(", "))
+                        + ") before it is " + when);
             }
         }
         if (action == ClaimStatus.Action.OPEN && !NoteRule.allowsOpen(claim, repository, settings)) {

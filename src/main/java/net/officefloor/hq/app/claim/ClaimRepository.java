@@ -479,9 +479,27 @@ public class ClaimRepository {
     }
 
     /** Adds a proof to the claim, only while it is still in the status it was read with: whether it was added. */
-    public boolean addProof(Claim claim) {
-        return kept(jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
-                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1, claim.sheetId(), claim.id());
+    public boolean addProof(Claim claim, ProofKind kind) {
+        return kept(jdbc.update("UPDATE claim SET proofs = proofs + 1, proof_photos = proof_photos + ?"
+                + " WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
+                kind == ProofKind.PHOTO ? 1 : 0, claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1,
+                claim.sheetId(), claim.id());
+    }
+
+    /** How many of each claim's proofs on the sheet are photos, by claim id (claims with none are left out). */
+    public java.util.Map<Long, Integer> proofPhotosOf(String sheetId) {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, proof_photos FROM claim WHERE sheet_id = ? AND proof_photos > 0",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getLong("id"), rs.getInt("proof_photos")), sheetId);
+        return out;
+    }
+
+    /** How many of the claim's proofs are of the kind (every proof that is not a photo is a receipt). */
+    public int proofCount(String sheetId, long claimId, ProofKind kind) {
+        List<Integer> found = jdbc.query("SELECT proofs, proof_photos FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> kind == ProofKind.PHOTO ? rs.getInt("proof_photos") : rs.getInt("proofs") - rs.getInt("proof_photos"),
+                sheetId, claimId);
+        return found.isEmpty() ? 0 : found.get(0);
     }
 
     /**

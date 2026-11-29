@@ -33,6 +33,8 @@ export interface Claim {
   deferredUntil: string | null;
   /** How many proofs have been added to the claim. */
   proofs: number;
+  /** How many of its proofs are photos; the rest are receipts. */
+  proofPhotos?: number;
   /** The number of the open claim this claim was split off; null for any other claim (the original shows nothing). */
   splitFrom: string | null;
   /** The signed-in user whose open editor locks the claim for everyone else; null when none does. */
@@ -542,10 +544,10 @@ export class ClaimsStore {
   }
 
   /** Adds one proof to a claim that is not settled or void; the store refuses any other. */
-  async addProof(id: number): Promise<void> {
+  async addProof(id: number, kind: string | null = null): Promise<void> {
     const { sheetId, user } = this.context();
     const claim = await this.send(
-      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/proof`, { user }),
+      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/proof`, { user, kind }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

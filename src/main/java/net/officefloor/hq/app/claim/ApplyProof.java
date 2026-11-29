@@ -12,7 +12,7 @@ public class ApplyProof {
             throw new InvalidClaimException("A proof cannot be added to a " + claim.status().name().toLowerCase()
                     + " claim.");
         }
-        if (!repository.addProof(claim)) {
+        if (!repository.addProof(claim, request.kind())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
         response.set(ClaimResponse.from(claim.withProofAdded(), repository));
