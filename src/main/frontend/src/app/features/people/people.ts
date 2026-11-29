@@ -854,6 +854,11 @@ const PERSON_COLUMNS = [
                 <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
               }
             </ul>
+            <ul [attr.aria-label]="'Timeline of ' + p.name">
+              @for (t of timelineOf(p); track $index) {
+                <li data-testid="person-timeline-line">{{ t }}</li>
+              }
+            </ul>
             <ul [attr.aria-label]="'Snapshots of ' + p.name">
               @for (s of p.snapshots ?? []; track $index) {
                 <li data-testid="person-snapshot-line">{{ s }}</li>
@@ -1260,6 +1265,23 @@ export class People {
   protected readonly claims = signal<Claim[]>([]);
   /** Tags once carried by claims that have since left the sheet. */
   protected readonly tagsLeft = signal<string[]>([]);
+  /**
+   * A person's timeline: one line per dated thing about them, by date, and on a date their grade
+   * changes, then claims, then holds, then retirements, then unretirements (alike lines by text).
+   */
+  protected timelineOf(p: Person): string[] {
+    const items: { date: string; rank: number; text: string }[] = [];
+    for (const g of p.grades ?? []) if (g.from) items.push({ date: g.from, rank: 0, text: `grade ${g.grade}` });
+    for (const c of this.claimsByPerson().get(p.id) ?? []) items.push({ date: c.date, rank: 1, text: `claim ${c.amount} ${c.status}` });
+    for (const h of p.holds ?? []) items.push({ date: h.from, rank: 2, text: h.to ? `hold to ${h.to}` : 'hold' });
+    for (const r of p.retirements ?? []) {
+      items.push({ date: r.from, rank: 3, text: 'retired' });
+      items.push({ date: r.to, rank: 4, text: 'unretired' });
+    }
+    if (p.retiredFrom) items.push({ date: p.retiredFrom, rank: 3, text: 'retired' });
+    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
+    return items.map((i) => `${i.date} ${i.text}`);
+  }
   protected readonly claimsByPerson = computed(() => {
     const by = new Map<number, Claim[]>();
     for (const c of this.claims()) by.set(c.personId, [...(by.get(c.personId) ?? []), c]);
