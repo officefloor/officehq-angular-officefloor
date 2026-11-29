@@ -171,6 +171,22 @@ export class PeopleStore {
   }
 
   /**
+   * Imports lines of name,grade,terms,contact, each a person added as the person form would; all or
+   * nothing. Resolves to how many were added.
+   */
+  async importPeople(text: string): Promise<number> {
+    const { sheetId, user } = this.context();
+    const result = await this.send(
+      this.http.post<{ added: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/import-people`,
+        { user, text },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) this.people.update((list) => [...list, ...result.people]);
+    return result.added;
+  }
+
+  /**
    * Quick-adds a draft claim of the amount, dated the sheet's today, for the named person; the store
    * adds the person with grade A first when the name is not on the sheet. All or nothing.
    */
