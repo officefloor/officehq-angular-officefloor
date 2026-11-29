@@ -281,6 +281,28 @@ public class ClaimRepository {
     }
 
     /**
+     * Re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or
+     * after the holiday: the terms it was fixed with, counted in business days from its date over the
+     * holidays on the sheet now. A claim whose due-by moves is kept in its history.
+     */
+    public void refixDueBys(String sheetId, LocalDate holiday) {
+        record Fix(long id, long personId, LocalDate date, LocalDate dueBy, Integer terms) {
+        }
+        List<Fix> fixes = jdbc.query("SELECT id, person_id, claim_date, due_by, fixed_terms FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ? ORDER BY id",
+                (rs, n) -> new Fix(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
+                        (Integer) rs.getObject(5)),
+                sheetId, Date.valueOf(holiday));
+        for (Fix fix : fixes) {
+            int terms = fix.terms() != null ? fix.terms() : termsOn(sheetId, fix.personId(), fix.date());
+            LocalDate dueBy = businessDaysAfter(sheetId, fix.date(), terms);
+            if (dueBy.equals(fix.dueBy())) continue;
+            jdbc.update("UPDATE claim SET due_by = ? WHERE sheet_id = ? AND id = ?", Date.valueOf(dueBy), sheetId, fix.id());
+            snapshot(sheetId, fix.id());
+        }
+    }
+
+    /**
      * The due-by a claim dated on the date would be fixed with for a person not on the sheet yet, added
      * with the grade and no terms of their own: the grade's terms in force then, in business days.
      */
@@ -320,7 +342,8 @@ public class ClaimRepository {
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
             String corrects, String ref, String tags) {
-        LocalDate dueBy = dueByOf(sheetId, personId, date);
+        int terms = termsOn(sheetId, personId, date);
+        LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
         // A claim belongs to the period its due-by falls in.
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
                 + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, dueBy, dueBy);
@@ -328,8 +351,8 @@ public class ClaimRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags, fixed_terms)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -345,6 +368,7 @@ public class ClaimRepository {
             else ps.setString(10, ref);
             if (tags == null) ps.setNull(11, java.sql.Types.VARCHAR);
             else ps.setString(11, tags);
+            ps.setInt(12, terms);
             return ps;
         }, keys);
         snapshot(sheetId, keys.getKey().longValue());
