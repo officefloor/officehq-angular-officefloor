@@ -1,0 +1,49 @@
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index 7897193d..5d59fc37 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -207,7 +207,9 @@ public class PoolRepository {
+      * today, is left out of the cuts and cuts 0.00, their share spread over the other members in
+      * proportion to theirs; every other member (one with a cut) gets the pot times their share over the
+      * shares of the members with a cut added up, half to even to two decimals. The remainder goes to the
+-     * member with a cut with the largest share, the earliest added on a tie, so the cuts total the pot.
++     * member with the smallest non-zero cut, the latest added on a tie (a member with no cut gets none);
++     * when no member has a non-zero cut it goes to the last added member with a share, so the cuts total
++     * the pot.
+      * When every member is retired, the pool shows no cuts (each stays blank); otherwise, when no member
+      * is left with a cut (all held, or held and retired), each cuts 0.00. A member whose dates do not include the sheet's
+      * today is left out entirely: their cut stays blank.
+@@ -222,8 +224,9 @@ public class PoolRepository {
+         }
+         List<BigDecimal> cuts = new ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO;
+-        int largest = -1;
+-        BigDecimal largestShare = null;
++        int smallest = -1;
++        BigDecimal smallestCut = null;
++        int lastShared = -1;
+         boolean any = shares.signum() > 0;
+         boolean allRetired = true;
+         boolean anyCurrent = false;
+@@ -238,15 +241,17 @@ public class PoolRepository {
+             if (any && cutting[i]) {
+                 BigDecimal share = new BigDecimal(members.get(i).share());
+                 cut = pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
+-                if (largestShare == null || share.compareTo(largestShare) > 0) {
+-                    largest = i;
+-                    largestShare = share;
++                if (share.signum() > 0) lastShared = i;
++                if (cut.signum() != 0 && (smallestCut == null || cut.compareTo(smallestCut) <= 0)) {
++                    smallest = i;
++                    smallestCut = cut;
+                 }
+             }
+             cuts.add(cut);
+             sum = sum.add(cut);
+         }
+-        if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
++        int to = smallest >= 0 ? smallest : lastShared;
++        if (to >= 0) cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
+         List<PoolResponse.Member> out = new ArrayList<>();
+         for (int i = 0; i < members.size(); i++) {
+             PoolResponse.Member m = members.get(i);
