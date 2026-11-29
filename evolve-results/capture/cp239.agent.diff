@@ -1,0 +1,76 @@
+diff --git a/e2e.log b/e2e.log
+index 4ab413b4..db6b2545 100644
+--- a/e2e.log
++++ b/e2e.log
+@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
+ 
+ Running 4 tests using 1 worker
+ 
+-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › merge undo › merge undo (28.5s)
+-  ✓  2 [chromium] › acceptance.spec.ts:138:7 › merge undo › merge undo scenario 1 (30.3s)
+-  ✓  3 [chromium] › acceptance.spec.ts:874:7 › merge undo › merge undo scenario 2 (31.1s)
+-  ✓  4 [chromium] › acceptance.spec.ts:1465:7 › merge undo › merge undo scenario 3 (34.4s)
++  ✓  1 [chromium] › acceptance.spec.ts:6:7 › period claim counts › period claim counts (11.4s)
++  ✓  2 [chromium] › acceptance.spec.ts:70:7 › period claim counts › period claim counts scenario 1 (41.7s)
++  ✓  3 [chromium] › acceptance.spec.ts:969:7 › period claim counts › period claim counts scenario 2 (20.6s)
++  ✓  4 [chromium] › acceptance.spec.ts:1324:7 › period claim counts › period claim counts scenario 3 (29.6s)
+ 
+-  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
++  Slow test file: [chromium] › acceptance.spec.ts (1.7m)
+   Consider splitting slow test files to speed up parallel execution
+-  4 passed (2.1m)
++  4 passed (1.8m)
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bd9e54d2..66cc61e3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -236,7 +236,7 @@ const PERSON_COLUMNS = [
+     <app-sheet-notes />
+     <app-pools #poolList [people]="people()" />
+     <app-crews [people]="people()" [labels]="namesWithGrade()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
+-    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" (replaced)="periods.set($event)" />
++    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" [claimCounts]="periodClaimCounts()" (saved)="periodSaved($event)" (replaced)="periods.set($event)" />
+     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" [pendingLate]="pendingLateCount()" />
+     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
+     <section aria-labelledby="dups-heading">
+@@ -1588,6 +1588,19 @@ export class People {
+     }
+     return totals;
+   });
++  /** Each period's claim count: the sheet's claims whose due-by falls inside it, VOID and DELETED ones left out. */
++  protected readonly periodClaimCounts = computed(() => {
++    const terms = this.session.terms();
++    const counted = this.claims().filter((c) => c.status !== 'VOID' && c.status !== 'DELETED');
++    const result = new Map<string, number>();
++    for (const period of this.periods()) {
++      result.set(period.name, counted.filter((c) => {
++        const due = dueBy(c, terms);
++        return due >= period.from && due <= period.to;
++      }).length);
++    }
++    return result;
++  });
+   protected readonly dueText = dueText;
+   /** Per grade: the people on it today (retired people excluded), their due-totals added up (n/a adds nothing), and how many are active. */
+   protected readonly gradeSummary = computed<GradeSummary[]>(() => {
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 3f0ffece..a4258dcf 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -161,6 +161,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
+             (<span data-testid="period-fy">{{ fiscalYearOf(p.from, session.fiscalStartMonth()) }}</span>)
+             — due
+             <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
++            — claims <span data-testid="period-claims-count">{{ claimCounts().get(p.name) ?? 0 }}</span>
+             — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
+             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
+             @if (!p.closed) {
+@@ -228,6 +229,8 @@ export class Periods {
+   readonly periods = input.required<Period[]>();
+   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
+   readonly dueTotals = input.required<Map<string, string>>();
++  /** Each period's count of claims belonging to it (VOID and DELETED left out), by period name. */
++  readonly claimCounts = input.required<Map<string, number>>();
+   /** A period was added or changed. */
+   readonly saved = output<Period>();
+   /** The whole period list changed (periods were removed): the sheet's periods now. */
