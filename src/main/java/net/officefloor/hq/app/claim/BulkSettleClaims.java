@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.claim;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
@@ -14,7 +16,8 @@ import net.officefloor.plugin.variable.Val;
  * first within a person. Each is settled by exactly the steps of settling one claim (the closed-period
  * check, {@link ApplyStatusChange} and {@link RecordStatusChanged}), so it writes the same lines; a claim
  * a clerk leaves PENDING counts as settled. A claim that cannot be settled is left as it is and counted
- * as refused.
+ * as refused. All or nothing: when any selected claim would be refused, none is settled and every one counts
+ * as refused; otherwise, after the claims' own lines, one BATCH_SETTLED line totals the frozen figures settled.
  */
 public class BulkSettleClaims {
     public void settle(@Val ValidBulkSettle request, ClaimRepository repository, PeriodRepository periods,
@@ -37,10 +40,24 @@ public class BulkSettleClaims {
             result.set(new BulkSettled(0, refused + found.size(), settled, repository.lastBatch(request.sheetId())));
             return;
         }
+        // All or nothing: if any selected claim would be refused (a missing claim included), none is settled.
+        boolean anyRefused = refused > 0;
+        for (Claim claim : found) {
+            if (anyRefused) break;
+            try {
+                ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
+                ApplyStatusChange.refuse(change, claim, repository, settings);
+            } catch (InvalidClaimException e) {
+                anyRefused = true;
+            }
+        }
+        if (anyRefused) {
+            result.set(new BulkSettled(0, request.claimIds().size(), settled, repository.lastBatch(request.sheetId())));
+            return;
+        }
         for (Claim claim : found) {
             ClaimResponse[] changed = new ClaimResponse[1];
             try {
-                ClosedPeriods.refuse(periods, request.sheetId(), claim.dueBy());
                 apply.apply(change, claim, repository, settings, null, value -> changed[0] = value, value -> { });
             } catch (InvalidClaimException e) {
                 refused++;
@@ -56,6 +73,14 @@ public class BulkSettleClaims {
                 repository.setBatch(request.sheetId(), c.id(), batch);
                 return c.withBatch(batch);
             });
+            BigDecimal total = BigDecimal.ZERO;
+            for (ClaimResponse c : settled) {
+                if (ClaimStatus.SETTLED.name().equals(c.status()) && c.settledDue() != null && !"n/a".equals(c.settledDue())) {
+                    total = total.add(new BigDecimal(c.settledDue()));
+                }
+            }
+            audit.record("BATCH_SETTLED sheet=" + request.sheetId() + " by=" + request.user() + " batch=" + batch
+                    + " count=" + settled.size() + " total=" + total.setScale(2, RoundingMode.HALF_UP).toPlainString());
         }
         result.set(new BulkSettled(settled.size(), refused, settled, repository.lastBatch(request.sheetId())));
     }

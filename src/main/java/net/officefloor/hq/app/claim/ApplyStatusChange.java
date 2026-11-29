@@ -20,6 +20,57 @@ public class ApplyStatusChange {
             Out<ClaimResponse> response,
             Out<Resettlement> resettlement) throws InvalidClaimException {
         ClaimStatus.Action action = request.action();
+        refuse(request, claim, repository, settings);
+        boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
+        ClaimStatus to = action.to;
+        if (action == ClaimStatus.Action.SETTLE && !steward) {
+            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any);
+            // above it, the claim waits for a steward.
+            BigDecimal limit = settings.clerkLimit(claim.sheetId());
+            BigDecimal due = repository.due(claim);
+            if (limit != null && due != null && due.compareTo(limit) > 0) {
+                to = ClaimStatus.PENDING;
+            }
+        }
+        Claim changed = claim.withStatus(to, claim.number());
+        if (action == ClaimStatus.Action.RESETTLE) {
+            // Re-settling freezes the figure the claim would have today as an open claim bound by no
+            // statement: today's rates, grades, floor and late charge.
+            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
+                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
+            changed = changed.withSettledDue(repository.due(live));
+        } else if (to == ClaimStatus.SETTLED) {
+            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
+            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
+            // The late charge is frozen in with it.
+            changed = changed.withSettledDue(repository.due(claim));
+        }
+        if (!repository.updateStatus(changed, claim.status())) {
+            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
+        }
+        if (action == ClaimStatus.Action.OPEN) {
+            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
+            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
+                    .withOpenedBy(request.user());
+            repository.updateNumber(changed);
+        }
+        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
+            voidReasons.recordVoid(claim.sheetId(), claim.id(), request.reason());
+        }
+        repository.log(changed, request.user());
+        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
+                claim.status() == ClaimStatus.SETTLED));
+        response.set(ClaimResponse.from(changed, repository));
+    }
+
+    /**
+     * Throws the refusal the change would be given, writing nothing: every rule checked before the claim is
+     * moved (a bulk settle checks every claim this way before settling any).
+     */
+    static void refuse(ValidStatusChange request, Claim claim, ClaimRepository repository,
+            SettingRepository settings) throws InvalidClaimException {
+        ClaimStatus.Action action = request.action();
         if (!action.allowedFrom(claim.status())) {
             throw new InvalidClaimException(action.refusal + " This claim is "
                     + claim.status().name().toLowerCase() + ".");
@@ -93,45 +144,5 @@ public class ApplyStatusChange {
                 throw new InvalidClaimException("You last edited this claim, so another steward must approve it.");
             }
         }
-        ClaimStatus to = action.to;
-        if (action == ClaimStatus.Action.SETTLE && !steward) {
-            // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any);
-            // above it, the claim waits for a steward.
-            BigDecimal limit = settings.clerkLimit(claim.sheetId());
-            BigDecimal due = repository.due(claim);
-            if (limit != null && due != null && due.compareTo(limit) > 0) {
-                to = ClaimStatus.PENDING;
-            }
-        }
-        Claim changed = claim.withStatus(to, claim.number());
-        if (action == ClaimStatus.Action.RESETTLE) {
-            // Re-settling freezes the figure the claim would have today as an open claim bound by no
-            // statement: today's rates, grades, floor and late charge.
-            Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
-                    claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
-                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
-            changed = changed.withSettledDue(repository.due(live));
-        } else if (to == ClaimStatus.SETTLED) {
-            // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live
-            // figure, else its due at the rate it has now); with no figure (n/a) it stays live.
-            // The late charge is frozen in with it.
-            changed = changed.withSettledDue(repository.due(claim));
-        }
-        if (!repository.updateStatus(changed, claim.status())) {
-            throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
-        }
-        if (action == ClaimStatus.Action.OPEN) {
-            // Numbered only once the claim is ours to open, so a refused opening never takes a number.
-            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
-                    .withOpenedBy(request.user());
-            repository.updateNumber(changed);
-        }
-        if (action == ClaimStatus.Action.VOID && request.reason() != null) {
-            voidReasons.recordVoid(claim.sheetId(), claim.id(), request.reason());
-        }
-        repository.log(changed, request.user());
-        resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
-                claim.status() == ClaimStatus.SETTLED));
-        response.set(ClaimResponse.from(changed, repository));
     }
 }

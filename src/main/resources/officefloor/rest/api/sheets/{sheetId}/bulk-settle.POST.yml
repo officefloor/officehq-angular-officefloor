@@ -1,7 +1,7 @@
 # POST /api/sheets/{sheetId}/bulk-settle — settles the selected claims together. Each claim is settled in
 # list order (people in the order they were added, newest claim first within a person) by exactly the
-# rules of settling one claim; one that goes to PENDING counts as settled, one that cannot be settled is
-# left as it is and counted as refused.
+# rules of settling one claim; one that goes to PENDING counts as settled, if any cannot be settled, none is (all
+# count as refused); otherwise a BATCH_SETTLED line follows the claims' lines.
 validate:
   class: net.officefloor.hq.app.claim.ValidateBulkSettle
   govern: [ transaction ]
