@@ -1,0 +1,64 @@
+{
+  "checkpoint": 235,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp235_bulk-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9068263f8af342ddc0d1c7ff8de9bdd1405e8524",
+  "reset_sha": "",
+  "preagent_sha": "259543a25a7aec0b717e31aa571e9339f26da78c",
+  "prev_sha": "259543a25a7aec0b717e31aa571e9339f26da78c",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6451385999999999,
+    "input_tokens": 34,
+    "output_tokens": 8016,
+    "cache_read_tokens": 651013,
+    "cache_creation_tokens": 44310,
+    "num_turns": 18,
+    "duration_ms": 266622,
+    "duration_api_ms": 70760,
+    "model": "claude-opus-5-5",
+    "session_id": "af5e0ada-bfaa-453f-8d03-0603c9a6103e",
+    "stop_reason": "success",
+    "result_text": "You can now select several people and hold them all at once. `bin/e2e` passes: all 4 tests in the spec.\n\n**How it works**\n- There's a from-date, a to-date and a \"Hold selected people\" button next to the bulk grade and retire controls. When it finishes it shows how many people were held.\n- Each person gets the same hold the row's own hold button would give them, one at a time in the order they appear in the list (not the order you ticked them). Each one writes the same `PERSON_HELD` and rollup lines to the audit file.\n- A blank from-date means the sheet's today, and a blank to-date means the hold has no end.\n- Everything is checked before anyone is held. An archived sheet, a to-date before the from-date, no one selected, or an unknown person shows an error and changes nothing.\n- A viewer gets \"0 held\" rather than an error, and nothing is written. This is what the test expects, and it's how bulk retire already treats viewers.\n\n**One difference from the row's hold**\n- A viewer holding a single row gets an error. A viewer using the bulk button gets \"0 held\" instead.\n\n**Where the code is**\n- **Server:** the new endpoint is `src/main/resources/officefloor/rest/api/sheets/{sheetId}/bulk-hold.POST.yml`. Its logic is in `BulkHoldPeople`, with `BulkHoldRequest` and `BulkHoldResponse`, all under `src/main/java/net/officefloor/hq/app/person/`.\n- I made the date parsing in `HoldPerson` usable from that package so both holds read dates the same way.\n- **Front end:** the controls and the `bulkHold()` method are in `src/main/frontend/src/app/features/people/people.ts`. The bulk hold error is cleared when you change the selection, load another sheet, or run bulk grade or bulk retire.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6451385999999999,
+        "num_turns": 18,
+        "duration_ms": 266622,
+        "duration_api_ms": 70760,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp235.agent.jsonl",
+  "agent_diff_file": "cp235.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
