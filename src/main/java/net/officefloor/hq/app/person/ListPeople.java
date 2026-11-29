@@ -13,7 +13,8 @@ public class ListPeople {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
         java.util.Set<Long> clashing = repository.clashing(id);
+        java.util.Map<Long, String> origins = repository.origins(id);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
-                .map(p -> PersonResponse.from(p, clashing.contains(p.id()))).toList());
+                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""))).toList());
     }
 }

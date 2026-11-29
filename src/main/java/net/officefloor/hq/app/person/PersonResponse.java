@@ -6,7 +6,7 @@ package net.officefloor.hq.app.person;
  */
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom,
-        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing) {
+        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin) {
 
     /** A dated grade as the screen sees it: the grade and its from-date (yyyy-mm-dd; null for the beginning of time). */
     public record GradeFrom(String grade, String from) {
@@ -23,6 +23,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
 
     /** The person as the screen sees it, with whether their name or an alias clashes with another sheet of the tree. */
     public static PersonResponse from(Person person, Boolean clashing) {
+        return from(person, clashing, null);
+    }
+
+    /** As above, with the sheet they were transferred from (blank for none; null where not worked out: the screen keeps what it showed). */
+    public static PersonResponse from(Person person, Boolean clashing, String origin) {
         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
                 person.statementCount(), person.statedTotal(),
                 person.statementDate() == null ? null : person.statementDate().toString(),
@@ -32,6 +37,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
                 person.grades().stream()
                         .map(g -> new GradeFrom(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
                 person.terms() == null ? "" : person.terms().toString(),
-                person.contact() == null ? "" : person.contact(), clashing);
+                person.contact() == null ? "" : person.contact(), clashing, origin);
     }
 }

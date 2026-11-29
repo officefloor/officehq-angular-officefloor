@@ -578,11 +578,11 @@ public class PersonRepository {
                 + " WHERE g.sheet_id = ? AND g.person_id = ? ORDER BY g.from_date NULLS FIRST", toSheetId, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ?, made_on = (SELECT today FROM sheet WHERE id = ?)"
                 + " WHERE sheet_id = ? AND person_id = ?", toSheetId, toSheetId, sheetId, id);
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+        jdbc.update("UPDATE person SET sheet_id = ?, origin = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
                 + " version = version + 1, added_on = (SELECT today FROM sheet WHERE id = ?),"
                 + " position = (SELECT COALESCE(MAX(p.position), 0) + 1 FROM person p WHERE p.sheet_id = ?)"
                 + " WHERE sheet_id = ? AND id = ?",
-                toSheetId, toSheetId, toSheetId, sheetId, id);
+                toSheetId, sheetId, toSheetId, toSheetId, sheetId, id);
         logEdit(toSheetId, id, person.name(), person.terms(), person.contact());
     }
 
@@ -616,5 +616,20 @@ public class PersonRepository {
                     ((Number) rows.get(i).get("ID")).longValue());
         }
         return to + 1;
+    }
+
+    /** The sheet each transferred person on the sheet came from, by their id (no entry for anyone else). */
+    public Map<Long, String> origins(String sheetId) {
+        Map<Long, String> out = new HashMap<>();
+        jdbc.query("SELECT id, origin FROM person WHERE sheet_id = ? AND origin IS NOT NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> { out.put(rs.getLong(1), rs.getString(2)); }, sheetId);
+        return out;
+    }
+
+    /** The sheet the person on the sheet with this name (case and surrounding spaces ignored) came from; null for none. */
+    public String originOf(String sheetId, String name) {
+        List<String> found = jdbc.queryForList("SELECT origin FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = ?"
+                + " AND origin IS NOT NULL", String.class, sheetId, name.strip().toLowerCase(java.util.Locale.ROOT));
+        return found.isEmpty() ? null : found.get(0);
     }
 }

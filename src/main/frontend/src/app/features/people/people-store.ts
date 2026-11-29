@@ -64,6 +64,8 @@ export interface Person {
   contact: string;
   /** Whether the person's name or an alias is also a name or alias on another sheet of the sheet's tree. */
   clashing?: boolean | null;
+  /** The sheet the person was transferred from; blank for anyone else (null where not worked out). */
+  origin?: string | null;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -188,7 +190,7 @@ export class PeopleStore {
       this.people.update((list) => [
         ...list.map((p) => {
           const u = byId.get(p.id);
-          return u ? { ...u, clashing: u.clashing ?? p.clashing } : p;
+          return u ? { ...u, clashing: u.clashing ?? p.clashing, origin: u.origin ?? p.origin } : p;
         }),
         ...result.people,
       ]);
@@ -420,7 +422,7 @@ export class PeopleStore {
 
   private replace(sheetId: string, person: Person): void {
     if (this.session.sheetId() === sheetId) {
-      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing } : p)));
+      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing, origin: person.origin ?? p.origin } : p)));
     }
   }
 
