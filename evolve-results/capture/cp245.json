@@ -1,0 +1,64 @@
+{
+  "checkpoint": 245,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp245_rate-withdraw",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6edaf1ce2dd84f34b983c4643318a18f2a209f4d",
+  "reset_sha": "",
+  "preagent_sha": "906550282fcfabd433e2e9b38b2bf1e883cd1fc2",
+  "prev_sha": "906550282fcfabd433e2e9b38b2bf1e883cd1fc2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.717534,
+    "input_tokens": 36,
+    "output_tokens": 7063,
+    "cache_read_tokens": 789050,
+    "cache_creation_tokens": 52290,
+    "num_turns": 18,
+    "duration_ms": 302986,
+    "duration_api_ms": 67110,
+    "model": "claude-opus-5-5",
+    "session_id": "40946346-b860-459a-9fa2-ce53c3ce6869",
+    "stop_reason": "success",
+    "result_text": "A steward can now withdraw a rate with a new \"Withdraw\" button on each rate row. All 4 tests in `bin/e2e` pass.\n\n**What withdrawing does:**\n- The newest version of that grade and from-date is removed.\n- If there is an older version, it becomes the rate again, including its version number and whether it was forward-only.\n- If there is no older version, the rate is gone.\n- It writes `RATE_WITHDRAWN sheet=\u2026 by=\u2026 grade=<grade>`, adding ` from=<date>` when the rate has a from-date. The usual ROLLUP/TOTALS lines follow, as when a rate is set.\n\n**Who is refused:** anyone who isn't a steward, viewers, archived sheets, and a rate that doesn't exist. A refusal shows the message in `rate-form-error` and writes nothing.\n\n**Changes:**\n- **Store:** `RateRepository.withdraw(...)` does the remove-and-restore described above.\n- **Server:** a new `POST /api/sheets/{sheetId}/rates/withdraw` endpoint (`WithdrawRate.java`, `RateWithdrawRequest.java`, `rates/withdraw.POST.yml`). It sends back the sheet's full rate list.\n- **Front end:** the `rate-withdraw` button in `features/rates/rates.ts`. The people screen replaces its rate list with the one sent back, so the rows and the claims' dues update straight away.\n\nNo database migration was needed. Running `bin/e2e` overwrote the existing `e2e.log` in the project root with this run's output.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.717534,
+        "num_turns": 18,
+        "duration_ms": 302986,
+        "duration_api_ms": 67110,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp245.agent.jsonl",
+  "agent_diff_file": "cp245.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
