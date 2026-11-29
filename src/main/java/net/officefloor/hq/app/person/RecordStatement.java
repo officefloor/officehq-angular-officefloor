@@ -8,7 +8,7 @@ public class RecordStatement {
     public void record(@Val ValidStatement request, @Val Statement statement, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         audit.record("STATEMENT sheet=" + request.sheetId() + " by=" + request.user() + " name="
                 + statement.person().name() + " due-total=" + statement.person().statedTotal() + " claims="
-                + statement.bound());
+                + statement.bound() + (request.asOf() == null ? "" : " asof=" + request.asOf()));
         rollup.record(request.sheetId(), request.user());
     }
 }

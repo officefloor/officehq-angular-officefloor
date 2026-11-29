@@ -85,6 +85,8 @@ public class PersonRepository {
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
                     sheetId, personId, grade, from, by);
         }
+        jdbc.update("INSERT INTO person_grade_log (sheet_id, person_id, grade, from_date, made_on)"
+                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, personId, grade, from, sheetId);
     }
 
     /**
@@ -171,7 +173,8 @@ public class PersonRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by, terms) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms, added_on)"
+                            + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
@@ -179,6 +182,7 @@ public class PersonRepository {
             ps.setString(4, by);
             if (terms == null) ps.setNull(5, java.sql.Types.INTEGER);
             else ps.setInt(5, terms);
+            ps.setString(6, sheetId);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -192,13 +196,16 @@ public class PersonRepository {
     public void retire(String sheetId, long id, java.time.LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?",
                 java.sql.Date.valueOf(from), sheetId, id);
+        jdbc.update("INSERT INTO person_retire_log (sheet_id, person_id, retired_from, made_on)"
+                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, id, java.sql.Date.valueOf(from), sheetId);
     }
 
     /** Adds a hold to the person, keeping their other holds. */
     public void addHold(String sheetId, long personId, PersonHold hold, String by) {
-        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by, made_on)"
+                + " VALUES (?, ?, ?, ?, ?, (SELECT today FROM sheet WHERE id = ?))",
                 sheetId, personId, java.sql.Date.valueOf(hold.from()),
-                hold.to() == null ? null : java.sql.Date.valueOf(hold.to()), by);
+                hold.to() == null ? null : java.sql.Date.valueOf(hold.to()), by, sheetId);
     }
 
     /** The person's holds, oldest first. */

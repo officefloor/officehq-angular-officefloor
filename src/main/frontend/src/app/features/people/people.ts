@@ -135,6 +135,10 @@ import { PeriodsStore } from '../periods/periods-store';
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
+                  <label class="sr-only" [attr.for]="'person-statement-asof-' + p.id">Statement of {{ p.name }} as of</label>
+                  <input [id]="'person-statement-asof-' + p.id" data-testid="person-statement-asof" placeholder="yyyy-mm-dd"
+                    [value]="statementDates().get(p.id) ?? ''"
+                    (input)="setStatementDate(p.id, $any($event.target).value)" />
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [disabled]="stating() === p.id" [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
                   <button type="button" data-testid="person-unstate" (click)="cancelStatement(p)"
@@ -266,6 +270,8 @@ export class People {
   protected readonly patronErrors = signal<ReadonlyMap<number, string>>(new Map());
   /** The retirement date typed on each person's row (blank for the sheet's today). */
   protected readonly retireDates = signal<ReadonlyMap<number, string>>(new Map());
+  /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
+  protected readonly statementDates = signal<ReadonlyMap<number, string>>(new Map());
   /** The people listed: retired people only when "show retired" is on. */
   protected readonly shown = computed(() => {
     const people = this.store.people();
@@ -436,10 +442,15 @@ export class People {
     this.setRowError(person.id, null);
     this.stating.set(person.id);
     try {
-      await this.store.statement(person.id);
+      await this.store.statement(person.id, (this.statementDates().get(person.id) ?? '').trim());
     } catch (e) {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The statement could not be taken.');
     } finally {
+      this.statementDates.update((dates) => {
+        const next = new Map(dates);
+        next.delete(person.id);
+        return next;
+      });
       this.stating.set(null);
     }
   }
@@ -484,6 +495,11 @@ export class People {
     } finally {
       this.holding.set(null);
     }
+  }
+
+  protected setStatementDate(id: number, value: string): void {
+    this.setRowError(id, null);
+    this.statementDates.update((dates) => new Map(dates).set(id, value));
   }
 
   protected setRetireDate(id: number, value: string): void {

@@ -17,8 +17,13 @@ import net.officefloor.plugin.variable.Val;
  * statement on the person with the sheet's today.
  */
 public class TakeStatement {
-    public void take(@Val Person person, ClaimRepository claims, PersonRepository people,
-            net.officefloor.hq.app.setting.SettingRepository settings, Out<Statement> statement) {
+    public void take(@Val Person person, @Val ValidStatement request, ClaimRepository claims, PersonRepository people,
+            net.officefloor.hq.app.setting.SettingRepository settings, StatementAsOf asOf, Out<Statement> statement)
+            throws InvalidPersonException {
+        if (request.asOf() != null) {
+            takeAsOf(person, request.asOf(), claims, people, asOf, statement);
+            return;
+        }
         var today = people.today(person.sheetId());
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean fixed = false;
@@ -56,6 +61,37 @@ public class TakeStatement {
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
                 person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms());
+        people.recordStatement(stated);
+        statement.set(new Statement(PersonResponse.from(stated), after, bound));
+    }
+
+    /**
+     * Takes the statement as of the date: binds the person's claims that counted at the end of that
+     * date to their figures as they stood then (see {@link StatementAsOf}), unbinds the rest, and
+     * records the statement with that date. A person not yet on the sheet then is refused.
+     */
+    private static void takeAsOf(Person person, java.time.LocalDate date, ClaimRepository claims, PersonRepository people,
+            StatementAsOf asOf, Out<Statement> statement) throws InvalidPersonException {
+        if (!asOf.existed(person.sheetId(), person.id(), date)) {
+            throw new InvalidPersonException(person.name() + " was not on the sheet on " + date + ".");
+        }
+        StatementAsOf.Result result = asOf.take(person, date);
+        int bound = 0;
+        List<ClaimResponse> after = new ArrayList<>();
+        for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
+            Claim changed;
+            if (result.bound().containsKey(claim.id())) {
+                changed = claim.withStated(true, result.bound().get(claim.id()));
+                bound++;
+            } else {
+                changed = claim.withStated(false, null);
+            }
+            claims.updateStated(changed);
+            after.add(ClaimResponse.from(changed, claims));
+        }
+        Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
+                person.statementCount() + 1, result.dueTotal(), date, person.retiredFrom(), person.holds(), person.grades(),
+                person.terms());
         people.recordStatement(stated);
         statement.set(new Statement(PersonResponse.from(stated), after, bound));
     }

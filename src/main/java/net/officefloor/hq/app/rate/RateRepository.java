@@ -44,6 +44,8 @@ public class RateRepository {
             jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, set_by) VALUES (?, ?, ?, ?, ?, ?)",
                     sheetId, grade, pct, from, to, by);
         }
+        jdbc.update("INSERT INTO rate_log (sheet_id, grade, pct, from_date, to_date, made_on)"
+                + " SELECT ?, ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, grade, pct, from, to, sheetId);
         return new Rate(sheetId, grade, pct, from, to);
     }
 }

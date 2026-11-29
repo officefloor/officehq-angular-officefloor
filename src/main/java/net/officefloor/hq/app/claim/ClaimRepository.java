@@ -77,10 +77,52 @@ public class ClaimRepository {
                 ROW, sheetId, personId);
     }
 
+    /**
+     * Keeps the claim as it stands now in its history, as made on the sheet's today: what a statement
+     * taken as of a date reads it back from.
+     */
+    public void snapshot(String sheetId, long claimId) {
+        jdbc.update("INSERT INTO claim_history (sheet_id, claim_id, made_on, person_id, amount, claim_date, note, status,"
+                + " claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs,"
+                + " split_from, late_entry) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
+                + " c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by,"
+                + " c.deferred_until, c.proofs, c.split_from, c.late_entry FROM claim c JOIN sheet s ON s.id = c.sheet_id"
+                + " WHERE c.sheet_id = ? AND c.id = ?", sheetId, claimId);
+    }
+
+    /** Keeps the claim in its history when the change went through; whether it did. */
+    private boolean kept(boolean changed, String sheetId, long claimId) {
+        if (changed) snapshot(sheetId, claimId);
+        return changed;
+    }
+
+    /**
+     * Each claim on the sheet as it stood at the end of the last change made to it while the sheet's
+     * today was on or before the date, by claim id. A claim whose history begins after the date (not
+     * added yet) is absent; one with no history at all stands as it is now.
+     */
+    public java.util.Map<Long, Claim> asOf(String sheetId, LocalDate date) {
+        java.util.Map<Long, Claim> out = new java.util.LinkedHashMap<>();
+        java.util.Set<Long> logged = new java.util.HashSet<>();
+        jdbc.query("SELECT claim_id AS id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due,"
+                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, made_on"
+                + " FROM claim_history WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    long id = rs.getLong("id");
+                    logged.add(id);
+                    if (!rs.getDate("made_on").toLocalDate().isAfter(date)) out.put(id, ROW.mapRow(rs, 0));
+                }, sheetId);
+        for (Claim c : list(sheetId)) {
+            if (!logged.contains(c.id())) out.put(c.id(), c);
+        }
+        return out;
+    }
+
     /** Binds the claim to its stated figure, or unbinds it. */
     public void updateStated(Claim claim) {
         jdbc.update("UPDATE claim SET stated = ?, stated_due = ? WHERE sheet_id = ? AND id = ?",
                 claim.stated(), claim.statedDue(), claim.sheetId(), claim.id());
+        snapshot(claim.sheetId(), claim.id());
     }
 
     /**
@@ -211,6 +253,7 @@ public class ClaimRepository {
             ps.setBoolean(9, late);
             return ps;
         }, keys);
+        snapshot(sheetId, keys.getKey().longValue());
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
                 corrects, dueBy, null, 0, null, late);
     }
@@ -223,6 +266,7 @@ public class ClaimRepository {
             String splitFrom) {
         Claim added = insert(sheetId, personId, amount, date, note, by, null);
         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
+        snapshot(sheetId, added.id());
         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
                 null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry());
     }
@@ -232,8 +276,8 @@ public class ClaimRepository {
      * with the amount it was read with: whether it was split.
      */
     public boolean split(Claim claim, BigDecimal from) {
-        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
-                + " AND status = 'OPEN' AND amount = ?", claim.amount(), claim.sheetId(), claim.id(), from) == 1;
+        return kept(jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
+                + " AND status = 'OPEN' AND amount = ?", claim.amount(), claim.sheetId(), claim.id(), from) == 1, claim.sheetId(), claim.id());
     }
 
     /**
@@ -242,9 +286,9 @@ public class ClaimRepository {
      * claim. Whether it was moved.
      */
     public boolean reassign(Claim claim, long toPersonId) {
-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+        return kept(jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
-                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
+                toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1, claim.sheetId(), claim.id());
     }
 
     /**
@@ -252,14 +296,14 @@ public class ClaimRepository {
      * is still open: whether it was deferred.
      */
     public boolean defer(Claim claim) {
-        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ?"
-                + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1;
+        return kept(jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ?"
+                + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
     }
 
     /** Adds a proof to the claim, only while it is still in the status it was read with: whether it was added. */
     public boolean addProof(Claim claim) {
-        return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
-                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1;
+        return kept(jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
+                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1, claim.sheetId(), claim.id());
     }
 
     /**
@@ -299,9 +343,9 @@ public class ClaimRepository {
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
+        return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'DRAFT'",
-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1;
+                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
     }
 
     /**
@@ -362,9 +406,9 @@ public class ClaimRepository {
 
     /** Moves the claim to its status, only if it is still in the status it was read with. */
     public boolean updateStatus(Claim claim, ClaimStatus from) {
-        return jdbc.update(
+        return kept(jdbc.update(
                 "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1;
+                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1, claim.sheetId(), claim.id());
     }
 
     /**
@@ -404,10 +448,10 @@ public class ClaimRepository {
      * with the number it was read with: whether it was re-dated.
      */
     public boolean redate(Claim claim, Claim was) {
-        return jdbc.update("UPDATE claim SET claim_date = ?, claim_number = ? WHERE sheet_id = ? AND id = ?"
+        return kept(jdbc.update("UPDATE claim SET claim_date = ?, claim_number = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = ? AND claim_date = ? AND claim_number IS NOT DISTINCT FROM ?",
                 Date.valueOf(claim.date()), claim.number(), claim.sheetId(), claim.id(), was.status().name(),
-                Date.valueOf(was.date()), was.number()) == 1;
+                Date.valueOf(was.date()), was.number()) == 1, claim.sheetId(), claim.id());
     }
 
     /** Whether per-period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
@@ -426,6 +470,7 @@ public class ClaimRepository {
     public void updateNumber(Claim claim) {
         jdbc.update("UPDATE claim SET claim_number = ?, opened_by = ? WHERE sheet_id = ? AND id = ?",
                 claim.number(), claim.openedBy(), claim.sheetId(), claim.id());
+        snapshot(claim.sheetId(), claim.id());
     }
 
     /**

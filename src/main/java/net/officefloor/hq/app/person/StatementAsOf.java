@@ -1,0 +1,202 @@
+package net.officefloor.hq.app.person;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.setting.SettingRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Works out a statement of a person as of a date: the sheet as it stood at the end of the last change
+ * made while its today was on or before that date (the claims, their statuses and what earlier
+ * statements bound them to, the rates, the person's grades, holds and retirement, the settings), with
+ * that date standing in for the sheet's today in every figure.
+ */
+@Repository
+public class StatementAsOf {
+
+    /** What the statement as of the date comes to: its due-total (two decimals or n/a) and each claim it binds, with its figure. */
+    public record Result(String dueTotal, Map<Long, BigDecimal> bound) {
+    }
+
+    private record DatedRate(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    }
+
+    private final JdbcTemplate jdbc;
+    private final ClaimRepository claims;
+    private final SettingRepository settings;
+
+    public StatementAsOf(JdbcTemplate jdbc, ClaimRepository claims, SettingRepository settings) {
+        this.jdbc = jdbc;
+        this.claims = claims;
+        this.settings = settings;
+    }
+
+    /** Whether the person was on the sheet at the end of the date (added while its today was on or before it). */
+    public boolean existed(String sheetId, long personId, LocalDate date) {
+        List<java.sql.Date> added = jdbc.queryForList("SELECT added_on FROM person WHERE sheet_id = ? AND id = ?",
+                java.sql.Date.class, sheetId, personId);
+        return !added.isEmpty() && (added.get(0) == null || !added.get(0).toLocalDate().isAfter(date));
+    }
+
+    /** The statement of the person as of the date. */
+    public Result take(Person person, LocalDate date) {
+        String sheetId = person.sheetId();
+        java.sql.Date d = java.sql.Date.valueOf(date);
+
+        // the person's grades, holds and retirement as they stood then
+        Map<LocalDate, String> gradeByFrom = new LinkedHashMap<>();
+        boolean[] beginning = { false };
+        String[] beginningGrade = { null };
+        jdbc.query("SELECT grade, from_date FROM person_grade_log WHERE sheet_id = ? AND person_id = ? AND made_on <= ? ORDER BY id",
+                (RowCallbackHandler) rs -> {
+                    LocalDate from = rs.getObject(2, LocalDate.class);
+                    if (from == null) {
+                        beginning[0] = true;
+                        beginningGrade[0] = rs.getString(1);
+                    } else {
+                        gradeByFrom.put(from, rs.getString(1));
+                    }
+                }, sheetId, person.id(), d);
+        List<PersonGrade> grades = new ArrayList<>();
+        if (beginning[0]) grades.add(new PersonGrade(beginningGrade[0], null));
+        gradeByFrom.forEach((from, g) -> grades.add(new PersonGrade(g, from)));
+        if (grades.isEmpty()) grades.addAll(person.grades());
+
+        List<PersonHold> holds = jdbc.query("SELECT from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ?"
+                + " AND made_on <= ? ORDER BY id", (rs, n) -> new PersonHold(rs.getObject(1, LocalDate.class),
+                        rs.getObject(2, LocalDate.class)), sheetId, person.id(), d);
+        List<LocalDate> retired = jdbc.query("SELECT retired_from FROM person_retire_log WHERE sheet_id = ? AND person_id = ?"
+                + " AND made_on <= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY", (rs, n) -> rs.getObject(1, LocalDate.class),
+                sheetId, person.id(), d);
+        LocalDate retiredFrom = retired.isEmpty() ? null : retired.get(0);
+
+        // the rates as they stood then: the latest set of each grade and from-date
+        Map<String, DatedRate> rateByKey = new LinkedHashMap<>();
+        jdbc.query("SELECT grade, pct, from_date, to_date FROM rate_log WHERE sheet_id = ? AND made_on <= ? ORDER BY id",
+                (RowCallbackHandler) rs -> {
+                    DatedRate r = new DatedRate(rs.getString(1), rs.getBigDecimal(2), rs.getObject(3, LocalDate.class),
+                            rs.getObject(4, LocalDate.class));
+                    rateByKey.put(r.grade() + "|" + r.from(), r);
+                }, sheetId, d);
+        List<DatedRate> rates = new ArrayList<>(rateByKey.values());
+
+        Map<Long, Claim> then = claims.asOf(sheetId, date);
+        String policy = settings.settingAsOf(sheetId, SettingRepository.POLICY_DATE, date);
+        LocalDate policyDate = policy == null || policy.isEmpty() ? date : LocalDate.parse(policy);
+        Figures figures = new Figures(sheetId, date, grades, rates, then, policyDate);
+
+        String grade = Person.gradeOn(grades, date);
+        if (grade == null) grade = person.grade();
+        List<PersonHold> live = Person.liveHolds(holds, retiredFrom, date);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        boolean fixed = false;
+        Map<Long, BigDecimal> bound = new HashMap<>();
+        for (Claim claim : then.values()) {
+            if (claim.personId() != person.id() || !claim.countsLive(live, date)) continue;
+            BigDecimal figure = figures.figure(claim);
+            if (figure != null) total = total.add(figures.due(claim, figure));
+            if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
+            if (figure != null && !grade.equals(Person.gradeOn(grades, claim.date()))) fixed = true;
+            if (figure != null && !claim.date().isAfter(date)) fixed = true;
+            bound.put(claim.id(), figure);
+        }
+        String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
+        BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
+        String dueTotal = fixed || figures.hasRateOn(grade, date)
+                ? SettingRepository.capped(total.setScale(2), cap).toPlainString()
+                : "n/a";
+        return new Result(dueTotal, bound);
+    }
+
+    /** The figures of claims as they stood on the as-of date, that date standing in for the sheet's today. */
+    private final class Figures {
+        private final String sheetId;
+        private final LocalDate today;
+        private final List<PersonGrade> grades;
+        private final List<DatedRate> rates;
+        private final Map<Long, Claim> then;
+        private final LocalDate policyDate;
+
+        Figures(String sheetId, LocalDate today, List<PersonGrade> grades, List<DatedRate> rates, Map<Long, Claim> then,
+                LocalDate policyDate) {
+            this.sheetId = sheetId;
+            this.today = today;
+            this.grades = grades;
+            this.rates = rates;
+            this.then = then;
+            this.policyDate = policyDate;
+        }
+
+        /** The rate of the grade that applies on the date (the latest from-date on or before it); null for none. */
+        private DatedRate rateOn(String grade, LocalDate date) {
+            DatedRate best = null;
+            for (DatedRate r : rates) {
+                if (!r.grade().equals(grade) || (r.from() != null && r.from().isAfter(date))) continue;
+                if (best == null || best.from() == null || (r.from() != null && r.from().isAfter(best.from()))) best = r;
+            }
+            return best;
+        }
+
+        boolean hasRateOn(String grade, LocalDate date) {
+            DatedRate r = rateOn(grade, date);
+            return r != null && (r.to() == null || !r.to().isBefore(date));
+        }
+
+        BigDecimal figure(Claim claim) {
+            if (claim.settledDue() != null) return claim.settledDue();
+            if (claim.bound()) return claim.statedDue();
+            String grade = Person.gradeOn(grades, claim.date());
+            DatedRate r = grade == null ? null : rateOn(grade, claim.date());
+            if (r == null || (r.to() != null && r.to().isBefore(claim.date()))) return null;
+            return claim.amount().multiply(r.pct()).movePointLeft(2).setScale(2, rounding(claim));
+        }
+
+        BigDecimal due(Claim claim, BigDecimal figure) {
+            if (figure == null || claim.settledDue() != null || claim.isCorrection()) return figure;
+            String floor = settings.settingOnAsOf(sheetId, SettingRepository.FLOOR, claim.date(), today);
+            BigDecimal min = new BigDecimal(floor == null || floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR : floor).setScale(2);
+            return figure.add(lateCharge(claim, figure)).max(min);
+        }
+
+        private BigDecimal lateCharge(Claim claim, BigDecimal figure) {
+            BigDecimal zero = BigDecimal.ZERO.setScale(2);
+            if (!claim.status().isOpen() || claim.isCorrection() || claim.deferredOn(today)) return zero;
+            long days = ChronoUnit.DAYS.between(claim.dueBy(), today);
+            long periods = days > 0 ? days / 30 : 0;
+            RoundingMode mode = rounding(claim);
+            BigDecimal total = zero;
+            for (long n = 1; n <= periods; n++) {
+                String v = settings.settingOnAsOf(sheetId, SettingRepository.LATE_PCT, claim.dueBy().plusDays(30 * n), today);
+                BigDecimal pct = new BigDecimal(v == null || v.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT : v);
+                if (pct.signum() == 0) continue;
+                total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            }
+            return total;
+        }
+
+        private RoundingMode rounding(Claim claim) {
+            LocalDate by = claim.date();
+            if (claim.isCorrection() && claim.corrects() != null) {
+                Claim corrected = null;
+                for (Claim c : then.values()) {
+                    if (c.personId() == claim.personId() && claim.corrects().equals(c.number())
+                            && c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED
+                            && (corrected == null || c.id() < corrected.id())) corrected = c;
+                }
+                if (corrected != null) by = corrected.date();
+            }
+            return by.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+        }
+    }
+}

@@ -236,6 +236,35 @@ public class SettingRepository {
             jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, setting_value, set_by) VALUES (?, ?, ?, ?)",
                     sheetId, key, value, by);
         }
+        jdbc.update("INSERT INTO sheet_setting_log (sheet_id, setting_key, setting_value, made_on)"
+                + " SELECT ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, key, value, sheetId);
+    }
+
+    /**
+     * An undated setting's value as it stood at the end of the last save of it made while the sheet's
+     * today was on or before the date; null when none was.
+     */
+    public String settingAsOf(String sheetId, String key, LocalDate date) {
+        List<String> found = jdbc.queryForList("SELECT setting_value FROM sheet_setting_log WHERE sheet_id = ?"
+                + " AND setting_key = ? AND made_on <= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY",
+                String.class, sheetId, key, java.sql.Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * A dated setting's value in force on the day, counting only what was recorded while the sheet's
+     * today was on or before the as-of date (the latest recording of each from-date); null for none.
+     */
+    public String settingOnAsOf(String sheetId, String key, LocalDate day, LocalDate asOf) {
+        Map<LocalDate, String> byFrom = new java.util.HashMap<>();
+        jdbc.query("SELECT from_date, setting_value FROM sheet_setting_dated_log WHERE sheet_id = ? AND setting_key = ?"
+                + " AND made_on <= ? ORDER BY id", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                byFrom.put(rs.getDate(1).toLocalDate(), rs.getString(2)), sheetId, key, java.sql.Date.valueOf(asOf));
+        LocalDate best = null;
+        for (LocalDate from : byFrom.keySet()) {
+            if (!from.isAfter(day) && (best == null || from.isAfter(best))) best = from;
+        }
+        return best == null ? null : byFrom.get(best);
     }
 
     /** Records a dated setting's value from the date, replacing a value already recorded from that date. */
@@ -247,6 +276,8 @@ public class SettingRepository {
             jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value, set_by)"
                     + " VALUES (?, ?, ?, ?, ?)", sheetId, key, d, value, by);
         }
+        jdbc.update("INSERT INTO sheet_setting_dated_log (sheet_id, setting_key, from_date, setting_value, made_on)"
+                + " SELECT ?, ?, ?, ?, today FROM sheet WHERE id = ?", sheetId, key, d, value, sheetId);
     }
 
     /** The sheet's clerk limit in force on its today, or null for no limit. */

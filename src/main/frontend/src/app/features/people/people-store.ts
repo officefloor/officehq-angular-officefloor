@@ -221,13 +221,13 @@ export class PeopleStore {
     this.replace(sheetId, person);
   }
 
-  /** Takes a statement of the person: their due-total now, binding their counting claims to their figures. */
-  async statement(id: number): Promise<void> {
+  /** Takes a statement of the person: their due-total now (or as of the date, when one is given), binding their counting claims to their figures. */
+  async statement(id: number, asOf = ''): Promise<void> {
     const { sheetId, user } = this.context();
     const taken = await this.send(
       this.http.post<{ person: Person; claims: Claim[] }>(
         `/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/statements`,
-        { user },
+        { user, asOf },
       ),
     );
     if (this.session.sheetId() !== sheetId) return;
