@@ -94,6 +94,17 @@ export class DueTotals {
   /** Each person's due-total in cents before the cap: as dueCents, uncapped. */
   private readonly rawDueCents = computed(() => {
     const map = new Map<number, bigint>();
+    for (const [id, split] of this.splitCents()) if (split.counted) map.set(id, split.settled + split.open);
+    return map;
+  });
+
+  /**
+   * Each person's due in cents of the claims that count toward their due-total, split into their settled
+   * claims (at their frozen figures) and their open and pending ones; `counted` is false when the
+   * due-total is n/a. The two add up to the due-total before the cap.
+   */
+  readonly splitCents = computed(() => {
+    const map = new Map<number, { settled: bigint; open: bigint; counted: boolean }>();
     const rates = this.rates.byGrade();
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
@@ -102,22 +113,40 @@ export class DueTotals {
     for (const p of this.people.people()) {
       const sheetToday = this.session.today() ?? '';
       const today = gradeOn(p, sheetToday);
-      let total = 0n;
+      let settled = 0n;
+      let open = 0n;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held, this.session.today())) continue;
         if (c.settledDue !== null || (isBound(c) && c.statedDue !== null)) frozen = true;
         const grade = gradeOn(p, c.date);
         const due = claimDueCents(c, this.rates.rateOn(grade, c.date), floor(c.date), late);
-        if (due !== null) total += due;
+        if (due !== null) {
+          if (c.status === 'SETTLED') settled += due;
+          else open += due;
+        }
         // a claim priced under another grade, the one in force on its date, keeps its figure
         if (due !== null && grade !== today) frozen = true;
         // a claim priced by a rate in force on its date, on or before today, keeps its figure after that rate ends
         if (due !== null && c.date <= sheetToday) frozen = true;
       }
-      if (rates.has(today) || frozen) map.set(p.id, total);
+      map.set(p.id, { settled, open, counted: rates.has(today) || frozen });
     }
     return map;
+  });
+
+  /** Everyone's settled-total added up (not trimmed). */
+  readonly settledTotal = computed(() => {
+    let sum = 0n;
+    for (const s of this.splitCents().values()) sum += s.settled;
+    return fixed2(sum);
+  });
+
+  /** Everyone's open-total added up (not trimmed). */
+  readonly openTotal = computed(() => {
+    let sum = 0n;
+    for (const s of this.splitCents().values()) sum += s.open;
+    return fixed2(sum);
   });
 
   /**

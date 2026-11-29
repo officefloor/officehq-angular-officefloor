@@ -67,6 +67,8 @@ import { PeriodsStore } from '../periods/periods-store';
       <app-paste-claims />
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Settled total <strong data-testid="rollup-settled-total">{{ totals.settledTotal() }}</strong></p>
+      <p>Open total <strong data-testid="rollup-open-total">{{ totals.openTotal() }}</strong></p>
       <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
       <label class="toggle">
@@ -127,7 +129,7 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -140,6 +142,8 @@ import { PeriodsStore } from '../periods/periods-store';
                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+                <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
+                <td data-testid="person-open-total" class="num">{{ openOf(p) }}</td>
                 <td data-testid="person-statement-count" class="num">{{ p.statementCount }}</td>
                 <td data-testid="person-stated-total" class="num">{{ p.statedTotal ?? '' }}</td>
                 <td data-testid="person-statement-date">{{ p.statementDate ?? '' }}</td>
@@ -344,6 +348,16 @@ export class People {
   protected agedOf(person: Person): { d30: string; d60: string; d61: string } {
     const b = this.totals.aged().get(person.id);
     return { d30: fixed2(b?.d30 ?? 0n), d60: fixed2(b?.d60 ?? 0n), d61: fixed2(b?.d61 ?? 0n) };
+  }
+
+  /** The due of the person's settled claims that count, at their frozen figures. */
+  protected settledOf(person: Person): string {
+    return fixed2(this.totals.splitCents().get(person.id)?.settled ?? 0n);
+  }
+
+  /** The due of the person's open and pending claims that count. */
+  protected openOf(person: Person): string {
+    return fixed2(this.totals.splitCents().get(person.id)?.open ?? 0n);
   }
 
   protected dueOf(person: Person): string {
