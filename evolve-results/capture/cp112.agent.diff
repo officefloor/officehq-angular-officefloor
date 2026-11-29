@@ -1,0 +1,316 @@
+diff --git a/src/main/frontend/src/app/features/people/people-store.ts b/src/main/frontend/src/app/features/people/people-store.ts
+index 427ef1e9..193b1332 100644
+--- a/src/main/frontend/src/app/features/people/people-store.ts
++++ b/src/main/frontend/src/app/features/people/people-store.ts
+@@ -62,6 +62,8 @@ export interface Person {
+   terms: string;
+   /** The person's contact (lower-cased); blank for none. */
+   contact: string;
++  /** Whether the person's name or an alias is also a name or alias on another sheet of the sheet's tree. */
++  clashing?: boolean | null;
+ }
+ 
+ /** An edit refused because someone else changed the person first; carries the person as stored now. */
+@@ -378,7 +380,7 @@ export class PeopleStore {
+ 
+   private replace(sheetId: string, person: Person): void {
+     if (this.session.sheetId() === sheetId) {
+-      this.people.update((list) => list.map((p) => (p.id === person.id ? person : p)));
++      this.people.update((list) => list.map((p) => (p.id === person.id ? { ...person, clashing: person.clashing ?? p.clashing } : p)));
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index aa103a77..1ead64e3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -157,7 +157,7 @@ import { PeriodsStore } from '../periods/periods-store';
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Clashing</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of shown(); track p.id) {
+@@ -170,6 +170,7 @@ import { PeriodsStore } from '../periods/periods-store';
+                 <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+                 <td data-testid="person-terms" class="num">{{ p.terms ?? '' }}</td>
+                 <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
++                <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+                 <td data-testid="person-claimed" class="num">{{ claims.claimed(p.id) }}</td>
+                 <td data-testid="person-due-total" class="num">{{ dueOf(p) }}</td>
+                 <td data-testid="person-settled-total" class="num">{{ settledOf(p) }}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddQuickClaim.java
+index 75f99047..074a7177 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddQuickClaim.java
+@@ -13,6 +13,10 @@ public class AddQuickClaim {
+         var person = request.existing();
+         boolean adding = person == null;
+         if (adding) {
++            people.lockTree(c.sheetId());
++            if (people.takenInTree(c.sheetId(), request.person().name(), null)) {
++                throw new InvalidClaimException("That name is already in use on this sheet.");
++            }
+             try {
+                 person = people.insert(c.sheetId(), request.person().name(), request.person().grade(), null, null, c.user());
+             } catch (DuplicateKeyException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickAdded.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickAdded.java
+index 5e1a7ced..bfff9e50 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickAdded.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickAdded.java
+@@ -8,8 +8,10 @@ import org.springframework.http.ResponseEntity;
+ 
+ /** Responds 201 with the person and the added claim. */
+ public class RespondWithQuickAdded {
+-    public void respond(@Val QuickAdded added, ClaimRepository repository, ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
+-        response.send(new ResponseEntity<>(new QuickAddResponse(PersonResponse.from(added.person()),
++    public void respond(@Val QuickAdded added, ClaimRepository repository,
++            net.officefloor.hq.app.person.PersonRepository people, ObjectResponse<ResponseEntity<QuickAddResponse>> response) {
++        response.send(new ResponseEntity<>(new QuickAddResponse(PersonResponse.from(added.person(),
++                people.clashing(added.claim().sheetId()).contains(added.person().id())),
+                 ClaimResponse.from(added.claim(), repository), added.personAdded()), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+index 456f09a0..99995088 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddAlias.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -8,8 +8,8 @@ import org.springframework.dao.DuplicateKeyException;
+ public class AddAlias {
+     public void add(@Val ValidAlias request, @Val Person person, PersonRepository repository,
+             Out<AliasesResponse> response) throws InvalidPersonException {
+-        repository.lockSheet(request.sheetId());
+-        if (repository.nameOrAliasTaken(request.sheetId(), request.alias(), null)) {
++        repository.lockTree(request.sheetId());
++        if (repository.takenInTree(request.sheetId(), request.alias(), null)) {
+             throw new InvalidPersonException(PersonNames.TAKEN);
+         }
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index 59bfd553..367d5486 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -10,8 +10,8 @@ public class AddPerson {
+     public void add(@PathVariable("sheetId") String sheetId, @Val PersonRequest request,
+             PersonRepository repository, Out<Person> person) throws InvalidPersonException {
+         String id = sheetId.trim();
+-        repository.lockSheet(id); // names and aliases are checked one change after the other
+-        if (repository.nameTaken(id, request.name(), null)) {
++        repository.lockTree(id); // names and aliases are checked one change after the other
++        if (repository.takenInTree(id, request.name(), null)) {
+             throw new InvalidPersonException(PersonNames.TAKEN);
+         }
+         String contact = request.contact().isEmpty() ? null : request.contact();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 73ffeade..87674d5b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -15,10 +15,16 @@ public class ApplyPerson {
+         if (request.version() == null || request.version() != person.version()) {
+             throw new PersonConflictException(PersonResponse.from(person));
+         }
+-        repository.lockSheet(person.sheetId()); // names and aliases are checked one change after the other
+-        if (repository.nameTaken(person.sheetId(), request.name(), person.id())) {
++        repository.lockTree(person.sheetId()); // names and aliases are checked one change after the other
++        if (repository.takenInTree(person.sheetId(), request.name(), person.id())) {
+             throw new InvalidPersonException(PersonNames.TAKEN);
+         }
++        // a person whose alias clashes elsewhere in the tree is refused every edit until it no longer does
++        for (String alias : repository.aliases(person.sheetId(), person.id())) {
++            if (repository.treeTaken(person.sheetId(), alias, null, null)) {
++                throw new InvalidPersonException("The alias " + alias + " is already in use on another sheet of this sheet's tree.");
++            }
++        }
+         // a contact not given (null, as from the bulk grade) keeps the stored one; blank clears it
+         String contact = request.contact() == null ? person.contact()
+                 : request.contact().isEmpty() ? null : request.contact();
+@@ -47,6 +53,6 @@ public class ApplyPerson {
+             repository.recordGrade(person.sheetId(), person.id(), request.grade(), from, request.user());
+         }
+         Person edited = repository.find(person.sheetId(), person.id()).orElse(renamed);
+-        response.set(PersonResponse.from(edited));
++        response.set(PersonResponse.from(edited, repository.clashing(person.sheetId()).contains(person.id())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index bc3b14e5..1ee80d8b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -12,7 +12,8 @@ public class ListPeople {
+             PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
+         String id = sheetId == null ? "" : sheetId.trim();
+         var date = AsOfDate.parse(asOf);
++        java.util.Set<Long> clashing = repository.clashing(id);
+         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
+-                .map(PersonResponse::from).toList());
++                .map(p -> PersonResponse.from(p, clashing.contains(p.id()))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index b0c99021..0b53ee76 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -268,6 +268,76 @@ public class PersonRepository {
+         return a != null && a > 0;
+     }
+ 
++    /**
++     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors, then its
++     * descendants (its children, their children, and so on); each once, the sheet itself never.
++     */
++    public List<String> treeOf(String sheetId) {
++        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
++        for (String a : net.officefloor.hq.app.setting.SettingRepository.ancestorsOf(jdbc, sheetId, Integer.MAX_VALUE)) {
++            if (sheetExists(a)) out.add(a);
++        }
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        seen.add(sheetId);
++        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
++        queue.add(sheetId);
++        while (!queue.isEmpty()) {
++            String at = queue.poll();
++            for (String child : jdbc.queryForList("SELECT s.sheet_id FROM sheet_setting s JOIN sheet h ON h.id = s.sheet_id"
++                    + " WHERE s.setting_key = ? AND s.setting_value = ? ORDER BY s.sheet_id", String.class,
++                    net.officefloor.hq.app.setting.SettingRepository.PARENT, at)) {
++                if (!seen.add(child)) continue;
++                out.add(child);
++                queue.add(child);
++            }
++        }
++        out.remove(sheetId);
++        return new ArrayList<>(out);
++    }
++
++    /**
++     * Whether the text equals, without regard to case, a name or alias on another sheet of the sheet's
++     * tree, leaving out the one person excepted (on the sheet given; both may be null).
++     */
++    public boolean treeTaken(String sheetId, String text, String exceptSheet, Long exceptId) {
++        String key = text.strip();
++        long except = exceptId == null ? -1L : exceptId;
++        String exSheet = exceptSheet == null ? "" : exceptSheet;
++        for (String other : treeOf(sheetId)) {
++            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
++                    + " AND NOT (sheet_id = ? AND id = ?)", Integer.class, other, key, exSheet, except);
++            if (n != null && n > 0) return true;
++            Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)"
++                    + " AND NOT (sheet_id = ? AND person_id = ?)", Integer.class, other, key, exSheet, except);
++            if (a != null && a > 0) return true;
++        }
++        return false;
++    }
++
++    /** Whether the text is in use on the sheet (other than as the excepted person's name) or anywhere else in its tree. */
++    public boolean takenInTree(String sheetId, String text, Long exceptId) {
++        return nameOrAliasTaken(sheetId, text, exceptId) || treeTaken(sheetId, text, null, null);
++    }
++
++    /** The ids of the people on the sheet whose name or an alias is a name or alias on another sheet of its tree. */
++    public java.util.Set<Long> clashing(String sheetId) {
++        java.util.Set<Long> out = new java.util.HashSet<>();
++        List<String> tree = treeOf(sheetId);
++        if (tree.isEmpty()) return out;
++        java.util.Set<String> used = new java.util.HashSet<>();
++        for (String other : tree) {
++            used.addAll(jdbc.queryForList("SELECT name_key FROM person WHERE sheet_id = ?", String.class, other));
++            used.addAll(jdbc.queryForList("SELECT alias_key FROM person_alias WHERE sheet_id = ?", String.class, other));
++        }
++        jdbc.query("SELECT id, name_key FROM person WHERE sheet_id = ?", rs -> {
++            if (used.contains(rs.getString(2))) out.add(rs.getLong(1));
++        }, sheetId);
++        jdbc.query("SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?", rs -> {
++            if (used.contains(rs.getString(2))) out.add(rs.getLong(1));
++        }, sheetId);
++        return out;
++    }
++
+     /**
+      * The person on the sheet with this name, or with this alias, compared without regard to case or
+      * surrounding spaces.
+@@ -282,6 +352,13 @@ public class PersonRepository {
+         return named.map(this::withGrades);
+     }
+ 
++    /** Locks the rows of the sheet and the other sheets of its tree, in id order, so names across the tree are checked one change after the other. */
++    public void lockTree(String sheetId) {
++        java.util.TreeSet<String> ids = new java.util.TreeSet<>(treeOf(sheetId));
++        ids.add(sheetId);
++        for (String id : ids) lockSheet(id);
++    }
++
+     /** Locks the sheet's row until the transaction ends, so changes to its names and aliases are made one after the other. */
+     public void lockSheet(String sheetId) {
+         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", rs -> {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 4d68dded..edd5c461 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -2,11 +2,11 @@ package net.officefloor.hq.app.person;
+ 
+ /**
+  * A person as the screen sees it, with their statement count and the last statement's due-total and
+- * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), and their contact (blank for none).
++ * date as yyyy-mm-dd (both null before any statement), whether they are retired and from when, whether they have any hold and every hold (oldest first), the grade in force on the sheet's today and every dated grade (oldest first), their own terms in days (blank for none), their contact (blank for none), and whether their name or an alias is also used on another sheet of the sheet's tree (null where not worked out: the screen keeps what it showed).
+  */
+ public record PersonResponse(long id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom,
+-        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact) {
++        boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing) {
+ 
+     /** A dated grade as the screen sees it: the grade and its from-date (yyyy-mm-dd; null for the beginning of time). */
+     public record GradeFrom(String grade, String from) {
+@@ -18,6 +18,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
+ 
+ 
+     public static PersonResponse from(Person person) {
++        return from(person, null);
++    }
++
++    /** The person as the screen sees it, with whether their name or an alias clashes with another sheet of the tree. */
++    public static PersonResponse from(Person person, Boolean clashing) {
+         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
+                 person.statementCount(), person.statedTotal(),
+                 person.statementDate() == null ? null : person.statementDate().toString(),
+@@ -27,6 +32,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
+                 person.grades().stream()
+                         .map(g -> new GradeFrom(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
+                 person.terms() == null ? "" : person.terms().toString(),
+-                person.contact() == null ? "" : person.contact());
++                person.contact() == null ? "" : person.contact(), clashing);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 8dda04ad..4d6c2a49 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -17,19 +17,24 @@ public class TransferPerson {
+         // lock both sheets, always in the same order, so concurrent transfers between them take turns
+         String first = request.sheetId().compareTo(request.toSheetId()) < 0 ? request.sheetId() : request.toSheetId();
+         String second = first.equals(request.sheetId()) ? request.toSheetId() : request.sheetId();
+-        repository.lockSheet(first);
+-        repository.lockSheet(second);
++        java.util.TreeSet<String> locks = new java.util.TreeSet<>(repository.treeOf(request.sheetId()));
++        locks.addAll(repository.treeOf(request.toSheetId()));
++        locks.add(first);
++        locks.add(second);
++        for (String lock : locks) repository.lockSheet(lock);
+         Person current = repository.findForUpdate(request.sheetId(), person.id())
+                 .orElseThrow(() -> new InvalidPersonException("That person is not on this sheet."));
+         if (current.retired()) {
+             throw new InvalidPersonException(current.name() + " is retired and cannot be transferred.");
+         }
+         String to = request.toSheetId();
+-        if (repository.nameOrAliasTaken(to, current.name(), null)) {
++        if (repository.nameOrAliasTaken(to, current.name(), null)
++                || repository.treeTaken(to, current.name(), request.sheetId(), current.id())) {
+             throw new InvalidPersonException(current.name() + " is already a name on sheet " + to + ".");
+         }
+         for (String alias : repository.aliases(request.sheetId(), current.id())) {
+-            if (repository.nameOrAliasTaken(to, alias, null)) {
++            if (repository.nameOrAliasTaken(to, alias, null)
++                    || repository.treeTaken(to, alias, request.sheetId(), current.id())) {
+                 throw new InvalidPersonException("The alias " + alias + " is already a name on sheet " + to + ".");
+             }
+         }
