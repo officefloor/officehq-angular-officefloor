@@ -20,9 +20,9 @@ public class PersonRepository {
             rs.getInt("statement_count"), rs.getString("stated_total"),
             rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate(),
             rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate(),
-            List.of(), List.of());
+            List.of(), List.of(), (Integer) rs.getObject("terms"));
 
-    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms";
 
     private final JdbcTemplate jdbc;
 
@@ -62,7 +62,7 @@ public class PersonRepository {
     private static Person dated(Person p, List<PersonGrade> grades, java.time.LocalDate today) {
         String grade = Person.gradeOn(grades, today);
         return new Person(p.id(), p.sheetId(), p.name(), grade == null ? p.grade() : grade, p.version(),
-                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades);
+                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades, p.terms());
     }
 
     /** The person's dated grades, oldest first (the one with no from-date first). */
@@ -139,23 +139,25 @@ public class PersonRepository {
                 sheetId, name.strip()).stream().findFirst().map(this::withGrades);
     }
 
-    public Person insert(String sheetId, String name, String grade, String by) {
+    public Person insert(String sheetId, String name, String grade, Integer terms, String by) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms) VALUES (?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             ps.setString(4, by);
+            if (terms == null) ps.setNull(5, java.sql.Types.INTEGER);
+            else ps.setInt(5, terms);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
         // the grade a person is first given applies from the beginning of time
         recordGrade(sheetId, id, grade, null, by);
         return new Person(id, sheetId, name, grade, 0L, 0, null, null, null, List.of(),
-                List.of(new PersonGrade(grade, null)));
+                List.of(new PersonGrade(grade, null)), terms);
     }
 
     /** Sets the date the person is retired from. */
@@ -194,8 +196,8 @@ public class PersonRepository {
      * the edit was made from. Whether it was saved.
      */
     public boolean update(Person person, long fromVersion) {
-        return jdbc.update("UPDATE person SET name = ?, version = ? WHERE sheet_id = ? AND id = ? AND version = ?",
-                person.name(), person.version(), person.sheetId(), person.id(), fromVersion) == 1;
+        return jdbc.update("UPDATE person SET name = ?, version = ?, terms = ? WHERE sheet_id = ? AND id = ? AND version = ?",
+                person.name(), person.version(), person.terms(), person.sheetId(), person.id(), fromVersion) == 1;
     }
 
     /** Every person's patrons on the sheet, in the order they were named. */

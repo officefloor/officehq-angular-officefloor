@@ -14,7 +14,7 @@ public class AddQuickClaim {
         boolean adding = person == null;
         if (adding) {
             try {
-                person = people.insert(c.sheetId(), request.person().name(), request.person().grade(), c.user());
+                person = people.insert(c.sheetId(), request.person().name(), request.person().grade(), null, c.user());
             } catch (DuplicateKeyException e) {
                 throw new InvalidClaimException("That name is already in use on this sheet.");
             }

@@ -9,7 +9,7 @@ public class RetirePerson {
             Out<PersonResponse> response) {
         repository.retire(person.sheetId(), person.id(), request.from());
         Person retired = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
-                person.statementCount(), person.statedTotal(), person.statementDate(), request.from(), person.holds(), person.grades());
+                person.statementCount(), person.statedTotal(), person.statementDate(), request.from(), person.holds(), person.grades(), person.terms());
         response.set(PersonResponse.from(retired));
     }
 }

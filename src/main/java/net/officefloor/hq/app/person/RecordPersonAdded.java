@@ -7,7 +7,8 @@ import net.officefloor.plugin.variable.Val;
 public class RecordPersonAdded {
     public void record(@Val PersonRequest request, @Val Person person, Audit audit, net.officefloor.hq.app.Rollup rollup) {
         audit.record("PERSON_ADDED sheet=" + person.sheetId() + " by=" + request.user() + " name="
-                + person.name() + " grade=" + person.grade());
+                + person.name() + " grade=" + person.grade()
+                + (person.terms() == null ? "" : " terms=" + person.terms()));
         rollup.record(person.sheetId(), request.user());
     }
 }

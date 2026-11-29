@@ -20,7 +20,8 @@ public class ApplyPerson {
         }
         Person renamed = new Person(person.id(), person.sheetId(), request.name(), person.grade(),
                 person.version() + 1, person.statementCount(), person.statedTotal(), person.statementDate(),
-                person.retiredFrom(), person.holds(), person.grades());
+                person.retiredFrom(), person.holds(), person.grades(),
+                request.terms().isEmpty() ? null : Integer.valueOf(request.terms()));
         boolean saved;
         try {
             saved = repository.update(renamed, person.version());

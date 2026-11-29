@@ -14,7 +14,8 @@ public class AddPerson {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }
         try {
-            person.set(repository.insert(id, request.name(), request.grade(), request.user()));
+            person.set(repository.insert(id, request.name(), request.grade(),
+                    request.terms().isEmpty() ? null : Integer.valueOf(request.terms()), request.user()));
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(PersonNames.TAKEN);
         }

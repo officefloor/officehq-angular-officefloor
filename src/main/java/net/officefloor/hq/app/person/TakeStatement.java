@@ -55,7 +55,7 @@ public class TakeStatement {
                 ? net.officefloor.hq.app.setting.SettingRepository.capped(total.setScale(2), settings.cap(person.sheetId())).toPlainString()
                 : "n/a";
         Person stated = new Person(person.id(), person.sheetId(), person.name(), person.grade(), person.version(),
-                person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades());
+                person.statementCount() + 1, dueTotal, today, person.retiredFrom(), person.holds(), person.grades(), person.terms());
         people.recordStatement(stated);
         statement.set(new Statement(PersonResponse.from(stated), after, bound));
     }

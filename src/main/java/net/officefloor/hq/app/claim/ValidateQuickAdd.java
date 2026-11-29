@@ -25,7 +25,7 @@ public class ValidateQuickAdd {
         String amount = request == null ? null : request.amount();
         PersonRequest person;
         try {
-            person = PersonChecks.check(sheetId, new PersonRequest(user, name, "A", null, null), people);
+            person = PersonChecks.check(sheetId, new PersonRequest(user, name, "A", null, null, null), people);
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }

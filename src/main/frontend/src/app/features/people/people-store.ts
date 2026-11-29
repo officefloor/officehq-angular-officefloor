@@ -49,6 +49,8 @@ export interface Person {
   held: boolean;
   /** Every hold of the person, oldest first: their open claims dated within one count in no live total. */
   holds: Hold[];
+  /** The person's own terms in days; blank for none. */
+  terms: string;
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -63,6 +65,8 @@ export interface PersonValues {
   grade: string;
   /** The date the grade is recorded from (yyyy-mm-dd); blank for the sheet's today. */
   gradeFrom: string;
+  /** The person's own terms in whole days; blank for none. */
+  terms: string;
 }
 
 /** The people on the active sheet, in the order they were added, as the store holds them. */

@@ -40,6 +40,13 @@ public final class PersonChecks {
                 throw new InvalidPersonException("Enter the from-date as yyyy-mm-dd.");
             }
         }
-        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from);
+        String terms = request == null || request.terms() == null ? "" : request.terms().trim();
+        if (!terms.isEmpty()) {
+            if (!terms.matches("\\d{1,4}")) {
+                throw new InvalidPersonException("Enter terms of 0 or more whole days, or leave them blank.");
+            }
+            terms = String.valueOf(Integer.parseInt(terms));
+        }
+        return new PersonRequest(by, name, grade, request == null ? null : request.version(), from, terms);
     }
 }
