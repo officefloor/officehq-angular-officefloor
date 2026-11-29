@@ -42,7 +42,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -53,6 +53,7 @@ import { NA, RatesStore, dueCents, fixed2, hundredths } from '../rates/rates-sto
               <td data-testid="claim-note">{{ c.note }}</td>
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
               <td data-testid="claim-status">{{ c.status }}</td>
+              <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>

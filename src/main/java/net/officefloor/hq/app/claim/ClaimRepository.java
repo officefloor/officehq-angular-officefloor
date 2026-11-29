@@ -15,12 +15,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
-            (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"));
+            (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"),
+            rs.getString("opened_by"));
 
     private final JdbcTemplate jdbc;
 
@@ -76,7 +77,7 @@ public class ClaimRepository {
             ps.setString(6, by);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null);
     }
 
     public void update(Claim claim) {
@@ -107,8 +108,8 @@ public class ClaimRepository {
     }
 
     public void updateNumber(Claim claim) {
-        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", claim.number(),
-                claim.sheetId(), claim.id());
+        jdbc.update("UPDATE claim SET claim_number = ?, opened_by = ? WHERE sheet_id = ? AND id = ?",
+                claim.number(), claim.openedBy(), claim.sheetId(), claim.id());
     }
 
     /**

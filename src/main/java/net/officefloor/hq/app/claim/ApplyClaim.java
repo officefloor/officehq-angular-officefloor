@@ -10,7 +10,7 @@ public class ApplyClaim {
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
-                claim.settledDue());
+                claim.settledDue(), claim.openedBy());
         repository.update(edited);
         response.set(ClaimResponse.from(edited));
     }
