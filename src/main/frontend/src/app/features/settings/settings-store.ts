@@ -18,6 +18,8 @@ interface SettingsResponse {
   roles: RoleEntry[];
   /** Two decimals: charged on an overdue claim's figure per full 30 days. */
   latePct: string;
+  /** yyyy-mm-dd: a claim dated before it rounds half up, else half to even; blank for the sheet's today. */
+  policyDate: string;
 }
 
 /** The roles a user name may have: clerk is the default for any name. */
@@ -44,7 +46,11 @@ export interface SettingsChange {
   floor?: string | null;
   terms?: string | null;
   latePct?: string | null;
+  policyDate?: string | null;
 }
+
+/** A policy date: yyyy-mm-dd. */
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The active sheet's settings (its clerk limit) and the roles set on it, as the store holds them. */
 @Injectable({ providedIn: 'root' })
@@ -68,6 +74,8 @@ export class SettingsStore {
     const [whole, frac = ''] = this.latePct().split('.');
     return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
   });
+  /** The policy date as set (yyyy-mm-dd); blank for the sheet's today. */
+  readonly policyDate = signal<string>('');
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -78,6 +86,7 @@ export class SettingsStore {
     this.floor.set(DEFAULT_FLOOR);
     this.terms.set(DEFAULT_TERMS);
     this.latePct.set(DEFAULT_LATE_PCT);
+    this.policyDate.set('');
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -109,6 +118,7 @@ export class SettingsStore {
     if ('floor' in change) keys.push('floor');
     if ('terms' in change) keys.push('terms');
     if ('latePct' in change) keys.push('late-pct');
+    if ('policyDate' in change) keys.push('policy-date');
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
@@ -116,6 +126,7 @@ export class SettingsStore {
         floor: change.floor ?? null,
         terms: change.terms ?? null,
         latePct: change.latePct ?? null,
+        policyDate: change.policyDate ?? null,
         keys,
       }),
     );
@@ -127,6 +138,7 @@ export class SettingsStore {
     this.floor.set(s.floor ?? DEFAULT_FLOOR);
     this.terms.set(s.terms === null || s.terms === undefined ? DEFAULT_TERMS : String(s.terms));
     this.latePct.set(s.latePct ?? DEFAULT_LATE_PCT);
+    this.policyDate.set(s.policyDate ?? '');
     this.roles.set(s.roles);
   }
 

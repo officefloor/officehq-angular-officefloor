@@ -27,6 +27,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.LATE_PCT + " value=" + settings.latePct());
         }
+        if (settings.setPolicyDate()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.POLICY_DATE + " value=" + settings.policyDate());
+        }
         rollup.record(settings.sheetId(), settings.by());
     }
 }

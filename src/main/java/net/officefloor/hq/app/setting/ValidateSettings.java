@@ -33,6 +33,8 @@ public class ValidateSettings {
         boolean setTerms = keys.contains(SettingRepository.TERMS);
         String late = request == null || request.latePct() == null ? "" : request.latePct().trim();
         boolean setLate = keys.contains(SettingRepository.LATE_PCT);
+        String policy = request == null || request.policyDate() == null ? "" : request.policyDate().trim();
+        boolean setPolicy = keys.contains(SettingRepository.POLICY_DATE);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -51,6 +53,9 @@ public class ValidateSettings {
         if (setLate && !late.isEmpty() && !MONEY.matcher(late).matches()) {
             throw new InvalidSettingException("Enter a late percent of 0.00 or more, with at most two decimals.");
         }
+        if (setPolicy && !policy.isEmpty() && !isDate(policy)) {
+            throw new InvalidSettingException("Enter a policy date as yyyy-mm-dd, or leave it blank for the sheet's today.");
+        }
         String lateValue = late.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT
                 : new BigDecimal(late).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String limitValue = limit.isEmpty() ? null
@@ -60,6 +65,16 @@ public class ValidateSettings {
         settings.set(new ValidSettings(by, id, setLimit, setLimit ? limitValue : null, setFloor,
                 setFloor ? floorValue : null, setTerms,
                 setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
-                setLate, setLate ? lateValue : null));
+                setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null));
+    }
+
+    private static boolean isDate(String value) {
+        if (!value.matches("\\d{4}-\\d{2}-\\d{2}")) return false;
+        try {
+            java.time.LocalDate.parse(value);
+            return true;
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
+        }
     }
 }

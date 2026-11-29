@@ -37,20 +37,21 @@ export function fixed2(total: bigint): string {
 /**
  * The due on an amount in cents at a rate in hundredths of a percent, in cents: the amount times
  * the rate divided by 100, rounded half to even to whole cents (1.025 -> 1.02, 1.035 -> 1.04); a
- * negative amount (a correction) rounds the same way below zero.
+ * negative amount (a correction) rounds the same way below zero. With `halfUp` a half rounds away
+ * from zero instead (1.025 -> 1.03): a claim dated before the sheet's policy date rounds so.
  */
-export function dueCents(amountCents: bigint, rateHundredths: bigint): bigint {
-  if (amountCents < 0n) return -dueCents(-amountCents, rateHundredths);
+export function dueCents(amountCents: bigint, rateHundredths: bigint, halfUp = false): bigint {
+  if (amountCents < 0n) return -dueCents(-amountCents, rateHundredths, halfUp);
   const product = amountCents * rateHundredths;
   const q = product / 10000n;
   const r = product % 10000n;
-  if (r > 5000n || (r === 5000n && q % 2n === 1n)) return q + 1n;
+  if (r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n))) return q + 1n;
   return q;
 }
 
 /** The live due in cents: the due at the rate, but at least the floor (in cents). */
-export function flooredDueCents(amountCents: bigint, rateHundredths: bigint, floorCents: bigint): bigint {
-  const due = dueCents(amountCents, rateHundredths);
+export function flooredDueCents(amountCents: bigint, rateHundredths: bigint, floorCents: bigint, halfUp = false): bigint {
+  const due = dueCents(amountCents, rateHundredths, halfUp);
   return due < floorCents ? floorCents : due;
 }
 

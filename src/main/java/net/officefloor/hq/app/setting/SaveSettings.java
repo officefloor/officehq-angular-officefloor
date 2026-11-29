@@ -15,6 +15,9 @@ public class SaveSettings {
         if (settings.setLatePct()) {
             repository.setSetting(settings.sheetId(), SettingRepository.LATE_PCT, settings.latePct(), settings.by());
         }
+        if (settings.setPolicyDate()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.POLICY_DATE, settings.policyDate(), settings.by());
+        }
         if (settings.setTerms()) {
             repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
         }

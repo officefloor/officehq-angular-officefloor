@@ -3,10 +3,10 @@ package net.officefloor.hq.app.setting;
 import java.util.List;
 
 /** A sheet's settings: its clerk limit (null for no limit), its floor (two decimals), its terms (days), its late percent (two decimals) and the roles set on it. */
-public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct) {
+public record SettingsResponse(String clerkLimit, String floor, int terms, List<RoleResponse> roles, String latePct, String policyDate) {
     static SettingsResponse of(String sheetId, SettingRepository repository) {
         return new SettingsResponse(repository.setting(sheetId, SettingRepository.CLERK_LIMIT),
                 repository.floor(sheetId).toPlainString(), repository.terms(sheetId), repository.roles(sheetId),
-                repository.latePct(sheetId).toPlainString());
+                repository.latePct(sheetId).toPlainString(), repository.policyDate(sheetId));
     }
 }

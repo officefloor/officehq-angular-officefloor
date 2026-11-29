@@ -1,10 +1,11 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, LateTerms, claimDueCents, dueBy, isOverdue } from './claims-store';
+import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, dueBy, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { Person, gradeOn } from '../people/people-store';
+import { DueTotals } from '../summary/due-totals';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
 // person's claims listed newest first.
@@ -152,12 +153,8 @@ export class PersonClaims {
     return cents === null ? NA : fixed2(cents);
   }
 
-  /** The sheet's terms, today and late percent: what a late charge follows. */
-  private readonly late = computed<LateTerms>(() => ({
-    terms: Number(this.settings.terms()),
-    today: this.session.today(),
-    latePct: this.settings.lateHundredths(),
-  }));
+  /** The sheet's terms, today and late percent: what a late charge follows; and how each claim rounds. */
+  private readonly late = inject(DueTotals).late;
 
   /** The claim's due-by: its date plus the sheet's terms. */
   protected dueByOf(claim: Claim): string {

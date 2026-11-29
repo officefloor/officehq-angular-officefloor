@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsLive } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsLive, roundsHalfUp } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
 import { PeriodsStore } from '../periods/periods-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
@@ -16,12 +16,18 @@ export class DueTotals {
   private readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
 
-  /** The sheet's terms, today and late percent: what a late charge follows. */
-  readonly late = computed<LateTerms>(() => ({
-    terms: Number(this.settings.terms()),
-    today: this.session.today(),
-    latePct: this.settings.lateHundredths(),
-  }));
+  /** The sheet's terms, today and late percent: what a late charge follows; and how each claim rounds. */
+  readonly late = computed<LateTerms>(() => {
+    const today = this.session.today();
+    const policy = this.settings.policyDate();
+    const byPerson = this.claims.byPerson();
+    return {
+      terms: Number(this.settings.terms()),
+      today,
+      latePct: this.settings.lateHundredths(),
+      halfUp: (c) => roundsHalfUp(c, byPerson.get(c.personId) ?? [], policy, today),
+    };
+  });
 
   /**
    * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a

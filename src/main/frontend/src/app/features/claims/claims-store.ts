@@ -55,12 +55,14 @@ export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
  * otherwise its live due at the given rate (hundredths of a percent); null when it has none.
  */
-export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint): bigint | null {
+export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigint, halfUp = false): bigint | null {
   if (claim.settledDue !== null) return hundredths(claim.settledDue);
   if (claim.stated) return claim.statedDue === null ? null : hundredths(claim.statedDue);
   if (rate === null) return null;
   // A correction's due has no floor.
-  return isCorrection(claim) ? dueCents(hundredths(claim.amount), rate) : flooredDueCents(hundredths(claim.amount), rate, floorCents);
+  return isCorrection(claim)
+    ? dueCents(hundredths(claim.amount), rate, halfUp)
+    : flooredDueCents(hundredths(claim.amount), rate, floorCents, halfUp);
 }
 
 /**
@@ -77,11 +79,31 @@ export function isOverdue(claim: Claim, terms: number, today: string | null): bo
   return claim.status === 'OPEN' && today !== null && dueBy(claim.date, terms) < today;
 }
 
-/** What a late charge needs: the sheet's terms, its today and its late percent in hundredths. */
+/**
+ * What a late charge needs: the sheet's terms, its today and its late percent in hundredths; and how
+ * a claim's live figures round: half up when `halfUp` says so (see roundsHalfUp), else half to even.
+ */
 export interface LateTerms {
   terms: number;
   today: string | null;
   latePct: bigint;
+  halfUp: (claim: Claim) => boolean;
+}
+
+/**
+ * Whether the claim's live figures round half up: when the date it rounds by is before the policy
+ * date (blank for the sheet's today). A correction rounds by the date of the settled claim of its
+ * person it corrects (found among `ofPerson`), not its own.
+ */
+export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDate: string, today: string | null): boolean {
+  const policy = policyDate || today;
+  if (!policy) return false;
+  let date = claim.date;
+  if (isCorrection(claim) && claim.corrects !== null) {
+    const corrected = ofPerson.find((c) => c.number === claim.corrects && c.status === 'SETTLED');
+    if (corrected) date = corrected.date;
+  }
+  return date < policy;
 }
 
 /**
@@ -97,12 +119,12 @@ export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms):
   const overdueDays = daysFromCivil(ty, tm, td) - (daysFromCivil(y, m, d) + late.terms);
   if (overdueDays <= 0) return 0n;
   const periods = BigInt(Math.floor(overdueDays / 30));
-  return dueCents(figure * periods, late.latePct);
+  return dueCents(figure * periods, late.latePct, late.halfUp(claim));
 }
 
 /** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
 export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
-  const figure = figureCents(claim, rate, floorCents);
+  const figure = figureCents(claim, rate, floorCents, late.halfUp(claim));
   return figure === null ? null : figure + lateCents(claim, figure, late);
 }
 

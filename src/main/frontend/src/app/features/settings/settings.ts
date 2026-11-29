@@ -1,5 +1,5 @@
-import { Component, inject, signal } from '@angular/core';
-import { DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
+import { Component, inject, linkedSignal, signal } from '@angular/core';
+import { DATE, DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
 // the floor, the terms (days from a claim's date to its due-by)
@@ -50,6 +50,16 @@ import { DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-st
           (input)="latePct.set($any($event.target).value); lateTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-late-pct-current">{{ store.latePct() }}</strong></span>
+        <label for="setting-policy-date">Rounding policy date (blank for today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="policyDate()"
+          (input)="policyDate.set($any($event.target).value); policyTouched.set(true); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-policy-date-current">{{ store.policyDate() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -115,6 +125,9 @@ export class Settings {
   protected readonly termsTouched = signal(false);
   protected readonly latePct = signal('');
   protected readonly lateTouched = signal(false);
+  /** Shows the policy date in force until edited, so clearing it is a change. */
+  protected readonly policyDate = linkedSignal(() => this.store.policyDate());
+  protected readonly policyTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -158,7 +171,15 @@ export class Settings {
       }
       change.latePct = late || null;
     }
-    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched()) change.clerkLimit = limit || null;
+    if (this.policyTouched()) {
+      const policy = this.policyDate().trim();
+      if (policy && !DATE.test(policy)) {
+        this.settingsError.set("Enter a policy date as yyyy-mm-dd, or leave it blank for the sheet's today.");
+        return;
+      }
+      change.policyDate = policy || null;
+    }
+    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched() && !this.policyTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -166,6 +187,7 @@ export class Settings {
       this.floorTouched.set(false);
       this.termsTouched.set(false);
       this.lateTouched.set(false);
+      this.policyTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

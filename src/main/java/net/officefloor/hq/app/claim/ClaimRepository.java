@@ -102,7 +102,7 @@ public class ClaimRepository {
     /**
      * The late charge on an overdue claim (open, its due-by, its date plus the sheet's terms, before
      * the sheet's today): the sheet's late percent of its figure for every full 30 days it is overdue,
-     * rounded half to even to whole cents; zero otherwise. Never bound by a statement: it follows the
+     * rounded to whole cents as {@link #rounding} says; zero otherwise. Never bound by a statement: it follows the
      * sheet's today.
      */
     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
@@ -115,7 +115,28 @@ public class ClaimRepository {
         if (periods == 0) return zero;
         BigDecimal pct = latePct(claim.sheetId());
         return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                .setScale(2, rounding(claim));
+    }
+
+    /**
+     * How the claim's live figures round: half up when the date it rounds by is before the sheet's
+     * policy date (blank for the sheet's today), else half to even. A correction rounds by the date of
+     * the settled claim of its person it corrects, not its own.
+     */
+    public java.math.RoundingMode rounding(Claim claim) {
+        String v = settingValue(claim.sheetId(), "policy-date");
+        LocalDate policy = v == null || v.isEmpty() ? today(claim.sheetId()) : LocalDate.parse(v);
+        return roundingDate(claim).isBefore(policy) ? java.math.RoundingMode.HALF_UP
+                : java.math.RoundingMode.HALF_EVEN;
+    }
+
+    /** The date the claim rounds by: the corrected claim's date for a correction, else its own. */
+    private LocalDate roundingDate(Claim claim) {
+        if (!claim.isCorrection() || claim.corrects() == null) return claim.date();
+        List<LocalDate> found = jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND claim_number = ? AND status = 'SETTLED' ORDER BY id FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> rs.getDate(1).toLocalDate(), claim.sheetId(), claim.personId(), claim.corrects());
+        return found.isEmpty() ? claim.date() : found.get(0);
     }
 
     /** The sheet's late percent (0.00 until set). */
@@ -185,7 +206,7 @@ public class ClaimRepository {
     /**
      * The due on the claim at the rate, in force on the claim's date, of its person's grade in force on that date (the rate whose
      * from-date is the latest on or before it; no from-date is the beginning of time): the amount
-     * times the rate divided by 100, rounded half to even to whole cents, and at least the sheet's floor;
+     * times the rate divided by 100, rounded to whole cents as {@link #rounding} says, and at least the sheet's floor;
      * null when no rate applies.
      */
     public BigDecimal currentDue(Claim claim) {
@@ -198,7 +219,7 @@ public class ClaimRepository {
                 (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(), claim.sheetId(), claim.personId(), claim.date(),
                 claim.date())
                 .stream().findFirst()
-                .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN))
+                .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, rounding(claim)))
                 // A correction's due has no floor.
                 .map(due -> claim.isCorrection() ? due : due.max(floor(claim.sheetId())))
                 .orElse(null);

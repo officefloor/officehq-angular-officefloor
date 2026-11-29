@@ -15,6 +15,7 @@ public class SettingRepository {
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
+    public static final String POLICY_DATE = "policy-date";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
     /** The terms (days from a claim's date to its due-by) a sheet starts with. */
@@ -88,6 +89,12 @@ public class SettingRepository {
     public BigDecimal latePct(String sheetId) {
         String v = setting(sheetId, LATE_PCT);
         return new BigDecimal(v == null || v.isEmpty() ? DEFAULT_LATE_PCT : v).setScale(2);
+    }
+
+    /** The sheet's policy date as set (yyyy-mm-dd), or blank for the sheet's today. */
+    public String policyDate(String sheetId) {
+        String v = setting(sheetId, POLICY_DATE);
+        return v == null ? "" : v;
     }
 
     /** The sheet's terms in days: a claim is due by its date plus these (14 until set). */
