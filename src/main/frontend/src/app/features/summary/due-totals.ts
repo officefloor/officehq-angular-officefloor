@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
@@ -130,7 +130,8 @@ export class DueTotals {
 
   /**
    * Each period's live due-total per person in cents (period id → person id → cents): the figures of
-   * the person's claims that count whose date falls in it, leaving out open claims dated within a hold
+   * the person's claims whose date falls in it that count by the status each had at the end of the
+   * period's last day (at its due now; one added after then not at all), leaving out open claims dated within a hold
    * of their person (a claim with no figure is skipped).
    */
   readonly periodPersonDue = computed(() => {
@@ -140,10 +141,10 @@ export class DueTotals {
     const late = this.late();
     const totals = new Map<number, Map<number, bigint>>();
     for (const c of this.claims.claims()) {
-      if (!countsLive(c, held, late.today)) continue;
       const period = this.periods.periodOf(c.date);
+      if (!period || !countsAsOf(c, period.to, held, late.today)) continue;
       const person = persons.get(c.personId);
-      if (!period || person === undefined) continue;
+      if (person === undefined) continue;
       const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
       if (figure === null) continue;
       let byPerson = totals.get(period.id);

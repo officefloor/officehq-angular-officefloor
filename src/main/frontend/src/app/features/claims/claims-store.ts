@@ -96,6 +96,43 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
   );
 }
 
+/** A status log line: `<STATUS> by <user> on <date> due=<due>`. */
+const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+
+/**
+ * The status the claim had at the end of the day (yyyy-mm-dd), as its status log records it: the
+ * last line dated on or before it; null when its log begins after the day (it was added later). A
+ * claim with no log lines (stored before the log began) is taken to have had its status now.
+ */
+export function statusAsOf(claim: Claim, end: string): ClaimStatus | null {
+  if (!claim.log.length) return claim.status;
+  let status: ClaimStatus | null = null;
+  for (const line of claim.log) {
+    const m = LOG_LINE.exec(line);
+    if (m && m[2] <= end) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
+/**
+ * Whether a claim counts in a period's due-total: by the status it had at the end of the period's
+ * last day (see statusAsOf), as countsLive says otherwise; a claim deferred on today, or one open then
+ * and dated within a hold of its person (unless bound), is left out.
+ */
+export function countsAsOf(
+  claim: Claim,
+  end: string,
+  held: ReadonlyMap<number, readonly Hold[]>,
+  today: string | null,
+): boolean {
+  const status = statusAsOf(claim, end);
+  if (status === null || isDeferred(claim, today)) return false;
+  return (
+    status === 'SETTLED' ||
+    (isOpenStatus(status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
+  );
+}
+
 /**
  * A claim's figure in cents: fixed when it was settled, else the figure a statement bound it to,
  * otherwise its live due at the given rate (hundredths of a percent); null when it has none.

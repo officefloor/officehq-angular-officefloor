@@ -88,4 +88,16 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
         return status == ClaimStatus.SETTLED
                 || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
     }
+
+    /**
+     * Whether the claim counts in a period's due-total given the status it had at the end of the
+     * period's last day (null when it did not exist yet): as {@link #countsLive}, but by that status;
+     * a claim deferred on the sheet's today, or an open one dated within a hold, is still left out.
+     */
+    public boolean countsAsOf(ClaimStatus asOf, java.util.List<net.officefloor.hq.app.person.PersonHold> holds,
+            LocalDate today) {
+        if (asOf == null || deferredOn(today)) return false;
+        return asOf == ClaimStatus.SETTLED
+                || (asOf.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
+    }
 }

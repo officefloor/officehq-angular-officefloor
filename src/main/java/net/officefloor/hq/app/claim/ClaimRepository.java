@@ -251,6 +251,23 @@ public class ClaimRepository {
         return logs;
     }
 
+    /**
+     * Each logged claim's status at the end of the day, as its status log records it (the last line
+     * dated on or before it), by claim id; null for a claim whose log begins after the day (added later).
+     * Claims with no log lines (stored before the log began) are absent.
+     */
+    public java.util.Map<Long, ClaimStatus> statusesAsOf(String sheetId, LocalDate end) {
+        java.util.Map<Long, ClaimStatus> statuses = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, log_date FROM claim_log WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    long id = rs.getLong("claim_id");
+                    boolean inTime = !rs.getDate("log_date").toLocalDate().isAfter(end);
+                    if (inTime) statuses.put(id, ClaimStatus.valueOf(rs.getString("status")));
+                    else statuses.putIfAbsent(id, null);
+                }, sheetId);
+        return statuses;
+    }
+
     private static String logLine(java.sql.ResultSet rs) throws java.sql.SQLException {
         BigDecimal due = rs.getBigDecimal("due");
         return rs.getString("status") + " by " + rs.getString("logged_by") + " on "
