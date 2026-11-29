@@ -92,6 +92,32 @@ import { VoidReasonsStore } from '../void-reasons/void-reasons-store';
         </table>
       </div>
     </section>
+    <section aria-labelledby="classic-summary-heading">
+      <h2 id="classic-summary-heading">Classic summary</h2>
+      <div class="panel">
+        <table aria-label="Classic by period">
+          <thead><tr><th scope="col">Period</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (p of classicByPeriod(); track p.id) {
+              <tr>
+                <th scope="row">{{ p.name }}</th>
+                <td class="num" [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.due }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="2">No periods.</td></tr>
+            }
+          </tbody>
+        </table>
+        <table aria-label="Classic sheet">
+          <tbody>
+            <tr>
+              <th scope="row">Sheet due total</th>
+              <td class="num" data-testid="classic-due-total">{{ classicDueTotal() }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   `,
   styles: `
     .panel { display: flex; gap: 2rem; flex-wrap: wrap; align-items: flex-start; }
@@ -141,6 +167,14 @@ export class Summary {
     });
     return list.map((p) => ({ id: p.id, name: p.name, due: fixed2(cents.get(p.id)!), change: change.get(p.id) ?? '' }));
   });
+
+  /** Classic, per period: its due-total counting each claim by its status now (a closed period: the figure fixed when it closed). */
+  protected readonly classicByPeriod = computed(() =>
+    this.periods.periods().map((p) => ({ id: p.id, name: p.name, due: fixed2(this.totals.classicPeriodCents(p)) })),
+  );
+
+  /** Classic: the sheet's due-total with no trimming (everyone's due-total added up). */
+  protected readonly classicDueTotal = this.totals.classicDueTotal;
 
   /** Per tag ever used on the sheet: the due of the claims that count which carry it. */
   protected readonly byTag = this.totals.byTag;

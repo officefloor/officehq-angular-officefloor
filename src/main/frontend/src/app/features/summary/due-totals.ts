@@ -349,6 +349,43 @@ export class DueTotals {
     return totals;
   });
 
+  /**
+   * Each period's classic due-total per person in cents (period id → person id → cents): the figures of
+   * the person's claims whose due-by falls in it that count by the status each has now (OPEN, PENDING and
+   * SETTLED; open claims dated within a hold of their person left out unless bound; a claim with no figure
+   * is skipped).
+   */
+  readonly classicPeriodPersonDue = computed(() => {
+    const persons = new Map(this.people.people().map((p) => [p.id, p]));
+    const held = this.claims.held();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
+    const late = this.late();
+    const totals = new Map<number, Map<number, bigint>>();
+    for (const c of this.claims.claims()) {
+      const period = this.periods.periodOf(c.dueBy);
+      if (!period || !countsLive(c, held, late.today)) continue;
+      const person = persons.get(c.personId);
+      if (person === undefined) continue;
+      const figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date), floor(c.date), late);
+      if (figure === null) continue;
+      let byPerson = totals.get(period.id);
+      if (!byPerson) totals.set(period.id, (byPerson = new Map()));
+      byPerson.set(c.personId, (byPerson.get(c.personId) ?? 0n) + figure);
+    }
+    return totals;
+  });
+
+  /** A period's classic due-total in cents: the figure fixed when it closed, else its claims counted by their status now. */
+  classicPeriodCents(period: Period): bigint {
+    if (period.closed) return this.periodCents(period);
+    let cents = 0n;
+    for (const p of this.people.people()) cents += this.classicPeriodPersonDue().get(period.id)?.get(p.id) ?? 0n;
+    return cents;
+  }
+
+  /** Everyone's due-total added up, skipping those that are n/a, with no trimming: the classic sheet due-total. */
+  readonly classicDueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
+
   /** A person's due-total for a period in cents: fixed when it closed (0 for one added later), else live. */
   private personPeriodCents(period: Period, personId: number): bigint {
     if (period.closed) {
