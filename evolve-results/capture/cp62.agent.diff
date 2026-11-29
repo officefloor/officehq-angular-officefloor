@@ -1,0 +1,311 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index d8b45056..d98ba009 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -6,6 +6,8 @@ interface SheetResponse {
+   id: string;
+   /** The sheet's today (yyyy-mm-dd): every date decision and default date uses it, never the clock. */
+   today: string;
++  /** An archived sheet stays visible and changes no more. */
++  archived: boolean;
+ }
+ 
+ /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
+@@ -17,6 +19,8 @@ export class Session {
+   readonly sheetId = signal<string | null>(null);
+   /** The active sheet's today (yyyy-mm-dd). Use this — never the real clock — for dates. */
+   readonly today = signal<string | null>(null);
++  /** Whether the active sheet is archived. */
++  readonly archived = signal(false);
+ 
+   signIn(name: string): boolean {
+     const n = name.trim();
+@@ -36,6 +40,7 @@ export class Session {
+     );
+     this.sheetId.set(sheet.id);
+     this.today.set(sheet.today);
++    this.archived.set(sheet.archived);
+   }
+ 
+   /** Changes the active sheet's today. */
+@@ -50,4 +55,15 @@ export class Session {
+     );
+     if (this.sheetId() === sheet.id) this.today.set(sheet.today);
+   }
++
++  /** Archives the active sheet (a steward only); every change to it is refused after. */
++  async archive(): Promise<void> {
++    const sheetId = this.sheetId();
++    const user = this.user();
++    if (!sheetId || !user) throw new Error('Load a sheet first.');
++    const sheet = await firstValueFrom(
++      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/archive`, { user }),
++    );
++    if (this.sheetId() === sheet.id) this.archived.set(sheet.archived);
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 2591a35e..26f07c4f 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,3 +1,4 @@
++import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { ClaimsStore } from '../claims/claims-store';
+@@ -12,6 +13,16 @@ import { SettingsStore } from '../settings/settings-store';
+ import { Summary } from '../summary/summary';
+ import { HeaderCounters } from '../header/header-counters';
+ 
++/** The server's reason for a refusal when it gave one, else the fallback. */
++function errorText(e: unknown, fallback: string): string {
++  if (e instanceof HttpErrorResponse) {
++    const body: unknown = e.error;
++    if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') return body.error;
++    return fallback;
++  }
++  return e instanceof Error ? e.message : fallback;
++}
++
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+@@ -50,6 +61,10 @@ import { HeaderCounters } from '../header/header-counters';
+             />
+             <button type="submit" data-testid="sheet-today-save" [disabled]="loading()">Set today</button>
+           </form>
++          <div class="inline" aria-label="Sheet archive">
++            <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
++            <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
++          </div>
+         </section>
+         <app-settings />
+         <app-rates />
+@@ -117,6 +132,19 @@ export class Home {
+     }
+   }
+ 
++  protected async archive(): Promise<void> {
++    if (this.loading()) return;
++    this.sheetError.set(null);
++    this.loading.set(true);
++    try {
++      await this.session.archive();
++    } catch (e) {
++      this.sheetError.set(errorText(e, 'The sheet could not be archived.'));
++    } finally {
++      this.loading.set(false);
++    }
++  }
++
+   protected async saveToday(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.loading()) return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index fe4f2be6..8a33f24c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -31,7 +31,7 @@ public class BulkOpenClaims {
+         List<ClaimResponse> opened = new ArrayList<>();
+         // A role the permission matrix does not let open has every selected claim refused.
+         boolean allowed = settings.allows(request.sheetId(), request.user(), "open")
+-                && !settings.isViewer(request.sheetId(), request.user());
++                && !settings.isReadOnly(request.sheetId(), request.user());
+         for (Claim claim : found) {
+             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
+                     || periods.closedOn(request.sheetId(), claim.date()).isPresent()
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 69209b69..ca315678 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -33,8 +33,8 @@ public class BulkSettleClaims {
+         ApplyStatusChange apply = new ApplyStatusChange();
+         RecordStatusChanged record = new RecordStatusChanged();
+         List<ClaimResponse> settled = new ArrayList<>();
+-        // A viewer changes nothing: every selected claim is refused.
+-        if (settings.isViewer(request.sheetId(), request.user())) {
++        // A viewer, or anyone on an archived sheet, changes nothing: every selected claim is refused.
++        if (settings.isReadOnly(request.sheetId(), request.user())) {
+             result.set(new BulkSettled(0, refused + found.size(), settled));
+             return;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+index ec5e1fbd..b626f398 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingRepository.java
+@@ -107,6 +107,18 @@ public class SettingRepository {
+         return VIEWER.equals(roleOf(sheetId.trim(), user.trim()));
+     }
+ 
++    /** Whether the sheet is archived: an archived sheet changes no more. */
++    public boolean isArchived(String sheetId) {
++        if (sheetId == null || sheetId.isBlank()) return false;
++        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId.trim());
++        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
++    }
++
++    /** Whether the user may change nothing on the sheet: a viewer, or anyone on an archived sheet. */
++    public boolean isReadOnly(String sheetId, String user) {
++        return isViewer(sheetId, user) || isArchived(sheetId);
++    }
++
+     /** Every role set on the sheet, by user name. */
+     public List<RoleResponse> roles(String sheetId) {
+         return jdbc.query("SELECT user_name, role_name FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java
+index 5db8f39f..1410b287 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ViewerGuard.java
+@@ -8,14 +8,20 @@ public final class ViewerGuard {
+     /** The refusal a viewer is shown for any change. */
+     public static final String REFUSAL = "A viewer can change nothing on this sheet.";
+ 
++    /** The refusal anyone is shown for any change on an archived sheet. */
++    public static final String ARCHIVED = "This sheet is archived: nothing on it can change.";
++
+     private ViewerGuard() {
+     }
+ 
+-    /** Throws the step's own refusal when the user is a viewer on the sheet; does nothing otherwise. */
++    /** Throws the step's own refusal when the user is a viewer on the sheet, or the sheet is archived; does nothing otherwise. */
+     public static <E extends Exception> void refuse(SettingRepository settings, String sheetId, String user,
+             Function<String, E> refusal) throws E {
+         if (settings.isViewer(sheetId, user)) {
+             throw refusal.apply(REFUSAL);
+         }
++        if (settings.isArchived(sheetId)) {
++            throw refusal.apply(ARCHIVED);
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java
+new file mode 100644
+index 00000000..8603bf31
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of a sheet archive: the signed-in user archiving it. */
++public record ArchiveRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+new file mode 100644
+index 00000000..f526c8ca
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.setting.SettingRepository;
++import net.officefloor.hq.app.setting.ViewerGuard;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Archives the sheet. Only a steward may, and a sheet archived already is refused; a refusal changes
++ * nothing. From then on everything on the sheet stays visible and every change to it is refused.
++ */
++public class ArchiveSheet {
++    public void archive(@PathVariable("sheetId") String sheetId, @RequestBody ArchiveRequest request,
++            SheetRepository repository, SettingRepository settings, Audit audit, Out<SheetResponse> sheet)
++            throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        if (by.isEmpty() || by.length() > 200) {
++            throw new InvalidSheetException("Sign in first");
++        }
++        if (id.isEmpty() || !settings.sheetExists(id)) {
++            throw new InvalidSheetException("Load the sheet first");
++        }
++        ViewerGuard.refuse(settings, id, by, InvalidSheetException::new);
++        if (!SettingRepository.STEWARD.equals(settings.roleOf(id, by))) {
++            throw new InvalidSheetException("Only a steward can archive the sheet.");
++        }
++        if (!repository.archive(id)) {
++            throw new InvalidSheetException(ViewerGuard.ARCHIVED);
++        }
++        audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + by);
++        sheet.set(new SheetResponse(id, repository.today(id).toString(), true));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java b/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
+index 92eb4666..b9b3c51c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/OpenSheet.java
+@@ -17,6 +17,6 @@ public class OpenSheet {
+             throw new InvalidSheetException("Sign in first");
+         }
+         repository.openOrCreate(id, by);
+-        sheet.set(new SheetResponse(id, repository.today(id).toString()));
++        sheet.set(new SheetResponse(id, repository.today(id).toString(), repository.archived(id)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index ea5f6828..54907ae9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -34,7 +34,7 @@ public class SetSheetToday {
+         }
+         autoClose(id, by, today, viewerRoles, periods, claims, people, audit);
+         rollup.record(id, by);
+-        sheet.set(new SheetResponse(id, today.toString()));
++        sheet.set(new SheetResponse(id, today.toString(), repository.archived(id)));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 6970f8b7..dd17e64f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -33,4 +33,14 @@ public class SheetRepository {
+     public boolean setToday(String id, LocalDate today) {
+         return jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id) > 0;
+     }
++
++    /** Whether the sheet is archived. */
++    public boolean archived(String id) {
++        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id));
++    }
++
++    /** Archives the sheet; returns false when there is no such sheet or it is archived already. */
++    public boolean archive(String id) {
++        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) > 0;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index aeba711e..a781ff45 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The sheet as the screen sees it; today is yyyy-mm-dd. */
+-public record SheetResponse(String id, String today) {
++/** The sheet as the screen sees it; today is yyyy-mm-dd; archived when it changes no more. */
++public record SheetResponse(String id, String today, boolean archived) {
+ }
+diff --git a/src/main/resources/db/migration/V39__sheet_archived.sql b/src/main/resources/db/migration/V39__sheet_archived.sql
+new file mode 100644
+index 00000000..bcac93f4
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__sheet_archived.sql
+@@ -0,0 +1,3 @@
++-- A sheet can be archived by a steward: everything on it stays visible and every change to it is
++-- refused from then on. A sheet starts not archived.
++ALTER TABLE sheet ADD COLUMN archived BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml
+new file mode 100644
+index 00000000..5871336a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml
+@@ -0,0 +1,7 @@
++# PUT /api/sheets/{sheetId}/archive — a steward archives the sheet; every change to it is refused after.
++archive:
++  class: net.officefloor.hq.app.sheet.ArchiveSheet
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
