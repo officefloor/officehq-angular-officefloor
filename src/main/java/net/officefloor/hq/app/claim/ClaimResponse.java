@@ -11,21 +11,22 @@ import java.util.List;
  * and the number of the open claim it was split off (null for any other claim); and the user whose open editor locks it (null for none);
  * and whether it is a late entry (added while its period was soft-closed);
  * and the last day, yyyy-mm-dd, a reminder was written for it (null when never reminded);
- * and its external reference (null for none). */
+ * and its external reference (null for none);
+ * and its tags, sorted and comma separated (null for none). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref) {
+        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags) {
 
     /** The claim as locked by the user's open editor (null for none). */
     public ClaimResponse withLockedBy(String by) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags);
     }
 
     /** The claim with the last day it was reminded (null for never). */
     public ClaimResponse withReminded(String on) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags);
     }
 
     /** The claim with its status log as the store holds it. */
@@ -44,7 +45,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
-                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref());
+                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags());
     }
 
     private static String money(BigDecimal value) {

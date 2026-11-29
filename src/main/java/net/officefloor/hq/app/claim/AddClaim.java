@@ -19,7 +19,7 @@ public class AddClaim {
         Corrections.refuse(repository, request.sheetId(), person, request.amount(), request.corrects());
         References.refuse(repository, request.sheetId(), request.ref(), null);
         Claim added = repository.insert(request.sheetId(), person, request.amount(), date, request.note(),
-                request.user(), request.corrects(), request.ref());
+                request.user(), request.corrects(), request.ref(), request.tags());
         repository.log(added, request.user());
         claim.set(added);
     }

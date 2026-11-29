@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -24,7 +24,7 @@ public class ClaimRepository {
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
-            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"), rs.getString("ext_ref"));
+            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"), rs.getString("ext_ref"), rs.getString("tags"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -90,9 +90,9 @@ public class ClaimRepository {
     public void snapshot(String sheetId, long claimId) {
         jdbc.update("INSERT INTO claim_history (sheet_id, claim_id, made_on, person_id, amount, claim_date, note, status,"
                 + " claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs,"
-                + " split_from, late_entry, ext_ref) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
+                + " split_from, late_entry, ext_ref, tags) SELECT c.sheet_id, c.id, s.today, c.person_id, c.amount, c.claim_date, c.note,"
                 + " c.status, c.claim_number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.corrects, c.due_by,"
-                + " c.deferred_until, c.proofs, c.split_from, c.late_entry, c.ext_ref FROM claim c JOIN sheet s ON s.id = c.sheet_id"
+                + " c.deferred_until, c.proofs, c.split_from, c.late_entry, c.ext_ref, c.tags FROM claim c JOIN sheet s ON s.id = c.sheet_id"
                 + " WHERE c.sheet_id = ? AND c.id = ?", sheetId, claimId);
     }
 
@@ -111,7 +111,7 @@ public class ClaimRepository {
         java.util.Map<Long, Claim> out = new java.util.LinkedHashMap<>();
         java.util.Set<Long> logged = new java.util.HashSet<>();
         jdbc.query("SELECT claim_id AS id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due,"
-                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, made_on"
+                + " opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, ext_ref, tags, made_on"
                 + " FROM claim_history WHERE sheet_id = ? ORDER BY id",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     long id = rs.getLong("id");
@@ -300,7 +300,7 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
-            String corrects, String ref) {
+            String corrects, String ref, String tags) {
         LocalDate dueBy = dueByOf(sheetId, personId, date);
         // A claim belongs to the period its due-by falls in.
         Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
@@ -309,8 +309,8 @@ public class ClaimRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry, ext_ref, tags)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -324,24 +324,27 @@ public class ClaimRepository {
             ps.setBoolean(9, late);
             if (ref == null) ps.setNull(10, java.sql.Types.VARCHAR);
             else ps.setString(10, ref);
+            if (tags == null) ps.setNull(11, java.sql.Types.VARCHAR);
+            else ps.setString(11, tags);
             return ps;
         }, keys);
         snapshot(sheetId, keys.getKey().longValue());
+        recordTags(sheetId, tags);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null, 0, null, late, ref);
+                corrects, dueBy, null, 0, null, late, ref, tags);
     }
 
     /**
      * Inserts the draft claim split off the open claim with the number: as {@link #insert}, its due-by
-     * fixed now from the terms in force on its date, naming the number it was split from.
+     * fixed now from the terms in force on its date, naming the number it was split from and carrying the original's tags.
      */
     public Claim insertSplit(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
-            String splitFrom) {
-        Claim added = insert(sheetId, personId, amount, date, note, by, null, null);
+            String splitFrom, String tags) {
+        Claim added = insert(sheetId, personId, amount, date, note, by, null, null, tags);
         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
         snapshot(sheetId, added.id());
         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
-                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry(), null);
+                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry(), null, tags);
     }
 
     /**
@@ -449,9 +452,24 @@ public class ClaimRepository {
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
-        return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ? WHERE sheet_id = ? AND id = ?"
+        boolean saved = kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ? WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'DRAFT'",
-                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.ref(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+                claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.corrects(), claim.ref(), claim.tags(), claim.sheetId(), claim.id()) == 1, claim.sheetId(), claim.id());
+        if (saved) recordTags(claim.sheetId(), claim.tags());
+        return saved;
+    }
+
+    /** Keeps each of the tags (comma separated, null for none) among those ever used on the sheet. */
+    private void recordTags(String sheetId, String tags) {
+        if (tags == null) return;
+        for (String tag : tags.split(",")) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag_name) KEY (sheet_id, tag_name) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Every tag ever used on the sheet, sorted. */
+    public List<String> tags(String sheetId) {
+        return jdbc.queryForList("SELECT tag_name FROM sheet_tag WHERE sheet_id = ? ORDER BY tag_name", String.class, sheetId);
     }
 
     /**

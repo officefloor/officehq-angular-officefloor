@@ -12,9 +12,10 @@ final class ClaimAudit {
         return line(event, request.sheetId(), request.user(), claim, claim.number(), repository);
     }
 
-    /** The CLAIM_ADDED line: as {@link #line}, with ref=<reference> at its end when the claim has one. */
+    /** The CLAIM_ADDED line: as {@link #line}, with ref=<reference> and then tags=<sorted, comma separated> at its end when the claim has them. */
     static String added(ValidClaim request, ClaimResponse claim, ClaimRepository repository) {
-        return line("CLAIM_ADDED", request, claim, repository) + (claim.ref() == null ? "" : " ref=" + claim.ref());
+        return line("CLAIM_ADDED", request, claim, repository) + (claim.ref() == null ? "" : " ref=" + claim.ref())
+                + (claim.tags() == null ? "" : " tags=" + claim.tags());
     }
 
     /** The line, carrying the given number (a voided claim's line carries the number it had). */

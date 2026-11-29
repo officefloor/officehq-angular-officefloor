@@ -42,7 +42,7 @@ public class ValidatePaste {
             }
             ValidClaim claim;
             try {
-                claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, date, note, "", ref), claims);
+                claim = ValidateClaim.check(sheetId, new ClaimRequest(user, amount, date, note, "", ref, ""), claims);
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException(at + e.getMessage());
             }

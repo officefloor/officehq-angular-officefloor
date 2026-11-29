@@ -97,7 +97,7 @@ public class ApplyStatusChange {
             // statement: today's rates, grades, floor and late charge.
             Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
                     claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
-                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref());
+                    claim.corrects(), claim.dueBy(), null, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.ref(), claim.tags());
             changed = changed.withSettledDue(repository.due(live));
         } else if (to == ClaimStatus.SETTLED) {
             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live

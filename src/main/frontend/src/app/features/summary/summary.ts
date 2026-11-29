@@ -38,6 +38,19 @@ import { DueTotals } from './due-totals';
             }
           </tbody>
         </table>
+        <table aria-label="By tag">
+          <thead><tr><th scope="col">Tag</th><th scope="col">Due total</th></tr></thead>
+          <tbody>
+            @for (t of byTag(); track t.tag) {
+              <tr>
+                <th scope="row">{{ t.tag }}</th>
+                <td class="num" [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.due }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="2">No tags.</td></tr>
+            }
+          </tbody>
+        </table>
         <table aria-label="By status">
           <thead><tr><th scope="col">Status</th><th scope="col">Claims</th></tr></thead>
           <tbody>
@@ -86,6 +99,9 @@ export class Summary {
   protected readonly byPeriod = computed(() =>
     this.periods.periods().map((p) => ({ id: p.id, name: p.name, due: this.totals.periodTotal(p) })),
   );
+
+  /** Per tag ever used on the sheet: the due of the claims that count which carry it. */
+  protected readonly byTag = this.totals.byTag;
 
   /** Per status: how many claims on the sheet have it. */
   protected readonly byStatus = this.totals.byStatus;

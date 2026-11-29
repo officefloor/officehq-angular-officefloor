@@ -43,6 +43,13 @@ export interface Claim {
   reminded: string | null;
   /** The external reference, unique on the sheet without regard to case; null for none. */
   ref: string | null;
+  /** The tags: trimmed, lower-cased, without repeats, sorted and comma separated; null for none. */
+  tags: string | null;
+}
+
+/** A claim's tags, sorted; none for a claim without. */
+export function tagsOf(claim: Claim): string[] {
+  return claim.tags ? claim.tags.split(',') : [];
 }
 
 /**
@@ -265,6 +272,8 @@ export interface ClaimValues {
   corrects: string;
   /** The external reference; blank for none. */
   ref: string;
+  /** The tags, comma separated as typed; blank for none. */
+  tags: string;
 }
 
 /** An amount with at most two decimals; a negative one is a correction. */
@@ -300,6 +309,15 @@ export class ClaimsStore {
   readonly selected = signal<ReadonlySet<number>>(new Set());
   /** Counts loads, so a slow answer for a sheet loaded before never overwrites a newer one. */
   private loads = 0;
+  /** Every tag ever used on the sheet, as the store last listed them. */
+  private readonly usedTags = signal<string[]>([]);
+
+  /** Every tag ever used on the sheet, sorted: those the store lists and those the claims carry now. */
+  readonly tags = computed(() => {
+    const all = new Set(this.usedTags());
+    for (const c of this.claims()) for (const t of tagsOf(c)) all.add(t);
+    return [...all].sort();
+  });
 
   /** Each person's claims, newest first. */
   readonly byPerson = computed(() => {
@@ -337,12 +355,15 @@ export class ClaimsStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.claims.set([]);
+    this.usedTags.set([]);
     this.selected.set(new Set());
-    const claims = await firstValueFrom(
-      this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`),
-    );
+    const [claims, tags] = await Promise.all([
+      firstValueFrom(this.http.get<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`)),
+      firstValueFrom(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/tags`)),
+    ]);
     if (load === this.loads) {
       this.claims.set(claims);
+      this.usedTags.set(tags);
       this.loaded.update((n) => n + 1);
     }
   }
