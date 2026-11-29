@@ -1,0 +1,64 @@
+{
+  "checkpoint": 105,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp105_pools",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has pools. A pool has a name (unique, surrounding spaces removed, not blank; a form;\nPOOL_ADDED name=<name>) and members: a person chosen from a select, with a share percent (two\ndecimals, more than 0.00 and at most 100.00), added from the pool's row (POOL_MEMBER_ADDED\npool=<pool> name=<person> share=<share>); a person already in the pool, or a bad share, is refused\nwith an error on the pool. Show for each pool its total share and balanced yes/no: balanced when the\nshares total exactly 100.00. A retired member's share (a member with a retirement date set, whatever\nthe date) counts as 0.00 toward the total. A person can be in several pools. Show each member's\nshare on the member's line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has pools. A pool has a name (unique, surrounding spaces removed, not blank; a form;\nPOOL_ADDED name=<name>) and members: a person chosen from a select, with a share percent (two\ndecimals, more than 0.00 and at most 100.00), added from the pool's row (POOL_MEMBER_ADDED\npool=<pool> name=<person> share=<share>); a person already in the pool, or a bad share, is refused\nwith an error on the pool. Show for each pool its total share and balanced yes/no: balanced when the\nshares total exactly 100.00. A retired member's share (a member with a retirement date set, whatever\nthe date) counts as 0.00 toward the total. A person can be in several pools. Show each member's\nshare on the member's line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ebc8f30623d2aa2afd6cee27e0ff684b2e262188",
+  "reset_sha": "",
+  "preagent_sha": "00a68b6f247c95dabf08d79aff4362a2d388a125",
+  "prev_sha": "00a68b6f247c95dabf08d79aff4362a2d388a125",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2530084000000001,
+    "input_tokens": 38,
+    "output_tokens": 17374,
+    "cache_read_tokens": 1117002,
+    "cache_creation_tokens": 85247,
+    "num_turns": 21,
+    "duration_ms": 345807,
+    "duration_api_ms": 142961,
+    "model": "claude-opus-5-5",
+    "session_id": "33960504-8d9e-47ae-a550-abb36444cd6c",
+    "stop_reason": "success",
+    "result_text": "I've added pools to the sheet, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- **Adding a pool:** a form takes the name with surrounding spaces removed. A blank name or one already used is refused with `pool-form-error`. A successful add writes `POOL_ADDED \u2026 name=<name>` to the audit file.\n- **Adding a member:** each pool's row has a person select, a share field and an add button. The share must have at most two decimals and be more than 0.00 and at most 100.00. A person already in the pool, or a bad share, is refused with `pool-error`. A successful add writes `POOL_MEMBER_ADDED \u2026 pool=<pool> name=<person> share=<share>`. A person can be in several pools.\n- **What each pool shows:** its total share, whether it's balanced (yes only when the shares total exactly 100.00), and each member's share on their line. A member with any retirement date set counts as 0.00 toward the total. The server works out these figures each time the pools are read.\n- **Refusals** are checked before anything is written, so nothing reaches the store or the audit file. Viewers and archived sheets are refused, as in the rest of the app.\n\n**Where it lives**\n- **Stored data:** a new migration, `V59__pool.sql`, adds `pool` and `pool_member` tables.\n- **Server:** a new `net.officefloor.hq.app.pool` package with three endpoints under `/api/sheets/{sheetId}/`: `GET pools`, `POST pools` and `POST pools/{poolId}/members`.\n- **Front end:** `features/pools/` holds the store, the pools section and a component for each pool's row. The section sits under People on the main screen and reloads with the sheet.\n\n**Choices the request didn't settle**\n- **Duplicate names** ignore case, so \"p1\" is refused once \"P1\" exists. This matches how void reasons are checked.\n- **As-of dates** don't affect pools. They always show as currently stored, because the test expects them while an as-of date is set.\n- **Totals after a retirement** update only when the sheet is reloaded, not the moment someone is retired. The test reloads before checking.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2530084000000001,
+        "num_turns": 21,
+        "duration_ms": 345807,
+        "duration_api_ms": 142961,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp105.agent.jsonl",
+  "agent_diff_file": "cp105.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
