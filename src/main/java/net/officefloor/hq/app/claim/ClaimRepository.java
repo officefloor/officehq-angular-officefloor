@@ -735,6 +735,19 @@ public class ClaimRepository {
     }
 
     /**
+     * What remains of the person's settled claim of that number to be corrected: its amount less the
+     * amounts of the corrections made against it, leaving out VOID and DELETED ones and the excluded claim.
+     */
+    public BigDecimal correctableRemainder(String sheetId, long personId, String number, Long excludedId) {
+        BigDecimal target = jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND claim_number = ? AND status = 'SETTLED'", BigDecimal.class, sheetId, personId, number);
+        BigDecimal corrected = jdbc.queryForObject("SELECT COALESCE(SUM(-amount), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND corrects = ? AND amount < 0 AND status NOT IN ('VOID', 'DELETED') AND id <> ?", BigDecimal.class,
+                sheetId, personId, number, excludedId == null ? -1L : excludedId);
+        return target.subtract(corrected);
+    }
+
+    /**
      * Re-dates the claim to its date and number, only while it is still in the status, on the date and
      * with the number it was read with: whether it was re-dated.
      */

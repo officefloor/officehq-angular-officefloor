@@ -23,7 +23,7 @@ public class ApplyClaim {
         }
         var date = request.date() != null ? request.date() : repository.today(claim.sheetId());
         RetiredPeople.refuse(repository, claim.sheetId(), claim.personId(), date);
-        Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects());
+        Corrections.refuse(repository, claim.sheetId(), claim.personId(), request.amount(), request.corrects(), claim.id());
         References.refuse(repository, claim.sheetId(), request.ref(), claim.id());
         Claim edited = new Claim(claim.id(), claim.sheetId(), claim.personId(), request.amount(), date,
                 request.note(), claim.status(), claim.number(),
