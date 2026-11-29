@@ -472,6 +472,38 @@ public class ClaimRepository {
         return locks;
     }
 
+    /** The number of the bulk-settle batch that settled the claim; null when none did. */
+    public Integer batchOf(String sheetId, long claimId) {
+        List<Integer> found = jdbc.query("SELECT settle_batch FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> (Integer) rs.getObject("settle_batch", Integer.class), sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The number of the bulk-settle batch that settled each such claim on the sheet, by claim id. */
+    public java.util.Map<Long, Integer> batchesOf(String sheetId) {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, settle_batch FROM claim WHERE sheet_id = ? AND settle_batch IS NOT NULL",
+                rs -> { out.put(rs.getLong("id"), rs.getInt("settle_batch")); }, sheetId);
+        return out;
+    }
+
+    /** The number of the sheet's last bulk-settle batch; 0 when there has been none. */
+    public int lastBatch(String sheetId) {
+        List<Integer> found = jdbc.queryForList("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? 0 : found.get(0);
+    }
+
+    /** Starts the sheet's next bulk-settle batch: its number (1, 2, ... per sheet). */
+    public int nextBatch(String sheetId) {
+        jdbc.update("UPDATE sheet SET last_settle_batch = last_settle_batch + 1 WHERE id = ?", sheetId);
+        return jdbc.queryForObject("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class, sheetId);
+    }
+
+    /** Marks the claim as settled by the batch. */
+    public void setBatch(String sheetId, long claimId, int batch) {
+        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, claimId);
+    }
+
     /** The last day the claim was reminded, or null when never reminded. */
     public LocalDate remindedOn(String sheetId, long claimId) {
         List<LocalDate> found = jdbc.query("SELECT reminded_on FROM claim WHERE sheet_id = ? AND id = ?",
@@ -586,8 +618,10 @@ public class ClaimRepository {
     /** Moves the claim to its status, only if it is still in the status it was read with. */
     public boolean updateStatus(Claim claim, ClaimStatus from) {
         return kept(jdbc.update(
-                "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1, claim.sheetId(), claim.id());
+                "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?,"
+                        + " settle_batch = CASE WHEN CAST(? AS VARCHAR(20)) IN ('DRAFT', 'OPEN') THEN NULL ELSE settle_batch END"
+                        + " WHERE sheet_id = ? AND id = ? AND status = ?",
+                claim.status().name(), claim.number(), claim.settledDue(), claim.status().name(), claim.sheetId(), claim.id(), from.name()) == 1, claim.sheetId(), claim.id());
     }
 
     /**

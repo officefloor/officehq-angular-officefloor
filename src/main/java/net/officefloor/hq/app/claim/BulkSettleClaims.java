@@ -34,7 +34,7 @@ public class BulkSettleClaims {
         List<ClaimResponse> settled = new ArrayList<>();
         // A viewer, or anyone on an archived sheet, changes nothing: every selected claim is refused.
         if (settings.isReadOnly(request.sheetId(), request.user())) {
-            result.set(new BulkSettled(0, refused + found.size(), settled));
+            result.set(new BulkSettled(0, refused + found.size(), settled, repository.lastBatch(request.sheetId())));
             return;
         }
         for (Claim claim : found) {
@@ -49,6 +49,14 @@ public class BulkSettleClaims {
             record.record(change, changed[0], null, repository, audit, rollup);
             settled.add(changed[0]);
         }
-        result.set(new BulkSettled(settled.size(), refused, settled));
+        // Settling at least one claim makes the bulk settle the sheet's next batch; each claim it settled shows its number.
+        if (!settled.isEmpty()) {
+            int batch = repository.nextBatch(request.sheetId());
+            settled.replaceAll(c -> {
+                repository.setBatch(request.sheetId(), c.id(), batch);
+                return c.withBatch(batch);
+            });
+        }
+        result.set(new BulkSettled(settled.size(), refused, settled, repository.lastBatch(request.sheetId())));
     }
 }

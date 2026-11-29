@@ -97,6 +97,7 @@ import { PeriodsStore } from '../periods/periods-store';
         <button type="button" data-testid="bulk-settle" (click)="bulkSettle()" [disabled]="bulkSettling()">
           Settle selected claims ({{ claims.selected().size }})
         </button>
+        <span>Last batch <strong data-testid="bulk-settle-batch">{{ session.lastBatch() ?? '' }}</strong></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
             refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong></span>
@@ -276,7 +277,7 @@ export class People {
   protected readonly rates = inject(RatesStore);
   protected readonly periods = inject(PeriodsStore);
   private readonly settings = inject(SettingsStore);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');

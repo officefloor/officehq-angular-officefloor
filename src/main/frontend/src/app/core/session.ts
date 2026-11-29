@@ -10,6 +10,8 @@ interface SheetResponse {
   archived: boolean;
   /** The sheet's today on which it was archived (yyyy-mm-dd); null while not archived. */
   archivedOn: string | null;
+  /** The number of the sheet's last bulk-settle batch; 0 when there has been none. */
+  lastBatch: number;
 }
 
 /** The refusal every change gets while the screen shows the sheet as of a date. */
@@ -35,6 +37,8 @@ export class Session {
    * today. Use this — never the real clock — for dates.
    */
   readonly today = computed(() => this.asOf() ?? this.sheetToday());
+  /** The number of the active sheet's last bulk-settle batch; null when there has been none. */
+  readonly lastBatch = signal<number | null>(null);
   private readonly archivedNow = signal(false);
   private readonly archivedOn = signal<string | null>(null);
   /** Whether the active sheet is archived (as of the as-of date, while one is set). */
@@ -104,5 +108,6 @@ export class Session {
     this.sheetToday.set(sheet.today);
     this.archivedNow.set(sheet.archived);
     this.archivedOn.set(sheet.archivedOn ?? null);
+    this.lastBatch.set(sheet.lastBatch || null);
   }
 }

@@ -47,6 +47,8 @@ export interface Claim {
   tags: string | null;
   /** The comments, in the order written: `<user> on <date>: <text>`. */
   comments: string[];
+  /** The number of the bulk-settle batch that settled the claim; null when none did (settled one at a time, or not settled). */
+  batch?: number | null;
 }
 
 /** A claim's tags, sorted; none for a claim without. */
@@ -585,7 +587,7 @@ export class ClaimsStore {
     const claimIds = [...this.selected()];
     if (!claimIds.length) throw new Error('Select the claims to settle.');
     const result = await this.send(
-      this.http.post<{ settled: number; refused: number; claims: Claim[] }>(
+      this.http.post<{ settled: number; refused: number; claims: Claim[]; lastBatch: number }>(
         `/api/sheets/${encodeURIComponent(sheetId)}/bulk-settle`,
         { user, claimIds },
       ),
@@ -594,6 +596,7 @@ export class ClaimsStore {
       const byId = new Map(result.claims.map((c) => [c.id, c]));
       this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
       this.selected.set(new Set());
+      this.session.lastBatch.set(result.lastBatch || null);
     }
     return { settled: result.settled, refused: result.refused };
   }

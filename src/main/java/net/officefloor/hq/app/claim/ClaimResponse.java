@@ -13,36 +13,44 @@ import java.util.List;
  * and the last day, yyyy-mm-dd, a reminder was written for it (null when never reminded);
  * and its external reference (null for none);
  * and its tags, sorted and comma separated (null for none);
- * and its comments, in the order written, one line each: <user> on <date>: <text>. */
+ * and its comments, in the order written, one line each: <user> on <date>: <text>;
+ * and the number of the bulk-settle batch that settled it (null when it was not settled by one). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
         String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded, String ref, String tags,
-        List<String> comments) {
+        List<String> comments, Integer batch) {
 
     /** The claim as locked by the user's open editor (null for none). */
     public ClaimResponse withLockedBy(String by) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded, ref, tags, comments, batch);
     }
 
     /** The claim with the last day it was reminded (null for never). */
     public ClaimResponse withReminded(String on) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on, ref, tags, comments, batch);
+    }
+
+    /** The claim with the number of the bulk-settle batch that settled it (null for none). */
+    public ClaimResponse withBatch(Integer settleBatch) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags, comments, settleBatch);
     }
 
     /** The claim with its comments (oldest first). */
     public ClaimResponse withComments(List<String> lines) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
                 corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
-                lines == null ? List.of() : lines);
+                lines == null ? List.of() : lines, batch);
     }
 
     /** The claim with its status log and comments as the store holds them. */
     public static ClaimResponse from(Claim claim, ClaimRepository repository) {
         java.time.LocalDate on = repository.remindedOn(claim.sheetId(), claim.id());
         return from(claim, repository.logOf(claim.sheetId(), claim.id())).withReminded(on == null ? null : on.toString())
-                .withComments(repository.commentsOf(claim.sheetId(), claim.id()));
+                .withComments(repository.commentsOf(claim.sheetId(), claim.id()))
+                .withBatch(repository.batchOf(claim.sheetId(), claim.id()));
     }
 
     /** The claim with no status log lines (as the audit reads it). */
@@ -55,7 +63,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
-                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of());
+                claim.splitFrom(), null, claim.lateEntry(), null, claim.ref(), claim.tags(), List.of(), null);
     }
 
     private static String money(BigDecimal value) {
