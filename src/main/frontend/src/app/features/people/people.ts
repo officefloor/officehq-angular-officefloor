@@ -236,7 +236,7 @@ const PERSON_COLUMNS = [
     <app-sheet-notes />
     <app-pools #poolList [people]="people()" />
     <app-crews [people]="people()" [labels]="namesWithGrade()" [dues]="duesByPerson()" (totals)="crewTotals.set($event)" (changed)="poolList.reload()" />
-    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" (saved)="periodSaved($event)" (replaced)="periods.set($event)" />
+    <app-periods [periods]="periods()" [dueTotals]="periodDueTotals()" [claimCounts]="periodClaimCounts()" (saved)="periodSaved($event)" (replaced)="periods.set($event)" />
     <app-summary [grades]="gradeSummary()" [periods]="periodSummary()" [statuses]="statusSummary()" [voids]="voidSummary()" [reviewLate]="reviewLateCount()" [pendingLate]="pendingLateCount()" />
     <app-classic-summary [periods]="classicPeriodSummary()" [dueTotal]="classicDueTotal()" />
     <section aria-labelledby="dups-heading">
@@ -1587,6 +1587,19 @@ export class People {
       totals.set(period.name, money(sum));
     }
     return totals;
+  });
+  /** Each period's claim count: the sheet's claims whose due-by falls inside it, VOID and DELETED ones left out. */
+  protected readonly periodClaimCounts = computed(() => {
+    const terms = this.session.terms();
+    const counted = this.claims().filter((c) => c.status !== 'VOID' && c.status !== 'DELETED');
+    const result = new Map<string, number>();
+    for (const period of this.periods()) {
+      result.set(period.name, counted.filter((c) => {
+        const due = dueBy(c, terms);
+        return due >= period.from && due <= period.to;
+      }).length);
+    }
+    return result;
   });
   protected readonly dueText = dueText;
   /** Per grade: the people on it today (retired people excluded), their due-totals added up (n/a adds nothing), and how many are active. */

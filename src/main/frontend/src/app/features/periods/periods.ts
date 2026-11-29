@@ -161,6 +161,7 @@ export function periodOf(periods: readonly Period[], date: string): Period | nul
             (<span data-testid="period-fy">{{ fiscalYearOf(p.from, session.fiscalStartMonth()) }}</span>)
             — due
             <span data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</span>
+            — claims <span data-testid="period-claims-count">{{ claimCounts().get(p.name) ?? 0 }}</span>
             — cap <span data-testid="period-cap">{{ p.cap ?? '' }}</span>
             — closed <span data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</span>
             @if (!p.closed) {
@@ -228,6 +229,8 @@ export class Periods {
   readonly periods = input.required<Period[]>();
   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
   readonly dueTotals = input.required<Map<string, string>>();
+  /** Each period's count of claims belonging to it (VOID and DELETED left out), by period name. */
+  readonly claimCounts = input.required<Map<string, number>>();
   /** A period was added or changed. */
   readonly saved = output<Period>();
   /** The whole period list changed (periods were removed): the sheet's periods now. */
