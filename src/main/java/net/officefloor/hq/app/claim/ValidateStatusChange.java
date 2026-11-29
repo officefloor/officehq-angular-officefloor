@@ -24,7 +24,7 @@ public class ValidateStatusChange {
         try {
             parsed = ClaimStatus.Action.valueOf(action.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new InvalidClaimException("Choose open, settle, void, approve, reject, resettle, delete or restore.");
+            throw new InvalidClaimException("Choose open, settle, void, approve, reject, resettle, delete, restore or review.");
         }
         String reason = null;
         if (parsed == ClaimStatus.Action.REJECT) {

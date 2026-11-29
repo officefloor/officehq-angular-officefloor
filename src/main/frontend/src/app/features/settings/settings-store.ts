@@ -62,7 +62,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding', 'review-threshold'] as const;
 
 /** The rounding modes a sheet may set (blank for none: the policy date decides). */
 export const ROUNDING_MODES = ['half-up', 'half-even'] as const;
@@ -125,6 +125,8 @@ export interface SettingsChange {
   proofThreshold?: string | null;
   /** Two decimals: above it a claim needs a note to be opened; null or blank for none. */
   noteThreshold?: string | null;
+  /** Two decimals: an opened claim due above it goes to REVIEW; null or blank for none. */
+  reviewThreshold?: string | null;
   /** half-up or half-even; null or blank for none. */
   rounding?: string | null;
   /** Each action's permitted roles to save, by key perm-<action>; blank for the standing rule. */
@@ -235,6 +237,8 @@ export class SettingsStore {
   readonly proofThreshold = computed(() => this.onToday('proof-threshold') || null);
   /** The note threshold in force on the sheet's today (two decimals); null for none. */
   readonly noteThreshold = computed(() => this.onToday('note-threshold') || null);
+  /** The review threshold in force on the sheet's today (two decimals); null for none. */
+  readonly reviewThreshold = computed(() => this.onToday('review-threshold') || null);
   /** The rounding mode in force on the sheet's today; blank for none. */
   readonly rounding = computed(() => this.onToday('rounding') || '');
   /** The rounding mode in force on the date; blank for none (the policy date decides). */
@@ -318,6 +322,7 @@ export class SettingsStore {
     if ('cap' in change) keys.push('cap');
     if ('proofThreshold' in change) keys.push('proof-threshold');
     if ('noteThreshold' in change) keys.push('note-threshold');
+    if ('reviewThreshold' in change) keys.push('review-threshold');
     if ('rounding' in change) keys.push('rounding');
     const gradeTerms: Record<string, string | null> = {};
     for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
@@ -353,6 +358,7 @@ export class SettingsStore {
         cap: change.cap ?? null,
         proofThreshold: change.proofThreshold ?? null,
         noteThreshold: change.noteThreshold ?? null,
+        reviewThreshold: change.reviewThreshold ?? null,
         rounding: change.rounding ?? null,
         gradeTerms,
         gradeGrace,

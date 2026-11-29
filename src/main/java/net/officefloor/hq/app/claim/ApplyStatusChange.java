@@ -32,6 +32,9 @@ public class ApplyStatusChange {
                 to = ClaimStatus.PENDING;
             }
         }
+        if (action == ClaimStatus.Action.OPEN && goesToReview(claim, repository, settings)) {
+            to = ClaimStatus.REVIEW;
+        }
         Claim changed = claim.withStatus(to, claim.number());
         if (action == ClaimStatus.Action.RESETTLE) {
             // Re-settling freezes the figure the claim would have today as an open claim bound by no
@@ -49,7 +52,15 @@ public class ApplyStatusChange {
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        if (action == ClaimStatus.Action.OPEN) {
+        if (action == ClaimStatus.Action.OPEN && to == ClaimStatus.REVIEW) {
+            // Held for a steward's review: who opened it is recorded, the number waits for the review.
+            changed = changed.withOpenedBy(request.user());
+            repository.updateNumber(changed);
+        } else if (action == ClaimStatus.Action.REVIEW) {
+            // Reviewed: open now, and numbered; who opened it stays as recorded.
+            changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()));
+            repository.updateNumber(changed);
+        } else if (action == ClaimStatus.Action.OPEN) {
             // Numbered only once the claim is ours to open, so a refused opening never takes a number.
             changed = changed.withStatus(action.to, repository.nextNumber(claim.sheetId(), claim.dueBy()))
                     .withOpenedBy(request.user());
@@ -62,6 +73,14 @@ public class ApplyStatusChange {
         resettlement.set(new Resettlement(claim.settledDue(), changed.settledDue(),
                 claim.status() == ClaimStatus.SETTLED));
         response.set(ClaimResponse.from(changed, repository));
+    }
+
+    /** Whether opening the claim sends it to REVIEW: its due is above the review threshold in force on its date. */
+    static boolean goesToReview(Claim claim, ClaimRepository repository, SettingRepository settings) {
+        BigDecimal threshold = settings.reviewThresholdOn(claim.sheetId(), claim.date());
+        if (threshold == null) return false;
+        BigDecimal due = repository.due(claim);
+        return due != null && due.compareTo(threshold) > 0;
     }
 
     /**
@@ -144,6 +163,9 @@ public class ApplyStatusChange {
                 throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted"
                         + (deletedOn == null ? "." : " (" + deletedOn + ")."));
             }
+        }
+        if (action == ClaimStatus.Action.REVIEW && !steward) {
+            throw new InvalidClaimException("Only a steward can review a claim.");
         }
         if (action == ClaimStatus.Action.RESETTLE && !steward) {
             throw new InvalidClaimException("Only a steward can re-settle a settled claim.");

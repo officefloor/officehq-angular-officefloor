@@ -33,21 +33,26 @@ public class BulkOpenClaims {
         boolean allowed = settings.allows(request.sheetId(), request.user(), "open")
                 && !settings.isReadOnly(request.sheetId(), request.user());
         for (Claim claim : found) {
+            // A claim whose due is above the review threshold goes to REVIEW, and counts as opened.
+            boolean review = allowed && ApplyStatusChange.goesToReview(claim, repository, settings);
+            ClaimStatus to = review ? ClaimStatus.REVIEW : ClaimStatus.OPEN;
             if (!allowed || !ClaimStatus.Action.OPEN.allowedFrom(claim.status())
                     || periods.closedOn(request.sheetId(), claim.dueBy()).isPresent()
                     || !NoteRule.allowsOpen(claim, repository, settings)
                     || repository.capReached(claim) != null
-                    || !repository.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
+                    || !repository.updateStatus(claim.withStatus(to, claim.number()), claim.status())) {
                 refused++;
                 continue;
             }
-            Claim changed = claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.dueBy()))
-                    .withOpenedBy(request.user());
+            Claim changed = review
+                    ? claim.withStatus(ClaimStatus.REVIEW, claim.number()).withOpenedBy(request.user())
+                    : claim.withStatus(ClaimStatus.OPEN, repository.nextNumber(request.sheetId(), claim.dueBy()))
+                            .withOpenedBy(request.user());
             repository.updateNumber(changed);
             repository.log(changed, request.user());
             ClaimResponse response = ClaimResponse.from(changed, repository);
-            audit.record(ClaimAudit.line(ClaimStatus.Action.OPEN.event, request.sheetId(), request.user(), response,
-                    changed.number(), repository));
+            audit.record(ClaimAudit.line(review ? "CLAIM_REVIEW" : ClaimStatus.Action.OPEN.event, request.sheetId(),
+                    request.user(), response, changed.number(), repository));
             rollup.record(request.sheetId(), request.user());
             opened.add(response);
         }

@@ -75,12 +75,13 @@ export function isCorrection(claim: Claim): boolean {
  * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may also
  * void a SETTLED claim within 7 days of its settlement. A clerk settling a claim above the clerk limit
  * leaves it PENDING; a steward approves it (SETTLED) or rejects it (OPEN). A DRAFT may be DELETED (it
- * counts nowhere) and restored to DRAFT on the sheet's today it was deleted.
+ * counts nowhere) and restored to DRAFT on the sheet's today it was deleted. Opening a claim whose due is
+ * above the review threshold leaves it in REVIEW (unnumbered, counting nowhere) until a steward reviews it (OPEN).
  */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** A status change asked for on the screen. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle' | 'delete' | 'restore' | 'review';
 
 /** Whether a claim in this status is open or waiting on a steward: live, it goes overdue and is held. */
 export function isOpenStatus(status: ClaimStatus): boolean {
@@ -122,7 +123,7 @@ export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold
 }
 
 /** A status log line: `<STATUS> by <user> on <date> due=<due>`. */
-const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+const LOG_LINE = /^(DRAFT|OPEN|PENDING|SETTLED|VOID|REVIEW) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
 
 /**
  * The status the claim had at the end of the day (yyyy-mm-dd), as its status log records it: the

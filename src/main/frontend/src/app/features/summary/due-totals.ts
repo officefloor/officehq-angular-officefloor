@@ -7,7 +7,7 @@ import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 
 /** Every status a claim may be counted under. */
-export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
 export function trimmedSum(figures: readonly bigint[]): bigint {

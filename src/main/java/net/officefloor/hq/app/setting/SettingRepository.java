@@ -36,6 +36,8 @@ public class SettingRepository {
     public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
     /** The due above which a claim needs a note to be opened (two decimals); blank for none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
+    /** The due above which an opened claim goes to REVIEW (dated like the floor; two decimals); blank for none. */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** Days after an open period's to-date before a change of today closes it (whole days, not dated); blank for off. */
@@ -213,7 +215,7 @@ public class SettingRepository {
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
             gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, gradeGraceKey("A"), gradeGraceKey("B"),
-            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"), ROUNDING);
+            gradeGraceKey("C"), gradeProofKey("A"), gradeProofKey("B"), gradeProofKey("C"), ROUNDING, REVIEW_THRESHOLD);
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -448,6 +450,12 @@ public class SettingRepository {
     public BigDecimal proofThresholdOn(String sheetId, String grade, LocalDate date) {
         String own = grade == null || grade.isBlank() ? null : settingOn(sheetId, gradeProofKey(grade.trim()), date);
         return own != null && !own.isEmpty() ? new BigDecimal(own).setScale(2) : proofThresholdOn(sheetId, date);
+    }
+
+    /** The review threshold in force on the date, or null for none. */
+    public BigDecimal reviewThresholdOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, REVIEW_THRESHOLD, date);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 
     /** The note threshold in force on the date, or null for none. */

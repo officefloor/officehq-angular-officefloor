@@ -152,7 +152,7 @@ public class PoolRepository {
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(member);
                     if (current) totals.merge(poolId, share, BigDecimal::add);
                 }, day, day, sheetId);
-        BigDecimal sheetPot = pot(sheetId);
+        BigDecimal sheetPot = pot(sheetId, day);
         Set<Long> held = heldToday(sheetId, day);
         Map<Long, PoolResponse> shown = new HashMap<>();
         for (Long id : pools.keySet()) {
@@ -185,11 +185,13 @@ public class PoolRepository {
         }
     }
 
-    /** The sheet's pot (two decimals), or null when it has none. */
-    private BigDecimal pot(String sheetId) {
-        List<String> found = jdbc.queryForList(
-                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'pot'", String.class,
-                sheetId);
+    /** The sheet's pot (two decimals), or null when it has none; as saved by the as-of date when one is given. */
+    private BigDecimal pot(String sheetId, Date asOf) {
+        List<String> found = asOf == null
+                ? jdbc.queryForList("SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'pot'",
+                        String.class, sheetId)
+                : jdbc.queryForList("SELECT setting_value FROM sheet_setting_log WHERE sheet_id = ? AND setting_key = 'pot'"
+                        + " AND made_on <= ? ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, asOf);
         String v = found.isEmpty() || found.get(0) == null ? "" : found.get(0).trim();
         return v.isEmpty() ? null : new BigDecimal(v).setScale(2, RoundingMode.HALF_UP);
     }

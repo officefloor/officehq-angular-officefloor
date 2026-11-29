@@ -16,5 +16,5 @@ public record SettingsRequest(String user, String clerkLimit, String floor, Stri
         java.util.Map<String, String> froms, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent,
-        String fiscalStartMonth, String alertThreshold, String rounding) {
+        String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
 }

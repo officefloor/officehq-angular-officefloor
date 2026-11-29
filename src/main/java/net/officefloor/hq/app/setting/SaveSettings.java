@@ -52,6 +52,9 @@ public class SaveSettings {
         if (settings.setNoteThreshold()) {
             saveDated(settings, repository, SettingRepository.NOTE_THRESHOLD, settings.noteThreshold(), settings.by());
         }
+        if (settings.setReviewThreshold()) {
+            saveDated(settings, repository, SettingRepository.REVIEW_THRESHOLD, settings.reviewThreshold(), settings.by());
+        }
         if (settings.setRounding()) {
             saveDated(settings, repository, SettingRepository.ROUNDING, settings.rounding(), settings.by());
         }

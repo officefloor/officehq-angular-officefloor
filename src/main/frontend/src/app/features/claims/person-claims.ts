@@ -177,6 +177,8 @@ import { TemplatesStore } from '../templates/templates-store';
                   [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
                 <button type="button" data-testid="claim-approve" (click)="change(c, 'approve')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+                <button type="button" data-testid="claim-review" (click)="change(c, 'review')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Review claim of ' + c.amount + ' on ' + c.date">Review</button>
                 <button type="button" data-testid="claim-resettle" (click)="change(c, 'resettle')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
                 <button type="button" data-testid="claim-delete" (click)="change(c, 'delete')" [disabled]="changing() === c.id"

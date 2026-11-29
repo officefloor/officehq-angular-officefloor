@@ -10,7 +10,14 @@ public class RecordStatusChanged {
         ClaimStatus.Action action = request.action();
         // A clerk's settling above the clerk limit left the claim pending.
         boolean pending = ClaimStatus.PENDING.name().equals(changed.status());
-        String event = pending ? "CLAIM_PENDING" : action.event;
+        // An opening whose due is above the review threshold left the claim in REVIEW.
+        boolean review = ClaimStatus.REVIEW.name().equals(changed.status());
+        String event = pending ? "CLAIM_PENDING" : review ? "CLAIM_REVIEW" : action.event;
+        if (action == ClaimStatus.Action.REVIEW) {
+            // The review, then the opening it makes (numbered then).
+            audit.record(ClaimAudit.line(action.event, request.sheetId(), request.user(), changed, null, repository));
+            event = ClaimStatus.Action.OPEN.event;
+        }
         String tail = "";
         if (!pending && (action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE)) {
             tail = " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue());

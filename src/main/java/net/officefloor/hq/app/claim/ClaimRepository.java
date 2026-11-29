@@ -670,7 +670,7 @@ public class ClaimRepository {
     public boolean updateStatus(Claim claim, ClaimStatus from) {
         return kept(jdbc.update(
                 "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?,"
-                        + " settle_batch = CASE WHEN CAST(? AS VARCHAR(20)) IN ('DRAFT', 'OPEN') THEN NULL ELSE settle_batch END"
+                        + " settle_batch = CASE WHEN CAST(? AS VARCHAR(20)) IN ('DRAFT', 'OPEN', 'REVIEW') THEN NULL ELSE settle_batch END"
                         + " WHERE sheet_id = ? AND id = ? AND status = ?",
                 claim.status().name(), claim.number(), claim.settledDue(), claim.status().name(), claim.sheetId(), claim.id(), from.name()) == 1, claim.sheetId(), claim.id());
     }

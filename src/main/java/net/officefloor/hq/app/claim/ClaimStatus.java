@@ -7,7 +7,9 @@ package net.officefloor.hq.app.claim;
  * deleted draft: it counts nowhere and can only be restored (back to DRAFT) on the sheet's today it was deleted.
  */
 public enum ClaimStatus {
-    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
+    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED,
+    /** Opened with a due above the review threshold: unnumbered, counts nowhere, until a steward reviews it (OPEN). */
+    REVIEW;
 
     /** Whether the claim is open or waiting on a steward: both are live, go overdue and are held. */
     public boolean isOpen() {
@@ -18,12 +20,13 @@ public enum ClaimStatus {
     public enum Action {
         OPEN(ClaimStatus.OPEN, "CLAIM_OPENED", "Only a draft claim can be opened."),
         SETTLE(ClaimStatus.SETTLED, "CLAIM_SETTLED", "Only an open claim can be settled."),
-        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided."),
+        VOID(ClaimStatus.VOID, "CLAIM_VOIDED", "Only a draft, open, pending, review or settled claim can be voided."),
         APPROVE(ClaimStatus.SETTLED, "CLAIM_APPROVED", "Only a pending claim can be approved."),
         REJECT(ClaimStatus.OPEN, "CLAIM_REJECTED", "Only a pending claim can be rejected."),
         RESETTLE(ClaimStatus.SETTLED, "CLAIM_RESETTLED", "Only a settled claim can be re-settled."),
         DELETE(ClaimStatus.DELETED, "CLAIM_DELETED", "Only a draft claim can be deleted."),
-        RESTORE(ClaimStatus.DRAFT, "CLAIM_RESTORED", "Only a deleted claim can be restored.");
+        RESTORE(ClaimStatus.DRAFT, "CLAIM_RESTORED", "Only a deleted claim can be restored."),
+        REVIEW(ClaimStatus.OPEN, "CLAIM_REVIEWED", "Only a claim in review can be reviewed.");
 
         final ClaimStatus to;
         final String event;
@@ -39,11 +42,12 @@ public enum ClaimStatus {
             return switch (this) {
                 case OPEN -> from == DRAFT;
                 case SETTLE -> from == ClaimStatus.OPEN;
-                case VOID -> from == DRAFT || from.isOpen() || from == ClaimStatus.SETTLED;
+                case VOID -> from == DRAFT || from.isOpen() || from == ClaimStatus.SETTLED || from == ClaimStatus.REVIEW;
                 case APPROVE, REJECT -> from == PENDING;
                 case RESETTLE -> from == ClaimStatus.SETTLED;
                 case DELETE -> from == DRAFT;
                 case RESTORE -> from == DELETED;
+                case REVIEW -> from == ClaimStatus.REVIEW;
             };
         }
     }

@@ -59,6 +59,8 @@ public class ValidateSettings {
         boolean setFiscal = keys.contains(SettingRepository.FISCAL_START_MONTH);
         String rounding = request == null || request.rounding() == null ? "" : request.rounding().trim();
         boolean setRounding = keys.contains(SettingRepository.ROUNDING);
+        String review = request == null || request.reviewThreshold() == null ? "" : request.reviewThreshold().trim();
+        boolean setReview = keys.contains(SettingRepository.REVIEW_THRESHOLD);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -91,6 +93,9 @@ public class ValidateSettings {
         }
         if (setNote && !note.isEmpty() && !MONEY.matcher(note).matches()) {
             throw new InvalidSettingException("Enter a note threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setReview && !review.isEmpty() && !MONEY.matcher(review).matches()) {
+            throw new InvalidSettingException("Enter a review threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
         }
         if (setEntry && !entry.isEmpty() && !isDate(entry)) {
             throw new InvalidSettingException("Enter an entry date as yyyy-mm-dd, or leave it blank for off.");
@@ -205,7 +210,8 @@ public class ValidateSettings {
                 setFiscal, setFiscal ? (fiscal.isEmpty() ? String.valueOf(SettingRepository.DEFAULT_FISCAL_START_MONTH)
                         : String.valueOf(Integer.parseInt(fiscal))) : null,
                 setAlert, setAlert ? (alert.isEmpty() ? "" : new BigDecimal(alert).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
-                setRounding, setRounding ? rounding : null));
+                setRounding, setRounding ? rounding : null,
+                setReview, setReview && !review.isEmpty() ? new BigDecimal(review).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
     }
 
     private static boolean isDate(String value) {

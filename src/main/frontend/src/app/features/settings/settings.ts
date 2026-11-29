@@ -300,6 +300,26 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (input)="setFrom('note-threshold', $any($event.target).value); noteTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-note-threshold-current">{{ store.noteThreshold() ?? '' }}</strong></span>
+        <label for="setting-review-threshold">Review threshold: a claim due above it goes to review when opened (blank for none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          size="10"
+          [value]="reviewThreshold()"
+          (input)="reviewThreshold.set($any($event.target).value); reviewTouched.set(true); settingsError.set(null)"
+          (focus)="reviewTouched.set(true)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (blank for today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['review-threshold'] ?? ''"
+          (input)="setFrom('review-threshold', $any($event.target).value); reviewTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-review-threshold-current">{{ store.reviewThreshold() ?? '' }}</strong></span>
         <label for="setting-rounding">Rounding mode: half-up or half-even (blank for none: the policy date decides)</label>
         <input
           id="setting-rounding"
@@ -481,6 +501,8 @@ export class Settings {
   /** Shows the note threshold in force until edited, so clearing it is a change. */
   protected readonly noteThreshold = linkedSignal(() => this.store.noteThreshold() ?? '');
   protected readonly noteTouched = signal(false);
+  protected readonly reviewThreshold = linkedSignal(() => this.store.reviewThreshold() ?? '');
+  protected readonly reviewTouched = signal(false);
   /** Shows the rounding mode in force until edited, so clearing it is a change. */
   protected readonly rounding = linkedSignal(() => this.store.rounding());
   protected readonly roundingTouched = signal(false);
@@ -656,6 +678,14 @@ export class Settings {
       }
       change.noteThreshold = note || null;
     }
+    if (this.reviewTouched()) {
+      const review = this.reviewThreshold().trim();
+      if (review && !LIMIT.test(review)) {
+        this.settingsError.set('Enter a review threshold of 0.00 or more, with at most two decimals, or leave it blank for none.');
+        return;
+      }
+      change.reviewThreshold = review || null;
+    }
     if (this.roundingTouched()) {
       const rounding = this.rounding().trim();
       if (rounding && !(ROUNDING_MODES as readonly string[]).includes(rounding)) {
@@ -687,7 +717,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.roundingTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.roundingTouched() && !this.reviewTouched() && !this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.alertTouched() && !this.parentTouched() && !this.fiscalTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -717,6 +747,7 @@ export class Settings {
       this.capTouched.set(false);
       this.proofTouched.set(false);
       this.noteTouched.set(false);
+      this.reviewTouched.set(false);
       this.roundingTouched.set(false);
       this.froms.set({});
       this.perms.set({});

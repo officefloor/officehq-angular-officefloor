@@ -151,15 +151,17 @@ public class AddPastedClaims {
         ValidStatusChange change = new ValidStatusChange(claim.sheetId(), user, ClaimStatus.Action.OPEN, null);
         ClosedPeriods.refuse(periods, claim.sheetId(), claim.dueBy());
         ApplyStatusChange.refuse(change, claim, claims, settings);
-        if (!claims.updateStatus(claim.withStatus(ClaimStatus.OPEN, claim.number()), claim.status())) {
+        boolean review = ApplyStatusChange.goesToReview(claim, claims, settings);
+        ClaimStatus to = review ? ClaimStatus.REVIEW : ClaimStatus.OPEN;
+        if (!claims.updateStatus(claim.withStatus(to, claim.number()), claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }
-        Claim changed = claim.withStatus(ClaimStatus.OPEN, claims.nextNumber(claim.sheetId(), claim.dueBy()))
-                .withOpenedBy(user);
+        Claim changed = (review ? claim.withStatus(to, claim.number())
+                : claim.withStatus(to, claims.nextNumber(claim.sheetId(), claim.dueBy()))).withOpenedBy(user);
         claims.updateNumber(changed);
         claims.log(changed, user);
         ClaimResponse response = ClaimResponse.from(changed, claims);
-        audit.record(ClaimAudit.line(ClaimStatus.Action.OPEN.event, claim.sheetId(), user, response,
+        audit.record(ClaimAudit.line(review ? "CLAIM_REVIEW" : ClaimStatus.Action.OPEN.event, claim.sheetId(), user, response,
                 changed.number(), claims));
         rollup.record(claim.sheetId(), user);
         return changed;
