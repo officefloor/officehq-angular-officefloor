@@ -7,7 +7,7 @@ package net.officefloor.hq.app.person;
 public record PersonResponse(long id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom,
         boolean held, java.util.List<HoldSpan> holds, java.util.List<GradeFrom> grades, String terms, String contact, Boolean clashing, String origin,
-        java.util.List<RetirementSpan> retirements, String tags) {
+        java.util.List<RetirementSpan> retirements, String tags, java.util.List<String> snapshots) {
 
     /** A past retirement as the screen sees it: its from-date and the day unretired (yyyy-mm-dd). */
     public record RetirementSpan(String from, String to) {
@@ -34,6 +34,11 @@ public record PersonResponse(long id, String name, String grade, long version, i
 
     /** As above, with the sheet they were transferred from (blank for none; null where not worked out: the screen keeps what it showed). */
     public static PersonResponse from(Person person, Boolean clashing, String origin) {
+        return from(person, clashing, origin, null);
+    }
+
+    /** As above, with their snapshot lines, oldest first (null where not worked out: the screen keeps what it showed). */
+    public static PersonResponse from(Person person, Boolean clashing, String origin, java.util.List<String> snapshots) {
         return new PersonResponse(person.id(), person.name(), person.grade(), person.version(),
                 person.statementCount(), person.statedTotal(),
                 person.statementDate() == null ? null : person.statementDate().toString(),
@@ -45,6 +50,6 @@ public record PersonResponse(long id, String name, String grade, long version, i
                 person.terms() == null ? "" : person.terms().toString(),
                 person.contact() == null ? "" : person.contact(), clashing, origin,
                 person.retirements().stream().map(r -> new RetirementSpan(r.from().toString(), r.to().toString())).toList(),
-                person.tags() == null ? "" : person.tags());
+                person.tags() == null ? "" : person.tags(), snapshots);
     }
 }

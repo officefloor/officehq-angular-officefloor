@@ -9,12 +9,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 /** Responds with the people on the sheet, in the order they were added (as they stood on the as-of date, when given). */
 public class ListPeople {
     public void list(@PathVariable("sheetId") String sheetId, @RequestParam(value = "asOf", required = false) String asOf,
-            PersonRepository repository, ObjectResponse<List<PersonResponse>> response) {
+            PersonRepository repository, net.officefloor.hq.app.Rollup rollup, ObjectResponse<List<PersonResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
         var date = AsOfDate.parse(asOf);
         java.util.Set<Long> clashing = repository.clashing(id);
         java.util.Map<Long, String> origins = repository.origins(id);
+        java.util.Map<Long, List<String>> snapshots = rollup.snapshots(id, date);
         response.send((date == null ? repository.list(id) : repository.listAsOf(id, date)).stream()
-                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""))).toList());
+                .map(p -> PersonResponse.from(p, clashing.contains(p.id()), origins.getOrDefault(p.id(), ""),
+                        snapshots.getOrDefault(p.id(), List.of()))).toList());
     }
 }

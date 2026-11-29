@@ -148,9 +148,25 @@ public class Rollup {
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
         for (Person person : people.list(sheetId)) {
-            audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total="
-                    + text(figures(sheetId, person, today, cap).due()));
+            BigDecimal due = figures(sheetId, person, today, cap).due();
+            audit.record("SNAPSHOT sheet=" + sheetId + " by=" + user + " name=" + person.name() + " due-total=" + text(due));
+            jdbc.update("INSERT INTO person_snapshot (sheet_id, person_id, left_on, due_total) VALUES (?, ?, ?, ?)",
+                    sheetId, person.id(), today, due);
         }
+    }
+
+    /**
+     * Every person's snapshot lines, oldest first, as "<the day being left> <due-total>" (n/a for none):
+     * all of them, or when an as-of date is given those for days before it.
+     */
+    public Map<Long, List<String>> snapshots(String sheetId, java.time.LocalDate asOf) {
+        Map<Long, List<String>> lines = new HashMap<>();
+        jdbc.query("SELECT person_id, left_on, due_total FROM person_snapshot WHERE sheet_id = ?"
+                + (asOf == null ? "" : " AND left_on < ?") + " ORDER BY id", rs -> {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(rs.getDate(2).toLocalDate() + " " + text(money(rs.getBigDecimal(3))));
+                }, asOf == null ? new Object[] { sheetId } : new Object[] { sheetId, asOf });
+        return lines;
     }
 
     /** The person's claimed, due-total and overdue-total figures on the date. */
