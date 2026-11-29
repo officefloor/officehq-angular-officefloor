@@ -15,56 +15,57 @@ import java.time.LocalDate;
  * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
  * statement leaves it unbound; from that day on it is an open claim like any other. Proofs is the number
  * of proofs added to it. Split-from is the number of the open claim it was split off (null for any other).
+ * Late entry says it was added while the period its date falls in was soft-closed.
  */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
         ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
-        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs, String splitFrom) {
+        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil, int proofs, String splitFrom, boolean lateEntry) {
 
     Claim withStatus(ClaimStatus to, String number) {
-        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
+        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     Claim withSettledDue(BigDecimal due) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     Claim withOpenedBy(String by) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     /** The claim moved to another person, unbound from any statement. */
     Claim withPerson(long to) {
-        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom);
+        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
     public Claim withStated(boolean bound, BigDecimal due) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,
-                bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom);
+                bound ? due : null, corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     /** The claim deferred until the date; it keeps what a statement bound it to (a deferred claim counts in no total). */
     Claim withDeferredUntil(LocalDate until) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, until, proofs, splitFrom);
+                corrects, dueBy, until, proofs, splitFrom, lateEntry);
     }
 
     /** The claim re-dated to the date with the number; its due-by and what a statement bound it to stay. */
     Claim withDate(LocalDate to, String newNumber) {
         return new Claim(id, sheetId, personId, amount, to, note, status, newNumber, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, deferredUntil, proofs, splitFrom);
+                corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     /** The claim with one more proof. */
     Claim withProofAdded() {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, deferredUntil, proofs + 1, splitFrom);
+                corrects, dueBy, deferredUntil, proofs + 1, splitFrom, lateEntry);
     }
 
     /** The claim with the amount, unbound from any statement (what a split leaves it). */
     Claim withAmountUnbound(BigDecimal to) {
         return new Claim(id, sheetId, personId, to, date, note, status, number, settledDue, openedBy, false, null,
-                corrects, dueBy, deferredUntil, proofs, splitFrom);
+                corrects, dueBy, deferredUntil, proofs, splitFrom, lateEntry);
     }
 
     /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */

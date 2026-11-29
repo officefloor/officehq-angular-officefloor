@@ -37,6 +37,8 @@ export interface Claim {
   splitFrom: string | null;
   /** The signed-in user whose open editor locks the claim for everyone else; null when none does. */
   lockedBy: string | null;
+  /** Whether it was added while the period its date falls in was soft-closed. */
+  lateEntry: boolean;
 }
 
 /**

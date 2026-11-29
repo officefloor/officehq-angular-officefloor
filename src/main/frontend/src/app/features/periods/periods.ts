@@ -81,12 +81,14 @@ import { DueTotals } from '../summary/due-totals';
                 <td data-testid="period-from">{{ p.from }}</td>
                 <td data-testid="period-to">{{ p.to }}</td>
                 <td class="num" data-testid="period-due-total">{{ totals.periodTotal(p) }}</td>
-                <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+                <td data-testid="period-closed">{{ p.closed ? (p.soft ? 'soft' : 'yes') : 'no' }}</td>
                 <td>
-                  @if (!p.closed) {
+                  @if (!p.closed || p.soft) {
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
                       [attr.aria-label]="'Close period ' + p.name">Close</button>
                   }
+                  <button type="button" data-testid="period-soft-close" (click)="softClose(p.id)" [disabled]="closing() === p.id"
+                    [attr.aria-label]="'Soft-close period ' + p.name">Soft close</button>
                   <button type="button" data-testid="period-reopen" (click)="reopen(p.id)" [disabled]="closing() === p.id"
                     [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
                   @if (rowErrors().get(p.id); as err) {
@@ -158,6 +160,10 @@ export class Periods {
 
   protected close(id: number): Promise<void> {
     return this.act(id, () => this.store.close(id));
+  }
+
+  protected softClose(id: number): Promise<void> {
+    return this.act(id, () => this.store.softClose(id));
   }
 
   protected reopen(id: number): Promise<void> {

@@ -12,6 +12,12 @@ public final class PeriodCloser {
     /** Closes the open period now as the user, fixing its due-totals; the closed period. */
     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
             net.officefloor.hq.app.person.PersonRepository people) throws InvalidPeriodException {
+        return closeNow(period, user, repository, claims, people, false);
+    }
+
+    /** Closes (soft when soft) the period now as the user, fixing its due-totals; the closed period. */
+    public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
+            net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         var holds = people.holdsBySheet(period.sheetId());
         var today = claims.today(period.sheetId());
@@ -30,17 +36,17 @@ public final class PeriodCloser {
             }
         }
         total = total.setScale(2);
-        if (!repository.close(period, total, user)) {
+        if (!repository.close(period, total, user, soft)) {
             throw new InvalidPeriodException("That period is already closed.");
         }
         perPerson.replaceAll((k, v) -> v.setScale(2));
         repository.fixPersonTotals(period, perPerson);
-        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson);
+        return new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), true, total, perPerson, soft);
     }
 
-    /** The PERIOD_CLOSED line of a period closed by the user. */
+    /** The PERIOD_CLOSED (PERIOD_SOFT_CLOSED for a soft close) line of a period closed by the user. */
     public static String line(Period period, String user) {
-        return "PERIOD_CLOSED sheet=" + period.sheetId() + " by=" + user + " period="
+        return (period.soft() ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + period.sheetId() + " by=" + user + " period="
                 + period.name() + " total=" + period.closedTotal().toPlainString();
     }
 }

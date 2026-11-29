@@ -16,6 +16,8 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total for it fixed when it was closed, by person id; empty while open. */
   personTotals: Record<string, string>;
+  /** Whether a closed period is soft-closed: its figures are fixed, but its claims can still change. */
+  soft: boolean;
 }
 
 /** A date as yyyy-mm-dd. */
@@ -100,12 +102,17 @@ export class PeriodsStore {
     return this.change(id, 'close');
   }
 
+  /** Soft-closes an open period, fixing its figures while its claims stay open to change. */
+  softClose(id: number): Promise<void> {
+    return this.change(id, 'soft-close');
+  }
+
   /** Reopens a closed period, making its due-total live again; the store refuses all but a steward. */
   reopen(id: number): Promise<void> {
     return this.change(id, 'reopen');
   }
 
-  private async change(id: number, action: 'close' | 'reopen'): Promise<void> {
+  private async change(id: number, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');

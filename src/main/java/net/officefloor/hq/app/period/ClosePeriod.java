@@ -13,6 +13,6 @@ public class ClosePeriod {
     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
             net.officefloor.hq.app.person.PersonRepository people,
             Out<Period> closed) throws InvalidPeriodException {
-        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people));
+        closed.set(PeriodCloser.closeNow(request.period(), request.user(), repository, claims, people, request.soft()));
     }
 }

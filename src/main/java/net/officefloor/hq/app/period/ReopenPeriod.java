@@ -11,6 +11,6 @@ public class ReopenPeriod {
         if (!repository.reopen(period, request.user())) {
             throw new InvalidPeriodException("That period is not closed.");
         }
-        reopened.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), false, null, java.util.Map.of()));
+        reopened.set(new Period(period.id(), period.sheetId(), period.name(), period.from(), period.to(), false, null, java.util.Map.of(), false));
     }
 }

@@ -18,6 +18,9 @@ public class RecordQuickAdded {
             rollup.record(c.sheetId(), c.user());
         }
         audit.record(ClaimAudit.line("CLAIM_ADDED", c, ClaimResponse.from(added.claim()), repository));
+        if (added.claim().lateEntry()) {
+            audit.record(ClaimAudit.line("LATE_ENTRY", c, ClaimResponse.from(added.claim()), repository));
+        }
         rollup.record(c.sheetId(), c.user());
     }
 }

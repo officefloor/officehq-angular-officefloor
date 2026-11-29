@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -24,7 +24,7 @@ public class ClaimRepository {
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
-            rs.getInt("proofs"), rs.getString("split_from"));
+            rs.getInt("proofs"), rs.getString("split_from"), rs.getBoolean("late_entry"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -190,11 +190,14 @@ public class ClaimRepository {
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String by,
             String corrects) {
         LocalDate dueBy = date.plusDays(termsOn(sheetId, personId, date));
+        Integer soft = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND closed AND soft"
+                + " AND from_date <= ? AND to_date >= ?", Integer.class, sheetId, date, date);
+        boolean late = soft != null && soft > 0;
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, created_by, corrects, due_by, late_entry)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "id" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -205,10 +208,11 @@ public class ClaimRepository {
             if (corrects == null) ps.setNull(7, java.sql.Types.VARCHAR);
             else ps.setString(7, corrects);
             ps.setDate(8, Date.valueOf(dueBy));
+            ps.setBoolean(9, late);
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null, 0, null);
+                corrects, dueBy, null, 0, null, late);
     }
 
     /**
@@ -220,7 +224,7 @@ public class ClaimRepository {
         Claim added = insert(sheetId, personId, amount, date, note, by, null);
         jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", splitFrom, sheetId, added.id());
         return new Claim(added.id(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false,
-                null, null, added.dueBy(), null, 0, splitFrom);
+                null, null, added.dueBy(), null, 0, splitFrom, added.lateEntry());
     }
 
     /**

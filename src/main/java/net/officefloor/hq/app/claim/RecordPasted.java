@@ -11,6 +11,9 @@ public class RecordPasted {
         for (int i = 0; i < request.lines().size(); i++) {
             var c = request.lines().get(i).claim();
             audit.record(ClaimAudit.line("CLAIM_ADDED", c, ClaimResponse.from(added.claims().get(i)), repository));
+            if (added.claims().get(i).lateEntry()) {
+                audit.record(ClaimAudit.line("LATE_ENTRY", c, ClaimResponse.from(added.claims().get(i)), repository));
+            }
             rollup.record(c.sheetId(), c.user());
         }
     }
