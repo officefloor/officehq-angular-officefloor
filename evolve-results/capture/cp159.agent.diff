@@ -1,0 +1,80 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index a125430b..df0b867a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -223,7 +223,7 @@ function csvField(v: string): string {
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
++            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th>@if (shows('aliases')) {<th scope="col">Aliases</th>}<th scope="col">Grade</th>@if (shows('terms')) {<th scope="col">Terms</th>}@if (shows('contact')) {<th scope="col">Contact</th>}<th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th>@if (shows('claimed')) {<th scope="col">Claimed</th>}@if (shows('due-total')) {<th scope="col">Due</th>}<th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th>@if (shows('statement-count')) {<th scope="col">Statements</th>}@if (shows('stated-total')) {<th scope="col">Last stated</th>}@if (shows('statement-date')) {<th scope="col">Stated on</th>}@if (shows('retired')) {<th scope="col">Retired</th>}<th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">Snapshots</th>@if (shows('hold')) {<th scope="col">On hold</th>}<th scope="col">Active</th>@if (shows('overdue-count')) {<th scope="col">Overdue</th>}@if (shows('overdue-total')) {<th scope="col">Overdue total</th>}<th scope="col">Watched</th>@if (shows('patrons')) {<th scope="col">Patrons</th>}@if (shows('backing')) {<th scope="col">Backing</th>}@if (shows('excess')) {<th scope="col">Excess</th>}<th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th><th scope="col">{{ per.name }} carried</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of sorted(); track p.id) {
+@@ -272,6 +272,7 @@ function csvField(v: string): string {
+                 <td data-testid="person-aged-61" class="num">{{ (agedOf(p).d61) | figure: figLocale() }}</td>
+                 @for (per of periods.periods(); track per.id) {
+                   <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ (totals.personPeriodTotal(per, p.id)) | figure: figLocale() }}</td>
++                  <td class="num" [attr.data-testid]="'person-period-' + per.name + '-carried'">{{ (totals.personPeriodCarried(per, p.id)) | figure: figLocale() }}</td>
+                 }
+                 <td>
+                   <button type="button" data-testid="person-move-up" (click)="move(p, 'up')"
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 8b91cc50..0ac3a5a3 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, tagsOf } from '../claims/claims-store';
++import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, statusAsOf, tagsOf } from '../claims/claims-store';
+ import { PeopleStore, gradeOn, personTagsOf } from '../people/people-store';
+ import { Period, PeriodsStore } from '../periods/periods-store';
+ import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+@@ -395,6 +395,46 @@ export class DueTotals {
+     return this.periodPersonDue().get(period.id)?.get(personId) ?? 0n;
+   }
+ 
++  /**
++   * Each period's carried figure per person in cents (period id → person id → cents): the figures of the
++   * person's claims that count whose due-by falls in a period ending before this one starts and that were
++   * still OPEN or PENDING at the end of this period's last day, by the status log (as the period figures
++   * count; a claim with no figure is skipped).
++   */
++  readonly carriedPersonDue = computed(() => {
++    const persons = new Map(this.people.people().map((p) => [p.id, p]));
++    const held = this.claims.held();
++    const floor = (date: string) => this.settings.floorCentsOn(date);
++    const late = this.late();
++    const periods = this.periods.periods();
++    const totals = new Map<number, Map<number, bigint>>();
++    for (const c of this.claims.claims()) {
++      const own = this.periods.periodOf(c.dueBy);
++      if (!own) continue;
++      const person = persons.get(c.personId);
++      if (person === undefined) continue;
++      let figure: bigint | null | undefined;
++      for (const period of periods) {
++        if (!(own.to < period.from)) continue;
++        const status = statusAsOf(c, period.to);
++        if (status === null || !isOpenStatus(status) || !countsAsOf(c, period.to, held, late.today)) continue;
++        if (figure === undefined) {
++          figure = claimDueCents(c, this.rates.rateOn(gradeOn(person, c.date), c.date, c), floor(c.date), late);
++        }
++        if (figure === null) break;
++        let byPerson = totals.get(period.id);
++        if (!byPerson) totals.set(period.id, (byPerson = new Map()));
++        byPerson.set(c.personId, (byPerson.get(c.personId) ?? 0n) + figure);
++      }
++    }
++    return totals;
++  });
++
++  /** A person's carried figure for a period with two decimals (0.00 when nothing is carried). */
++  personPeriodCarried(period: Period, personId: number): string {
++    return fixed2(this.carriedPersonDue().get(period.id)?.get(personId) ?? 0n);
++  }
++
+   /** A person's due-total for a period with two decimals. */
+   personPeriodTotal(period: Period, personId: number): string {
+     return fixed2(this.personPeriodCents(period, personId));
