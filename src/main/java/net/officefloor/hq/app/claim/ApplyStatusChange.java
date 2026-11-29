@@ -5,7 +5,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Moves the claim to its new status, refusing a change its stored status does not allow. Opening a
- * claim gives it the sheet's next number; voiding clears it; settling keeps it.
+ * claim gives it the sheet's next number; voiding clears it; settling keeps it and fixes its due.
  */
 public class ApplyStatusChange {
     public void apply(@Val ValidStatusChange request, @Val Claim claim, ClaimRepository repository,
@@ -16,6 +16,10 @@ public class ApplyStatusChange {
                     + claim.status().name().toLowerCase() + ".");
         }
         Claim changed = claim.withStatus(action.to, action == ClaimStatus.Action.VOID ? null : claim.number());
+        if (action == ClaimStatus.Action.SETTLE) {
+            // Settling fixes the due at the rate it has now; with no rate (n/a) it stays live.
+            changed = changed.withSettledDue(repository.currentDue(claim));
+        }
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");
         }

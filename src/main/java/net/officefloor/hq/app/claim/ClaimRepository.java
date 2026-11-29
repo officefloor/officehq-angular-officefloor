@@ -15,12 +15,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
-            (Integer) rs.getObject("claim_number", Integer.class));
+            (Integer) rs.getObject("claim_number", Integer.class), rs.getBigDecimal("settled_due"));
 
     private final JdbcTemplate jdbc;
 
@@ -76,7 +76,7 @@ public class ClaimRepository {
             ps.setString(6, by);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null);
     }
 
     public void update(Claim claim) {
@@ -87,8 +87,20 @@ public class ClaimRepository {
     /** Moves the claim to its status, only if it is still in the status it was read with. */
     public boolean updateStatus(Claim claim, ClaimStatus from) {
         return jdbc.update(
-                "UPDATE claim SET status = ?, claim_number = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                claim.status().name(), claim.number(), claim.sheetId(), claim.id(), from.name()) == 1;
+                "UPDATE claim SET status = ?, claim_number = ?, settled_due = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                claim.status().name(), claim.number(), claim.settledDue(), claim.sheetId(), claim.id(), from.name()) == 1;
+    }
+
+    /**
+     * The due on the claim at its person's current grade rate: the amount times the rate divided by
+     * 100, rounded half up to whole cents; null when the grade has no rate.
+     */
+    public BigDecimal currentDue(Claim claim) {
+        return jdbc.query("SELECT r.pct FROM person p JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                + " WHERE p.sheet_id = ? AND p.id = ?", (rs, n) -> rs.getBigDecimal("pct"), claim.sheetId(),
+                claim.personId()).stream().findFirst()
+                .map(pct -> claim.amount().multiply(pct).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_UP))
+                .orElse(null);
     }
 
     public void updateNumber(Claim claim) {

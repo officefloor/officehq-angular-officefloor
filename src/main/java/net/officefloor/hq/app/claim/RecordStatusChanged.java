@@ -10,6 +10,9 @@ public class RecordStatusChanged {
         // A voided claim's line carries the number it had before voiding cleared it.
         Integer number = changed.number() != null ? changed.number() : before.number();
         audit.record(ClaimAudit.line(request.action().event, request.sheetId(), request.user(), changed,
-                number, repository));
+                number, repository)
+                + (request.action() == ClaimStatus.Action.SETTLE
+                        ? " due=" + (changed.settledDue() == null ? "n/a" : changed.settledDue())
+                        : ""));
     }
 }

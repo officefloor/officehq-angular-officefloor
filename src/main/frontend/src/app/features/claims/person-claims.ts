@@ -117,8 +117,12 @@ export class PersonClaims {
     return id === null ? null : (this.claims().find((c) => c.id === id) ?? null);
   });
 
-  /** The claim's due with two decimals, or n/a when the person's grade has no rate. */
+  /**
+   * The claim's due with two decimals: fixed when it was settled, otherwise at the grade's current
+   * rate, or n/a when the person's grade has no rate.
+   */
   protected due(claim: Claim): string {
+    if (claim.settledDue !== null) return claim.settledDue;
     const rate = this.rate();
     return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
   }
