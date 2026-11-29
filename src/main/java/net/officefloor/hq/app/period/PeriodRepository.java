@@ -84,4 +84,10 @@ public class PeriodRepository {
         return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ?, closed_by = ?"
                 + " WHERE sheet_id = ? AND id = ? AND NOT closed", total, by, period.sheetId(), period.id()) == 1;
     }
+
+    /** Reopens the closed period, dropping its fixed due-total; false when it was not closed. */
+    public boolean reopen(Period period, String by) {
+        return jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL, closed_by = NULL, reopened_by = ?"
+                + " WHERE sheet_id = ? AND id = ? AND closed", by, period.sheetId(), period.id()) == 1;
+    }
 }

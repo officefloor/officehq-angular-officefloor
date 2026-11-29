@@ -62,6 +62,8 @@ import { SettingsStore } from '../settings/settings-store';
                     <button type="button" data-testid="period-close" (click)="close(p.id)" [disabled]="closing() === p.id"
                       [attr.aria-label]="'Close period ' + p.name">Close</button>
                   }
+                  <button type="button" data-testid="period-reopen" (click)="reopen(p.id)" [disabled]="closing() === p.id"
+                    [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
                   @if (rowErrors().get(p.id); as err) {
                     <p role="alert" class="error" data-testid="period-error">{{ err }}</p>
                   }
@@ -121,12 +123,20 @@ export class Periods {
     return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));
   });
 
-  protected async close(id: number): Promise<void> {
+  protected close(id: number): Promise<void> {
+    return this.act(id, () => this.store.close(id));
+  }
+
+  protected reopen(id: number): Promise<void> {
+    return this.act(id, () => this.store.reopen(id));
+  }
+
+  private async act(id: number, action: () => Promise<void>): Promise<void> {
     if (this.closing() !== null) return;
     this.setRowError(id, null);
     this.closing.set(id);
     try {
-      await this.store.close(id);
+      await action();
     } catch (e) {
       this.setRowError(id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

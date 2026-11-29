@@ -1,0 +1,16 @@
+# PUT /api/sheets/{sheetId}/periods/{periodId}/reopen — reopen a closed period (stewards only).
+validate:
+  class: net.officefloor.hq.app.period.ValidateReopen
+  govern: [ transaction ]
+  next: reopen
+reopen:
+  class: net.officefloor.hq.app.period.ReopenPeriod
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.period.RecordPeriodReopened
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod

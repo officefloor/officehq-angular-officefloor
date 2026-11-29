@@ -65,14 +65,23 @@ export class PeriodsStore {
   }
 
   /** Closes a period, fixing its due-total; the store refuses one already closed. */
-  async close(id: number): Promise<void> {
+  close(id: number): Promise<void> {
+    return this.change(id, 'close');
+  }
+
+  /** Reopens a closed period, making its due-total live again; the store refuses all but a steward. */
+  reopen(id: number): Promise<void> {
+    return this.change(id, 'reopen');
+  }
+
+  private async change(id: number, action: 'close' | 'reopen'): Promise<void> {
     const sheetId = this.session.sheetId();
     const user = this.session.user();
     if (!sheetId || !user) throw new Error('Load a sheet first.');
     let period: Period;
     try {
       period = await firstValueFrom(
-        this.http.put<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods/${id}/close`, { user }),
+        this.http.put<Period>(`/api/sheets/${encodeURIComponent(sheetId)}/periods/${id}/${action}`, { user }),
       );
     } catch (e) {
       const reason = e instanceof HttpErrorResponse ? (e.error as { error?: unknown } | null)?.error : null;
