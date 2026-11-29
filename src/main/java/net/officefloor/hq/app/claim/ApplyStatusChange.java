@@ -22,7 +22,7 @@ public class ApplyStatusChange {
         if (action == ClaimStatus.Action.SETTLE) {
             // A clerk settles only a claim whose due is within the sheet's clerk limit (n/a is within any).
             java.math.BigDecimal limit = settings.clerkLimit(claim.sheetId());
-            java.math.BigDecimal due = repository.figure(claim);
+            java.math.BigDecimal due = repository.due(claim);
             if (limit != null && due != null && due.compareTo(limit) > 0
                     && !net.officefloor.hq.app.setting.SettingRepository.STEWARD.equals(
                             settings.roleOf(claim.sheetId(), request.user()))) {
@@ -34,7 +34,8 @@ public class ApplyStatusChange {
         if (action == ClaimStatus.Action.SETTLE) {
             // Settling fixes the due it shows now (a stated claim's bound figure, else its due at the rate
             // it has now); with no figure (n/a) it stays live.
-            changed = changed.withSettledDue(repository.figure(claim));
+            // The late charge is frozen in with it.
+            changed = changed.withSettledDue(repository.due(claim));
         }
         if (!repository.updateStatus(changed, claim.status())) {
             throw new InvalidClaimException("This claim was changed by someone else. Load the sheet again.");

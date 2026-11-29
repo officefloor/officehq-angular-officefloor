@@ -1,10 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, countsLive, figureCents, isOverdue } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsLive, isOverdue } from '../claims/claims-store';
 import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
-import { NA, RatesStore, fixed2, flooredDueCents, hundredths } from '../rates/rates-store';
+import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 
 // The people on the sheet: one form that adds a person, or edits one when its editor is open,
@@ -157,6 +157,13 @@ export class People {
     return id === null ? null : (this.store.people().find((p) => p.id === id) ?? null);
   });
 
+  /** The sheet's terms, today and late percent: what a late charge follows. */
+  private readonly late = computed<LateTerms>(() => ({
+    terms: Number(this.settings.terms()),
+    today: this.session.today(),
+    latePct: this.settings.lateHundredths(),
+  }));
+
   /**
    * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a
    * held person's open claims left out (a settled claim's frozen figure, else the figure a statement
@@ -169,25 +176,15 @@ export class People {
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
     const floor = this.settings.floorCents();
+    const late = this.late();
     for (const p of this.store.people()) {
       let total = 0n;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held)) continue;
-        if (c.settledDue !== null) {
-          frozen = true;
-          total += hundredths(c.settledDue);
-          continue;
-        }
-        if (c.stated) {
-          if (c.statedDue !== null) {
-            frozen = true;
-            total += hundredths(c.statedDue);
-          }
-          continue;
-        }
-        const rate = this.rates.rateOn(p.grade, c.date);
-        if (rate !== null) total += flooredDueCents(hundredths(c.amount), rate, floor);
+        if (c.settledDue !== null || (c.stated && c.statedDue !== null)) frozen = true;
+        const due = claimDueCents(c, this.rates.rateOn(p.grade, c.date), floor, late);
+        if (due !== null) total += due;
       }
       if (rates.has(p.grade) || frozen) map.set(p.id, total);
     }
@@ -203,15 +200,15 @@ export class People {
     const byPerson = this.claims.byPerson();
     const held = this.claims.held();
     const floor = this.settings.floorCents();
-    const terms = Number(this.settings.terms());
-    const today = this.session.today();
+    const late = this.late();
+    const { terms, today } = late;
     for (const p of this.store.people()) {
       let count = 0;
       let cents = 0n;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!countsLive(c, held) || !isOverdue(c, terms, today)) continue;
         count++;
-        const figure = figureCents(c, this.rates.rateOn(p.grade, c.date), floor);
+        const figure = claimDueCents(c, this.rates.rateOn(p.grade, c.date), floor, late);
         if (figure !== null) cents += figure;
       }
       map.set(p.id, { count, cents });

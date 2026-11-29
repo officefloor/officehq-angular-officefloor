@@ -20,7 +20,7 @@ public class ClosePeriod {
             if (!claim.countsLive(held.contains(claim.personId())) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
                 continue;
             }
-            BigDecimal figure = claims.figure(claim);
+            BigDecimal figure = claims.due(claim);
             if (figure != null) total = total.add(figure);
         }
         total = total.setScale(2);

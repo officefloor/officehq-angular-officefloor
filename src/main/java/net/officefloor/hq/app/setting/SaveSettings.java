@@ -12,6 +12,9 @@ public class SaveSettings {
         if (settings.setFloor()) {
             repository.setSetting(settings.sheetId(), SettingRepository.FLOOR, settings.floor(), settings.by());
         }
+        if (settings.setLatePct()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.LATE_PCT, settings.latePct(), settings.by());
+        }
         if (settings.setTerms()) {
             repository.setSetting(settings.sheetId(), SettingRepository.TERMS, settings.terms(), settings.by());
         }

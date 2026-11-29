@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, Claim, ClaimAction, ClaimsStore, dueBy, isOverdue } from './claims-store';
+import { AMOUNT, Claim, ClaimAction, ClaimsStore, LateTerms, claimDueCents, dueBy, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
-import { NA, RatesStore, fixed2, flooredDueCents, hundredths } from '../rates/rates-store';
+import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
 
@@ -132,14 +132,19 @@ export class PersonClaims {
   /**
    * The claim's due with two decimals: fixed when it was settled, else the figure a statement bound
    * it to, otherwise at the grade's rate in force on the claim's date (at least the sheet's floor), or n/a when no rate of the
-   * grade applies on that date.
+   * grade applies on that date; an overdue claim's late charge is added on top.
    */
   protected due(claim: Claim): string {
-    if (claim.settledDue !== null) return claim.settledDue;
-    if (claim.stated) return claim.statedDue ?? NA;
-    const rate = this.rates.rateOn(this.grade(), claim.date);
-    return rate === null ? NA : fixed2(flooredDueCents(hundredths(claim.amount), rate, this.settings.floorCents()));
+    const cents = claimDueCents(claim, this.rates.rateOn(this.grade(), claim.date), this.settings.floorCents(), this.late());
+    return cents === null ? NA : fixed2(cents);
   }
+
+  /** The sheet's terms, today and late percent: what a late charge follows. */
+  private readonly late = computed<LateTerms>(() => ({
+    terms: Number(this.settings.terms()),
+    today: this.session.today(),
+    latePct: this.settings.lateHundredths(),
+  }));
 
   /** The claim's due-by: its date plus the sheet's terms. */
   protected dueByOf(claim: Claim): string {

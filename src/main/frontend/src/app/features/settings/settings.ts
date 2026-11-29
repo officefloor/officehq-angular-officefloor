@@ -40,6 +40,16 @@ import { DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-st
           (input)="terms.set($any($event.target).value); termsTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
+        <label for="setting-late-pct">Late percent per 30 days overdue (blank for 0.00)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          size="8"
+          [value]="latePct()"
+          (input)="latePct.set($any($event.target).value); lateTouched.set(true); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-late-pct-current">{{ store.latePct() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -103,6 +113,8 @@ export class Settings {
   protected readonly floorTouched = signal(false);
   protected readonly terms = signal('');
   protected readonly termsTouched = signal(false);
+  protected readonly latePct = signal('');
+  protected readonly lateTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -138,13 +150,22 @@ export class Settings {
       }
       change.terms = terms || null;
     }
-    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched()) change.clerkLimit = limit || null;
+    if (this.lateTouched()) {
+      const late = this.latePct().trim();
+      if (late && !LIMIT.test(late)) {
+        this.settingsError.set('Enter a late percent of 0.00 or more, with at most two decimals.');
+        return;
+      }
+      change.latePct = late || null;
+    }
+    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !this.lateTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
       this.limitTouched.set(false);
       this.floorTouched.set(false);
       this.termsTouched.set(false);
+      this.lateTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

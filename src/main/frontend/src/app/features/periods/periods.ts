@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, countsLive, figureCents } from '../claims/claims-store';
+import { ClaimsStore, claimDueCents, countsLive } from '../claims/claims-store';
+import { Session } from '../../core/session';
 import { PeopleStore } from '../people/people-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
 import { DATE, PeriodsStore } from './periods-store';
@@ -86,6 +87,7 @@ export class Periods {
   private readonly people = inject(PeopleStore);
   private readonly rates = inject(RatesStore);
   private readonly settings = inject(SettingsStore);
+  private readonly session = inject(Session);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -102,13 +104,18 @@ export class Periods {
     const grades = new Map(this.people.people().map((p) => [p.id, p.grade]));
     const held = this.claims.held();
     const floor = this.settings.floorCents();
+    const late = {
+      terms: Number(this.settings.terms()),
+      today: this.session.today(),
+      latePct: this.settings.lateHundredths(),
+    };
     const totals = new Map<number, bigint>();
     for (const c of this.claims.claims()) {
       if (!countsLive(c, held)) continue;
       const period = this.store.periodOf(c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;
-      const figure = figureCents(c, this.rates.rateOn(grade, c.date), floor);
+      const figure = claimDueCents(c, this.rates.rateOn(grade, c.date), floor, late);
       if (figure !== null) totals.set(period.id, (totals.get(period.id) ?? 0n) + figure);
     }
     return new Map([...totals].map(([id, cents]) => [id, fixed2(cents)]));

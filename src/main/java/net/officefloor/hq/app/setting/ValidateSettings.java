@@ -31,6 +31,8 @@ public class ValidateSettings {
         boolean setLimit = keys.contains(SettingRepository.CLERK_LIMIT);
         boolean setFloor = keys.contains(SettingRepository.FLOOR);
         boolean setTerms = keys.contains(SettingRepository.TERMS);
+        String late = request == null || request.latePct() == null ? "" : request.latePct().trim();
+        boolean setLate = keys.contains(SettingRepository.LATE_PCT);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -46,12 +48,18 @@ public class ValidateSettings {
         if (setTerms && !terms.isEmpty() && !DAYS.matcher(terms).matches()) {
             throw new InvalidSettingException("Enter terms of 0 or more whole days.");
         }
+        if (setLate && !late.isEmpty() && !MONEY.matcher(late).matches()) {
+            throw new InvalidSettingException("Enter a late percent of 0.00 or more, with at most two decimals.");
+        }
+        String lateValue = late.isEmpty() ? SettingRepository.DEFAULT_LATE_PCT
+                : new BigDecimal(late).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String limitValue = limit.isEmpty() ? null
                 : new BigDecimal(limit).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String floorValue = floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR
                 : new BigDecimal(floor).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         settings.set(new ValidSettings(by, id, setLimit, setLimit ? limitValue : null, setFloor,
                 setFloor ? floorValue : null, setTerms,
-                setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null));
+                setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null,
+                setLate, setLate ? lateValue : null));
     }
 }

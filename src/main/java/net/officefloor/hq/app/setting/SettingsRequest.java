@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * Body of a save of the sheet's settings: the signed-in user, the clerk limit (blank for none), the
- * floor (blank for the default 1.00), and the terms (blank for the default 14 days), and the keys the save changes (clerk-limit, floor, terms; when absent,
+ * floor (blank for the default 1.00), and the terms (blank for the default 14 days),, the late percent (blank for the default 0.00), and the keys the save changes (clerk-limit, floor, terms, late-pct; when absent,
  * the clerk limit only).
  */
-public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys) {
+public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct) {
 }

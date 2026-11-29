@@ -16,6 +16,8 @@ interface SettingsResponse {
   /** Whole days from a claim's date to its due-by. */
   terms: number;
   roles: RoleEntry[];
+  /** Two decimals: charged on an overdue claim's figure per full 30 days. */
+  latePct: string;
 }
 
 /** The roles a user name may have: clerk is the default for any name. */
@@ -30,6 +32,9 @@ export const DEFAULT_FLOOR = '1.00';
 /** The terms a sheet starts with: a claim is due by its date plus these days. */
 export const DEFAULT_TERMS = '14';
 
+/** The late percent a sheet starts with. */
+export const DEFAULT_LATE_PCT = '0.00';
+
 /** Terms of 0 or more whole days. */
 export const DAYS = /^\d{1,4}$/;
 
@@ -38,6 +43,7 @@ export interface SettingsChange {
   clerkLimit?: string | null;
   floor?: string | null;
   terms?: string | null;
+  latePct?: string | null;
 }
 
 /** The active sheet's settings (its clerk limit) and the roles set on it, as the store holds them. */
@@ -55,6 +61,13 @@ export class SettingsStore {
   });
   /** The terms in force, in whole days. */
   readonly terms = signal<string>(DEFAULT_TERMS);
+  /** The late percent in force, two decimals. */
+  readonly latePct = signal<string>(DEFAULT_LATE_PCT);
+  /** The late percent in hundredths of a percent. */
+  readonly lateHundredths = computed(() => {
+    const [whole, frac = ''] = this.latePct().split('.');
+    return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+  });
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -64,6 +77,7 @@ export class SettingsStore {
     this.clerkLimit.set(null);
     this.floor.set(DEFAULT_FLOOR);
     this.terms.set(DEFAULT_TERMS);
+    this.latePct.set(DEFAULT_LATE_PCT);
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -94,12 +108,14 @@ export class SettingsStore {
     if ('clerkLimit' in change) keys.push('clerk-limit');
     if ('floor' in change) keys.push('floor');
     if ('terms' in change) keys.push('terms');
+    if ('latePct' in change) keys.push('late-pct');
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
         clerkLimit: change.clerkLimit ?? null,
         floor: change.floor ?? null,
         terms: change.terms ?? null,
+        latePct: change.latePct ?? null,
         keys,
       }),
     );
@@ -110,6 +126,7 @@ export class SettingsStore {
     this.clerkLimit.set(s.clerkLimit);
     this.floor.set(s.floor ?? DEFAULT_FLOOR);
     this.terms.set(s.terms === null || s.terms === undefined ? DEFAULT_TERMS : String(s.terms));
+    this.latePct.set(s.latePct ?? DEFAULT_LATE_PCT);
     this.roles.set(s.roles);
   }
 

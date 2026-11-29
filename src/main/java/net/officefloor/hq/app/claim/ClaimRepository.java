@@ -88,6 +88,52 @@ public class ClaimRepository {
         return currentDue(claim);
     }
 
+    /**
+     * What the claim is due now: its figure plus its late charge. A settled claim's settled due already
+     * holds the charge frozen in when it was settled; null when it has no figure (n/a).
+     */
+    public BigDecimal due(Claim claim) {
+        BigDecimal figure = figure(claim);
+        if (figure == null || claim.settledDue() != null) return figure;
+        return figure.add(lateCharge(claim, figure));
+    }
+
+    /**
+     * The late charge on an overdue claim (open, its due-by, its date plus the sheet's terms, before
+     * the sheet's today): the sheet's late percent of its figure for every full 30 days it is overdue,
+     * rounded half to even to whole cents; zero otherwise. Never bound by a statement: it follows the
+     * sheet's today.
+     */
+    public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        if (figure == null || claim.status() != ClaimStatus.OPEN) return zero;
+        LocalDate dueBy = claim.date().plusDays(settingInt(claim.sheetId(), "terms", 14));
+        long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today(claim.sheetId()));
+        long periods = days > 0 ? days / 30 : 0;
+        if (periods == 0) return zero;
+        BigDecimal pct = latePct(claim.sheetId());
+        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                .setScale(2, java.math.RoundingMode.HALF_EVEN);
+    }
+
+    /** The sheet's late percent (0.00 until set). */
+    private BigDecimal latePct(String sheetId) {
+        String v = settingValue(sheetId, "late-pct");
+        return new BigDecimal(v == null || v.isEmpty() ? "0.00" : v).setScale(2);
+    }
+
+    private int settingInt(String sheetId, String key, int otherwise) {
+        String v = settingValue(sheetId, key);
+        return v == null || v.isEmpty() ? otherwise : Integer.parseInt(v);
+    }
+
+    private String settingValue(String sheetId, String key) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
+                sheetId, key);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Every claim on the sheet, newest first. */
     public List<Claim> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);

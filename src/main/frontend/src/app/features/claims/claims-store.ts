@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { flooredDueCents, hundredths } from '../rates/rates-store';
+import { dueCents, flooredDueCents, hundredths } from '../rates/rates-store';
 
 export interface Claim {
   id: number;
@@ -66,6 +66,34 @@ export function dueBy(date: string, terms: number): string {
 /** Whether a claim is overdue on the sheet's today: open, with its due-by before today. */
 export function isOverdue(claim: Claim, terms: number, today: string | null): boolean {
   return claim.status === 'OPEN' && today !== null && dueBy(claim.date, terms) < today;
+}
+
+/** What a late charge needs: the sheet's terms, its today and its late percent in hundredths. */
+export interface LateTerms {
+  terms: number;
+  today: string | null;
+  latePct: bigint;
+}
+
+/**
+ * The late charge on a claim in cents: for an overdue claim, the late percent of its figure for every
+ * full 30 days it is overdue, rounded half to even like a due; 0 otherwise. A settled claim's figure
+ * already holds the charge frozen in when it was settled. Never bound by a statement.
+ */
+export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
+  if (figure === null || claim.settledDue !== null || late.today === null || claim.status !== 'OPEN') return 0n;
+  const [y, m, d] = claim.date.split('-').map(Number);
+  const [ty, tm, td] = late.today.split('-').map(Number);
+  const overdueDays = daysFromCivil(ty, tm, td) - (daysFromCivil(y, m, d) + late.terms);
+  if (overdueDays <= 0) return 0n;
+  const periods = BigInt(Math.floor(overdueDays / 30));
+  return dueCents(figure * periods, late.latePct);
+}
+
+/** What the claim is due in cents: its figure plus its late charge; null when it has no figure. */
+export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
+  const figure = figureCents(claim, rate, floorCents);
+  return figure === null ? null : figure + lateCents(claim, figure, late);
 }
 
 function daysFromCivil(y: number, m: number, d: number): number {

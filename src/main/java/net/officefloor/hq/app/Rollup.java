@@ -60,7 +60,7 @@ public class Rollup {
             for (Claim claim : claims.listOfPerson(sheetId, person.id())) {
                 if (!claim.countsLive(person.held())) continue;
                 claimed = claimed.add(claim.amount());
-                BigDecimal figure = claims.figure(claim);
+                BigDecimal figure = claims.due(claim);
                 if (figure != null) due = due.add(figure);
                 if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) fixed = true;
             }
