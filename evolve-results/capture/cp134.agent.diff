@@ -1,0 +1,89 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bd9526f1..26d46990 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -5,7 +5,7 @@ import { PersonClaims } from '../claims/person-claims';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from '../claims/paste-claims';
+ import { ImportPeople } from './import-people';
+-import { GRADES, PeopleStore, Person, PersonConflict, gradeOn, personTagsOf } from './people-store';
++import { GRADES, Grade, PeopleStore, Person, PersonConflict, gradeOn, personTagsOf } from './people-store';
+ import { NA, RatesStore, fixed2, hundredths } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ import { DueTotals, addDays } from '../summary/due-totals';
+@@ -13,6 +13,9 @@ import { PeriodsStore } from '../periods/periods-store';
+ import { PoolsStore } from '../pools/pools-store';
+ import { PersonPlans } from '../plans/person-plans';
+ 
++const SORT_KEYS = ['added', 'name', 'grade', 'due-total'] as const;
++type SortKey = (typeof SORT_KEYS)[number];
++
+ /** A CSV field: quoted, with its quotes doubled, when it holds a comma, quote or line break. */
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+@@ -104,6 +107,15 @@ function csvField(v: string): string {
+         />
+         Show retired
+       </label>
++      <label class="toggle">
++        Sort by
++        <select data-testid="sort-by" [value]="sortKey()" (change)="setSort($any($event.target).value)">
++          <option value="added">Added</option>
++          <option value="name">Name</option>
++          <option value="grade">Grade</option>
++          <option value="due-total">Due total</option>
++        </select>
++      </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+       <div class="inline bulk">
+@@ -185,7 +197,7 @@ function csvField(v: string): string {
+             <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Aliases</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Contact</th><th scope="col">Tags</th><th scope="col">Clashing</th><th scope="col">Came from</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Settled total</th><th scope="col">Open total</th><th scope="col">Cut total</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">Past retirements</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Plans</th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+-            @for (p of shown(); track p.id) {
++            @for (p of sorted(); track p.id) {
+               <tr [attr.data-testid]="'person-row-' + p.id" [class.editing]="p.id === editing()?.id">
+                 <td><input type="checkbox" data-testid="person-select" [checked]="store.selected().has(p.id)"
+                   (change)="store.select(p.id, $any($event.target).checked); bulkGradeError.set(null)"
+@@ -465,6 +477,40 @@ export class People {
+     const people = this.store.people();
+     return this.store.showRetired() ? people : people.filter((p) => !p.retired);
+   });
++  /** The sort each user chose for this screen (added, name, grade or due-total); added by default. */
++  private readonly sortKeys = signal<ReadonlyMap<string, SortKey>>(new Map());
++  /** The sort of the signed-in user on this screen. */
++  protected readonly sortKey = computed<SortKey>(() => this.sortKeys().get(this.session.user() ?? '') ?? 'added');
++  protected setSort(key: string): void {
++    if (!SORT_KEYS.includes(key as SortKey)) return;
++    const user = this.session.user() ?? '';
++    this.sortKeys.update((m) => new Map(m).set(user, key as SortKey));
++  }
++  /**
++   * The people listed, in the screen's sort. Only the screen's order: positions, rollups and every
++   * action keep list order. The sort is stable, so equal keys keep list order.
++   */
++  protected readonly sorted = computed(() => {
++    const list = this.shown();
++    const key = this.sortKey();
++    if (key === 'added') return list;
++    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
++    if (key === 'name') {
++      const k = (p: Person) => p.name.trim().toLowerCase();
++      return [...list].sort((a, b) => cmp(k(a), k(b)));
++    }
++    if (key === 'grade') {
++      const k = (p: Person) => GRADES.indexOf(this.gradeToday(p) as Grade);
++      return [...list].sort((a, b) => k(a) - k(b));
++    }
++    const due = this.dueCents();
++    return [...list].sort((a, b) => {
++      const x = due.get(a.id);
++      const y = due.get(b.id);
++      if (x === undefined || y === undefined) return x === undefined ? (y === undefined ? 0 : 1) : -1;
++      return x < y ? -1 : x > y ? 1 : 0;
++    });
++  });
+   /** The person whose editor is open, while they are still on the sheet. */
+   protected readonly editing = computed(() => {
+     const id = this.editingId();
