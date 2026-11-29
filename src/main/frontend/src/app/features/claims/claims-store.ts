@@ -11,6 +11,18 @@ export interface Claim {
   /** yyyy-mm-dd */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A status change asked for on the screen. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Whether a claim in this status counts toward claimed, due and every total. */
+export function counts(status: ClaimStatus): boolean {
+  return status === 'OPEN' || status === 'SETTLED';
 }
 
 export interface ClaimValues {
@@ -55,10 +67,10 @@ export class ClaimsStore {
     return map;
   });
 
-  /** Each person's claimed, in cents. */
+  /** Each person's claimed, in cents: only open and settled claims count. */
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
-    for (const c of this.claims()) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of this.claims()) if (counts(c.status)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
     return map;
   });
 
@@ -94,6 +106,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}`, { user, ...values }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Opens, settles or voids a claim; the store refuses a change its status does not allow. */
+  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

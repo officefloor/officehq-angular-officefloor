@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, Claim, ClaimsStore } from './claims-store';
+import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
 import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
 
 // One person's claims: a form that adds a claim, or edits one when its editor is open, and the
@@ -42,7 +42,7 @@ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -51,12 +51,22 @@ import { NA, dueCents, fixed2, hundredths } from '../rates/rates-store';
               <td data-testid="claim-date">{{ c.date }}</td>
               <td data-testid="claim-note">{{ c.note }}</td>
               <td data-testid="claim-due" class="num">{{ due(c) }}</td>
+              <td data-testid="claim-status">{{ c.status }}</td>
               <td>
+                <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+                <button type="button" data-testid="claim-settle" (click)="change(c, 'settle')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+                <button type="button" data-testid="claim-void" (click)="change(c, 'void')" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
                 } @else {
                   <button type="button" data-testid="claim-edit" (click)="open(c)"
                     [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
+                }
+                @if (rowErrors().get(c.id); as err) {
+                  <p role="alert" class="error" data-testid="claim-error">{{ err }}</p>
                 }
               </td>
             </tr>
@@ -94,6 +104,10 @@ export class PersonClaims {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   private readonly editingId = signal<number | null>(null);
+  /** The refusal of the last action on each claim's row, until the next action on that row. */
+  protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** The claim whose status change is in flight. */
+  protected readonly changing = signal<number | null>(null);
 
   protected readonly claims = computed(() => this.store.byPerson().get(this.personId()) ?? []);
   /** The claim whose editor is open, while it is still on the sheet. */
@@ -108,7 +122,29 @@ export class PersonClaims {
     return rate === null ? NA : fixed2(dueCents(hundredths(claim.amount), rate));
   }
 
+  protected async change(claim: Claim, action: ClaimAction): Promise<void> {
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      await this.store.changeStatus(claim.id, action);
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  private setRowError(id: number, error: string | null): void {
+    this.rowErrors.update((errors) => {
+      const next = new Map(errors);
+      if (error === null) next.delete(id);
+      else next.set(id, error);
+      return next;
+    });
+  }
+
   protected open(claim: Claim): void {
+    this.setRowError(claim.id, null);
     this.editingId.set(claim.id);
     this.amount.set(claim.amount);
     this.date.set(claim.date);

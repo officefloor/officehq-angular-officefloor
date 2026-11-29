@@ -15,11 +15,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
-            rs.getString("note"));
+            rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")));
 
     private final JdbcTemplate jdbc;
 
@@ -75,11 +75,17 @@ public class ClaimRepository {
             ps.setString(6, by);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT);
     }
 
     public void update(Claim claim) {
         jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
                 claim.amount(), Date.valueOf(claim.date()), claim.note(), claim.sheetId(), claim.id());
+    }
+
+    /** Moves the claim to its status, only if it is still in the status it was read with. */
+    public boolean updateStatus(Claim claim, ClaimStatus from) {
+        return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                claim.status().name(), claim.sheetId(), claim.id(), from.name()) == 1;
     }
 }
