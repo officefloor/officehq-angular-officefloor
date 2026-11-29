@@ -104,6 +104,19 @@ export class Session {
     if (this.sheetId() === sheet.id) this.apply(sheet);
   }
 
+  /** Clones the active sheet (a steward only) to a sheet id never used; the id it was cloned to. */
+  async cloneTo(toSheet: string): Promise<string> {
+    const sheetId = this.sheetId();
+    const user = this.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    const to = toSheet.trim();
+    if (!to) throw new Error('Enter the id of the sheet to clone to.');
+    const cloned = await firstValueFrom(
+      this.http.post<{ clonedTo: string }>(`/api/sheets/${encodeURIComponent(sheetId)}/clone`, { user, toSheet: to }),
+    );
+    return cloned.clonedTo;
+  }
+
   private apply(sheet: SheetResponse): void {
     this.sheetToday.set(sheet.today);
     this.archivedNow.set(sheet.archived);

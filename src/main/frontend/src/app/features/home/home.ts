@@ -93,6 +93,17 @@ function errorText(e: unknown, fallback: string): string {
             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
             <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
           </div>
+          <form (submit)="cloneSheet($event)" class="inline" aria-label="Clone sheet">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneInput()"
+              (input)="cloneInput.set($any($event.target).value); sheetError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-clone" [disabled]="loading()">Clone sheet</button>
+            <span>Last clone made <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></span>
+          </form>
         </section>
         <app-settings />
         <app-rates />
@@ -148,6 +159,9 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal<string | null>(null);
+  protected readonly cloneInput = signal('');
+  /** The id the active sheet was last cloned to from this screen; null for none. */
+  protected readonly clonedTo = signal<string | null>(null);
 
   protected signIn(event: Event): void {
     event.preventDefault();
@@ -161,7 +175,9 @@ export class Home {
     this.sheetError.set(null);
     this.loading.set(true);
     try {
+      const before = this.session.sheetId();
       await this.session.loadSheet(this.sheetInput());
+      if (this.session.sheetId() !== before) this.clonedTo.set(null);
       await this.reloadAll();
     } catch (e) {
       this.sheetError.set(e instanceof Error && !('status' in e) ? e.message : 'The sheet could not be loaded.');
@@ -218,6 +234,21 @@ export class Home {
       await this.session.archive();
     } catch (e) {
       this.sheetError.set(errorText(e, 'The sheet could not be archived.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async cloneSheet(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.loading()) return;
+    this.sheetError.set(null);
+    this.clonedTo.set(null);
+    this.loading.set(true);
+    try {
+      this.clonedTo.set(await this.session.cloneTo(this.cloneInput()));
+    } catch (e) {
+      this.sheetError.set(errorText(e, 'The sheet could not be cloned.'));
     } finally {
       this.loading.set(false);
     }

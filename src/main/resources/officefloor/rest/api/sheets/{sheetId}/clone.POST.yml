@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/clone — a steward clones the sheet to a sheet id never used: the clone gets
+# this sheet's today, settings, roles, rates, holidays, void reasons, templates, people, pools, periods (all
+# open) and claims (numbered afresh); statements are not copied.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClone
+  govern: [ transaction ]
+  next: clone
+clone:
+  class: net.officefloor.hq.app.sheet.CloneSheet
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a change that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.sheet.RecordSheetCloned
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithClone

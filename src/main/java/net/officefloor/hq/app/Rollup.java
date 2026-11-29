@@ -69,6 +69,18 @@ public class Rollup {
      * before the change those of the people the change took off the sheet (dropped with forget).
      */
     public void record(String sheetId, String user, List<Figures> departed) {
+        record(sheetId, user, departed, false);
+    }
+
+    /**
+     * Reports every person's figures and the sheet's totals whatever they were before: for a sheet whose
+     * contents arrived all at once (a clone), so its first lines state where it stands.
+     */
+    public void recordAll(String sheetId, String user) {
+        record(sheetId, user, List.of(), true);
+    }
+
+    private void record(String sheetId, String user, List<Figures> departed, boolean always) {
         // Lock the sheet so concurrent changes report their figures one after the other.
         jdbc.query("SELECT id FROM sheet WHERE id = ? FOR UPDATE", (rs, n) -> rs.getString(1), sheetId);
         Map<Long, Figures> before = new HashMap<>();
@@ -95,7 +107,7 @@ public class Rollup {
             if (now.due() != null) duesAfter.add(now.due());
             overduesAfter.add(now.overdue());
             Figures was = before.get(person.id());
-            if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
+            if (!always && was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
                     && was.overdue().compareTo(now.overdue()) == 0) {
                 continue;
             }
@@ -111,7 +123,7 @@ public class Rollup {
         }
         BigDecimal dueBefore = trimmedSum(duesBefore), dueAfter = trimmedSum(duesAfter);
         BigDecimal overdueBefore = trimmedSum(overduesBefore), overdueAfter = trimmedSum(overduesAfter);
-        if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
+        if (always || claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
                 || overdueBefore.compareTo(overdueAfter) != 0) {
             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
                     + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
