@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "482320f1be9bdc8f4e25144d9965ceaf1b2e411e",
+  "reset_sha": "",
+  "preagent_sha": "f605f93f372f23d75d08c224602201a37cf13916",
+  "prev_sha": "f605f93f372f23d75d08c224602201a37cf13916",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6833132,
+    "input_tokens": 20,
+    "output_tokens": 12311,
+    "cache_read_tokens": 326506,
+    "cache_creation_tokens": 46464,
+    "num_turns": 11,
+    "duration_ms": 166183,
+    "duration_api_ms": 98375,
+    "model": "claude-opus-5-5",
+    "session_id": "c2dff8b9-e246-4a19-bb1c-7c3ced8b93bb",
+    "stop_reason": "success",
+    "result_text": "I've added the people list to the sheet, and the acceptance test passes when run with `bin/e2e`.\n\n**What it does**\n- **Adding:** a form with a name and a grade (A, B or C, starting at A) adds a person to the sheet.\n- **Refusals:** an empty name, or one that is only spaces, is refused with an error under the form and nothing is saved. The server checks this as well, along with the grade and that the sheet has been loaded.\n- **Editing:** each row has an Edit button that fills the same form with that person's name and grade. The form then saves the changes, and a Cancel button closes the editor.\n- **List:** everyone on the sheet is shown with their name and grade, in the order they were added. The list is read again from the database each time the sheet is loaded, so you see changes made by other users.\n\n**How it's built**\n- **Database:** a new migration, `V3__person.sql`, adds a `person` table kept per sheet.\n- **Server:** three endpoints under `/api/sheets/{sheetId}/people`: list the people, add one, and edit one (`/people/{personId}`). Their steps are in `net.officefloor.hq.app.person`, and refusals come back as a 400 with the reason.\n- **Front end:** a `PeopleStore` service and a `People` component, shown on the home screen under the sheet. Loading a sheet now also fetches its people.\n\n**Behaviours to be aware of**\n- **Names are saved exactly as typed**, including spaces at either end, so `\" ada \"` is stored and shown as `\" ada \"`.\n- **No audit records are written** for adding or editing a person, because the request and the test didn't ask for any.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6833132,
+        "num_turns": 11,
+        "duration_ms": 166183,
+        "duration_api_ms": 98375,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
