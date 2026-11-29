@@ -107,11 +107,12 @@ public class StatementAsOf {
         for (Claim claim : then.values()) {
             if (claim.personId() != person.id() || !claim.countsLive(live, date)) continue;
             BigDecimal figure = figures.figure(claim);
-            if (figure != null) total = total.add(figures.due(claim, figure));
+            BigDecimal due = figures.due(claim, figure);
+            if (figure != null) total = total.add(due);
             if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) fixed = true;
             if (figure != null && !grade.equals(Person.gradeOn(grades, claim.date()))) fixed = true;
             if (figure != null && !claim.date().isAfter(date)) fixed = true;
-            bound.put(claim.id(), figure);
+            bound.put(claim.id(), due);
         }
         String capValue = settings.settingOnAsOf(sheetId, SettingRepository.CAP, date, date);
         BigDecimal cap = capValue == null || capValue.isEmpty() ? null : new BigDecimal(capValue).setScale(2);
@@ -170,7 +171,8 @@ public class StatementAsOf {
         }
 
         BigDecimal due(Claim claim, BigDecimal figure) {
-            if (figure == null || claim.settledDue() != null || claim.isCorrection()) return figure;
+            // a bound claim's figure is its due as its statement showed it, late charge included
+            if (figure == null || claim.settledDue() != null || claim.bound() || claim.isCorrection()) return figure;
             String floor = settings.settingOnAsOf(sheetId, SettingRepository.FLOOR, claim.date(), today);
             BigDecimal min = new BigDecimal(floor == null || floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR : floor).setScale(2);
             return figure.add(lateCharge(claim, figure)).max(min);

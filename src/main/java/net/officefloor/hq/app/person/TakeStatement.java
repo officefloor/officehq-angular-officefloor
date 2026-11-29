@@ -12,8 +12,8 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Takes a statement of the person: works out their due-total now (the sum of the dues, late charge
  * included, of their claims that count, open claims dated within one of the person's holds left out unless already bound; n/a when their grade has
- * no rate today and no such claim keeps a fixed figure), binds each claim that counts to the figure
- * under its late charge and unbinds the rest, and records the
+ * no rate today and no such claim keeps a fixed figure), binds each claim that counts to its due as
+ * shown, late charge included (one already bound keeps its bound due), and unbinds the rest, and records the
  * statement on the person with the sheet's today.
  */
 public class TakeStatement {
@@ -33,9 +33,10 @@ public class TakeStatement {
             Claim changed;
             if (claim.countsLive(person.liveHolds(today), today)) {
                 BigDecimal figure = claims.figure(claim);
+                // The claim is bound to its due as shown, late charge included (a bound one keeps its bound due).
+                BigDecimal due = claims.due(claim);
                 if (figure != null) {
-                    // The due-total includes the late charge; the claim is bound to the figure under it.
-                    total = total.add(claims.due(claim));
+                    total = total.add(due);
                 }
                 if (claim.settledDue() != null || (claim.bound() && claim.statedDue() != null)) {
                     fixed = true;
@@ -48,7 +49,7 @@ public class TakeStatement {
                 if (figure != null && !claim.date().isAfter(today)) {
                     fixed = true;
                 }
-                changed = claim.withStated(true, figure);
+                changed = claim.withStated(true, due);
                 bound++;
             } else {
                 changed = claim.withStated(false, null);

@@ -179,7 +179,7 @@ public class ClaimRepository {
 
     /**
      * The figure the claim shows and totals now: its settled due when settled with one, else the
-     * figure a statement bound it to (pending or not), else its live due; null when it has none (n/a).
+     * due (late charge and floor included) a statement bound it to (pending or not), else its live due; null when it has none (n/a).
      */
     public BigDecimal figure(Claim claim) {
         if (claim.settledDue() != null) return claim.settledDue();
@@ -196,6 +196,8 @@ public class ClaimRepository {
     public BigDecimal due(Claim claim) {
         BigDecimal figure = figure(claim);
         if (figure == null || claim.settledDue() != null) return figure;
+        // A bound claim's figure is its due as the statement showed it, late charge and floor included.
+        if (claim.bound()) return figure;
         if (claim.isCorrection()) return figure;
         return figure.add(lateCharge(claim, figure)).max(settings.floorOn(claim.sheetId(), claim.date()));
     }
@@ -204,13 +206,15 @@ public class ClaimRepository {
      * The late charge on an overdue claim (open or pending, its due-by, fixed when it was created, before
      * the sheet's today): for each full 30 days it is overdue, the late percent in force on that boundary date
      * (the due-by plus 30, 60, 90 ... days) of its figure plus the charges of the boundaries before it (compounding), rounded to whole cents as {@link #rounding} says, and the
-     * charges added up (a boundary whose percent is 0.00 adds nothing); zero otherwise. Never bound by a statement: it follows the
-     * sheet's today.
+     * charges added up (a boundary whose percent is 0.00 adds nothing); zero otherwise. It follows the sheet's today, except
+     * on a claim a statement binds: its bound figure already holds the charge as the statement showed it.
      */
     public BigDecimal lateCharge(Claim claim, BigDecimal figure) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         // A correction never takes a late charge.
         if (figure == null || !claim.status().isOpen() || claim.isCorrection()) return zero;
+        // A bound claim's figure already holds the late charge its statement showed.
+        if (claim.bound()) return zero;
         // A waived claim bears no late charge.
         if (waivedOn(claim.sheetId(), claim.id()) != null) return zero;
         LocalDate today = today(claim.sheetId());

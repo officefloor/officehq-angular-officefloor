@@ -21,7 +21,7 @@ export interface Claim {
   openedBy: string | null;
   /** Whether the person's last statement binds the claim to a figure. */
   stated: boolean;
-  /** The figure with two decimals a statement bound the claim to; null when not stated or bound with none (n/a). */
+  /** The due with two decimals (late charge and floor included) a statement bound the claim to; null when not stated or bound with none (n/a). */
   statedDue: string | null;
   /** The number of the settled claim a correction (a negative amount) corrects; null for any other claim. */
   corrects: string | null;
@@ -239,10 +239,10 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
  * The late charge on a claim in cents: for an overdue claim, for each full 30 days it is overdue, the
  * late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure
  * plus the charges of the boundaries before it, rounded like the claim, and the charges added up; 0 otherwise. A settled claim's figure
- * already holds the charge frozen in when it was settled. Never bound by a statement.
+ * already holds the charge frozen in when it was settled, and a bound claim's the charge its statement showed.
  */
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
-  if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
+  if (figure === null || claim.settledDue !== null || isBound(claim) || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
   if (isDeferred(claim, late.today)) return 0n; // a deferred claim is not overdue
   if (claim.waived) return 0n; // a waived claim bears no late charge
@@ -281,7 +281,8 @@ function civilFromDays(z: number): string {
  */
 export function claimDueCents(claim: Claim, rate: bigint | null, floorCents: bigint, late: LateTerms): bigint | null {
   const figure = figureCents(claim, rate, late.halfUp(claim));
-  if (figure === null || claim.settledDue !== null || isCorrection(claim)) return figure;
+  // a bound claim's figure is its due as the statement showed it, late charge and floor included
+  if (figure === null || claim.settledDue !== null || isBound(claim) || isCorrection(claim)) return figure;
   const due = figure + lateCents(claim, figure, late);
   return due < floorCents ? floorCents : due;
 }
