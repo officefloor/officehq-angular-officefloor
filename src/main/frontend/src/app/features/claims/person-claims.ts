@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, isOverdue } from './claims-store';
+import { AMOUNT, NUMBER, Claim, ClaimAction, ClaimsStore, claimDueCents, isDeferred, isOverdue } from './claims-store';
 import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
@@ -55,7 +55,7 @@ import { DueTotals } from '../summary/due-totals';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -86,6 +86,8 @@ import { DueTotals } from '../summary/due-totals';
               <td data-testid="claim-period">{{ periods.periodOf(c.date)?.name ?? '' }}</td>
               <td data-testid="claim-due-by">{{ dueByOf(c) }}</td>
               <td data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-deferred-until">{{ deferred(c) ? c.deferredUntil : '' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -112,6 +114,11 @@ import { DueTotals } from '../summary/due-totals';
                 </select>
                 <button type="button" data-testid="claim-reassign" (click)="reassign(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
+                <input type="date" data-testid="claim-defer-date" [value]="deferDates().get(c.id) ?? ''"
+                  (input)="setDeferDate(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'Date to defer claim of ' + c.amount + ' on ' + c.date + ' until'" />
+                <button type="button" data-testid="claim-defer" (click)="defer(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
                 } @else {
@@ -205,6 +212,40 @@ export class PersonClaims {
   /** Whether the claim is open with its due-by before the sheet's today. */
   protected overdue(claim: Claim): boolean {
     return isOverdue(claim, this.session.today());
+  }
+
+  /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after it. */
+  protected deferred(claim: Claim): boolean {
+    return isDeferred(claim, this.session.today());
+  }
+
+  /** The date typed to defer each claim until, until the claim is deferred. */
+  protected readonly deferDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setDeferDate(id: number, date: string): void {
+    this.setRowError(id, null);
+    this.deferDates.update((dates) => {
+      const next = new Map(dates);
+      if (date) next.set(id, date);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected async defer(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const until = (this.deferDates().get(claim.id) ?? '').trim();
+      if (!until) throw new Error('Enter the date to defer the claim until.');
+      await this.store.defer(claim.id, until);
+      this.setDeferDate(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
   }
 
   protected async change(claim: Claim, action: ClaimAction): Promise<void> {

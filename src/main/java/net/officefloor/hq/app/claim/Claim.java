@@ -11,32 +11,46 @@ import java.time.LocalDate;
  * (null when it had none then, n/a). Corrects is the number of the settled claim of the same person a
  * correction (a claim with a negative amount) corrects; null for any other claim. Its due-by is fixed
  * when it is created, from the terms of its person's grade in force on its date, and never moves.
+ * Deferred-until is the date an open claim was deferred to (null when never deferred): until the
+ * sheet's today reaches it the claim counts in no total, is not overdue, cannot be settled and a
+ * statement leaves it unbound; from that day on it is an open claim like any other.
  */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note,
         ClaimStatus status, String number, BigDecimal settledDue, String openedBy, boolean stated,
-        BigDecimal statedDue, String corrects, LocalDate dueBy) {
+        BigDecimal statedDue, String corrects, LocalDate dueBy, LocalDate deferredUntil) {
 
     Claim withStatus(ClaimStatus to, String number) {
-        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amount, date, note, to, number, settledDue, openedBy, stated, statedDue, corrects, dueBy, deferredUntil);
     }
 
     Claim withSettledDue(BigDecimal due) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects, dueBy, deferredUntil);
     }
 
     Claim withOpenedBy(String by) {
-        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy);
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, by, stated, statedDue, corrects, dueBy, deferredUntil);
     }
 
     /** The claim moved to another person, unbound from any statement. */
     Claim withPerson(long to) {
-        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy);
+        return new Claim(id, sheetId, to, amount, date, note, status, number, settledDue, openedBy, false, null, corrects, dueBy, deferredUntil);
     }
 
     /** The claim bound by a statement to a figure (null for n/a), or unbound when not stated. */
     public Claim withStated(boolean bound, BigDecimal due) {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, bound,
-                bound ? due : null, corrects, dueBy);
+                bound ? due : null, corrects, dueBy, deferredUntil);
+    }
+
+    /** The claim deferred until the date, unbound from any statement. */
+    Claim withDeferredUntil(LocalDate until) {
+        return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, false, null,
+                corrects, dueBy, until);
+    }
+
+    /** Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today. */
+    public boolean deferredOn(LocalDate today) {
+        return status == ClaimStatus.OPEN && deferredUntil != null && today != null && deferredUntil.isAfter(today);
     }
 
     /** Whether the claim is a correction: its amount is below zero. */
@@ -60,9 +74,10 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
     /**
      * Whether the claim counts in the live totals (claimed, due-total, the sheet's totals and a period's
      * total) given its person's holds: an open or pending claim dated within one of them does not,
-     * unless a statement binds it (then it counts whatever its date).
+     * unless a statement binds it (then it counts whatever its date). A claim deferred on the sheet's today does not count.
      */
-    public boolean countsLive(java.util.List<net.officefloor.hq.app.person.PersonHold> holds) {
+    public boolean countsLive(java.util.List<net.officefloor.hq.app.person.PersonHold> holds, LocalDate today) {
+        if (deferredOn(today)) return false;
         return status == ClaimStatus.SETTLED
                 || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
     }

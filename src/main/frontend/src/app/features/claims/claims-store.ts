@@ -29,6 +29,16 @@ export interface Claim {
   dueBy: string;
   /** The status log, oldest first: one line per status it has had, `<STATUS> by <user> on <date> due=<due>`. */
   log: string[];
+  /** yyyy-mm-dd: the date an open claim was deferred until; null when never deferred. */
+  deferredUntil: string | null;
+}
+
+/**
+ * Whether the claim is deferred on the sheet's today: open, with a deferred-until date after today.
+ * Until today reaches that date it counts in no total, is not overdue and cannot be settled.
+ */
+export function isDeferred(claim: Claim, today: string | null): boolean {
+  return claim.status === 'OPEN' && claim.deferredUntil !== null && today !== null && today < claim.deferredUntil;
 }
 
 /** Whether the claim is a correction: its amount is below zero. */
@@ -74,9 +84,10 @@ export function heldOn(holds: readonly Hold[], date: string): boolean {
 /**
  * Whether a claim counts in the live totals (claimed, due-total, the sheet's totals, a period's
  * total) given every person's holds: an open claim dated within one of its person's holds does not,
- * unless a statement binds it (then it counts whatever its date).
+ * unless a statement binds it (then it counts whatever its date). A claim deferred on today does not count.
  */
-export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>): boolean {
+export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
+  if (isDeferred(claim, today)) return false;
   return (
     claim.status === 'SETTLED' ||
     (isOpenStatus(claim.status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
@@ -97,9 +108,9 @@ export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigin
     : flooredDueCents(hundredths(claim.amount), rate, floorCents, halfUp);
 }
 
-/** Whether a claim is overdue on the sheet's today: open, with its due-by before today. */
+/** Whether a claim is overdue on the sheet's today: open and not deferred, with its due-by before today. */
 export function isOverdue(claim: Claim, today: string | null): boolean {
-  return isOpenStatus(claim.status) && today !== null && claim.dueBy < today;
+  return isOpenStatus(claim.status) && today !== null && claim.dueBy < today && !isDeferred(claim, today);
 }
 
 /**
@@ -137,6 +148,7 @@ export function roundsHalfUp(claim: Claim, ofPerson: readonly Claim[], policyDat
 export function lateCents(claim: Claim, figure: bigint | null, late: LateTerms): bigint {
   if (figure === null || claim.settledDue !== null || late.today === null || !isOpenStatus(claim.status)) return 0n;
   if (isCorrection(claim)) return 0n; // a correction never takes a late charge
+  if (isDeferred(claim, late.today)) return 0n; // a deferred claim is not overdue
   const [y, m, d] = claim.dueBy.split('-').map(Number);
   const [ty, tm, td] = late.today.split('-').map(Number);
   const overdueDays = daysFromCivil(ty, tm, td) - daysFromCivil(y, m, d);
@@ -219,8 +231,9 @@ export class ClaimsStore {
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
     const held = this.held();
+    const today = this.session.today();
     for (const c of this.claims()) {
-      if (countsLive(c, held)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
+      if (countsLive(c, held, today)) map.set(c.personId, (map.get(c.personId) ?? 0) + cents(c.amount));
     }
     return map;
   });
@@ -272,6 +285,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/status`, { user, action, reason }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Defers an open claim until a date after the sheet's today; the store refuses any other. */
+  async defer(id: number, until: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/defer`, { user, until }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

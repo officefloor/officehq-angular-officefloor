@@ -15,14 +15,15 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
             rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
             rs.getString("claim_number"), rs.getBigDecimal("settled_due"),
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
-            rs.getString("corrects"), rs.getDate("due_by").toLocalDate());
+            rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
+            rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate());
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -105,7 +106,10 @@ public class ClaimRepository {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         // A correction never takes a late charge.
         if (figure == null || !claim.status().isOpen() || claim.isCorrection()) return zero;
-        long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today(claim.sheetId()));
+        LocalDate today = today(claim.sheetId());
+        // A deferred claim is not overdue.
+        if (claim.deferredOn(today)) return zero;
+        long days = java.time.temporal.ChronoUnit.DAYS.between(claim.dueBy(), today);
         long periods = days > 0 ? days / 30 : 0;
         if (periods == 0) return zero;
         BigDecimal pct = settings.latePctOn(claim.sheetId(), claim.date());
@@ -184,7 +188,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy);
+                corrects, dueBy, null);
     }
 
     /**
@@ -196,6 +200,15 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND person_id = ? AND status = ?",
                 toPersonId, claim.sheetId(), claim.id(), claim.personId(), claim.status().name()) == 1;
+    }
+
+    /**
+     * Defers the claim until its deferred-until date and unbinds it from any statement, only while it is
+     * still open: whether it was deferred.
+     */
+    public boolean defer(Claim claim) {
+        return jdbc.update("UPDATE claim SET deferred_until = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
+                + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1;
     }
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */

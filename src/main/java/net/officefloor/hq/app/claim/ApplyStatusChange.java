@@ -22,6 +22,10 @@ public class ApplyStatusChange {
             throw new InvalidClaimException(action.refusal + " This claim is "
                     + claim.status().name().toLowerCase() + ".");
         }
+        if (action == ClaimStatus.Action.SETTLE && claim.deferredOn(repository.today(claim.sheetId()))) {
+            throw new InvalidClaimException("This claim is deferred until " + claim.deferredUntil()
+                    + ": it cannot be settled before then.");
+        }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
         if (action == ClaimStatus.Action.SETTLE && request.user().equals(claim.openedBy())) {
             // Four eyes: whoever opened a claim needs someone else to settle it.
@@ -55,7 +59,7 @@ public class ApplyStatusChange {
             // statement: today's rates, grades, floor and late charge.
             Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
                     claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
-                    claim.corrects(), claim.dueBy());
+                    claim.corrects(), claim.dueBy(), null);
             changed = changed.withSettledDue(repository.due(live));
         } else if (to == ClaimStatus.SETTLED) {
             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live

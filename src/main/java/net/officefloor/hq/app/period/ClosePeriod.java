@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * Closes the period, fixing its due-total now: the figures of the claims that count whose date falls
- * in it, leaving out open claims dated within a hold of their person (unless a statement binds them) (a claim with no figure is skipped).
+ * in it, leaving out open claims dated within a hold of their person (unless a statement binds them) and claims deferred on the sheet's today (a claim with no figure is skipped).
  */
 public class ClosePeriod {
     public void close(@Val ValidClose request, PeriodRepository repository, ClaimRepository claims,
@@ -17,10 +17,11 @@ public class ClosePeriod {
         Period period = request.period();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         var holds = people.holdsBySheet(period.sheetId());
+        var today = claims.today(period.sheetId());
         java.util.Map<Long, BigDecimal> perPerson = new java.util.LinkedHashMap<>();
         for (var person : people.list(period.sheetId())) perPerson.put(person.id(), BigDecimal.ZERO.setScale(2));
         for (Claim claim : claims.list(period.sheetId())) {
-            if (!claim.countsLive(holds.getOrDefault(claim.personId(), java.util.List.of())) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
+            if (!claim.countsLive(holds.getOrDefault(claim.personId(), java.util.List.of()), today) || claim.date().isBefore(period.from()) || claim.date().isAfter(period.to())) {
                 continue;
             }
             BigDecimal figure = claims.due(claim);
