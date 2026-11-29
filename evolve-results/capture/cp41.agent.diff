@@ -1,0 +1,232 @@
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+new file mode 100644
+index 00000000..78b26285
+--- /dev/null
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -0,0 +1,28 @@
++import { Component, computed, inject } from '@angular/core';
++import { PeopleStore } from '../people/people-store';
++import { DueTotals } from '../summary/due-totals';
++
++// The sheet's counters, shown at all times: people (retired included), claims per status, and the
++// sheet's due-total and overdue-total — each read from the same figures the summary and rollup show.
++@Component({
++  selector: 'app-header-counters',
++  template: `
++    <header aria-label="Sheet counters" class="counters" data-testid="header">
++      <span>People <strong data-testid="header-people-count">{{ peopleCount() }}</strong></span>
++      @for (s of totals.byStatus(); track s.status) {
++        <span>{{ s.status }} <strong [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</strong></span>
++      }
++      <span>Due total <strong data-testid="header-due-total">{{ totals.dueTotal() }}</strong></span>
++      <span>Overdue total <strong data-testid="header-overdue-total">{{ totals.overdueTotals().total }}</strong></span>
++    </header>
++  `,
++  styles: `
++    .counters { display: flex; gap: 1.25rem; flex-wrap: wrap; padding: 0.5rem 0; border-bottom: 1px solid #ccc; margin-bottom: 0.5rem; }
++  `,
++})
++export class HeaderCounters {
++  private readonly people = inject(PeopleStore);
++  protected readonly totals = inject(DueTotals);
++  /** Everyone on the sheet, retired people included. */
++  protected readonly peopleCount = computed(() => this.people.people().length);
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c80b4d0f..7fc45e04 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -10,12 +10,14 @@ import { RatesStore } from '../rates/rates-store';
+ import { Settings } from '../settings/settings';
+ import { SettingsStore } from '../settings/settings-store';
+ import { Summary } from '../summary/summary';
++import { HeaderCounters } from '../header/header-counters';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Periods, Rates, Settings, Summary],
++  imports: [HeaderCounters, People, Periods, Rates, Settings, Summary],
+   template: `
++    <app-header-counters />
+     @if (session.user(); as user) {
+       <section aria-label="Session" class="bar">
+         <span>Signed in as <strong data-testid="current-user">{{ user }}</strong></span>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index fda2302d..e458daa4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+-import { ClaimsStore, LateTerms, claimDueCents, countsLive, isOverdue } from '../claims/claims-store';
++import { ClaimsStore } from '../claims/claims-store';
+ import { Session } from '../../core/session';
+ import { PersonClaims } from '../claims/person-claims';
+ import { QuickAdd } from './quick-add';
+@@ -231,51 +231,20 @@ export class People {
+   });
+ 
+   private readonly totals = inject(DueTotals);
+-  private readonly late = this.totals.late;
+   private readonly dueCents = this.totals.dueCents;
+ 
+-  /**
+-   * Each person's overdue claims that count (open and not dated within a hold unless bound, due-by before the sheet's
+-   * today): how many, and the sum in cents of their rounded figures (a claim with no figure adds nothing).
+-   */
+-  protected readonly overdue = computed(() => {
+-    const map = new Map<number, { count: number; cents: bigint }>();
+-    const byPerson = this.claims.byPerson();
+-    const held = this.claims.held();
+-    const floor = this.settings.floorCents();
+-    const late = this.late();
+-    const { today } = late;
+-    for (const p of this.store.people()) {
+-      let count = 0;
+-      let cents = 0n;
+-      for (const c of byPerson.get(p.id) ?? []) {
+-        if (!countsLive(c, held) || !isOverdue(c, today)) continue;
+-        count++;
+-        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
+-        if (figure !== null) cents += figure;
+-      }
+-      map.set(p.id, { count, cents });
+-    }
+-    return map;
+-  });
++  /** Each person's overdue claims that count: how many, and the sum in cents of their figures. */
++  protected readonly overdue = this.totals.overdue;
+ 
+   /** The sheet's overdue count and overdue-total, over everyone on it. */
+-  protected readonly overdueTotals = computed(() => {
+-    let count = 0;
+-    let cents = 0n;
+-    for (const o of this.overdue().values()) {
+-      count += o.count;
+-      cents += o.cents;
+-    }
+-    return { count, total: fixed2(cents) };
+-  });
++  protected readonly overdueTotals = this.totals.overdueTotals;
+ 
+   protected overdueTotalOf(person: Person): string {
+     return fixed2(this.overdue().get(person.id)?.cents ?? 0n);
+   }
+ 
+   /** Everyone's due-total added up, skipping those that are n/a. */
+-  protected readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
++  protected readonly dueTotal = this.totals.dueTotal;
+ 
+   protected dueOf(person: Person): string {
+     const due = this.dueCents().get(person.id);
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 5646c951..83b6b3e9 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,11 +1,14 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, roundsHalfUp } from '../claims/claims-store';
++import { ClaimsStore, LateTerms, claimDueCents, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
+ import { PeopleStore, gradeOn } from '../people/people-store';
+ import { PeriodsStore } from '../periods/periods-store';
+ import { RatesStore, fixed2 } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ 
++/** Every status a claim may be counted under. */
++export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
+ /** The due figures the list shows, worked out once so every panel that shows them agrees. */
+ @Injectable({ providedIn: 'root' })
+ export class DueTotals {
+@@ -59,6 +62,52 @@ export class DueTotals {
+     return map;
+   });
+ 
++  /** Everyone's due-total added up, skipping those that are n/a: the sheet's due-total. */
++  readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
++
++  /**
++   * Each person's overdue claims that count (open and not dated within a hold unless bound, due-by before the sheet's
++   * today): how many, and the sum in cents of their rounded figures (a claim with no figure adds nothing).
++   */
++  readonly overdue = computed(() => {
++    const map = new Map<number, { count: number; cents: bigint }>();
++    const byPerson = this.claims.byPerson();
++    const held = this.claims.held();
++    const floor = this.settings.floorCents();
++    const late = this.late();
++    const { today } = late;
++    for (const p of this.people.people()) {
++      let count = 0;
++      let cents = 0n;
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!countsLive(c, held) || !isOverdue(c, today)) continue;
++        count++;
++        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor, late);
++        if (figure !== null) cents += figure;
++      }
++      map.set(p.id, { count, cents });
++    }
++    return map;
++  });
++
++  /** The sheet's overdue count and overdue-total, over everyone on it. */
++  readonly overdueTotals = computed(() => {
++    let count = 0;
++    let cents = 0n;
++    for (const o of this.overdue().values()) {
++      count += o.count;
++      cents += o.cents;
++    }
++    return { count, total: fixed2(cents) };
++  });
++
++  /** Per status: how many claims on the sheet have it. */
++  readonly byStatus = computed(() => {
++    const counts = new Map<string, number>(STATUSES.map((s) => [s, 0]));
++    for (const c of this.claims.claims()) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
++    return STATUSES.map((status) => ({ status, count: counts.get(status) ?? 0 }));
++  });
++
+   /**
+    * Each open period's live due-total with two decimals: the figures of the claims that count whose
+    * date falls in it, leaving out open claims dated within a hold of their person (a claim with no figure is skipped).
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 372fd756..af65a361 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -1,14 +1,10 @@
+ import { Component, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { ClaimsStore } from '../claims/claims-store';
+ import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
+ import { PeriodsStore } from '../periods/periods-store';
+ import { fixed2 } from '../rates/rates-store';
+ import { DueTotals } from './due-totals';
+ 
+-/** Every status a claim may be counted under in the summary. */
+-const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+-
+ // The sheet at a glance: per grade, per period and per status, worked out from what the list shows.
+ @Component({
+   selector: 'app-summary',
+@@ -65,7 +61,6 @@ const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+ export class Summary {
+   private readonly session = inject(Session);
+   private readonly people = inject(PeopleStore);
+-  private readonly claims = inject(ClaimsStore);
+   private readonly periods = inject(PeriodsStore);
+   private readonly totals = inject(DueTotals);
+ 
+@@ -90,9 +85,5 @@ export class Summary {
+   );
+ 
+   /** Per status: how many claims on the sheet have it. */
+-  protected readonly byStatus = computed(() => {
+-    const counts = new Map<string, number>(STATUSES.map((s) => [s, 0]));
+-    for (const c of this.claims.claims()) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
+-    return STATUSES.map((status) => ({ status, count: counts.get(status) ?? 0 }));
+-  });
++  protected readonly byStatus = this.totals.byStatus;
+ }
