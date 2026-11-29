@@ -13,13 +13,14 @@ import { DueTotals } from './due-totals';
       <h2 id="summary-heading">Summary</h2>
       <div class="panel">
         <table aria-label="By grade">
-          <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th></tr></thead>
+          <thead><tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due total</th><th scope="col">Active</th></tr></thead>
           <tbody>
             @for (g of byGrade(); track g.grade) {
               <tr>
                 <th scope="row">{{ g.grade }}</th>
                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
                 <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.due }}</td>
+                <td class="num" [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
               </tr>
             }
           </tbody>
@@ -64,19 +65,21 @@ export class Summary {
   private readonly periods = inject(PeriodsStore);
   private readonly totals = inject(DueTotals);
 
-  /** Per grade: the people on it today (retired people left out) and their due-totals added up (n/a skipped). */
+  /** Per grade: the people on it today (retired people left out) and their due-totals added up (n/a skipped), and how many of them are active. */
   protected readonly byGrade = computed(() => {
     const today = this.session.today() ?? '';
     const due = this.totals.dueCents();
-    const rows = new Map(GRADES.map((g) => [g, { count: 0, cents: 0n }]));
+    const active = this.totals.active();
+    const rows = new Map(GRADES.map((g) => [g, { count: 0, cents: 0n, active: 0 }]));
     for (const p of this.people.people()) {
       if (p.retired) continue;
       const row = rows.get(gradeOn(p, today));
       if (!row) continue;
       row.count++;
       row.cents += due.get(p.id) ?? 0n;
+      if (active.has(p.id)) row.active++;
     }
-    return GRADES.map((grade) => ({ grade, count: rows.get(grade)!.count, due: fixed2(rows.get(grade)!.cents) }));
+    return GRADES.map((grade) => ({ grade, count: rows.get(grade)!.count, due: fixed2(rows.get(grade)!.cents), active: rows.get(grade)!.active }));
   });
 
   /** Per period: its due-total as the periods list shows it. */

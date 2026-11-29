@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOverdue, roundsHalfUp } from '../claims/claims-store';
+import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
 import { RatesStore, fixed2 } from '../rates/rates-store';
@@ -20,6 +20,31 @@ export function trimmedSum(figures: readonly bigint[]): bigint {
     if (f > hi) hi = f;
   }
   return sum - lo - hi;
+}
+
+/** The date (yyyy-mm-dd) the given number of days after another (before it when negative). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  // days since 1970-01-01 in the proleptic Gregorian calendar
+  const toDays = (y: number, m: number, d: number) => {
+    const yy = m <= 2 ? y - 1 : y;
+    const era = Math.floor(yy / 400);
+    const yoe = yy - era * 400;
+    const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468;
+  };
+  let z = toDays(y, m, d) + days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const dd = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const mm = mp < 10 ? mp + 3 : mp - 9;
+  const yy = yoe + era * 400 + (mm <= 2 ? 1 : 0);
+  const pad = (n: number, w: number) => String(n).padStart(w, '0');
+  return `${pad(yy, 4)}-${pad(mm, 2)}-${pad(dd, 2)}`;
 }
 
 /** The due figures the list shows, worked out once so every panel that shows them agrees. */
@@ -138,6 +163,23 @@ export class DueTotals {
       figures.push(o.cents);
     }
     return { count, total: fixed2(trimmedSum(figures)) };
+  });
+
+  /**
+   * Who is active: someone with an open or pending claim that counts (not deferred, not dated within a
+   * hold unless bound) dated within the 30 days up to and including the sheet's today.
+   */
+  readonly active = computed(() => {
+    const set = new Set<number>();
+    const today = this.session.today();
+    if (!today) return set;
+    const since = addDays(today, -29);
+    const held = this.claims.held();
+    for (const c of this.claims.claims()) {
+      if (!isOpenStatus(c.status) || !countsLive(c, held, today)) continue;
+      if (c.date >= since && c.date <= today) set.add(c.personId);
+    }
+    return set;
   });
 
   /** Per status: how many claims on the sheet have it. */
