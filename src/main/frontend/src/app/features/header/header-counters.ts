@@ -3,7 +3,7 @@ import { PeopleStore } from '../people/people-store';
 import { DueTotals } from '../summary/due-totals';
 
 // The sheet's counters, shown at all times: people (retired included), claims per status, and the
-// sheet's due-total and overdue-total — each read from the same figures the summary and rollup show.
+// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) — each read from the same figures the summary and rollup show.
 @Component({
   selector: 'app-header-counters',
   template: `
@@ -14,6 +14,8 @@ import { DueTotals } from '../summary/due-totals';
       }
       <span>Due total <strong data-testid="header-due-total">{{ totals.dueTotal() }}</strong></span>
       <span>Overdue total <strong data-testid="header-overdue-total">{{ totals.overdueTotals().total }}</strong></span>
+      <span>My due total <strong data-testid="my-due-total">{{ totals.mine()?.due ?? '' }}</strong></span>
+      <span>My overdue total <strong data-testid="my-overdue-total">{{ totals.mine()?.overdue ?? '' }}</strong></span>
     </header>
   `,
   styles: `

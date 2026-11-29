@@ -3,7 +3,7 @@ import { Session } from '../../core/session';
 import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, tagsOf } from '../claims/claims-store';
 import { PeopleStore, gradeOn } from '../people/people-store';
 import { Period, PeriodsStore } from '../periods/periods-store';
-import { RatesStore, fixed2 } from '../rates/rates-store';
+import { NA, RatesStore, fixed2 } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 
 /** Every status a claim may be counted under. */
@@ -293,6 +293,25 @@ export class DueTotals {
       if (c.date >= since && c.date <= today) set.add(c.personId);
     }
     return set;
+  });
+
+  /**
+   * The signed-in user's own figures: the due-total and overdue-total of the person on the sheet whose
+   * name or an alias is the user's name (as names are compared: trimmed, without regard to case); null
+   * when there is no such person.
+   */
+  readonly mine = computed<{ due: string; overdue: string } | null>(() => {
+    const user = this.session.user()?.trim().toLowerCase();
+    if (!user) return null;
+    const aliases = this.people.aliases();
+    const same = (n: string) => n.trim().toLowerCase() === user;
+    const person = this.people.people().find((p) => same(p.name) || (aliases.get(p.id) ?? []).some(same));
+    if (!person) return null;
+    const due = this.dueCents().get(person.id);
+    return {
+      due: due === undefined ? NA : fixed2(due),
+      overdue: fixed2(this.overdue().get(person.id)?.cents ?? 0n),
+    };
   });
 
   /** Per status: how many claims on the sheet have it. */
