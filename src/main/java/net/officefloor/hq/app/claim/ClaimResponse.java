@@ -9,20 +9,28 @@ import java.util.List;
  * the number of the settled claim a correction corrects (null for any other claim); and its due-by, yyyy-mm-dd, fixed when it was created;
  * and its status log, oldest first, one line per status it has had; and the date it was deferred until, yyyy-mm-dd (null when never deferred);
  * and the number of the open claim it was split off (null for any other claim); and the user whose open editor locks it (null for none);
- * and whether it is a late entry (added while its period was soft-closed). */
+ * and whether it is a late entry (added while its period was soft-closed);
+ * and the last day, yyyy-mm-dd, a reminder was written for it (null when never reminded). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry) {
+        String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy, boolean lateEntry, String reminded) {
 
     /** The claim as locked by the user's open editor (null for none). */
     public ClaimResponse withLockedBy(String by) {
         return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
-                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry);
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, by, lateEntry, reminded);
+    }
+
+    /** The claim with the last day it was reminded (null for never). */
+    public ClaimResponse withReminded(String on) {
+        return new ClaimResponse(id, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,
+                corrects, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, on);
     }
 
     /** The claim with its status log as the store holds it. */
     public static ClaimResponse from(Claim claim, ClaimRepository repository) {
-        return from(claim, repository.logOf(claim.sheetId(), claim.id()));
+        java.time.LocalDate on = repository.remindedOn(claim.sheetId(), claim.id());
+        return from(claim, repository.logOf(claim.sheetId(), claim.id())).withReminded(on == null ? null : on.toString());
     }
 
     /** The claim with no status log lines (as the audit reads it). */
@@ -35,7 +43,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
                 claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs(),
-                claim.splitFrom(), null, claim.lateEntry());
+                claim.splitFrom(), null, claim.lateEntry(), null);
     }
 
     private static String money(BigDecimal value) {

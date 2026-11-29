@@ -55,7 +55,7 @@ import { DueTotals } from '../summary/due-totals';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -91,6 +91,7 @@ import { DueTotals } from '../summary/due-totals';
               <td data-testid="claim-proofs">{{ c.proofs ?? 0 }}</td>
               <td data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</td>
               <td data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</td>
+              <td data-testid="claim-reminded">{{ c.reminded ?? '' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -134,6 +135,8 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date">Split</button>
                 <button type="button" data-testid="claim-proof" (click)="addProof(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
+                <button type="button" data-testid="claim-remind" (click)="remind(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date">Remind</button>
                 @if (c.id === editing()?.id) {
                   <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
                 } @else {
@@ -318,6 +321,19 @@ export class PersonClaims {
       if (!amount) throw new Error('Enter the amount to split off.');
       await this.store.split(claim.id, amount);
       this.setSplitAmount(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  protected async remind(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      await this.store.remind(claim.id);
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

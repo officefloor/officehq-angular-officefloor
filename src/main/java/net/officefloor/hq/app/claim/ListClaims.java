@@ -20,8 +20,9 @@ public class ListClaims {
         }
         var logs = repository.logsOf(id);
         var locks = repository.locksOf(id);
+        var reminders = repository.remindersOf(id);
         response.send(repository.list(id).stream()
-                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())))
+                .map(c -> ClaimResponse.from(c, logs.getOrDefault(c.id(), List.of())).withLockedBy(locks.get(c.id())).withReminded(reminders.get(c.id())))
                 .toList());
     }
 }

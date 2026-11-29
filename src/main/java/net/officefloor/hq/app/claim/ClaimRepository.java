@@ -382,6 +382,32 @@ public class ClaimRepository {
         return locks;
     }
 
+    /** The last day the claim was reminded, or null when never reminded. */
+    public LocalDate remindedOn(String sheetId, long claimId) {
+        List<LocalDate> found = jdbc.query("SELECT reminded_on FROM claim WHERE sheet_id = ? AND id = ?",
+                (rs, n) -> rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate(),
+                sheetId, claimId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Every reminded claim's last reminded day on the sheet, yyyy-mm-dd, by claim id. */
+    public java.util.Map<Long, String> remindersOf(String sheetId) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        jdbc.query("SELECT id, reminded_on FROM claim WHERE sheet_id = ? AND reminded_on IS NOT NULL",
+                rs -> { out.put(rs.getLong("id"), rs.getDate("reminded_on").toLocalDate().toString()); }, sheetId);
+        return out;
+    }
+
+    /**
+     * Reminds the claim on the day, only while it is still in the status it was read with and not yet
+     * reminded on that day: whether it was reminded.
+     */
+    public boolean remind(Claim claim, LocalDate day) {
+        return jdbc.update("UPDATE claim SET reminded_on = ? WHERE sheet_id = ? AND id = ? AND status = ?"
+                + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(day), claim.sheetId(), claim.id(),
+                claim.status().name(), Date.valueOf(day)) == 1;
+    }
+
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */
     public boolean update(Claim claim) {
         return kept(jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ?"
