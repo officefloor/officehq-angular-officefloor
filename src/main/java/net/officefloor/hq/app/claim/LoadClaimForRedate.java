@@ -1,0 +1,23 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Loads the claim to re-date from the sheet; a claim not on the sheet, one in a closed period, or a new
+ * date inside a closed period or after its person's retirement, is refused.
+ */
+public class LoadClaimForRedate {
+    public void load(@PathVariable("claimId") String claimId, @Val ValidRedate request,
+            ClaimRepository repository, net.officefloor.hq.app.period.PeriodRepository periods,
+            Out<Claim> claim) throws InvalidClaimException {
+        long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
+        Claim found = repository.find(request.sheetId(), id)
+                .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
+        ClosedPeriods.refuse(periods, request.sheetId(), found.date());
+        ClosedPeriods.refuse(periods, request.sheetId(), request.date());
+        RetiredPeople.refuse(repository, request.sheetId(), found.personId(), request.date());
+        claim.set(found);
+    }
+}

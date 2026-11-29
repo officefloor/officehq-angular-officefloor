@@ -371,6 +371,20 @@ export class ClaimsStore {
   }
 
   /**
+   * Re-dates an open or pending claim (a steward only); its due-by and any figure a statement bound stay,
+   * and it may take a new number when its period changes. The store refuses any other.
+   */
+  async redate(id: number, date: string): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/date`, { user, date }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /**
    * Splits an amount (above 0.00, below the claim's amount) off an open claim: the claim keeps the rest,
    * unbound from any statement, and a new open claim with the amount split off is listed under the person.
    */

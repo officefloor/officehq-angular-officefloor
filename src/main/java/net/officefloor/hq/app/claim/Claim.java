@@ -49,6 +49,12 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
                 corrects, dueBy, until, proofs, splitFrom);
     }
 
+    /** The claim re-dated to the date with the number; its due-by and what a statement bound it to stay. */
+    Claim withDate(LocalDate to, String newNumber) {
+        return new Claim(id, sheetId, personId, amount, to, note, status, newNumber, settledDue, openedBy, stated, statedDue,
+                corrects, dueBy, deferredUntil, proofs, splitFrom);
+    }
+
     /** The claim with one more proof. */
     Claim withProofAdded() {
         return new Claim(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue,

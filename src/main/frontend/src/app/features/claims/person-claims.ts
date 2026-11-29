@@ -121,6 +121,11 @@ import { DueTotals } from '../summary/due-totals';
                   [attr.aria-label]="'Date to defer claim of ' + c.amount + ' on ' + c.date + ' until'" />
                 <button type="button" data-testid="claim-defer" (click)="defer(c)" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date">Defer</button>
+                <input type="date" data-testid="claim-date-new" [value]="redateDates().get(c.id) ?? ''"
+                  (input)="setRedateDate(c.id, $any($event.target).value)"
+                  [attr.aria-label]="'New date for claim of ' + c.amount + ' on ' + c.date" />
+                <button type="button" data-testid="claim-redate" (click)="redate(c)" [disabled]="changing() === c.id"
+                  [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date">Re-date</button>
                 <input data-testid="claim-split-amount" inputmode="decimal" size="6" [value]="splitAmounts().get(c.id) ?? ''"
                   (input)="setSplitAmount(c.id, $any($event.target).value)"
                   [attr.aria-label]="'Amount to split off claim of ' + c.amount + ' on ' + c.date" />
@@ -250,6 +255,35 @@ export class PersonClaims {
       if (!until) throw new Error('Enter the date to defer the claim until.');
       await this.store.defer(claim.id, until);
       this.setDeferDate(claim.id, '');
+    } catch (e) {
+      this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.changing.set(null);
+    }
+  }
+
+  /** The new date typed for each claim, until the claim is re-dated. */
+  protected readonly redateDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setRedateDate(id: number, date: string): void {
+    this.setRowError(id, null);
+    this.redateDates.update((dates) => {
+      const next = new Map(dates);
+      if (date) next.set(id, date);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  protected async redate(claim: Claim): Promise<void> {
+    if (this.changing() === claim.id) return;
+    this.setRowError(claim.id, null);
+    this.changing.set(claim.id);
+    try {
+      const date = (this.redateDates().get(claim.id) ?? '').trim();
+      if (!date) throw new Error("Enter the claim's new date.");
+      await this.store.redate(claim.id, date);
+      this.setRedateDate(claim.id, '');
     } catch (e) {
       this.setRowError(claim.id, e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

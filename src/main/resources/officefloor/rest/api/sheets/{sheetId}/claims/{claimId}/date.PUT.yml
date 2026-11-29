@@ -1,0 +1,21 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/date — a steward re-dates an open or pending claim.
+# Validate first, then load the claim (refused in a closed period, or to a date in one or after retirement).
+validate:
+  class: net.officefloor.hq.app.claim.ValidateRedate
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaimForRedate
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyRedate
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a re-date that went through is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimRedated
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim

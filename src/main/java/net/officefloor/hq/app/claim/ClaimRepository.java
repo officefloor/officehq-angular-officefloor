@@ -360,6 +360,30 @@ public class ClaimRepository {
         return n != null && n > 0;
     }
 
+    /**
+     * Re-dates the claim to its date and number, only while it is still in the status, on the date and
+     * with the number it was read with: whether it was re-dated.
+     */
+    public boolean redate(Claim claim, Claim was) {
+        return jdbc.update("UPDATE claim SET claim_date = ?, claim_number = ? WHERE sheet_id = ? AND id = ?"
+                + " AND status = ? AND claim_date = ? AND claim_number IS NOT DISTINCT FROM ?",
+                Date.valueOf(claim.date()), claim.number(), claim.sheetId(), claim.id(), was.status().name(),
+                Date.valueOf(was.date()), was.number()) == 1;
+    }
+
+    /** Whether per-period numbering is on: the period-numbering-from setting is a date on or before the sheet's today. */
+    public boolean periodNumberingOn(String sheetId) {
+        String from = settingValue(sheetId, "period-numbering-from");
+        return from != null && !from.isEmpty() && !today(sheetId).isBefore(LocalDate.parse(from));
+    }
+
+    /** The per-period number sequence a claim dated on the date takes: p<period id>, or x in no period. */
+    public String numberSequenceOf(String sheetId, LocalDate date) {
+        List<Long> period = jdbc.queryForList("SELECT id FROM period WHERE sheet_id = ? AND from_date <= ?"
+                + " AND to_date >= ? ORDER BY from_date FETCH FIRST 1 ROW ONLY", Long.class, sheetId, date, date);
+        return period.isEmpty() ? "x" : "p" + period.get(0);
+    }
+
     public void updateNumber(Claim claim) {
         jdbc.update("UPDATE claim SET claim_number = ?, opened_by = ? WHERE sheet_id = ? AND id = ?",
                 claim.number(), claim.openedBy(), claim.sheetId(), claim.id());
