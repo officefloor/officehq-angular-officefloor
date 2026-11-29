@@ -31,6 +31,8 @@ export interface Claim {
   log: string[];
   /** yyyy-mm-dd: the date an open claim was deferred until; null when never deferred. */
   deferredUntil: string | null;
+  /** How many proofs have been added to the claim. */
+  proofs: number;
 }
 
 /**
@@ -296,6 +298,17 @@ export class ClaimsStore {
     const { sheetId, user } = this.context();
     const claim = await this.send(
       this.http.put<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/defer`, { user, until }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));
+    }
+  }
+
+  /** Adds one proof to a claim that is not settled or void; the store refuses any other. */
+  async addProof(id: number): Promise<void> {
+    const { sheetId, user } = this.context();
+    const claim = await this.send(
+      this.http.post<Claim>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/proof`, { user }),
     );
     if (this.session.sheetId() === sheetId) {
       this.claims.update((list) => list.map((c) => (c.id === claim.id ? claim : c)));

@@ -11,5 +11,5 @@ import java.util.List;
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, List<String> keys, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, String> gradeTerms, String cap,
-        java.util.Map<String, String> froms) {
+        java.util.Map<String, String> froms, String proofThreshold) {
 }

@@ -40,6 +40,8 @@ public class ValidateSettings {
         boolean setNumbering = keys.contains(SettingRepository.PERIOD_NUMBERING_FROM);
         String cap = request == null || request.cap() == null ? "" : request.cap().trim();
         boolean setCap = keys.contains(SettingRepository.CAP);
+        String proof = request == null || request.proofThreshold() == null ? "" : request.proofThreshold().trim();
+        boolean setProof = keys.contains(SettingRepository.PROOF_THRESHOLD);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -66,6 +68,9 @@ public class ValidateSettings {
         }
         if (setCap && !cap.isEmpty() && !MONEY.matcher(cap).matches()) {
             throw new InvalidSettingException("Enter a cap of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setProof && !proof.isEmpty() && !MONEY.matcher(proof).matches()) {
+            throw new InvalidSettingException("Enter a proof threshold of 0.00 or more, with at most two decimals, or leave it blank for none.");
         }
         java.util.Map<String, String> froms = new java.util.HashMap<>();
         if (request.froms() != null) {
@@ -101,7 +106,8 @@ public class ValidateSettings {
                 setLate, setLate ? lateValue : null, setPolicy, setPolicy ? policy : null,
                 setNumbering, setNumbering ? numbering : null, gradeTerms, setCap,
                 setCap && !cap.isEmpty() ? new BigDecimal(cap).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
-                froms));
+                froms, setProof,
+                setProof && !proof.isEmpty() ? new BigDecimal(proof).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null));
     }
 
     private static boolean isDate(String value) {

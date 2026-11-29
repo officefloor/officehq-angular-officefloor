@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs";
 
     private static final RowMapper<Claim> ROW = (rs, n) -> new Claim(rs.getLong("id"), rs.getString("sheet_id"),
             rs.getLong("person_id"), rs.getBigDecimal("amount"), rs.getDate("claim_date").toLocalDate(),
@@ -23,7 +23,8 @@ public class ClaimRepository {
             rs.getString("claim_number"), rs.getBigDecimal("settled_due"),
             rs.getString("opened_by"), rs.getBoolean("stated"), rs.getBigDecimal("stated_due"),
             rs.getString("corrects"), rs.getDate("due_by").toLocalDate(),
-            rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate());
+            rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate(),
+            rs.getInt("proofs"));
 
     private final JdbcTemplate jdbc;
     private final net.officefloor.hq.app.setting.SettingRepository settings;
@@ -188,7 +189,7 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null,
-                corrects, dueBy, null);
+                corrects, dueBy, null, 0);
     }
 
     /**
@@ -209,6 +210,12 @@ public class ClaimRepository {
     public boolean defer(Claim claim) {
         return jdbc.update("UPDATE claim SET deferred_until = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?"
                 + " AND status = 'OPEN'", Date.valueOf(claim.deferredUntil()), claim.sheetId(), claim.id()) == 1;
+    }
+
+    /** Adds a proof to the claim, only while it is still in the status it was read with: whether it was added. */
+    public boolean addProof(Claim claim) {
+        return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status = ? AND proofs = ?",
+                claim.sheetId(), claim.id(), claim.status().name(), claim.proofs()) == 1;
     }
 
     /** Saves the edited values of a claim, only while it is still a draft: whether it was saved. */

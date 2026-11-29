@@ -28,6 +28,9 @@ public class SaveSettings {
         if (settings.setCap()) {
             saveDated(settings, repository, SettingRepository.CAP, settings.cap(), settings.by());
         }
+        if (settings.setProofThreshold()) {
+            saveDated(settings, repository, SettingRepository.PROOF_THRESHOLD, settings.proofThreshold(), settings.by());
+        }
         settings.gradeTerms().forEach((grade, days) -> saveDated(settings, repository,
                 SettingRepository.gradeTermsKey(grade), days, settings.by()));
     }

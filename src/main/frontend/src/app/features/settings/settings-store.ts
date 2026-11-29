@@ -37,7 +37,7 @@ export interface DatedValue {
 }
 
 /** The keys whose values are dated: each is recorded from a from-date. */
-export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap'] as const;
+export const DATED_KEYS = ['floor', 'late-pct', 'terms', 'terms-A', 'terms-B', 'terms-C', 'clerk-limit', 'cap', 'proof-threshold'] as const;
 
 /** The grades that may have terms of their own. */
 export const GRADES = ['A', 'B', 'C'] as const;
@@ -69,6 +69,8 @@ export interface SettingsChange {
   policyDate?: string | null;
   periodNumberingFrom?: string | null;
   cap?: string | null;
+  /** Two decimals: above it a claim needs a proof to be settled or approved; null or blank for none. */
+  proofThreshold?: string | null;
   /** Each grade's own terms to save, by grade; null or blank for the sheet's terms. */
   gradeTerms?: Record<string, string | null>;
   /** By dated key, the from-date its value is recorded from; absent or blank for the sheet's today. */
@@ -138,6 +140,8 @@ export class SettingsStore {
     const cap = this.cap();
     return cap === null ? null : hundredthsOf(cap);
   });
+  /** The proof threshold in force on the sheet's today (two decimals); null for none. */
+  readonly proofThreshold = computed(() => this.onToday('proof-threshold') || null);
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -181,6 +185,7 @@ export class SettingsStore {
     if ('policyDate' in change) keys.push('policy-date');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('cap' in change) keys.push('cap');
+    if ('proofThreshold' in change) keys.push('proof-threshold');
     const gradeTerms: Record<string, string | null> = {};
     for (const [grade, days] of Object.entries(change.gradeTerms ?? {})) {
       keys.push(`terms-${grade}`);
@@ -196,6 +201,7 @@ export class SettingsStore {
         policyDate: change.policyDate ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         cap: change.cap ?? null,
+        proofThreshold: change.proofThreshold ?? null,
         gradeTerms,
         keys,
         froms: change.froms ?? {},

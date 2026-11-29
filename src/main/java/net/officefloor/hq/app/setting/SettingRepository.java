@@ -22,6 +22,8 @@ public class SettingRepository {
     public static final String POLICY_DATE = "policy-date";
     /** The most a person's due-total may be (two decimals); blank for none. */
     public static final String CAP = "cap";
+    /** The due above which a claim needs a proof to be settled or approved (two decimals); blank for none. */
+    public static final String PROOF_THRESHOLD = "proof-threshold";
     /** From this date (on or before the sheet's today) an opened claim is numbered within its period; blank for off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
     /** The late percent a sheet starts with. */
@@ -72,7 +74,7 @@ public class SettingRepository {
 
     /** The keys whose values are dated: each recorded from a from-date. */
     public static final List<String> DATED = List.of(FLOOR, LATE_PCT, TERMS, gradeTermsKey("A"), gradeTermsKey("B"),
-            gradeTermsKey("C"), CLERK_LIMIT, CAP);
+            gradeTermsKey("C"), CLERK_LIMIT, CAP, PROOF_THRESHOLD);
 
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
@@ -152,6 +154,12 @@ public class SettingRepository {
     /** The sheet's cap in force on its today: the most a person's due-total may be, or null for none. */
     public BigDecimal cap(String sheetId) {
         String v = setting(sheetId, CAP);
+        return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /** The proof threshold in force on the date, or null for none. */
+    public BigDecimal proofThresholdOn(String sheetId, LocalDate date) {
+        String v = settingOn(sheetId, PROOF_THRESHOLD, date);
         return v == null || v.isEmpty() ? null : new BigDecimal(v).setScale(2);
     }
 

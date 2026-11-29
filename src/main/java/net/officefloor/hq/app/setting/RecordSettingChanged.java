@@ -44,6 +44,12 @@ public class RecordSettingChanged {
                     + SettingRepository.CAP + " value=" + (settings.cap() == null ? "" : settings.cap())
                     + settings.fromText(SettingRepository.CAP));
         }
+        if (settings.setProofThreshold()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.PROOF_THRESHOLD + " value="
+                    + (settings.proofThreshold() == null ? "" : settings.proofThreshold())
+                    + settings.fromText(SettingRepository.PROOF_THRESHOLD));
+        }
         rollup.record(settings.sheetId(), settings.by());
     }
 }

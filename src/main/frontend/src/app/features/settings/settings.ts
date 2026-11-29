@@ -149,6 +149,26 @@ import { DATE, DAYS, GRADES, LIMIT, ROLES, SettingsChange, SettingsStore } from 
           (input)="setFrom('cap', $any($event.target).value); capTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-cap-current">{{ store.cap() ?? '' }}</strong></span>
+        <label for="setting-proof-threshold">Proof threshold: a claim due above it needs a proof (blank for none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          size="10"
+          [value]="proofThreshold()"
+          (input)="proofThreshold.set($any($event.target).value); proofTouched.set(true); settingsError.set(null)"
+          (focus)="proofTouched.set(true)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (blank for today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          placeholder="yyyy-mm-dd"
+          size="12"
+          [value]="froms()['proof-threshold'] ?? ''"
+          (input)="setFrom('proof-threshold', $any($event.target).value); proofTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-proof-threshold-current">{{ store.proofThreshold() ?? '' }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -229,6 +249,9 @@ export class Settings {
   /** Shows the cap in force until edited, so clearing it is a change. */
   protected readonly cap = linkedSignal(() => this.store.cap() ?? '');
   protected readonly capTouched = signal(false);
+  /** Shows the proof threshold in force until edited, so clearing it is a change. */
+  protected readonly proofThreshold = linkedSignal(() => this.store.proofThreshold() ?? '');
+  protected readonly proofTouched = signal(false);
   /** The from-date typed for each dated key, by key; blank for the sheet's today. */
   protected readonly froms = signal<Record<string, string>>({});
   protected readonly roleUser = signal('');
@@ -310,6 +333,14 @@ export class Settings {
       }
       change.cap = cap || null;
     }
+    if (this.proofTouched()) {
+      const proof = this.proofThreshold().trim();
+      if (proof && !LIMIT.test(proof)) {
+        this.settingsError.set('Enter a proof threshold of 0.00 or more, with at most two decimals, or leave it blank for none.');
+        return;
+      }
+      change.proofThreshold = proof || null;
+    }
     const froms: Record<string, string> = {};
     for (const [key, value] of Object.entries(this.froms())) {
       const from = value.trim();
@@ -321,7 +352,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
+    if (!this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !this.lateTouched() && !this.policyTouched() && !this.numberingTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -333,6 +364,7 @@ export class Settings {
       this.policyTouched.set(false);
       this.numberingTouched.set(false);
       this.capTouched.set(false);
+      this.proofTouched.set(false);
       this.froms.set({});
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');

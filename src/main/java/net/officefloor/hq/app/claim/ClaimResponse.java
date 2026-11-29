@@ -10,7 +10,7 @@ import java.util.List;
  * and its status log, oldest first, one line per status it has had; and the date it was deferred until, yyyy-mm-dd (null when never deferred). */
 public record ClaimResponse(long id, long personId, String amount, String date, String note,
         String status, String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-        String dueBy, List<String> log, String deferredUntil) {
+        String dueBy, List<String> log, String deferredUntil, int proofs) {
 
     /** The claim with its status log as the store holds it. */
     public static ClaimResponse from(Claim claim, ClaimRepository repository) {
@@ -26,7 +26,7 @@ public record ClaimResponse(long id, long personId, String amount, String date, 
         return new ClaimResponse(claim.id(), claim.personId(), claim.amount().setScale(2).toPlainString(),
                 claim.date().toString(), claim.note(), claim.status().name(), claim.number(),
                 money(claim.settledDue()), claim.openedBy(), claim.stated(), money(claim.statedDue()), claim.corrects(),
-                claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString());
+                claim.dueBy().toString(), log, claim.deferredUntil() == null ? null : claim.deferredUntil().toString(), claim.proofs());
     }
 
     private static String money(BigDecimal value) {

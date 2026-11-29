@@ -26,6 +26,16 @@ public class ApplyStatusChange {
             throw new InvalidClaimException("This claim is deferred until " + claim.deferredUntil()
                     + ": it cannot be settled before then.");
         }
+        if ((action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.APPROVE) && claim.proofs() == 0) {
+            // A claim whose due is above the proof threshold in force on its date needs a proof first
+            // (n/a is within any threshold); refused before the clerk limit is considered.
+            BigDecimal threshold = settings.proofThresholdOn(claim.sheetId(), claim.date());
+            BigDecimal due = repository.due(claim);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                throw new InvalidClaimException("This claim's due is above the proof threshold (" + threshold.toPlainString()
+                        + "): add a proof before it is " + (action == ClaimStatus.Action.SETTLE ? "settled." : "approved."));
+            }
+        }
         boolean steward = SettingRepository.STEWARD.equals(settings.roleOf(claim.sheetId(), request.user()));
         if (action == ClaimStatus.Action.SETTLE && request.user().equals(claim.openedBy())) {
             // Four eyes: whoever opened a claim needs someone else to settle it.
@@ -59,7 +69,7 @@ public class ApplyStatusChange {
             // statement: today's rates, grades, floor and late charge.
             Claim live = new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
                     claim.note(), ClaimStatus.OPEN, claim.number(), null, claim.openedBy(), false, null,
-                    claim.corrects(), claim.dueBy(), null);
+                    claim.corrects(), claim.dueBy(), null, claim.proofs());
             changed = changed.withSettledDue(repository.due(live));
         } else if (to == ClaimStatus.SETTLED) {
             // Settling fixes the due it shows now (a stated claim's bound figure, a pending claim's live

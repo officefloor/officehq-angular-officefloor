@@ -1,0 +1,21 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/proof — add one proof to a claim that is not settled or void.
+# Validate first, then load the claim (refused in a closed period) and add the proof.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateProof
+  govern: [ transaction ]
+  next: load
+load:
+  class: net.officefloor.hq.app.claim.LoadClaimForProof
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyProof
+  govern: [ transaction ]
+  next: audit
+# Last before responding: every rule has passed, so only a proof that was added is recorded.
+audit:
+  class: net.officefloor.hq.app.claim.RecordClaimProofAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
