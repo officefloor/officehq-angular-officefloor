@@ -26,7 +26,7 @@ public class TakeStatement {
         List<ClaimResponse> after = new ArrayList<>();
         for (Claim claim : claims.listOfPerson(person.sheetId(), person.id())) {
             Claim changed;
-            if (claim.countsLive(person.holds(), today)) {
+            if (claim.countsLive(person.liveHolds(today), today)) {
                 BigDecimal figure = claims.figure(claim);
                 if (figure != null) {
                     // The due-total includes the late charge; the claim is bound to the figure under it.

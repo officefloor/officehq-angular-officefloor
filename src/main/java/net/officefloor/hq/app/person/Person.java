@@ -28,6 +28,27 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return retiredFrom != null;
     }
 
+    /** Whether the person's retirement date is reached on the sheet's today (today on or after it). */
+    public boolean retiredOn(LocalDate today) {
+        return retiredFrom != null && today != null && !today.isBefore(retiredFrom);
+    }
+
+    /**
+     * The holds the live totals go by on the sheet's today: their holds, and, once their retirement date
+     * is reached, one covering every date (their open and pending claims leave the totals, as a hold's would).
+     */
+    public java.util.List<PersonHold> liveHolds(LocalDate today) {
+        return liveHolds(holds, retiredFrom, today);
+    }
+
+    /** The holds with, once the retirement date (null for none) is reached on today, one covering every date. */
+    public static java.util.List<PersonHold> liveHolds(java.util.List<PersonHold> holds, LocalDate retiredFrom, LocalDate today) {
+        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) return holds;
+        java.util.List<PersonHold> all = new java.util.ArrayList<>(holds);
+        all.add(new PersonHold(LocalDate.MIN, null));
+        return all;
+    }
+
     /** Whether the person has any hold. */
     public boolean held() {
         return !holds.isEmpty();

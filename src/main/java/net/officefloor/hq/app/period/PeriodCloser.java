@@ -19,8 +19,9 @@ public final class PeriodCloser {
     public static Period closeNow(Period period, String user, PeriodRepository repository, ClaimRepository claims,
             net.officefloor.hq.app.person.PersonRepository people, boolean soft) throws InvalidPeriodException {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        var holds = people.holdsBySheet(period.sheetId());
         var today = claims.today(period.sheetId());
+        java.util.Map<Long, java.util.List<net.officefloor.hq.app.person.PersonHold>> holds = new java.util.HashMap<>();
+        for (var person : people.list(period.sheetId())) holds.put(person.id(), person.liveHolds(today));
         java.util.Map<Long, BigDecimal> perPerson = new java.util.LinkedHashMap<>();
         for (var person : people.list(period.sheetId())) perPerson.put(person.id(), BigDecimal.ZERO.setScale(2));
         var asOf = claims.statusesAsOf(period.sheetId(), period.to());

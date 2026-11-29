@@ -87,8 +87,12 @@ export class PeopleStore {
   private loads = 0;
 
   constructor() {
-    // the claims' totals leave out open claims dated within their person's holds
-    effect(() => this.claims.held.set(new Map(this.people().map((p) => [p.id, p.holds ?? []]))));
+    // the claims' totals leave out open claims dated within their person's holds, and, from the day
+    // their retirement date is reached (the sheet's today on or after it), all their open and pending claims
+    effect(() => {
+      const today = this.session.today();
+      this.claims.held.set(new Map(this.people().map((p) => [p.id, liveHolds(p, today)])));
+    });
   }
 
   /** Re-reads the people of a sheet from the store. */
@@ -267,4 +271,15 @@ export class PeopleStore {
       throw new Error(typeof reason === 'string' ? reason : 'The change could not be saved.');
     }
   }
+}
+
+/**
+ * The holds a person's live totals go by on the sheet's today: their holds, and, once their
+ * retirement date is reached, one covering every date (as a hold's would, their open and pending
+ * claims leave the totals; settled and statement-bound claims still count).
+ */
+export function liveHolds(person: Person, today: string | null): Hold[] {
+  const holds = person.holds ?? [];
+  if (!person.retiredFrom || today === null || today < person.retiredFrom) return holds;
+  return [...holds, { from: '0000-01-01', to: null }];
 }
