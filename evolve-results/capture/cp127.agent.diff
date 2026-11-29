@@ -1,0 +1,61 @@
+diff --git a/src/main/frontend/src/app/features/header/header-counters.ts b/src/main/frontend/src/app/features/header/header-counters.ts
+index 78b26285..6d5114cd 100644
+--- a/src/main/frontend/src/app/features/header/header-counters.ts
++++ b/src/main/frontend/src/app/features/header/header-counters.ts
+@@ -3,7 +3,7 @@ import { PeopleStore } from '../people/people-store';
+ import { DueTotals } from '../summary/due-totals';
+ 
+ // The sheet's counters, shown at all times: people (retired included), claims per status, and the
+-// sheet's due-total and overdue-total — each read from the same figures the summary and rollup show.
++// sheet's due-total and overdue-total, and the signed-in user's own (blank when no one on the sheet has their name) — each read from the same figures the summary and rollup show.
+ @Component({
+   selector: 'app-header-counters',
+   template: `
+@@ -14,6 +14,8 @@ import { DueTotals } from '../summary/due-totals';
+       }
+       <span>Due total <strong data-testid="header-due-total">{{ totals.dueTotal() }}</strong></span>
+       <span>Overdue total <strong data-testid="header-overdue-total">{{ totals.overdueTotals().total }}</strong></span>
++      <span>My due total <strong data-testid="my-due-total">{{ totals.mine()?.due ?? '' }}</strong></span>
++      <span>My overdue total <strong data-testid="my-overdue-total">{{ totals.mine()?.overdue ?? '' }}</strong></span>
+     </header>
+   `,
+   styles: `
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index c341ad06..c524dbc7 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -3,7 +3,7 @@ import { Session } from '../../core/session';
+ import { ClaimsStore, LateTerms, claimDueCents, countsAsOf, countsLive, isBound, isOpenStatus, isOverdue, roundsHalfUp, tagsOf } from '../claims/claims-store';
+ import { PeopleStore, gradeOn } from '../people/people-store';
+ import { Period, PeriodsStore } from '../periods/periods-store';
+-import { RatesStore, fixed2 } from '../rates/rates-store';
++import { NA, RatesStore, fixed2 } from '../rates/rates-store';
+ import { SettingsStore } from '../settings/settings-store';
+ 
+ /** Every status a claim may be counted under. */
+@@ -295,6 +295,25 @@ export class DueTotals {
+     return set;
+   });
+ 
++  /**
++   * The signed-in user's own figures: the due-total and overdue-total of the person on the sheet whose
++   * name or an alias is the user's name (as names are compared: trimmed, without regard to case); null
++   * when there is no such person.
++   */
++  readonly mine = computed<{ due: string; overdue: string } | null>(() => {
++    const user = this.session.user()?.trim().toLowerCase();
++    if (!user) return null;
++    const aliases = this.people.aliases();
++    const same = (n: string) => n.trim().toLowerCase() === user;
++    const person = this.people.people().find((p) => same(p.name) || (aliases.get(p.id) ?? []).some(same));
++    if (!person) return null;
++    const due = this.dueCents().get(person.id);
++    return {
++      due: due === undefined ? NA : fixed2(due),
++      overdue: fixed2(this.overdue().get(person.id)?.cents ?? 0n),
++    };
++  });
++
+   /** Per status: how many claims on the sheet have it. */
+   readonly byStatus = computed(() => {
+     const counts = new Map<string, number>(STATUSES.map((s) => [s, 0]));
