@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ClaimsStore, countsLive } from '../claims/claims-store';
+import { ClaimsStore, countsLive, figureCents, isOverdue } from '../claims/claims-store';
+import { Session } from '../../core/session';
 import { PersonClaims } from '../claims/person-claims';
 import { QuickAdd } from './quick-add';
 import { GRADES, PeopleStore, Person, PersonConflict } from './people-store';
@@ -46,6 +47,8 @@ import { SettingsStore } from '../settings/settings-store';
       <app-quick-add />
       <p>Claimed total <strong data-testid="rollup-claimed-total">{{ claims.total() }}</strong></p>
       <p>Due total <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Overdue <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
       <label class="toggle">
         <input
           type="checkbox"
@@ -58,7 +61,7 @@ import { SettingsStore } from '../settings/settings-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -73,6 +76,8 @@ import { SettingsStore } from '../settings/settings-store';
                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
                 <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
                 <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                <td data-testid="person-overdue-count" class="num">{{ overdue().get(p.id)?.count ?? 0 }}</td>
+                <td data-testid="person-overdue-total" class="num">{{ overdueTotalOf(p) }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="open(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -122,6 +127,7 @@ export class People {
   protected readonly claims = inject(ClaimsStore);
   protected readonly rates = inject(RatesStore);
   private readonly settings = inject(SettingsStore);
+  private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
@@ -187,6 +193,46 @@ export class People {
     }
     return map;
   });
+
+  /**
+   * Each person's overdue claims that count (open, the person not on hold, due-by before the sheet's
+   * today): how many, and the sum in cents of their rounded figures (a claim with no figure adds nothing).
+   */
+  protected readonly overdue = computed(() => {
+    const map = new Map<number, { count: number; cents: bigint }>();
+    const byPerson = this.claims.byPerson();
+    const held = this.claims.held();
+    const floor = this.settings.floorCents();
+    const terms = Number(this.settings.terms());
+    const today = this.session.today();
+    for (const p of this.store.people()) {
+      let count = 0;
+      let cents = 0n;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!countsLive(c, held) || !isOverdue(c, terms, today)) continue;
+        count++;
+        const figure = figureCents(c, this.rates.rateOn(p.grade, c.date), floor);
+        if (figure !== null) cents += figure;
+      }
+      map.set(p.id, { count, cents });
+    }
+    return map;
+  });
+
+  /** The sheet's overdue count and overdue-total, over everyone on it. */
+  protected readonly overdueTotals = computed(() => {
+    let count = 0;
+    let cents = 0n;
+    for (const o of this.overdue().values()) {
+      count += o.count;
+      cents += o.cents;
+    }
+    return { count, total: fixed2(cents) };
+  });
+
+  protected overdueTotalOf(person: Person): string {
+    return fixed2(this.overdue().get(person.id)?.cents ?? 0n);
+  }
 
   /** Everyone's due-total added up, skipping those that are n/a. */
   protected readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));

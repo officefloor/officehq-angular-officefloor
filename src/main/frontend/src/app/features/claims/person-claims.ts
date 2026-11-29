@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AMOUNT, Claim, ClaimAction, ClaimsStore } from './claims-store';
+import { AMOUNT, Claim, ClaimAction, ClaimsStore, dueBy, isOverdue } from './claims-store';
+import { Session } from '../../core/session';
 import { NA, RatesStore, fixed2, flooredDueCents, hundredths } from '../rates/rates-store';
 import { SettingsStore } from '../settings/settings-store';
 import { PeriodsStore } from '../periods/periods-store';
@@ -44,7 +45,7 @@ import { PeriodsStore } from '../periods/periods-store';
     @if (claims().length) {
       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
         <thead>
-          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          <tr><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           @for (c of claims(); track c.id) {
@@ -58,6 +59,8 @@ import { PeriodsStore } from '../periods/periods-store';
               <td data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</td>
               <td data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</td>
               <td data-testid="claim-period">{{ periods.periodOf(c.date)?.name ?? '' }}</td>
+              <td data-testid="claim-due-by">{{ dueByOf(c) }}</td>
+              <td data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</td>
               <td>
                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
@@ -99,6 +102,7 @@ export class PersonClaims {
   private readonly rates = inject(RatesStore);
   private readonly settings = inject(SettingsStore);
   protected readonly periods = inject(PeriodsStore);
+  private readonly session = inject(Session);
   /** The person's grade: each claim's due uses the grade's rate in force on the claim's date. */
   readonly grade = input.required<string>();
 
@@ -135,6 +139,16 @@ export class PersonClaims {
     if (claim.stated) return claim.statedDue ?? NA;
     const rate = this.rates.rateOn(this.grade(), claim.date);
     return rate === null ? NA : fixed2(flooredDueCents(hundredths(claim.amount), rate, this.settings.floorCents()));
+  }
+
+  /** The claim's due-by: its date plus the sheet's terms. */
+  protected dueByOf(claim: Claim): string {
+    return dueBy(claim.date, Number(this.settings.terms()));
+  }
+
+  /** Whether the claim is open with its due-by before the sheet's today. */
+  protected overdue(claim: Claim): boolean {
+    return isOverdue(claim, Number(this.settings.terms()), this.session.today());
   }
 
   protected async change(claim: Claim, action: ClaimAction): Promise<void> {

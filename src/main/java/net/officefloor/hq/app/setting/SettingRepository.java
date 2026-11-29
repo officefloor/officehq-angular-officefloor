@@ -13,6 +13,9 @@ public class SettingRepository {
     public static final String STEWARD = "steward";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
+    public static final String TERMS = "terms";
+    /** The terms (days from a claim's date to its due-by) a sheet starts with. */
+    public static final String DEFAULT_TERMS = "14";
     /** The floor a sheet starts with. */
     public static final String DEFAULT_FLOOR = "1.00";
 
@@ -76,5 +79,11 @@ public class SettingRepository {
     public BigDecimal floor(String sheetId) {
         String v = setting(sheetId, FLOOR);
         return new BigDecimal(v == null || v.isEmpty() ? DEFAULT_FLOOR : v).setScale(2);
+    }
+
+    /** The sheet's terms in days: a claim is due by its date plus these (14 until set). */
+    public int terms(String sheetId) {
+        String v = setting(sheetId, TERMS);
+        return Integer.parseInt(v == null || v.isEmpty() ? DEFAULT_TERMS : v);
     }
 }

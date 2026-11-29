@@ -1,7 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
-import { LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
+import { DAYS, LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
-// The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it)
+// The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
+// the floor, the terms (days from a claim's date to its due-by)
 // and the role each user name has (clerk unless set to steward).
 @Component({
   selector: 'app-settings',
@@ -29,6 +30,16 @@ import { LIMIT, ROLES, SettingsChange, SettingsStore } from './settings-store';
           (input)="floor.set($any($event.target).value); floorTouched.set(true); settingsError.set(null)"
         />
         <span>In force: <strong data-testid="setting-floor-current">{{ store.floor() }}</strong></span>
+        <label for="setting-terms">Terms in days (blank for 14)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          size="6"
+          [value]="terms()"
+          (input)="terms.set($any($event.target).value); termsTouched.set(true); settingsError.set(null)"
+        />
+        <span>In force: <strong data-testid="setting-terms-current">{{ store.terms() }}</strong></span>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -90,6 +101,8 @@ export class Settings {
   /** Whether each setting's field was changed since the last save: a save changes only those. */
   protected readonly limitTouched = signal(false);
   protected readonly floorTouched = signal(false);
+  protected readonly terms = signal('');
+  protected readonly termsTouched = signal(false);
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -117,12 +130,21 @@ export class Settings {
       }
       change.floor = floor || null;
     }
-    if (!this.limitTouched() && !this.floorTouched()) change.clerkLimit = limit || null;
+    if (this.termsTouched()) {
+      const terms = this.terms().trim();
+      if (terms && !DAYS.test(terms)) {
+        this.settingsError.set('Enter terms of 0 or more whole days.');
+        return;
+      }
+      change.terms = terms || null;
+    }
+    if (!this.limitTouched() && !this.floorTouched() && !this.termsTouched()) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
       this.limitTouched.set(false);
       this.floorTouched.set(false);
+      this.termsTouched.set(false);
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {

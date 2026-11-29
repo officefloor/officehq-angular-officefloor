@@ -54,6 +54,42 @@ export function figureCents(claim: Claim, rate: bigint | null, floorCents: bigin
   return rate === null ? null : flooredDueCents(hundredths(claim.amount), rate, floorCents);
 }
 
+/**
+ * A claim's due-by (yyyy-mm-dd): its date plus the terms in whole days. Worked out on the calendar
+ * alone (days since 1970-01-01, proleptic Gregorian), never the clock.
+ */
+export function dueBy(date: string, terms: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return civil(daysFromCivil(y, m, d) + terms);
+}
+
+/** Whether a claim is overdue on the sheet's today: open, with its due-by before today. */
+export function isOverdue(claim: Claim, terms: number, today: string | null): boolean {
+  return claim.status === 'OPEN' && today !== null && dueBy(claim.date, terms) < today;
+}
+
+function daysFromCivil(y: number, m: number, d: number): number {
+  const yy = m <= 2 ? y - 1 : y;
+  const era = Math.floor(yy / 400);
+  const yoe = yy - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function civil(days: number): string {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp < 10 ? mp + 3 : mp - 9;
+  const y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 export interface ClaimValues {
   amount: string;
   /** Blank for the sheet's today. */

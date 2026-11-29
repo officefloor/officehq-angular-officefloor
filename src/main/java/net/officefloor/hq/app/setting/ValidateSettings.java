@@ -10,11 +10,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Checks a save of the settings: a signed-in user, a loaded sheet, a clerk limit of 0.00 or more
- * (blank for none) and a floor of 0.00 or more (blank for the default 1.00).
+ * (blank for none) and a floor of 0.00 or more (blank for the default 1.00) and terms
+ * of 0 or more whole days (blank for the default 14).
  */
 public class ValidateSettings {
 
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
+
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
             SettingRepository repository, Out<ValidSettings> settings) throws InvalidSettingException {
@@ -22,10 +25,12 @@ public class ValidateSettings {
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String limit = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
         String floor = request == null || request.floor() == null ? "" : request.floor().trim();
+        String terms = request == null || request.terms() == null ? "" : request.terms().trim();
         List<String> keys = request == null || request.keys() == null ? List.of(SettingRepository.CLERK_LIMIT)
                 : request.keys();
         boolean setLimit = keys.contains(SettingRepository.CLERK_LIMIT);
         boolean setFloor = keys.contains(SettingRepository.FLOOR);
+        boolean setTerms = keys.contains(SettingRepository.TERMS);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -38,11 +43,15 @@ public class ValidateSettings {
         if (setFloor && !floor.isEmpty() && !MONEY.matcher(floor).matches()) {
             throw new InvalidSettingException("Enter a floor of 0.00 or more, with at most two decimals.");
         }
+        if (setTerms && !terms.isEmpty() && !DAYS.matcher(terms).matches()) {
+            throw new InvalidSettingException("Enter terms of 0 or more whole days.");
+        }
         String limitValue = limit.isEmpty() ? null
                 : new BigDecimal(limit).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         String floorValue = floor.isEmpty() ? SettingRepository.DEFAULT_FLOOR
                 : new BigDecimal(floor).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
         settings.set(new ValidSettings(by, id, setLimit, setLimit ? limitValue : null, setFloor,
-                setFloor ? floorValue : null));
+                setFloor ? floorValue : null, setTerms,
+                setTerms ? (terms.isEmpty() ? SettingRepository.DEFAULT_TERMS : String.valueOf(Integer.parseInt(terms))) : null));
     }
 }

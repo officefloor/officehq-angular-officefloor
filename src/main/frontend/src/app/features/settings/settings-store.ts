@@ -13,6 +13,8 @@ interface SettingsResponse {
   clerkLimit: string | null;
   /** Two decimals: the least a claim's live due may be. */
   floor: string;
+  /** Whole days from a claim's date to its due-by. */
+  terms: number;
   roles: RoleEntry[];
 }
 
@@ -25,10 +27,17 @@ export const LIMIT = /^\d{1,9}(\.\d{1,2})?$/;
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
 
+/** The terms a sheet starts with: a claim is due by its date plus these days. */
+export const DEFAULT_TERMS = '14';
+
+/** Terms of 0 or more whole days. */
+export const DAYS = /^\d{1,4}$/;
+
 /** The settings a save may change, by key. */
 export interface SettingsChange {
   clerkLimit?: string | null;
   floor?: string | null;
+  terms?: string | null;
 }
 
 /** The active sheet's settings (its clerk limit) and the roles set on it, as the store holds them. */
@@ -44,6 +53,8 @@ export class SettingsStore {
     const [whole, frac = ''] = this.floor().split('.');
     return BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
   });
+  /** The terms in force, in whole days. */
+  readonly terms = signal<string>(DEFAULT_TERMS);
   readonly roles = signal<RoleEntry[]>([]);
   private loads = 0;
 
@@ -52,6 +63,7 @@ export class SettingsStore {
     const load = ++this.loads;
     this.clerkLimit.set(null);
     this.floor.set(DEFAULT_FLOOR);
+    this.terms.set(DEFAULT_TERMS);
     this.roles.set([]);
     const s = await firstValueFrom(
       this.http.get<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`),
@@ -81,11 +93,13 @@ export class SettingsStore {
     const keys: string[] = [];
     if ('clerkLimit' in change) keys.push('clerk-limit');
     if ('floor' in change) keys.push('floor');
+    if ('terms' in change) keys.push('terms');
     const s = await this.send(
       this.http.put<SettingsResponse>(`/api/sheets/${encodeURIComponent(sheetId)}/settings`, {
         user,
         clerkLimit: change.clerkLimit ?? null,
         floor: change.floor ?? null,
+        terms: change.terms ?? null,
         keys,
       }),
     );
@@ -95,6 +109,7 @@ export class SettingsStore {
   private apply(s: SettingsResponse): void {
     this.clerkLimit.set(s.clerkLimit);
     this.floor.set(s.floor ?? DEFAULT_FLOOR);
+    this.terms.set(s.terms === null || s.terms === undefined ? DEFAULT_TERMS : String(s.terms));
     this.roles.set(s.roles);
   }
 

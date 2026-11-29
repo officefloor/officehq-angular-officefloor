@@ -19,6 +19,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.FLOOR + " value=" + settings.floor());
         }
+        if (settings.setTerms()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.TERMS + " value=" + settings.terms());
+        }
         rollup.record(settings.sheetId(), settings.by());
     }
 }
