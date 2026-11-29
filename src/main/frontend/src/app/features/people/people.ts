@@ -115,9 +115,25 @@ import { DueTotals } from '../summary/due-totals';
                     <button type="button" data-testid="person-retire" (click)="retire(p)"
                       [disabled]="retiring() === p.id" [attr.aria-label]="'Retire ' + p.name">Retire</button>
                   </span>
-                  <button type="button" data-testid="person-hold-toggle" (click)="toggleHold(p)"
-                    [disabled]="holding() === p.id" [attr.aria-pressed]="p.held"
-                    [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name">{{ p.held ? 'Release' : 'Hold' }}</button>
+                  <span class="hold">
+                    <label class="sr-only" [attr.for]="'person-hold-from-' + p.id">Hold {{ p.name }} from</label>
+                    <input [id]="'person-hold-from-' + p.id" data-testid="person-hold-from" placeholder="yyyy-mm-dd"
+                      [value]="holdDates().get(p.id)?.from ?? ''"
+                      (input)="setHoldDate(p.id, 'from', $any($event.target).value)" />
+                    <label class="sr-only" [attr.for]="'person-hold-to-' + p.id">Hold {{ p.name }} to</label>
+                    <input [id]="'person-hold-to-' + p.id" data-testid="person-hold-to" placeholder="yyyy-mm-dd"
+                      [value]="holdDates().get(p.id)?.to ?? ''"
+                      (input)="setHoldDate(p.id, 'to', $any($event.target).value)" />
+                    <button type="button" data-testid="person-hold-toggle" (click)="hold(p)"
+                      [disabled]="holding() === p.id" [attr.aria-label]="'Hold ' + p.name">Hold</button>
+                    @if (p.holds?.length) {
+                      <ul class="holds" [attr.aria-label]="'Holds of ' + p.name">
+                        @for (h of p.holds; track $index) {
+                          <li data-testid="person-hold-line">{{ h.from }} to {{ h.to ?? 'no end' }}</li>
+                        }
+                      </ul>
+                    }
+                  </span>
                   <span class="patron">
                     <label class="sr-only" [attr.for]="'person-patron-select-' + p.id">Patron for {{ p.name }}</label>
                     <select [id]="'person-patron-select-' + p.id" data-testid="person-patron-select"
@@ -191,8 +207,10 @@ export class People {
   protected readonly stating = signal<number | null>(null);
   /** The person being retired. */
   protected readonly retiring = signal<number | null>(null);
-  /** The person being held or released. */
+  /** The person being held. */
   protected readonly holding = signal<number | null>(null);
+  /** The hold dates typed on each person's row (blank from: the sheet's today; blank to: no end). */
+  protected readonly holdDates = signal<ReadonlyMap<number, { from: string; to: string }>>(new Map());
   /** The person naming a patron. */
   protected readonly patroning = signal<number | null>(null);
   /** The patron chosen on each person's row (a person's id, or blank). */
@@ -217,7 +235,7 @@ export class People {
   private readonly dueCents = this.totals.dueCents;
 
   /**
-   * Each person's overdue claims that count (open, the person not on hold, due-by before the sheet's
+   * Each person's overdue claims that count (open and not dated within a hold unless bound, due-by before the sheet's
    * today): how many, and the sum in cents of their rounded figures (a claim with no figure adds nothing).
    */
   protected readonly overdue = computed(() => {
@@ -378,13 +396,27 @@ export class People {
     }
   }
 
-  /** Puts the person on hold, or takes them off it; a refusal shows on their row. */
-  protected async toggleHold(person: Person): Promise<void> {
+  protected setHoldDate(id: number, field: 'from' | 'to', value: string): void {
+    this.setRowError(id, null);
+    this.holdDates.update((dates) => {
+      const was = dates.get(id) ?? { from: '', to: '' };
+      return new Map(dates).set(id, { ...was, [field]: value });
+    });
+  }
+
+  /** Adds a hold to the person from the dates typed on their row; a refusal shows on their row. */
+  protected async hold(person: Person): Promise<void> {
     if (this.holding() === person.id) return;
     this.setRowError(person.id, null);
     this.holding.set(person.id);
     try {
-      await this.store.toggleHold(person.id);
+      const dates = this.holdDates().get(person.id) ?? { from: '', to: '' };
+      await this.store.hold(person.id, dates.from.trim(), dates.to.trim());
+      this.holdDates.update((all) => {
+        const next = new Map(all);
+        next.delete(person.id);
+        return next;
+      });
     } catch (e) {
       this.setRowError(person.id, e instanceof Error ? e.message : 'The hold could not be changed.');
     } finally {

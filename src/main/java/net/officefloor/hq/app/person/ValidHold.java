@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.person;
 
-/** A checked hold or release of a person: the sheet and the signed-in user. */
-public record ValidHold(String sheetId, String user) {
+import java.time.LocalDate;
+
+/** A checked hold of a person: the sheet, the signed-in user, its from-date and its to-date (null for none). */
+public record ValidHold(String sheetId, String user, LocalDate from, LocalDate to) {
 }

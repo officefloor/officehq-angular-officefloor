@@ -42,12 +42,6 @@ public class ClaimRepository {
         return n != null && n > 0;
     }
 
-    /** The ids of the people on the sheet who are on hold. */
-    public java.util.Set<Long> heldPeople(String sheetId) {
-        return new java.util.HashSet<>(jdbc.query("SELECT id FROM person WHERE sheet_id = ? AND held",
-                (rs, n) -> rs.getLong(1), sheetId));
-    }
-
     /** The date the person is retired from, or null when they are not retired. */
     public LocalDate retiredFrom(String sheetId, long personId) {
         List<LocalDate> found = jdbc.query("SELECT retired_from FROM person WHERE sheet_id = ? AND id = ?",

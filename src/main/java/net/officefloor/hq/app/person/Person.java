@@ -4,11 +4,11 @@ import java.time.LocalDate;
 
 /**
  * A person on a sheet, as stored, with the version its last edit gave it, how many statements were
- * taken of them, the grade in force on the sheet's today (grade) and every dated grade (grades, oldest first), the date they are retired from (null when not retired), and whether they are on hold, the last statement's due-total (two decimals or n/a) and date (null before any).
+ * taken of them, the grade in force on the sheet's today (grade) and every dated grade (grades, oldest first), the date they are retired from (null when not retired), and their holds (oldest first), the last statement's due-total (two decimals or n/a) and date (null before any).
  */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         String statedTotal, LocalDate statementDate, LocalDate retiredFrom,
-        boolean held, java.util.List<PersonGrade> grades) {
+        java.util.List<PersonHold> holds, java.util.List<PersonGrade> grades) {
 
     /**
      * The grade in force on the date: the one whose from-date is the latest on or before it, a grade
@@ -28,8 +28,13 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return retiredFrom != null;
     }
 
-    /** The person with their hold set or lifted. */
-    public Person withHeld(boolean on) {
-        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, on, grades);
+    /** Whether the person has any hold. */
+    public boolean held() {
+        return !holds.isEmpty();
+    }
+
+    /** The person with these holds. */
+    public Person withHolds(java.util.List<PersonHold> to) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, to, grades);
     }
 }

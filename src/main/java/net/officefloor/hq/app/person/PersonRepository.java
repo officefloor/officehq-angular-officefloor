@@ -20,9 +20,9 @@ public class PersonRepository {
             rs.getInt("statement_count"), rs.getString("stated_total"),
             rs.getDate("statement_date") == null ? null : rs.getDate("statement_date").toLocalDate(),
             rs.getDate("retired_from") == null ? null : rs.getDate("retired_from").toLocalDate(),
-            rs.getBoolean("held"), List.of());
+            List.of(), List.of());
 
-    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held";
+    private static final String COLUMNS = "id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from";
 
     private final JdbcTemplate jdbc;
 
@@ -47,20 +47,22 @@ public class PersonRepository {
                     grades.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonGrade(rs.getString(2),
                             rs.getObject(3, java.time.LocalDate.class)));
                 }, sheetId);
+        Map<Long, List<PersonHold>> holds = holdsBySheet(sheetId);
         java.time.LocalDate today = today(sheetId);
-        return people.stream().map(p -> dated(p, grades.getOrDefault(p.id(), List.of()), today)).toList();
+        return people.stream().map(p -> dated(p, grades.getOrDefault(p.id(), List.of()), today)
+                .withHolds(holds.getOrDefault(p.id(), List.of()))).toList();
     }
 
     /** The person with their dated grades, and the grade in force on the sheet's today. */
     private Person withGrades(Person p) {
         List<PersonGrade> grades = grades(p.sheetId(), p.id());
-        return dated(p, grades, today(p.sheetId()));
+        return dated(p, grades, today(p.sheetId())).withHolds(holds(p.sheetId(), p.id()));
     }
 
     private static Person dated(Person p, List<PersonGrade> grades, java.time.LocalDate today) {
         String grade = Person.gradeOn(grades, today);
         return new Person(p.id(), p.sheetId(), p.name(), grade == null ? p.grade() : grade, p.version(),
-                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.held(), grades);
+                p.statementCount(), p.statedTotal(), p.statementDate(), p.retiredFrom(), p.holds(), grades);
     }
 
     /** The person's dated grades, oldest first (the one with no from-date first). */
@@ -148,7 +150,7 @@ public class PersonRepository {
         long id = keys.getKey().longValue();
         // the grade a person is first given applies from the beginning of time
         recordGrade(sheetId, id, grade, null, by);
-        return new Person(id, sheetId, name, grade, 0L, 0, null, null, null, false,
+        return new Person(id, sheetId, name, grade, 0L, 0, null, null, null, List.of(),
                 List.of(new PersonGrade(grade, null)));
     }
 
@@ -158,9 +160,29 @@ public class PersonRepository {
                 java.sql.Date.valueOf(from), sheetId, id);
     }
 
-    /** Puts the person on hold, or takes them off it. */
-    public void hold(String sheetId, long id, boolean held) {
-        jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ?", held, sheetId, id);
+    /** Adds a hold to the person, keeping their other holds. */
+    public void addHold(String sheetId, long personId, PersonHold hold, String by) {
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
+                sheetId, personId, java.sql.Date.valueOf(hold.from()),
+                hold.to() == null ? null : java.sql.Date.valueOf(hold.to()), by);
+    }
+
+    /** The person's holds, oldest first. */
+    public List<PersonHold> holds(String sheetId, long personId) {
+        return jdbc.query("SELECT from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, n) -> new PersonHold(rs.getObject(1, java.time.LocalDate.class),
+                        rs.getObject(2, java.time.LocalDate.class)), sheetId, personId);
+    }
+
+    /** Every person's holds on the sheet, oldest first, by the person's id. */
+    public Map<Long, List<PersonHold>> holdsBySheet(String sheetId) {
+        Map<Long, List<PersonHold>> holds = new HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    holds.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new PersonHold(
+                            rs.getObject(2, java.time.LocalDate.class), rs.getObject(3, java.time.LocalDate.class)));
+                }, sheetId);
+        return holds;
     }
 
     /**

@@ -59,9 +59,11 @@ public record Claim(long id, String sheetId, long personId, BigDecimal amount, L
 
     /**
      * Whether the claim counts in the live totals (claimed, due-total, the sheet's totals and a period's
-     * total) when its person is or is not on hold: a held person's open and pending claims do not.
+     * total) given its person's holds: an open or pending claim dated within one of them does not,
+     * unless a statement binds it (then it counts whatever its date).
      */
-    public boolean countsLive(boolean personHeld) {
-        return status == ClaimStatus.SETTLED || (status.isOpen() && !personHeld);
+    public boolean countsLive(java.util.List<net.officefloor.hq.app.person.PersonHold> holds) {
+        return status == ClaimStatus.SETTLED
+                || (status.isOpen() && (bound() || !net.officefloor.hq.app.person.PersonHold.anyCovers(holds, date)));
     }
 }

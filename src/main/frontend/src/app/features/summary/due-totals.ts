@@ -30,7 +30,7 @@ export class DueTotals {
 
   /**
    * Each person's due-total in cents: the sum of the rounded figures of their claims that count, a
-   * held person's open claims left out (a settled claim's frozen figure, else the figure a statement
+   * open claims dated within a hold of their person left out unless bound (a settled claim's frozen figure, else the figure a statement
    * bound it to, otherwise its live due; a claim with no figure is skipped). Absent (n/a) when the grade has no rate today, unless a
    * settled or stated claim, or one priced under another grade in force on its date, keeps a figure.
    */
@@ -61,7 +61,7 @@ export class DueTotals {
 
   /**
    * Each open period's live due-total with two decimals: the figures of the claims that count whose
-   * date falls in it, leaving out a held person's open claims (a claim with no figure is skipped).
+   * date falls in it, leaving out open claims dated within a hold of their person (a claim with no figure is skipped).
    */
   readonly periodDue = computed(() => {
     const persons = new Map(this.people.people().map((p) => [p.id, p]));

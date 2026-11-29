@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, ClaimsStore } from '../claims/claims-store';
+import { Claim, ClaimsStore, Hold } from '../claims/claims-store';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
@@ -45,8 +45,10 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from, yyyy-mm-dd; null when not retired. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their open claims count in no live total while held. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** Every hold of the person, oldest first: their open claims dated within one count in no live total. */
+  holds: Hold[];
 }
 
 /** An edit refused because someone else changed the person first; carries the person as stored now. */
@@ -79,8 +81,8 @@ export class PeopleStore {
   private loads = 0;
 
   constructor() {
-    // the claims' totals leave out held people's open claims
-    effect(() => this.claims.held.set(new Set(this.people().filter((p) => p.held).map((p) => p.id))));
+    // the claims' totals leave out open claims dated within their person's holds
+    effect(() => this.claims.held.set(new Map(this.people().map((p) => [p.id, p.holds ?? []]))));
   }
 
   /** Re-reads the people of a sheet from the store. */
@@ -172,11 +174,11 @@ export class PeopleStore {
     }
   }
 
-  /** Puts the person on hold, or takes them off it when they are held. */
-  async toggleHold(id: number): Promise<void> {
+  /** Adds a hold to the person: from its from-date (blank for the sheet's today) to its to-date (blank for none). */
+  async hold(id: number, from: string, to: string): Promise<void> {
     const { sheetId, user } = this.context();
     const person = await this.send(
-      this.http.put<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/hold`, { user }),
+      this.http.post<Person>(`/api/sheets/${encodeURIComponent(sheetId)}/people/${id}/holds`, { user, from, to }),
     );
     this.replace(sheetId, person);
   }

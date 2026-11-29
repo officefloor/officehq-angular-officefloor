@@ -60,12 +60,27 @@ export function isBound(claim: Claim): boolean {
   return claim.stated && claim.status !== 'PENDING';
 }
 
+/** A hold on a person: from its from-date to its to-date, both inclusive (yyyy-mm-dd; to null for no end). */
+export interface Hold {
+  from: string;
+  to: string | null;
+}
+
+/** Whether one of the holds covers the date (yyyy-mm-dd). */
+export function heldOn(holds: readonly Hold[], date: string): boolean {
+  return holds.some((h) => h.from <= date && (h.to === null || date <= h.to));
+}
+
 /**
  * Whether a claim counts in the live totals (claimed, due-total, the sheet's totals, a period's
- * total) when its person is or is not on hold: a held person's open claims do not.
+ * total) given every person's holds: an open claim dated within one of its person's holds does not,
+ * unless a statement binds it (then it counts whatever its date).
  */
-export function countsLive(claim: Claim, held: ReadonlySet<number>): boolean {
-  return claim.status === 'SETTLED' || (isOpenStatus(claim.status) && !held.has(claim.personId));
+export function countsLive(claim: Claim, held: ReadonlyMap<number, readonly Hold[]>): boolean {
+  return (
+    claim.status === 'SETTLED' ||
+    (isOpenStatus(claim.status) && (isBound(claim) || !heldOn(held.get(claim.personId) ?? [], claim.date)))
+  );
 }
 
 /**
@@ -196,10 +211,10 @@ export class ClaimsStore {
     return map;
   });
 
-  /** The people on hold; the people store keeps it in step with the people it holds. */
-  readonly held = signal<ReadonlySet<number>>(new Set());
+  /** Each person's holds, by the person's id; the people store keeps it in step with the people it holds. */
+  readonly held = signal<ReadonlyMap<number, readonly Hold[]>>(new Map());
 
-  /** Each person's claimed, in cents: only open and settled claims count, and a held person's open claims do not. */
+  /** Each person's claimed, in cents: only open and settled claims count, and open claims dated within a hold do not (unless bound by a statement). */
   readonly claimedCents = computed(() => {
     const map = new Map<number, number>();
     const held = this.held();

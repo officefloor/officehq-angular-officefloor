@@ -5,8 +5,8 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Loads the person to hold or release and locks their row, so two users toggling the hold at once
- * toggle it one after the other; a person not on the sheet is refused.
+ * Loads the person to hold and locks their row, so two users holding them at once
+ * add their holds one after the other; a person not on the sheet is refused.
  */
 public class LoadPersonForHold {
     public void load(@Val ValidHold request, @PathVariable("personId") String personId,
