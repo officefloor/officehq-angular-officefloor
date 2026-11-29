@@ -9,6 +9,19 @@ import { SettingsStore } from '../settings/settings-store';
 /** Every status a claim may be counted under. */
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
+/** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
+export function trimmedSum(figures: readonly bigint[]): bigint {
+  const sum = figures.reduce((a, b) => a + b, 0n);
+  if (figures.length < 3) return sum;
+  let lo = figures[0];
+  let hi = figures[0];
+  for (const f of figures) {
+    if (f < lo) lo = f;
+    if (f > hi) hi = f;
+  }
+  return sum - lo - hi;
+}
+
 /** The due figures the list shows, worked out once so every panel that shows them agrees. */
 @Injectable({ providedIn: 'root' })
 export class DueTotals {
@@ -82,8 +95,11 @@ export class DueTotals {
     return map;
   });
 
-  /** Everyone's due-total added up, skipping those that are n/a: the sheet's due-total. */
-  readonly dueTotal = computed(() => fixed2([...this.dueCents().values()].reduce((a, b) => a + b, 0n)));
+  /**
+   * Everyone's due-total added up, skipping those that are n/a: the sheet's due-total. With three or
+   * more figures the single highest and single lowest are left out.
+   */
+  readonly dueTotal = computed(() => fixed2(trimmedSum([...this.dueCents().values()])));
 
   /**
    * Each person's overdue claims that count (open and not dated within a hold unless bound, due-by before the sheet's
@@ -110,15 +126,18 @@ export class DueTotals {
     return map;
   });
 
-  /** The sheet's overdue count and overdue-total, over everyone on it. */
+  /**
+   * The sheet's overdue count and overdue-total, over everyone on it (the total trimmed of the single
+   * highest and lowest person's figure when there are three or more people).
+   */
   readonly overdueTotals = computed(() => {
     let count = 0;
-    let cents = 0n;
+    const figures: bigint[] = [];
     for (const o of this.overdue().values()) {
       count += o.count;
-      cents += o.cents;
+      figures.push(o.cents);
     }
-    return { count, total: fixed2(cents) };
+    return { count, total: fixed2(trimmedSum(figures)) };
   });
 
   /** Per status: how many claims on the sheet have it. */

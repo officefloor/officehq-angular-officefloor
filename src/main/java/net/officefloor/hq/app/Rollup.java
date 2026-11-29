@@ -1,7 +1,10 @@
 package net.officefloor.hq.app;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import net.officefloor.hq.app.claim.Claim;
@@ -15,7 +18,8 @@ import org.springframework.stereotype.Service;
 /**
  * Follows a change in the audit with the figures it moved: one ROLLUP line per person whose claimed
  * due-total or overdue-total changed (people in the order they were added; a new person counts as changed), then a
- * TOTALS line when the sheet's claimed-total, due-total or overdue-total changed. The figures last reported are kept
+ * TOTALS line when the sheet's claimed-total, due-total or overdue-total changed (the due-total and overdue-total
+ * leave out the single highest and single lowest person's figure when three or more people have one). The figures last reported are kept
  * in the rollup table, so the change is compared against them. Call it last in every change, after the
  * change's own audit lines, within the change's transaction.
  */
@@ -54,12 +58,13 @@ public class Rollup {
                 }, sheetId);
         var today = people.today(sheetId);
         BigDecimal cap = settings.cap(sheetId);
-        BigDecimal claimedBefore = ZERO, dueBefore = ZERO, claimedAfter = ZERO, dueAfter = ZERO;
-        BigDecimal overdueBefore = ZERO, overdueAfter = ZERO;
+        BigDecimal claimedBefore = ZERO, claimedAfter = ZERO;
+        List<BigDecimal> duesBefore = new ArrayList<>(), duesAfter = new ArrayList<>();
+        List<BigDecimal> overduesBefore = new ArrayList<>(), overduesAfter = new ArrayList<>();
         for (Figures f : before.values()) {
             claimedBefore = claimedBefore.add(f.claimed());
-            if (f.due() != null) dueBefore = dueBefore.add(f.due());
-            overdueBefore = overdueBefore.add(f.overdue());
+            if (f.due() != null) duesBefore.add(f.due());
+            overduesBefore.add(f.overdue());
         }
         for (Person person : people.list(sheetId)) {
             BigDecimal claimed = ZERO;
@@ -86,8 +91,8 @@ public class Rollup {
                             ? SettingRepository.capped(due.setScale(2), cap) : null,
                     overdue.setScale(2));
             claimedAfter = claimedAfter.add(now.claimed());
-            if (now.due() != null) dueAfter = dueAfter.add(now.due());
-            overdueAfter = overdueAfter.add(now.overdue());
+            if (now.due() != null) duesAfter.add(now.due());
+            overduesAfter.add(now.overdue());
             Figures was = before.get(person.id());
             if (was != null && was.claimed().compareTo(now.claimed()) == 0 && Objects.equals(was.due(), now.due())
                     && was.overdue().compareTo(now.overdue()) == 0) {
@@ -103,11 +108,21 @@ public class Rollup {
                         now.claimed(), now.due(), now.overdue(), sheetId, person.id());
             }
         }
+        BigDecimal dueBefore = trimmedSum(duesBefore), dueAfter = trimmedSum(duesAfter);
+        BigDecimal overdueBefore = trimmedSum(overduesBefore), overdueAfter = trimmedSum(overduesAfter);
         if (claimedBefore.compareTo(claimedAfter) != 0 || dueBefore.compareTo(dueAfter) != 0
                 || overdueBefore.compareTo(overdueAfter) != 0) {
             audit.record("TOTALS sheet=" + sheetId + " by=" + user + " claimed-total=" + claimedAfter.toPlainString()
                     + " due-total=" + dueAfter.toPlainString() + " overdue-total=" + overdueAfter.toPlainString());
         }
+    }
+
+    /** The sum of the figures, leaving out the single highest and single lowest when there are three or more. */
+    private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = ZERO;
+        for (BigDecimal f : figures) sum = sum.add(f);
+        if (figures.size() < 3) return sum;
+        return sum.subtract(Collections.max(figures)).subtract(Collections.min(figures));
     }
 
     private static BigDecimal money(BigDecimal value) {
