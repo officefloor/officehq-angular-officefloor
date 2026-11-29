@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b541cbcec88a4cf00992bf9efc41ccc502829d3a",
+  "reset_sha": "",
+  "preagent_sha": "58216d85afae3ae8e9f4983aa8b621d63ced0b73",
+  "prev_sha": "58216d85afae3ae8e9f4983aa8b621d63ced0b73",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8843905999999998,
+    "input_tokens": 42,
+    "output_tokens": 9357,
+    "cache_read_tokens": 989773,
+    "cache_creation_tokens": 62391,
+    "num_turns": 21,
+    "duration_ms": 355292,
+    "duration_api_ms": 86752,
+    "model": "claude-opus-5-5",
+    "session_id": "8ddf056b-c2fa-4713-b34e-11348b5a332d",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an escalation gap, and reminding a claim escalates it as the request describes. `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- **Setting:** a new \"escalate-after\" field on the settings panel takes a number of days; blank means off, and it isn't dated. Saving it writes `SETTING_CHANGED \u2026 key=escalate-after value=<days>`. A value that isn't a whole number of days is refused with an error.\n- **Escalation:** when a claim is reminded, the app looks at when it was last reminded. If that was at least the gap before the sheet's today, an `ESCALATE` line naming the claim is written straight after the `REMIND` line.\n- **Once only:** each claim can escalate only once ever, so later reminders, however far apart, don't escalate it again. Its first reminder never escalates, because there's no earlier one to measure from.\n\n**What changed**\n- **Stored data:** a new migration, `V79__claim_escalated.sql`, adds an `escalated` flag to each claim. Escalating sets it only if it isn't already set.\n- **Server:**\n  - The settings code reads, checks, saves and audits the new key, following the same pattern as `grace-days`.\n  - The remind step works out whether the reminder escalates, and the remind audit step writes the `ESCALATE` line.\n  - `RemindEscalation.java` is a new file that carries that result between the two steps.\n- **Front end:** the `setting-escalate-after` input and `setting-escalate-after-current` display in `settings.ts`, plus the matching state in `settings-store.ts`.\n\nThe escalation itself isn't shown anywhere on screen; it appears only in the audit file, which is all the request asked for.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8843905999999998,
+        "num_turns": 21,
+        "duration_ms": 355292,
+        "duration_api_ms": 86752,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
