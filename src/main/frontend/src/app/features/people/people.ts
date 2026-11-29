@@ -127,7 +127,7 @@ import { PeriodsStore } from '../periods/periods-store';
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
-            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Last stated</th><th scope="col">Stated on</th><th scope="col">Retired</th><th scope="col">Retired from</th><th scope="col">On hold</th><th scope="col">Active</th><th scope="col">Overdue</th><th scope="col">Overdue total</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col">Backing</th><th scope="col">Excess</th><th scope="col">Due 0–30 days</th><th scope="col">Due 31–60 days</th><th scope="col">Due 61+ days</th>@for (per of periods.periods(); track per.id) {<th scope="col">{{ per.name }} due</th>}<th scope="col"><span class="sr-only">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of shown(); track p.id) {
@@ -153,6 +153,9 @@ import { PeriodsStore } from '../periods/periods-store';
                 <td data-testid="person-patrons">{{ patronNamesOf(p) }}</td>
                 <td data-testid="person-backing" class="num">{{ backingOf(p) }}</td>
                 <td data-testid="person-excess" class="num">{{ excessOf(p) }}</td>
+                <td data-testid="person-aged-0-30" class="num">{{ agedOf(p).d30 }}</td>
+                <td data-testid="person-aged-31-60" class="num">{{ agedOf(p).d60 }}</td>
+                <td data-testid="person-aged-61" class="num">{{ agedOf(p).d61 }}</td>
                 @for (per of periods.periods(); track per.id) {
                   <td class="num" [attr.data-testid]="'person-period-' + per.name + '-due-total'">{{ totals.personPeriodTotal(per, p.id) }}</td>
                 }
@@ -335,6 +338,12 @@ export class People {
   /** How far the sum of the person's figures is above the cap; 0.00 when not (or n/a). */
   protected excessOf(person: Person): string {
     return fixed2(this.totals.excessCents().get(person.id) ?? 0n);
+  }
+
+  /** The due of the person's open and pending claims that count, by age: 0–30, 31–60 and 61+ days. */
+  protected agedOf(person: Person): { d30: string; d60: string; d61: string } {
+    const b = this.totals.aged().get(person.id);
+    return { d30: fixed2(b?.d30 ?? 0n), d60: fixed2(b?.d60 ?? 0n), d61: fixed2(b?.d61 ?? 0n) };
   }
 
   protected dueOf(person: Person): string {

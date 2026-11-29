@@ -152,6 +152,35 @@ export class DueTotals {
   });
 
   /**
+   * Each person's due in cents of their open and pending claims that count, split by the claim's age on the
+   * sheet's today (days from its date): 0 to 30, 31 to 60, 61 or more; one dated after today is 0 to 30.
+   * A claim with no figure adds nothing.
+   */
+  readonly aged = computed(() => {
+    const map = new Map<number, { d30: bigint; d60: bigint; d61: bigint }>();
+    const byPerson = this.claims.byPerson();
+    const held = this.claims.held();
+    const floor = (date: string) => this.settings.floorCentsOn(date);
+    const late = this.late();
+    const { today } = late;
+    const since30 = today ? addDays(today, -30) : '';
+    const since60 = today ? addDays(today, -60) : '';
+    for (const p of this.people.people()) {
+      const b = { d30: 0n, d60: 0n, d61: 0n };
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!isOpenStatus(c.status) || !countsLive(c, held, today)) continue;
+        const figure = claimDueCents(c, this.rates.rateOn(gradeOn(p, c.date), c.date), floor(c.date), late);
+        if (figure === null) continue;
+        if (!today || c.date >= since30) b.d30 += figure;
+        else if (c.date >= since60) b.d60 += figure;
+        else b.d61 += figure;
+      }
+      map.set(p.id, b);
+    }
+    return map;
+  });
+
+  /**
    * The sheet's overdue count and overdue-total, over everyone on it (the total trimmed of the single
    * highest and lowest person's figure when there are three or more people).
    */
