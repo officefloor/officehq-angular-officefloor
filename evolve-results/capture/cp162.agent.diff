@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims-store.ts b/src/main/frontend/src/app/features/claims/claims-store.ts
+index 29df9c43..77ad8a27 100644
+--- a/src/main/frontend/src/app/features/claims/claims-store.ts
++++ b/src/main/frontend/src/app/features/claims/claims-store.ts
+@@ -523,6 +523,15 @@ export class ClaimsStore {
+     }
+   }
+ 
++  /**
++   * The claim's timeline: the audit lines about it, newest first, each as the audit file holds them
++   * (those carrying its number; for a claim with no number, those naming its person, amount and date).
++   */
++  async timeline(id: number): Promise<string[]> {
++    const { sheetId } = this.context();
++    return this.send(this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims/${id}/timeline`));
++  }
++
+   /** Adds a comment to a claim of any status, written by the signed-in user on the sheet's today; an empty one is refused. */
+   async addComment(id: number, text: string): Promise<void> {
+     const { sheetId, user } = this.context();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 442b00ea..8edfb58f 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -87,7 +87,7 @@ import { FigurePipe } from '../../core/figure';
+     @if (claims().length) {
+       <table class="claims" [attr.aria-label]="'Claims of ' + personName()">
+         <thead>
+-          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
++          <tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">No.</th><th scope="col">Amount</th><th scope="col">Date</th><th scope="col">Note</th><th scope="col">Corrects</th><th scope="col">Reference</th><th scope="col">Tags</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Batch</th><th scope="col">Log</th><th scope="col">Opened by</th><th scope="col">Stated</th><th scope="col">Period</th><th scope="col">Due by</th><th scope="col">Overdue</th><th scope="col">Deferred</th><th scope="col">Deferred until</th><th scope="col">Proofs</th><th scope="col">Split from</th><th scope="col">Late entry</th><th scope="col">Reminded</th><th scope="col">Comments</th><th scope="col">Lines</th><th scope="col">Timeline</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+         </thead>
+         <tbody>
+           @for (c of claims(); track c.id) {
+@@ -161,6 +161,17 @@ import { FigurePipe } from '../../core/figure';
+                 <button type="button" data-testid="claim-line-add" (click)="addLine(c)" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date">Add line</button>
+               </td>
++              <td>
++                <button type="button" data-testid="claim-timeline" (click)="showTimeline(c)"
++                  [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date">Timeline</button>
++                @if (timelines().get(c.id); as lines) {
++                  <ol class="claim-log" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date + ', newest first'">
++                    @for (line of lines; track $index) {
++                      <li data-testid="claim-timeline-line">{{ line }}</li>
++                    }
++                  </ol>
++                }
++              </td>
+               <td>
+                 <button type="button" data-testid="claim-open" (click)="change(c, 'open')" [disabled]="changing() === c.id"
+                   [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+@@ -499,6 +510,34 @@ export class PersonClaims {
+     });
+   }
+ 
++  /** Each claim's timeline as last shown: the audit lines about it, newest first. */
++  protected readonly timelines = signal<ReadonlyMap<number, readonly string[]>>(new Map());
++  private timelineShows = 0;
++
++  /** Shows the claim's timeline afresh: the old lines go at once, the new ones once read. */
++  protected async showTimeline(claim: Claim): Promise<void> {
++    const show = ++this.timelineShows;
++    this.setRowError(claim.id, null);
++    this.setTimeline(claim.id, null);
++    try {
++      const lines = await this.store.timeline(claim.id);
++      if (show === this.timelineShows) this.setTimeline(claim.id, lines);
++    } catch (e) {
++      if (show === this.timelineShows) {
++        this.setRowError(claim.id, e instanceof Error ? e.message : 'The timeline could not be shown.');
++      }
++    }
++  }
++
++  private setTimeline(id: number, lines: readonly string[] | null): void {
++    this.timelines.update((all) => {
++      const next = new Map(all);
++      if (lines) next.set(id, lines);
++      else next.delete(id);
++      return next;
++    });
++  }
++
+   protected async addComment(claim: Claim): Promise<void> {
+     if (this.changing() === claim.id) return;
+     this.setRowError(claim.id, null);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 3a0969de..740dd3c4 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -137,6 +137,28 @@ public class Audit {
+         return out;
+     }
+ 
++    /**
++     * A claim's timeline: the sheet's lines about it exactly as the file holds them, newest first. With a
++     * number, the lines carrying number=<it>; without one, the lines carrying no number that name its
++     * person, amount and date together. Reads the file; writes nothing.
++     */
++    public List<String> claimLines(String sheet, String number, String person, String amount, String date) {
++        List<String> out = new ArrayList<>();
++        String key = person == null ? "" : person.strip().toLowerCase(Locale.ROOT);
++        for (String line : linesFor(sheet, null)) {
++            List<String> fields = List.of(line.split(" "));
++            if (number != null) {
++                if (fields.contains("number=" + number)) out.add(line);
++                continue;
++            }
++            if (fields.stream().anyMatch(f -> f.startsWith("number="))) continue;
++            if (fields.contains("amount=" + amount) && fields.contains("date=" + date) && aboutPerson(line, key)) {
++                out.add(line);
++            }
++        }
++        return out;
++    }
++
+     private static boolean aboutPerson(String line, String key) {
+         Matcher m = PERSON_FIELD.matcher(line);
+         while (m.find()) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java b/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java
+new file mode 100644
+index 00000000..94071eaf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ListClaimTimeline.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.RoundingMode;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Responds with a claim's timeline: the audit lines about it, newest first, each as the file holds it —
++ * those carrying its number, or for a claim with no number those naming its person, amount and date
++ * together. A claim not on the sheet is refused.
++ */
++public class ListClaimTimeline {
++    public void list(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            ClaimRepository repository, Audit audit, ObjectResponse<List<String>> response)
++            throws InvalidClaimException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        long id = ClaimIds.parse(claimId, "That claim is not on this sheet.");
++        Claim claim = repository.find(sheet, id)
++                .orElseThrow(() -> new InvalidClaimException("That claim is not on this sheet."));
++        String number = claim.number() == null || claim.number().isBlank() ? null : claim.number();
++        String person = repository.personName(sheet, claim.personId());
++        String amount = claim.amount().setScale(2, RoundingMode.HALF_UP).toPlainString();
++        response.send(audit.claimLines(sheet, number, person, amount, String.valueOf(claim.date())));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+new file mode 100644
+index 00000000..129f2168
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+@@ -0,0 +1,6 @@
++# GET /api/sheets/{sheetId}/claims/{claimId}/timeline — the claim's audit lines as the file holds
++# them, newest first: those carrying number=<its number>, or for a claim with no number those
++# naming its person, amount and date together.
++list:
++  class: net.officefloor.hq.app.claim.ListClaimTimeline
++  govern: [ readonly-transaction ]
