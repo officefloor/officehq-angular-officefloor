@@ -1,0 +1,205 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index a9daf237..5df8c7ca 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -90,9 +90,35 @@ export function shareCents(due: number, share: string): number {
+   return dueCents(due, share) ?? 0;
+ }
+ 
+-/** The claim's own person's part of its due (cents): its due less the parts of its share holders. */
+-export function ownCents(c: Claim, due: number): number {
+-  return (c.shares ?? []).reduce((own, s) => own - shareCents(due, s.share), due);
++/**
++ * A share holder's part of an unsettled claim (cents): its amount times their share divided by 100, times
++ * the rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim
++ * (half to even, or with `halfUp` half away from zero); 0 when their grade has no rate. Whole-number math.
++ */
++export function holderCents(amount: string, share: string, pct: string | null, halfUp = false): number {
++  if (pct === null) return 0;
++  const n = BigInt(cents(amount)) * BigInt(cents(share)) * BigInt(cents(pct));
++  const neg = n < 0n;
++  const a = neg ? -n : n;
++  const unit = 100000000n;
++  const q = a / unit;
++  const r = a - q * unit;
++  const half = unit / 2n;
++  const rounded = r > half || (r === half && (halfUp || q % 2n === 1n)) ? q + 1n : q;
++  return Number(neg ? -rounded : rounded);
++}
++
++/**
++ * The claim's own person's part of its due (cents): its due less the parts of its share holders — a
++ * settled claim's parts frozen as its settled due times the share, else each holder's part at the rate of
++ * their own grade (`holderPct`: a holder's rate on the claim's date, null when none).
++ */
++export function ownCents(c: Claim, due: number, holderPct: (personId: number) => string | null, halfUp = false): number {
++  return (c.shares ?? []).reduce(
++    (own, s) =>
++      own - (c.settledDue !== null ? shareCents(cents(c.settledDue), s.share) : holderCents(c.amount, s.share, holderPct(s.personId), halfUp)),
++    due,
++  );
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 66cc61e3..d4825d60 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+ import { Component, DOCUMENT, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { Claim, Claims, addDays, cents, ownCents, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isPendingLate, isReviewLate, money } from '../claims/claims';
++import { Claim, Claims, addDays, cents, holderCents, ownCents, roundsHalfUp, shareCents, dueBy, claimDueCents, counts, dueText, graceOf, isBound, isDeferred, isOpen, isOverdue, isPendingLate, isReviewLate, money } from '../claims/claims';
+ import { Period, Periods, periodOf } from '../periods/periods';
+ import { GradeFrom, Rate, RatePreview, Rates, gradeAt, rateAt } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+@@ -2847,17 +2847,28 @@ export class People {
+ 
+   /**
+    * A person's part of a claim's due (cents) when it counts: for its own person, its due less the parts of
+-   * its share holders; for a holder, its due times their share divided by 100 (rounded half to even); null
+-   * when the claim does not count, has no figure, or is neither theirs nor shared with them.
++   * its share holders; for a holder, the claim's amount times their share divided by 100 times the rate of
++   * their own grade in force on its date divided by 100, rounded like the claim (a settled claim's parts
++   * frozen: its settled due times the share); null when the claim does not count, has no figure (a holder
++   * whose grade has no rate), or is neither theirs nor shared with them.
+    */
+   private partOf(c: Claim, p: Person): number | null {
+     const holding = c.personId === p.id ? null : (c.shares ?? []).find((s) => s.personId === p.id);
+     if (c.personId !== p.id && holding === undefined) return null;
+     const owner = c.personId === p.id ? p : this.peopleById().get(c.personId);
+     if (owner === undefined || !countsLive(c, owner, this.session.today())) return null;
++    const late = this.session.late();
++    const halfUp = roundsHalfUp(c, this.claims(), late.policy, late.rounding);
++    const holderPct = (h: Person | undefined) => (h === undefined ? null : rateAt(this.rates(), this.gradeOn(h, c.date), c.date, c.id));
++    if (holding != null) {
++      // a settled claim keeps its parts as frozen; else the holder's part at their own grade's rate
++      if (c.settledDue !== null) return shareCents(cents(c.settledDue), holding.share);
++      const pct = holderPct(p);
++      return pct === null ? null : holderCents(c.amount, holding.share, pct, halfUp);
++    }
+     const d = claimDueCents(c, rateAt(this.rates(), this.gradeOn(owner, c.date), c.date, c.id), this.session.floorOn(), this.session.late(), this.claims(), this.gradeOn(owner, c.date));
+     if (d === null) return null;
+-    return holding == null ? ownCents(c, d) : shareCents(d, holding.share);
++    return ownCents(c, d, (id) => holderPct(this.peopleById().get(id)), halfUp);
+   }
+ 
+   protected rateSaved(r: Rate): void {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 13f32b77..c2b5b04d 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -102,14 +102,20 @@ public class Rollup {
+             boolean anyFigure = false;
+             for (ClaimResponse c : claimList) {
+                 if (c.personId() != p.id()) {
+-                    // a share this person holds of another's claim: their part of its due
++                    // a share this person holds of another's claim: their part, at the rate of their own grade
+                     String share = shareOf(c, p.id());
+                     PersonResponse owner = share == null ? null : byId.get(c.personId());
+                     if (owner == null || !counts(c, owner, today)) continue;
+-                    BigDecimal d = claimDue(c, rateAt(rateList, owner.gradeOn(c.date()), c.date(), c.id()), floor, late,
+-                            rounding(roundDate(c, dates), policy, modes));
+-                    if (d == null) continue;
+-                    BigDecimal part = part(d, share);
++                    BigDecimal part;
++                    if (c.settledDue() != null) {
++                        // a settled claim keeps its parts as frozen
++                        part = part(new BigDecimal(c.settledDue()), share);
++                    } else {
++                        String pct = rateAt(rateList, p.gradeOn(c.date()), c.date(), c.id());
++                        if (pct == null) continue;
++                        part = holderPart(c.amount(), share, new BigDecimal(pct),
++                                rounding(roundDate(c, dates), policy, modes));
++                    }
+                     due = due.add(part);
+                     if (c.status().equals("SETTLED") && !c.isCorrection()) settled = settled.add(part);
+                     anyFigure = true;
+@@ -123,7 +129,12 @@ public class Rollup {
+                         rounding(roundDate(c, dates), policy, modes));
+                 if (d != null) {
+                     // the claim's own person keeps its due less the parts of its share holders
+-                    BigDecimal own = ownPart(c, d);
++                    RoundingMode mode = rounding(roundDate(c, dates), policy, modes);
++                    BigDecimal own = ownPart(c, d, h -> {
++                        PersonResponse holder = byId.get(h);
++                        String r = holder == null ? null : rateAt(rateList, holder.gradeOn(c.date()), c.date(), c.id());
++                        return r == null ? null : new BigDecimal(r);
++                    }, mode);
+                     due = due.add(own);
+                     if (isOverdue(c, late)) overdue = overdue.add(d);
+                     // a correction does not count toward the score
+@@ -149,15 +160,34 @@ public class Rollup {
+         return null;
+     }
+ 
+-    /** A share holder's part of a claim's due: the due times their share divided by 100, rounded half to even. */
++    /** A share holder's frozen part of a settled claim: its settled due times their share divided by 100, rounded half to even. */
+     public static BigDecimal part(BigDecimal due, String share) {
+         return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+     }
+ 
+-    /** The claim's own person's part of its due: the due less the parts of its share holders. */
+-    public static BigDecimal ownPart(ClaimResponse c, BigDecimal due) {
++    /**
++     * A share holder's part of an unsettled claim: its amount times their share divided by 100, times the
++     * rate (percent) of the holder's own grade in force on the claim's date divided by 100, rounded like the
++     * claim; 0.00 when their grade has no rate.
++     */
++    public static BigDecimal holderPart(String amount, String share, BigDecimal pct, RoundingMode mode) {
++        if (pct == null) return ZERO;
++        return new BigDecimal(amount).multiply(new BigDecimal(share)).multiply(pct)
++                .divide(BigDecimal.valueOf(10000), 2, mode);
++    }
++
++    /**
++     * The claim's own person's part of its due: the due less the parts of its share holders (a settled
++     * claim's parts frozen as its settled due times the share; else each holder's part at their own grade's
++     * rate, see {@link #holderPart}); {@code holderPct} gives a holder's rate on the claim's date (null: none).
++     */
++    public static BigDecimal ownPart(ClaimResponse c, BigDecimal due,
++            java.util.function.Function<Long, BigDecimal> holderPct, RoundingMode mode) {
+         BigDecimal own = due;
+-        for (ClaimResponse.ClaimShare s : c.shares()) own = own.subtract(part(due, s.share()));
++        for (ClaimResponse.ClaimShare s : c.shares()) {
++            own = own.subtract(c.settledDue() != null ? part(new BigDecimal(c.settledDue()), s.share())
++                    : holderPart(c.amount(), s.share(), holderPct.apply(s.personId()), mode));
++        }
+         return own;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+index 3e85feaa..57ed20d2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/TakeStatement.java
+@@ -122,7 +122,8 @@ public class TakeStatement {
+             // The claim binds its due as shown (floor, then late charge), and the total adds it up.
+             if (due != null) {
+                 // the person keeps the claim's due less the parts of its share holders
+-                total = total.add(Rollup.ownPart(c, due));
++                LocalDate on = LocalDate.parse(c.date());
++                total = total.add(Rollup.ownPart(c, due, h -> claims.rateOf(id, h, on, c.id()), rollup.rounding(id, c)));
+                 anyFigure = true;
+             }
+             bound.put(c.id(), due);
+@@ -134,9 +135,16 @@ public class TakeStatement {
+             if (share == null) continue;
+             PersonResponse owner = people.find(id, c.personId());
+             if (owner == null || !Rollup.counts(c, owner, today)) continue;
+-            BigDecimal due = dueShown(c, claims, id, c.personId(), rollup.rounding(id, c), floor, late);
+-            if (due == null) continue;
+-            total = total.add(Rollup.part(due, share));
++            BigDecimal part;
++            if (c.settledDue() != null) {
++                // a settled claim keeps its parts as frozen
++                part = Rollup.part(new BigDecimal(c.settledDue()), share);
++            } else {
++                BigDecimal pct = claims.rateOf(id, pid, LocalDate.parse(c.date()), c.id());
++                if (pct == null) continue;
++                part = Rollup.holderPart(c.amount(), share, pct, rollup.rounding(id, c));
++            }
++            total = total.add(part);
+             anyFigure = true;
+         }
+         BigDecimal dueTotal = claims.rateOf(id, pid, today) == null && !anyFigure ? null
