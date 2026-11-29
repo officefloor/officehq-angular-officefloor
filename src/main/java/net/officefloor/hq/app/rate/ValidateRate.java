@@ -24,6 +24,12 @@ public class ValidateRate {
             @RequestBody RateRequest request, net.officefloor.hq.app.setting.SettingRepository viewerRoles, RateRepository repository, Out<ValidRate> rate)
             throws InvalidRateException {
         net.officefloor.hq.app.setting.ViewerGuard.refuse(viewerRoles, sheetId, request == null ? null : request.user(), InvalidRateException::new);
+        rate.set(check(sheetId, grade, request, repository));
+    }
+
+    /** The rate form's rules for one set of a rate (all but the viewer guard): the checked rate, or the refusal. */
+    static ValidRate check(String sheetId, String grade, RateRequest request, RateRepository repository)
+            throws InvalidRateException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String g = grade == null ? "" : grade.trim();
@@ -70,6 +76,6 @@ public class ValidateRate {
                 throw new InvalidRateException("Enter a to-date on or after the from-date.");
             }
         }
-        rate.set(new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY), day, to));
+        return new ValidRate(by, id, g, new BigDecimal(pct).setScale(2, RoundingMode.UNNECESSARY), day, to);
     }
 }

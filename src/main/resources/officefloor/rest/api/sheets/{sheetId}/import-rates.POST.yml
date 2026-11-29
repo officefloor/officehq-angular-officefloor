@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/import-rates — import: lines of grade,rate,from,to, each set as the rate form
+# would (replacing a rate for the same grade and from-date). Every line is checked by the rate form's rules
+# before anything is written: one bad line refuses the whole import.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRateImport
+  govern: [ transaction ]
+  next: save
+# Sets and records each rate in turn (every rule has already passed), so each line's rollup follows its own set.
+save:
+  class: net.officefloor.hq.app.rate.SaveImportedRates
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithImportedRates

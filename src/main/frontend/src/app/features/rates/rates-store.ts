@@ -159,6 +159,24 @@ export class RatesStore {
     }
   }
 
+  /**
+   * Imports lines of grade,rate,from,to, each set as the rate form would; all or nothing. Re-reads the
+   * sheet's rates afterwards. Resolves to how many were set.
+   */
+  async importRates(text: string): Promise<number> {
+    const sheetId = this.session.sheetId();
+    const user = this.session.user();
+    if (!sheetId || !user) throw new Error('Load a sheet first.');
+    const result = await this.send(
+      this.http.post<{ set: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-rates`, { user, text }),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const rates = await firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheetId)}/rates`));
+      if (this.session.sheetId() === sheetId) this.rates.set(rates);
+    }
+    return result.set;
+  }
+
   /** Sends a change; a refusal becomes an Error carrying the server's reason. */
   private async send<T>(request: Observable<T>): Promise<T> {
     try {

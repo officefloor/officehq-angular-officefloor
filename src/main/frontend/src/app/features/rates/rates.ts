@@ -4,11 +4,13 @@ import { GRADES, PeopleStore, gradeOn } from '../people/people-store';
 import { SettingsStore } from '../settings/settings-store';
 import { DueTotals } from '../summary/due-totals';
 import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
+import { ImportRates } from './import-rates';
 
 // The rates for each grade: a form that sets one (optionally from a date), every rate set, and each
 // grade's rate in force on the sheet's today. A rate may also carry a to-date it applies through.
 @Component({
   selector: 'app-rates',
+  imports: [ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -56,6 +58,7 @@ import { FROM, PCT, RatesStore, fixed2, hundredths } from './rates-store';
       @if (error(); as err) {
         <p role="alert" class="error" data-testid="rate-form-error">{{ err }}</p>
       }
+      <app-import-rates />
       <form (submit)="preview($event)" class="inline" aria-label="Preview a rate">
         <label for="rate-preview-grade">Preview grade</label>
         <select
