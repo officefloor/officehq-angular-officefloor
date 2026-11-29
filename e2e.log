@@ -2,11 +2,11 @@ Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/home/daniel/ui-work/runs/20261122
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › acceptance.spec.ts:6:7 › period claim counts › period claim counts (11.4s)
-  ✓  2 [chromium] › acceptance.spec.ts:70:7 › period claim counts › period claim counts scenario 1 (41.7s)
-  ✓  3 [chromium] › acceptance.spec.ts:969:7 › period claim counts › period claim counts scenario 2 (20.6s)
-  ✓  4 [chromium] › acceptance.spec.ts:1324:7 › period claim counts › period claim counts scenario 3 (29.6s)
+  ✓  1 [chromium] › acceptance.spec.ts:6:7 › as of roles › as of roles (14.4s)
+  ✓  2 [chromium] › acceptance.spec.ts:42:7 › as of roles › as of roles scenario 1 (37.4s)
+  ✓  3 [chromium] › acceptance.spec.ts:622:7 › as of roles › as of roles scenario 2 (37.5s)
+  ✓  4 [chromium] › acceptance.spec.ts:1070:7 › as of roles › as of roles scenario 3 (35.0s)
 
-  Slow test file: [chromium] › acceptance.spec.ts (1.7m)
+  Slow test file: [chromium] › acceptance.spec.ts (2.1m)
   Consider splitting slow test files to speed up parallel execution
-  4 passed (1.8m)
+  4 passed (2.1m)

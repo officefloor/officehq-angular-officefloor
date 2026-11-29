@@ -20,8 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * The cut history: for every period (earliest first) whose to-date is on or before the sheet's today (the
  * as-of date, when given), the pools, their members, the pot and the people's holds as they stood at the
- * end of its to-date. A closed or soft-closed period instead has them as they stood when it was closed
- * (whether or not its to-date has come), fixed until it is reopened.
+ * end of its to-date. A closed or soft-closed period instead has them fixed when it was closed (whether or
+ * not its to-date had come), until it is reopened: as they then stood at the end of its to-date when that
+ * had passed, else as they stood at the close ({@link PeriodRepository#fixCuts}).
  */
 public class ListCutHistory {
     public void list(@PathVariable("sheetId") String sheetId,
