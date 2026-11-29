@@ -36,6 +36,10 @@ public class SettingRepository {
     public static final String GRACE_DAYS = "grace-days";
     /** The pot shared out among a balanced pool's members (two decimals, not dated); blank for none. */
     public static final String POT = "pot";
+    /** The sheet whose rates this sheet falls back on (a sheet id, not dated); blank for none. */
+    public static final String PARENT = "parent";
+    /** How many levels up a sheet's rates fall back through its parents. */
+    public static final int PARENT_LEVELS = 3;
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
     /** The grades that may have terms of their own (setting terms-<grade>). */
@@ -202,6 +206,42 @@ public class SettingRepository {
     /** Whether the key's values are dated. */
     public static boolean isDated(String key) {
         return DATED.contains(key);
+    }
+
+    /** The sheet's parent sheet id; blank for none. */
+    public String parent(String sheetId) {
+        return parentOf(jdbc, sheetId);
+    }
+
+    /** The parent sheet id named on the sheet; blank for none. */
+    public static String parentOf(JdbcTemplate jdbc, String sheetId) {
+        List<String> found = jdbc.queryForList(
+                "SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", String.class,
+                sheetId, PARENT);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
+    }
+
+    /**
+     * The sheet's ancestors, nearest first: its parent, the parent's parent, and so on, at most
+     * {@code levels} of them; stops at a sheet seen before.
+     */
+    public static List<String> ancestorsOf(JdbcTemplate jdbc, String sheetId, int levels) {
+        List<String> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String at = sheetId;
+        while (out.size() < levels) {
+            String parent = parentOf(jdbc, at);
+            if (parent.isEmpty() || !seen.add(parent)) break;
+            out.add(parent);
+            at = parent;
+        }
+        return out;
+    }
+
+    /** Every ancestor of the sheet, nearest first. */
+    public List<String> ancestors(String sheetId) {
+        return ancestorsOf(jdbc, sheetId, Integer.MAX_VALUE);
     }
 
     /** The sheet's today. */

@@ -68,6 +68,10 @@ public class RecordSettingChanged {
             audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
                     + SettingRepository.POT + " value=" + settings.pot());
         }
+        if (settings.setParent()) {
+            audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by=" + settings.by() + " key="
+                    + SettingRepository.PARENT + " value=" + settings.parent());
+        }
         settings.perms().forEach((key, roles) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId() + " by="
                 + settings.by() + " key=" + key + " value=" + roles));
         settings.gradeGrace().forEach((grade, days) -> audit.record("SETTING_CHANGED sheet=" + settings.sheetId()

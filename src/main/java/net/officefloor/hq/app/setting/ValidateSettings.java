@@ -51,6 +51,8 @@ public class ValidateSettings {
         boolean setGrace = keys.contains(SettingRepository.GRACE_DAYS);
         String pot = request == null || request.pot() == null ? "" : request.pot().trim();
         boolean setPot = keys.contains(SettingRepository.POT);
+        String parent = request == null || request.parent() == null ? "" : request.parent().trim();
+        boolean setParent = keys.contains(SettingRepository.PARENT);
         if (by.isEmpty() || by.length() > 200) {
             throw new InvalidSettingException("Sign in first.");
         }
@@ -89,6 +91,17 @@ public class ValidateSettings {
         }
         if (setPot && !pot.isEmpty() && !MONEY.matcher(pot).matches()) {
             throw new InvalidSettingException("Enter a pot of 0.00 or more, with at most two decimals, or leave it blank for none.");
+        }
+        if (setParent && !parent.isEmpty()) {
+            if (parent.equals(id)) {
+                throw new InvalidSettingException("A sheet cannot be its own parent.");
+            }
+            if (!repository.sheetExists(parent)) {
+                throw new InvalidSettingException("Name a parent sheet that has been loaded.");
+            }
+            if (repository.ancestors(parent).contains(id)) {
+                throw new InvalidSettingException("The parent sheet has this sheet as an ancestor.");
+            }
         }
         if (setGrace && !grace.isEmpty() && !DAYS.matcher(grace).matches()) {
             throw new InvalidSettingException("Enter grace days of 0 or more whole days, or leave them blank for off.");
@@ -171,7 +184,8 @@ public class ValidateSettings {
                 perms, setGrace, setGrace ? (grace.isEmpty() ? "" : String.valueOf(Integer.parseInt(grace))) : null,
                 setNote, setNote && !note.isEmpty() ? new BigDecimal(note).setScale(2, RoundingMode.UNNECESSARY).toPlainString() : null,
                 setEntry, setEntry ? entry : null, gradeGrace, gradeProof,
-                setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null));
+                setPot, setPot ? (pot.isEmpty() ? "" : new BigDecimal(pot).setScale(2, RoundingMode.UNNECESSARY).toPlainString()) : null,
+                setParent, setParent ? parent : null));
     }
 
     private static boolean isDate(String value) {

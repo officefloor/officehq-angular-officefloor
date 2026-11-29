@@ -241,11 +241,7 @@ public class PersonRepository {
      * before it (or none), unless its to-date is before the date.
      */
     public boolean hasRateOn(String sheetId, String grade, java.time.LocalDate date) {
-        List<java.sql.Date> to = jdbc.query(
-                "SELECT to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
-                        + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
-                (rs, n) -> rs.getDate(1), sheetId, grade, java.sql.Date.valueOf(date));
-        return !to.isEmpty() && (to.get(0) == null || !to.get(0).toLocalDate().isBefore(date));
+        return grade != null && net.officefloor.hq.app.rate.RateRepository.inForce(jdbc, sheetId, grade, date).isPresent();
     }
 
     public Optional<Person> find(String sheetId, long id) {

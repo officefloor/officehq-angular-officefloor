@@ -28,6 +28,9 @@ public class SaveSettings {
         if (settings.setPot()) {
             repository.setSetting(settings.sheetId(), SettingRepository.POT, settings.pot(), settings.by());
         }
+        if (settings.setParent()) {
+            repository.setSetting(settings.sheetId(), SettingRepository.PARENT, settings.parent(), settings.by());
+        }
         if (settings.setGraceDays()) {
             repository.setSetting(settings.sheetId(), SettingRepository.GRACE_DAYS, settings.graceDays(), settings.by());
         }

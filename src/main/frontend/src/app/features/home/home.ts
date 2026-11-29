@@ -87,6 +87,7 @@ function errorText(e: unknown, fallback: string): string {
             <p role="alert" class="error" data-testid="asof-error">{{ err }}</p>
           }
           <div class="inline" aria-label="Sheet archive">
+            <span>Parent <strong data-testid="sheet-parent">{{ settings.parent() }}</strong></span>
             <span>Archived <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong></span>
             <button type="button" data-testid="sheet-archive" [disabled]="loading()" (click)="archive()">Archive sheet</button>
           </div>
@@ -132,7 +133,7 @@ export class Home {
   private readonly claims = inject(ClaimsStore);
   private readonly rates = inject(RatesStore);
   private readonly periods = inject(PeriodsStore);
-  private readonly settings = inject(SettingsStore);
+  protected readonly settings = inject(SettingsStore);
   private readonly holidays = inject(HolidaysStore);
   private readonly voidReasons = inject(VoidReasonsStore);
   private readonly templates = inject(TemplatesStore);

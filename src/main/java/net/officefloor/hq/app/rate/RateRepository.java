@@ -3,6 +3,7 @@ package net.officefloor.hq.app.rate;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import net.officefloor.hq.app.setting.SettingRepository;
 import org.springframework.stereotype.Repository;
 
 /** Data access for the rates of the grades on a sheet. */
@@ -23,6 +24,42 @@ public class RateRepository {
     public boolean sheetExists(String sheetId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, sheetId);
         return n != null && n > 0;
+    }
+
+    /**
+     * The grade's rate in force on the date on the sheet alone: the one whose from-date is the latest on
+     * or before it (no from-date is the beginning of time), unless its to-date is before the date.
+     */
+    public static java.util.Optional<java.math.BigDecimal> ownInForce(JdbcTemplate jdbc, String sheetId, String grade,
+            java.time.LocalDate date) {
+        return jdbc.query("SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
+                + " ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                (rs, n) -> {
+                    java.time.LocalDate to = rs.getObject("to_date", java.time.LocalDate.class);
+                    return to != null && to.isBefore(date) ? null : rs.getBigDecimal("pct");
+                }, sheetId, grade, java.sql.Date.valueOf(date))
+                .stream().filter(java.util.Objects::nonNull).findFirst();
+    }
+
+    /**
+     * The grade's rate in force on the date for the sheet: its own, else its parent's for that grade and
+     * date, then the parent's parent, up to {@link SettingRepository#PARENT_LEVELS} levels up.
+     */
+    public static java.util.Optional<java.math.BigDecimal> inForce(JdbcTemplate jdbc, String sheetId, String grade,
+            java.time.LocalDate date) {
+        var own = ownInForce(jdbc, sheetId, grade, date);
+        if (own.isPresent()) return own;
+        for (String ancestor : SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS)) {
+            var found = ownInForce(jdbc, ancestor, grade, date);
+            if (found.isPresent()) return found;
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** The rates set on each of the sheet's ancestors, nearest first, up to the levels its rates fall back through. */
+    public List<List<Rate>> inherited(String sheetId) {
+        return SettingRepository.ancestorsOf(jdbc, sheetId, SettingRepository.PARENT_LEVELS).stream()
+                .map(this::list).toList();
     }
 
     /** The rates set on the sheet, by grade and then from-date (no from-date first). */

@@ -59,11 +59,17 @@ export class RatesStore {
 
   /** Every rate on the sheet, by grade and then from-date (no from-date first). */
   readonly rates = signal<Rate[]>([]);
+  /**
+   * The rates set on each of the sheet's ancestors, parent first (up to three levels): a grade with no
+   * rate in force on the sheet on a date falls back on them in turn.
+   */
+  readonly inherited = signal<Rate[][]>([]);
   /** Each grade's rate in force on the sheet's today, in hundredths of a percent; absent when none is. */
   readonly byGrade = computed(() => {
     const today = this.session.today() ?? '';
     const map = new Map<string, bigint>();
-    for (const g of new Set(this.rates().map((r) => r.grade))) {
+    const grades = [...this.rates(), ...this.inherited().flat()].map((r) => r.grade);
+    for (const g of new Set(grades)) {
       const rate = this.inForce(g, today);
       if (rate) map.set(g, hundredths(rate.pct));
     }
@@ -74,11 +80,21 @@ export class RatesStore {
   /**
    * The grade's rate in force on a date (yyyy-mm-dd): the one whose from-date is the latest on or
    * before it, a rate with no from-date applying from the beginning of time; undefined when none does,
-   * or when that rate's to-date is before the date (a rate applies through its to-date).
+   * or when that rate's to-date is before the date (a rate applies through its to-date). When the sheet
+   * has none in force, the parent's rate for the grade and date is used, then the parent's parent, and so on.
    */
   inForce(grade: string, date: string): Rate | undefined {
+    for (const list of [this.rates(), ...this.inherited()]) {
+      const rate = RatesStore.inForceIn(list, grade, date);
+      if (rate) return rate;
+    }
+    return undefined;
+  }
+
+  /** The grade's rate in force on a date among the rates of one sheet; undefined when none is. */
+  private static inForceIn(rates: Rate[], grade: string, date: string): Rate | undefined {
     let best: Rate | undefined;
-    for (const r of this.rates()) {
+    for (const r of rates) {
       if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
       if (!best || (best.from ?? '') < (r.from ?? '')) best = r;
     }
@@ -100,10 +116,24 @@ export class RatesStore {
   async load(sheetId: string): Promise<void> {
     const load = ++this.loads;
     this.rates.set([]);
-    const rates = await firstValueFrom(
-      this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheetId)}/rates`),
+    this.inherited.set([]);
+    const [rates, inherited] = await Promise.all([
+      firstValueFrom(this.http.get<Rate[]>(`/api/sheets/${encodeURIComponent(sheetId)}/rates`)),
+      firstValueFrom(this.http.get<Rate[][]>(`/api/sheets/${encodeURIComponent(sheetId)}/inherited-rates`)),
+    ]);
+    if (load === this.loads) {
+      this.rates.set(rates);
+      this.inherited.set(inherited);
+    }
+  }
+
+  /** Re-reads the rates of the sheet's ancestors from the store (after its parent changes). */
+  async loadInherited(sheetId: string): Promise<void> {
+    const load = this.loads;
+    const inherited = await firstValueFrom(
+      this.http.get<Rate[][]>(`/api/sheets/${encodeURIComponent(sheetId)}/inherited-rates`),
     );
-    if (load === this.loads) this.rates.set(rates);
+    if (load === this.loads && this.session.sheetId() === sheetId) this.inherited.set(inherited);
   }
 
   /**

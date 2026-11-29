@@ -15,7 +15,7 @@ public record ValidSettings(String by, String sheetId, boolean setClerkLimit, St
         boolean setNoteThreshold, String noteThreshold,
         boolean setEntryDate, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof,
-        boolean setPot, String pot) {
+        boolean setPot, String pot, boolean setParent, String parent) {
 
     /** The from-date given for the key, or null when none was given (the sheet's today). */
     public String fromOf(String key) {

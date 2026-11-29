@@ -33,6 +33,8 @@ interface SettingsResponse {
   entryDate?: string;
   /** Two decimals: the pot shared out among a balanced pool's members; blank for none. */
   pot?: string;
+  /** The parent sheet id whose rates this sheet falls back on; blank for none. */
+  parent?: string;
   /** yyyy-mm-dd: from this date claims opened are numbered within their period; blank for off. */
   periodNumberingFrom: string;
   /** Whole days after an open period's to-date before a change of today closes it; blank for off. */
@@ -102,6 +104,8 @@ export interface SettingsChange {
   entryDate?: string | null;
   /** Two decimals; null or blank for none. */
   pot?: string | null;
+  /** A sheet id; null or blank for none. */
+  parent?: string | null;
   periodNumberingFrom?: string | null;
   /** Whole days; null or blank for off. */
   graceDays?: string | null;
@@ -174,6 +178,8 @@ export class SettingsStore {
   readonly entryDate = signal<string>('');
   /** The pot as set (two decimals): shared out among a balanced pool's members; blank for none. */
   readonly pot = signal<string>('');
+  /** The parent sheet id as set: a grade with no rate in force falls back on its rates; blank for none. */
+  readonly parent = signal<string>('');
   /** The period numbering date as set (yyyy-mm-dd); blank for off. */
   readonly periodNumberingFrom = signal<string>('');
   /** The grace days as set (whole days); blank for off. */
@@ -226,6 +232,7 @@ export class SettingsStore {
     this.policyDate.set('');
     this.entryDate.set('');
     this.pot.set('');
+    this.parent.set('');
     this.periodNumberingFrom.set('');
     this.graceDays.set('');
     this.roles.set([]);
@@ -278,6 +285,7 @@ export class SettingsStore {
     if ('policyDate' in change) keys.push('policy-date');
     if ('entryDate' in change) keys.push('entry-date');
     if ('pot' in change) keys.push('pot');
+    if ('parent' in change) keys.push('parent');
     if ('periodNumberingFrom' in change) keys.push('period-numbering-from');
     if ('graceDays' in change) keys.push('grace-days');
     if ('cap' in change) keys.push('cap');
@@ -309,6 +317,7 @@ export class SettingsStore {
         policyDate: change.policyDate ?? null,
         entryDate: change.entryDate ?? null,
         pot: change.pot ?? null,
+        parent: change.parent ?? null,
         periodNumberingFrom: change.periodNumberingFrom ?? null,
         graceDays: change.graceDays ?? null,
         cap: change.cap ?? null,
@@ -330,6 +339,7 @@ export class SettingsStore {
     this.policyDate.set(s.policyDate ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
+    this.parent.set(s.parent ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.roles.set(s.roles);

@@ -1,6 +1,7 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { PoolsStore } from '../pools/pools-store';
+import { RatesStore } from '../rates/rates-store';
 import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROLES, SettingsChange, SettingsStore } from './settings-store';
 
 // The sheet's settings: the clerk limit (a clerk settles only claims whose due is at or below it),
@@ -142,6 +143,16 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
           (focus)="potTouched.set(true)"
         />
         <span>In force: <strong data-testid="setting-pot-current">{{ store.pot() }}</strong></span>
+        <label for="setting-parent">Parent sheet: its rates apply to a grade with none in force here (blank for none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          size="16"
+          [value]="parent()"
+          (input)="parent.set($any($event.target).value); parentTouched.set(true); settingsError.set(null)"
+          (focus)="parentTouched.set(true)"
+        />
+        <span>In force: <strong data-testid="setting-parent-current">{{ store.parent() }}</strong></span>
         <label for="setting-period-numbering-from">Number claims per period from (blank for off)</label>
         <input
           id="setting-period-numbering-from"
@@ -374,6 +385,7 @@ import { DATE, DAYS, DEFAULT_PERMS, GRADES, LIMIT, PERM_ACTIONS, PERM_ROLES, ROL
 export class Settings {
   protected readonly store = inject(SettingsStore);
   private readonly pools = inject(PoolsStore);
+  private readonly rates = inject(RatesStore);
   private readonly session = inject(Session);
   protected readonly roles = ROLES;
   protected readonly limit = signal('');
@@ -404,6 +416,9 @@ export class Settings {
   /** Shows the pot in force until edited; focusing the field marks it for the save, so clearing it is a change. */
   protected readonly pot = linkedSignal(() => this.store.pot());
   protected readonly potTouched = signal(false);
+  /** Shows the parent sheet as set until edited; focusing the field marks it for the save, so clearing it is a change. */
+  protected readonly parent = linkedSignal(() => this.store.parent());
+  protected readonly parentTouched = signal(false);
   /** Shows the period numbering date in force until edited, so clearing it is a change. */
   protected readonly numberingFrom = linkedSignal(() => this.store.periodNumberingFrom());
   protected readonly numberingTouched = signal(false);
@@ -532,6 +547,9 @@ export class Settings {
       }
       change.pot = pot || null;
     }
+    if (this.parentTouched()) {
+      change.parent = this.parent().trim() || null;
+    }
     if (this.numberingTouched()) {
       const from = this.numberingFrom().trim();
       if (from && !DATE.test(from)) {
@@ -595,7 +613,7 @@ export class Settings {
       froms[key] = from;
     }
     change.froms = froms;
-    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
+    if (!this.noteTouched() && !this.proofTouched() && !this.capTouched() && !this.limitTouched() && !this.floorTouched() && !this.termsTouched() && !change.gradeTerms && !change.gradeGrace && !change.gradeProof && !this.lateTouched() && !this.policyTouched() && !this.entryTouched() && !this.potTouched() && !this.parentTouched() && !this.numberingTouched() && !this.graceTouched() && !change.perms) change.clerkLimit = limit || null;
     this.busy.set(true);
     try {
       await this.store.save(change);
@@ -612,7 +630,12 @@ export class Settings {
       this.lateTouched.set(false);
       this.policyTouched.set(false);
       this.entryTouched.set(false);
+      if (this.parentTouched()) {
+        const sheetId = this.session.sheetId();
+        if (sheetId) await this.rates.loadInherited(sheetId).catch(() => undefined);
+      }
       this.potTouched.set(false);
+      this.parentTouched.set(false);
       this.numberingTouched.set(false);
       this.graceTouched.set(false);
       this.capTouched.set(false);
