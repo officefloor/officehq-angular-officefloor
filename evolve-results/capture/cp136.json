@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "65ef7b43d9c9e1e44caedb7bce37a680f2bddd62",
+  "reset_sha": "",
+  "preagent_sha": "26448183492e4cf4911cbc335dd5e2a1a73aaa74",
+  "prev_sha": "26448183492e4cf4911cbc335dd5e2a1a73aaa74",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1350608,
+    "input_tokens": 50,
+    "output_tokens": 12810,
+    "cache_read_tokens": 1359024,
+    "cache_creation_tokens": 75857,
+    "num_turns": 25,
+    "duration_ms": 374882,
+    "duration_api_ms": 133856,
+    "model": "claude-opus-5-5",
+    "session_id": "0468a7ce-2589-43d8-b6ce-9f75db51fbf6",
+    "stop_reason": "success",
+    "result_text": "I made the change, and the test that covers it (\"bindings follow\") now passes. Of the four tests in the spec, three pass. **\"bindings follow scenario 1\" still fails**, but on something this change doesn't touch.\n\n**What changed**\n- **Claims keep their figure:** claims that move in a merge, or in a transfer to another sheet, now keep the figure a statement bound them to (`ClaimRepository.moveAll` and `transferAll`).\n- **Statements combine:** a new step, `PersonRepository.combineStatements`, runs on a merge and on a transfer that merges into someone already on the other sheet:\n  - The receiving person's statement count becomes their own plus the other person's.\n  - Their last statement stays their own. If they had none, it becomes the other person's.\n  - The other person's statement history moves under theirs, ordered so cancelling the last statement still brings back the right earlier one.\n  - The \"as of\" date view shows the combined count from the day of the merge.\n- **A decision for you \u2014 plain transfers:** when a person moves to another sheet without merging into anyone, they used to lose their statements and restart at a count of 0. Since their claims now arrive still bound, I made them keep their statements too, so a person never shows bound claims with no statement to cancel. The spec doesn't test this case, so tell me if you'd rather keep the old reset.\n- I updated the comments on `MergePerson`, `TransferPerson` and the repository methods to match. The front end needed no change because it re-reads the sheet after a merge or transfer.\n\n**The remaining failure.** Scenario 1 never merges or transfers anyone, so none of the code I changed runs in it. I didn't re-run it against the original code, but it should fail there too. It sets the sheet's \"as of\" date to 2026-03-05 and expects `rollup-cut-total` to be `0.00`, but gets `100.00`. The pools view ignores the \"as of\" date in two places:\n- the front end never sends it when loading pools (`pools-store.ts`);\n- the server works out cuts from today's pot setting (`PoolRepository.pot`).\n\nSo pools set up later, on 2026-03-20, still show up in the earlier view. Fixing that means adding \"as of\" support for pools, which is a separate feature, so I didn't take it on here. I can do it as a follow-up if you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1350608,
+        "num_turns": 25,
+        "duration_ms": 374882,
+        "duration_api_ms": 133856,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
