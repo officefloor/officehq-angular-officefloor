@@ -80,6 +80,18 @@ import { DueTotals } from '../summary/due-totals';
       @if (bulkOpenError(); as err) {
         <p role="alert" class="error" data-testid="bulk-open-error">{{ err }}</p>
       }
+      <div class="inline bulk">
+        <button type="button" data-testid="bulk-settle" (click)="bulkSettle()" [disabled]="bulkSettling()">
+          Settle selected claims ({{ claims.selected().size }})
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong></span>
+        }
+      </div>
+      @if (bulkSettleError(); as err) {
+        <p role="alert" class="error" data-testid="bulk-settle-error">{{ err }}</p>
+      }
       @if (shown().length) {
         <table data-testid="people-list">
           <thead>
@@ -204,6 +216,12 @@ export class People {
   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
   /** The refusal of the last bulk open, until the next one. */
   protected readonly bulkOpenError = signal<string | null>(null);
+  /** Whether a bulk settle is in flight. */
+  protected readonly bulkSettling = signal(false);
+  /** How many the last bulk settle settled and refused; cleared while the next one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  /** The refusal of the last bulk settle, until the next one. */
+  protected readonly bulkSettleError = signal<string | null>(null);
   /** The person whose statement is being taken. */
   protected readonly stating = signal<number | null>(null);
   /** The person being retired. */
@@ -355,6 +373,21 @@ export class People {
       this.bulkOpenError.set(e instanceof Error ? e.message : 'The change could not be saved.');
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+
+  /** Settles the selected claims together and shows how many were settled and refused. */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettling()) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set(null);
+    this.bulkSettling.set(true);
+    try {
+      this.bulkSettleResult.set(await this.claims.bulkSettle());
+    } catch (e) {
+      this.bulkSettleError.set(e instanceof Error ? e.message : 'The change could not be saved.');
+    } finally {
+      this.bulkSettling.set(false);
     }
   }
 

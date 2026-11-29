@@ -323,6 +323,29 @@ export class ClaimsStore {
     return { opened: result.opened, refused: result.refused };
   }
 
+  /**
+   * Settles the selected claims together, each in list order by the rules of settling one claim; a
+   * claim left PENDING counts as settled, one that cannot be settled is left as it is. The selection
+   * is cleared once the store has answered.
+   */
+  async bulkSettle(): Promise<{ settled: number; refused: number }> {
+    const { sheetId, user } = this.context();
+    const claimIds = [...this.selected()];
+    if (!claimIds.length) throw new Error('Select the claims to settle.');
+    const result = await this.send(
+      this.http.post<{ settled: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/bulk-settle`,
+        { user, claimIds },
+      ),
+    );
+    if (this.session.sheetId() === sheetId) {
+      const byId = new Map(result.claims.map((c) => [c.id, c]));
+      this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
+      this.selected.set(new Set());
+    }
+    return { settled: result.settled, refused: result.refused };
+  }
+
   /** Takes in a claim the store has just added (by a quick-add), newest first. */
   added(claim: Claim): void {
     this.claims.update((list) => [claim, ...list]);
