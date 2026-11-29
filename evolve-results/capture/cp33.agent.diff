@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2d687af5..508e50aa 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -67,6 +67,7 @@ import { DueTotals } from '../summary/due-totals';
+         />
+         Show retired
+       </label>
++      <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       @if (shown().length) {
+         <table data-testid="people-list">
+           <thead>
+@@ -244,6 +245,27 @@ export class People {
+     return due === undefined ? NA : fixed2(due);
+   }
+ 
++  /**
++   * Downloads everyone on the sheet, retired people included, in list order as CSV: name, the grade
++   * in force today, the retired-from date or nothing, and the due-total as shown.
++   */
++  protected exportCsv(): void {
++    const field = (v: string) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
++    const lines = ['name,grade,retired-from,due-total'];
++    for (const p of this.store.people()) {
++      lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueOf(p)].map(field).join(','));
++    }
++    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
++    const url = URL.createObjectURL(blob);
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `people-${this.session.sheetId() ?? 'sheet'}.csv`;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
++
+   /** The person's patrons' names, sorted, comma and space separated. */
+   protected patronNamesOf(person: Person): string {
+     const byId = new Map(this.store.people().map((p) => [p.id, p.name]));
