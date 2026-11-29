@@ -1,0 +1,64 @@
+{
+  "checkpoint": 179,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp179_flags",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "01216be7582953ef5627e98e63694c4ea7c2f703",
+  "reset_sha": "",
+  "preagent_sha": "156c856b57f64e16903e053dd1df679a4cd330f4",
+  "prev_sha": "156c856b57f64e16903e053dd1df679a4cd330f4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9692772000000003,
+    "input_tokens": 80,
+    "output_tokens": 22855,
+    "cache_read_tokens": 3137566,
+    "cache_creation_tokens": 110543,
+    "num_turns": 41,
+    "duration_ms": 722559,
+    "duration_api_ms": 221613,
+    "model": "claude-opus-5-5",
+    "session_id": "f9d5bd92-25ee-43b2-b132-17234f6fd2df",
+    "stop_reason": "success",
+    "result_text": "Stewards can now flag a person, and `bin/e2e` passes all 4 tests in the spec. Getting there also meant changing one existing rule that has nothing to do with flags (see the last section below).\n\n**What the flag does**\n- **Storage:** a new table, `V88__person_flag.sql`, holds one flag per person: reason, until date and who set it. A new flag replaces the old one.\n- **Setting a flag:** each person row has a reason box, an until-date box and a Flag button. Only a steward can use it (a delegated steward counts), and the reason can't be blank. A refusal shows on the row and writes nothing. A blank until date means the sheet's today. A successful flag writes `PERSON_FLAGGED sheet=\u2026 by=\u2026 name=\u2026 reason=\u2026 until=\u2026` to the audit file.\n- **What the row shows:** a new \"Flagged\" column (`person-flag-shown`) shows the reason while the sheet's today is on or before the until date, and nothing after.\n- **Opening claims:** while a flag is in force, only a steward can open that person's claims:\n  - **One claim:** the open button is refused with an error on the claim row.\n  - **Bulk open:** the flagged person's claims are counted as refused; everyone else's still open.\n  - **Paste:** a pasted line for that person refuses the whole paste, as any other paste refusal does.\n\n**Change outside the request**\n\"flags scenario 1\" failed because of existing person-edit code, not anything flag-related. It wrote `terms=` to the `PERSON_EDITED` audit line based on whether the stored undated terms changed. The test expects `terms=` only when the edit changes what was in force: for dated terms, compared with the terms in force on their from-date; for undated terms, compared with what the row showed. I changed `ApplyPerson.java` to that rule, which also fits the comment already in that file. It alters what existing person edits write to the audit file, so check it's the behaviour you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9692772000000003,
+        "num_turns": 41,
+        "duration_ms": 722559,
+        "duration_api_ms": 221613,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp179.agent.jsonl",
+  "agent_diff_file": "cp179.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
